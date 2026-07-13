@@ -3642,20 +3642,31 @@ async function apiNewerHistory(since, limit = 200){
   return sessionFiltered(rows);
 }
 
-async function apiSend(text, attachments){
-  if (USE_MOCK) return Mock.send(text);
-  const payload = { text: text || "" };
-  const sid = effectiveApiSession();
-  if (sid) payload.api_session = sid;
-  if (attachments && attachments.length) payload.attachments = attachments;
-  const r = await fetch(`${API_BASE}/app/send`, {
+async function apiSend(text, attachments) {
+  const r = await fetch("https://ouo-home-api.onrender.com/chat", {
     method: "POST",
-    headers: { ...authHeaders(), "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      message: text || ""
+    })
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
-  if (!r.ok) throw new Error("send " + r.status);
-  return await r.json();
+
+  const data = await r.json().catch(() => ({}));
+
+  if (!r.ok) {
+    throw new Error(data.error || ("chat " + r.status));
+  }
+
+  if (!data.reply) {
+    throw new Error("模型没有返回回复");
+  }
+
+  return {
+    id: Date.now(),
+    reply: data.reply
+  };
 }
 
 async function apiUpload(blob, name, mime){
@@ -5484,10 +5495,24 @@ async function doSend(){
   scheduleRender({ stickToBottom:true });
 
   try{
-    const { id } = await apiSend(text);
+    const { id, reply } = await apiSend(text);
     const key = msgKey(id);
     confirmOptimistic(tempKey, key);
     dropPendingOutgoing(tempKey);
+    const aiId = Date.now() + 1;
+
+const aiMessage = {
+  id: aiId,
+  ts: new Date().toISOString(),
+  from: "ai",
+  kind: "reply",
+  text: reply,
+  meta: {}
+};
+
+seen.add(aiId);
+setMessage(aiMessage, { render: false, cache: false });
+scheduleRender({ stickToBottom: true });
   }catch(err){
     dropPendingOutgoing(tempKey);
     if (String(err.message) === "401") return;
