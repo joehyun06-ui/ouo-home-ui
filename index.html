@@ -2291,7 +2291,10 @@ const USE_MOCK = true;       // true = self-contained demo with fake data (no ba
 const LS_KEY    = "companion_secret";
 
 /* ── 状态 ── */
-let secret  = localStorage.getItem(LS_KEY);
+let secret = localStorage.getItem(LS_KEY) || "ouo-home-local";
+if (!localStorage.getItem(LS_KEY)) {
+  localStorage.setItem(LS_KEY, secret);
+}
 let lastId  = 0;
 const seen  = new Set();
 let es      = null;     // EventSource(或 MockEventSource)
