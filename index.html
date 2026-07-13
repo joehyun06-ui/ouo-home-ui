@@ -3362,7 +3362,7 @@ const Mock = (() => {
 
   function emit(m){ subs.forEach(s => s._deliver(m)); }
   // the AI occasionally sends something on its own, to keep the demo "alive"
-  setInterval(() => {
+  if (false) setInterval(() => {
     if (subs.length === 0) return;
     const r = Math.random();
     if (r < 0.2){
