@@ -3636,6 +3636,7 @@ async function apiHistory({
   mergeServerHistoryCache(msgs);
   return msgs;
 }
+
 async function loadCompleteServerHistory(){
   ensureServerHistoryCache();
   if (serverHistoryComplete) return serverHistoryCache.slice();
@@ -3655,7 +3656,6 @@ async function loadCompleteServerHistory(){
   return serverHistoryPromise;
 }
 async function apiLatestHistory(limit = HISTORY_PAGE_SIZE){
-  if (USE_MOCK) return apiHistory({ latest:true, limit });
   const all = await loadCompleteServerHistory();
   return sessionFiltered(all).slice(-limit);
 }
@@ -3664,7 +3664,6 @@ async function apiOlderHistory(beforeId, limit = HISTORY_PAGE_SIZE){
   return sessionFiltered(all).filter((m) => msgNum(m.id) < msgNum(beforeId)).slice(-limit);
 }
 async function apiNewerHistory(since, limit = 200){
-  if (USE_MOCK) return apiHistory({ since, limit });
   const rows = [];
   let cursor = since || 0;
   for (let guard = 0; guard < 50; guard++){
