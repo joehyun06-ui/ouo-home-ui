@@ -3699,9 +3699,12 @@ async function apiSend(text, attachments) {
   }
 
   return {
-    id: Date.now(),
-    reply: data.reply
-  };
+  id: Date.now(),
+  reply: data.reply,
+  userMessageId: data.userMessageId,
+  assistantMessageId: data.assistantMessageId,
+  assistantCreatedAt: data.assistantCreatedAt
+};
 }
 
 async function apiUpload(blob, name, mime){
@@ -5530,19 +5533,38 @@ async function doSend(){
   scheduleRender({ stickToBottom:true });
 
   try{
-    const { id, reply } = await apiSend(text);
+    const {
+  id,
+  reply,
+  userMessageId,
+  assistantMessageId,
+  assistantCreatedAt
+} = await apiSend(text);
     const key = msgKey(id);
     confirmOptimistic(tempKey, key);
     dropPendingOutgoing(tempKey);
-    const aiId = Date.now() + 1;
+
+if (userMessageId) {
+  loadedHistoryMessageIds.add(userMessageId);
+}
+
+if (assistantMessageId) {
+  loadedHistoryMessageIds.add(assistantMessageId);
+}
+
+const aiId = Date.now() + 1;
+const aiTs =
+  assistantCreatedAt || new Date().toISOString();
 
 const aiMessage = {
   id: aiId,
-  ts: new Date().toISOString(),
+  ts: aiTs,
   from: "ai",
   kind: "reply",
   text: reply,
-  meta: {}
+  meta: {
+  serverId: assistantMessageId
+}
 };
 
 seen.add(aiId);
