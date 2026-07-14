@@ -3578,21 +3578,48 @@ function mergeServerHistoryCache(msgs){
   serverHistoryCache = Array.from(byKey.values()).sort((a, b) => msgNum(a.id) - msgNum(b.id));
   return serverHistoryCache;
 }
-async function apiHistory({ since = 0, beforeId = null, latest = false, limit = 200 } = {}){
-  if (USE_MOCK) return Mock.history({ since, beforeId, latest, limit });
-  ensureServerHistoryCache();
-  const params = new URLSearchParams({ since: String(since || 0), limit: String(limit) });
-  if (activeApiSession) params.set("session_id", activeApiSession);
-  const r = await fetch(`${API_BASE}/app/history?${params.toString()}`, { headers: authHeaders() });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
-  if (!r.ok) throw new Error("history " + r.status);
-  const msgs = (await r.json()).messages || [];
+async function apiHistory({
+  since = 0,
+  beforeId = null,
+  latest = false,
+  limit = 200
+} = {}) {
+  const r = await fetch(
+    "https://ouo-home-api.onrender.com/history"
+  );
+
+  if (!r.ok) {
+    throw new Error("history " + r.status);
+  }
+
+  const data = await r.json();
+
+  let msgs = (data.messages || []).map((item, index) => ({
+    id: Date.parse(item.created_at) + index,
+    ts: item.created_at,
+    from: item.role === "assistant" ? "ai" : "human",
+    kind: item.role === "assistant" ? "reply" : "user",
+    text: item.content,
+    meta: {}
+  }));
+
+  if (beforeId !== null) {
+    msgs = msgs.filter(
+      (m) => msgNum(m.id) < msgNum(beforeId)
+    );
+  } else if (latest) {
+    msgs = msgs.slice(-limit);
+  } else {
+    msgs = msgs
+      .filter((m) => msgNum(m.id) > msgNum(since))
+      .slice(0, limit);
+  }
+
   mergeServerHistoryCache(msgs);
   return msgs;
 }
 async function loadCompleteServerHistory(){
   ensureServerHistoryCache();
-  if (USE_MOCK) return Mock.history({ latest:true, limit:1000000 });
   if (serverHistoryComplete) return serverHistoryCache.slice();
   if (serverHistoryPromise) return serverHistoryPromise;
   serverHistoryPromise = (async () => {
