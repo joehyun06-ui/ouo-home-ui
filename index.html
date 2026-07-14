@@ -3578,6 +3578,7 @@ function mergeServerHistoryCache(msgs){
   serverHistoryCache = Array.from(byKey.values()).sort((a, b) => msgNum(a.id) - msgNum(b.id));
   return serverHistoryCache;
 }
+const loadedHistoryMessageIds = new Set();
 async function apiHistory({
   since = 0,
   beforeId = null,
@@ -3600,7 +3601,9 @@ async function apiHistory({
     from: item.role === "assistant" ? "ai" : "human",
     kind: item.role === "assistant" ? "reply" : "user",
     text: item.content,
-    meta: {}
+    meta: {
+  serverId: item.id
+}
   }));
 
   if (beforeId !== null) {
@@ -3614,6 +3617,21 @@ async function apiHistory({
       .filter((m) => msgNum(m.id) > msgNum(since))
       .slice(0, limit);
   }
+
+  msgs = msgs.filter((message) => {
+  const serverId = message.meta?.serverId;
+
+  if (!serverId) {
+    return true;
+  }
+
+  if (loadedHistoryMessageIds.has(serverId)) {
+    return false;
+  }
+
+  loadedHistoryMessageIds.add(serverId);
+  return true;
+});
 
   mergeServerHistoryCache(msgs);
   return msgs;
