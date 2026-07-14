@@ -5147,12 +5147,8 @@ function onMessage(m){
   if (!stick && m.from === "ai" && m.kind !== "thinking" && m.kind !== "act") showNewMsgPill();  // user is reading history: don't yank them down, just show "↓ new message" at the bottom
 }
 
-function backfill(){
-  if (backfillInFlight) return;
-  backfillInFlight = true;
-  apiNewerHistory(lastId).then((msgs) => {
-    mergeHistoryMessages(msgs, { stickToBottom: nearBottom() });
-  }).catch(() => {}).finally(() => { backfillInFlight = false; });
+function backfill() {
+  return;
 }
 
 /* ════════════ reaction · AI poke (one-way: AI → you) ════════════
