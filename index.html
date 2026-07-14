@@ -5506,9 +5506,14 @@ function triggerSendPress(){
   sendBtn.addEventListener("animationend", () => sendBtn.classList.remove("send-go"), { once:true });
 }
 
+let isSending = false;
 async function doSend(){
+  if (isSending) return;
+
   const text = inputEl.value.trim();
   if (!text) return;
+
+  isSending = true;
   triggerSendPress();            // 发送键:轻按回弹的小反馈
   ensureAudio();                 // 手势内解锁/预热音频
   inputEl.value = "";
@@ -5566,10 +5571,12 @@ const aiMessage = {
 seen.add(aiId);
 setMessage(aiMessage, { render: false, cache: false });
 scheduleRender({ stickToBottom: true });
-  }catch(err){
+ } catch(err){
     dropPendingOutgoing(tempKey);
     if (String(err.message) === "401") return;
     setMessage({ ...optimistic, status:"failed" });
+  } finally {
+    isSending = false;
   }
 }
 
