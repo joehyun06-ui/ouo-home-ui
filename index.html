@@ -1875,6 +1875,262 @@ input {
   background: rgba(248, 250, 251, 0.72);
   box-shadow: 0 12px 35px rgba(61, 86, 102, 0.08);
 }
+/* ==================== 长期记忆管理面板 ==================== */
+
+.memory-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 1600;
+  background: rgba(241, 246, 249, 0.98);
+  color: #263843;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 0.25s ease,
+    transform 0.32s ease;
+}
+
+.memory-panel.hidden {
+  display: none;
+}
+
+.memory-page {
+  width: min(760px, 100%);
+  height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.memory-topbar {
+  min-height: 66px;
+  display: grid;
+  grid-template-columns: 48px 1fr 48px;
+  align-items: center;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(70, 95, 110, 0.1);
+  backdrop-filter: blur(18px);
+}
+
+.memory-topbar h2 {
+  margin: 0;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.memory-back {
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 34px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.memory-back:hover {
+  background: rgba(70, 95, 110, 0.08);
+}
+
+.memory-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 22px 18px 40px;
+}
+
+.memory-auth-card {
+  padding: 20px;
+  border: 1px solid rgba(70, 95, 110, 0.1);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: 0 12px 32px rgba(60, 82, 96, 0.07);
+}
+
+.memory-section-title {
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.memory-hint {
+  margin: 8px 0 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.64;
+}
+
+.memory-token-row {
+  display: flex;
+  gap: 10px;
+}
+
+.memory-token-row input {
+  min-width: 0;
+  flex: 1;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(70, 95, 110, 0.16);
+  border-radius: 14px;
+  outline: none;
+  background: rgba(255, 255, 255, 0.82);
+  color: inherit;
+  font: inherit;
+}
+
+.memory-token-row input:focus {
+  border-color: rgba(61, 112, 143, 0.48);
+  box-shadow: 0 0 0 3px rgba(61, 112, 143, 0.08);
+}
+
+.memory-token-row button {
+  min-width: 76px;
+  height: 44px;
+  border: 0;
+  border-radius: 14px;
+  background: #375f75;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.memory-status {
+  margin-top: 12px;
+  font-size: 13px;
+  opacity: 0.68;
+}
+
+.memory-filters {
+  display: flex;
+  gap: 8px;
+  margin: 20px 0 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.memory-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.memory-filters button {
+  flex: 0 0 auto;
+  padding: 9px 15px;
+  border: 1px solid rgba(70, 95, 110, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.58);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.memory-filters button.active {
+  border-color: transparent;
+  background: #375f75;
+  color: #fff;
+}
+
+.memory-list {
+  display: grid;
+  gap: 12px;
+}
+
+.memory-empty {
+  padding: 48px 20px;
+  text-align: center;
+  border: 1px dashed rgba(70, 95, 110, 0.18);
+  border-radius: 18px;
+  font-size: 14px;
+  opacity: 0.58;
+}
+
+/* 深色主题 */
+html[data-theme="harbor"] .memory-panel {
+  background: rgba(17, 24, 30, 0.98);
+  color: #d9e4ea;
+}
+
+html[data-theme="harbor"] .memory-auth-card,
+html[data-theme="harbor"] .memory-filters button {
+  background: rgba(32, 43, 51, 0.88);
+  border-color: rgba(220, 235, 242, 0.08);
+}
+
+html[data-theme="harbor"] .memory-token-row input {
+  background: rgba(13, 19, 24, 0.8);
+  border-color: rgba(220, 235, 242, 0.12);
+}
+
+/* 手机适配 */
+@media (max-width: 560px) {
+  .memory-scroll {
+    padding: 16px 14px 32px;
+  }
+
+  .memory-auth-card {
+    padding: 17px;
+    border-radius: 17px;
+  }
+
+  .memory-token-row {
+    flex-direction: column;
+  }
+
+  .memory-token-row button {
+    width: 100%;
+  }
+}
+.memory-card {
+  padding: 17px;
+  border: 1px solid rgba(70, 95, 110, 0.1);
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 8px 24px rgba(60, 82, 96, 0.05);
+}
+
+.memory-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.memory-category,
+.memory-card-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.memory-category {
+  background: rgba(55, 95, 117, 0.1);
+}
+
+.memory-card-status {
+  opacity: 0.68;
+}
+
+.memory-card-content {
+  margin: 14px 0 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-card-meta {
+  font-size: 12px;
+  opacity: 0.56;
+}
+
+html[data-theme="harbor"] .memory-card {
+  background: rgba(32, 43, 51, 0.88);
+  border-color: rgba(220, 235, 242, 0.08);
+}
 </style>
 </head>
 <body>
@@ -2062,7 +2318,18 @@ input {
           <div class="context-scale"><span>保留60k</span><span>满200k触发</span></div>
         </div>
       </section>
+<!-- 长期记忆库 -->
+<button class="action-row" id="memoryRow" type="button">
+  <span class="action-icon" aria-hidden="true">🧠</span>
 
+  <span class="action-name">记忆库</span>
+
+  <span class="action-value">
+    查看、批准与管理
+  </span>
+
+  <span class="action-chevron" aria-hidden="true">›</span>
+</button>
       <!-- reset（占位 · 假按键）-->
       <button class="action-row" id="resetRow" type="button">
         <span class="action-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg></span>
@@ -2268,7 +2535,107 @@ input {
     </button>
   </div>
 </div>
+<!-- 长期记忆管理面板 -->
+<div
+  class="memory-panel hidden"
+  id="memoryPanel"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="memoryTitle"
+>
+  <div class="memory-page">
+    <div class="memory-topbar">
+      <button
+        class="memory-back"
+        id="memoryClose"
+        type="button"
+        aria-label="返回"
+      >
+        ‹
+      </button>
 
+      <h2 id="memoryTitle">长期记忆</h2>
+    </div>
+
+    <div class="memory-scroll">
+      <section class="memory-auth-card">
+        <div class="memory-section-title">
+          连接记忆库
+        </div>
+
+        <p class="memory-hint">
+          管理密钥只在当前页面中临时使用，不会写进代码。
+        </p >
+
+        <div class="memory-token-row">
+          <input
+            id="memoryTokenInput"
+            type="password"
+            autocomplete="off"
+            placeholder="输入记忆管理密钥"
+          />
+
+          <button
+            id="memoryConnectBtn"
+            type="button"
+          >
+            连接
+          </button>
+        </div>
+
+        <div
+          class="memory-status"
+          id="memoryStatus"
+        >
+          尚未连接
+        </div>
+      </section>
+
+      <div
+        class="memory-filters"
+        id="memoryFilters"
+      >
+        <button
+          type="button"
+          data-memory-filter="pending"
+          class="active"
+        >
+          待确认
+        </button>
+
+        <button
+          type="button"
+          data-memory-filter="active"
+        >
+          已启用
+        </button>
+
+        <button
+          type="button"
+          data-memory-filter="rejected"
+        >
+          已拒绝
+        </button>
+
+        <button
+          type="button"
+          data-memory-filter="all"
+        >
+          全部
+        </button>
+      </div>
+
+      <div
+        class="memory-list"
+        id="memoryList"
+      >
+        <div class="memory-empty">
+          输入管理密钥后加载记忆。
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 <script>
 /* ════════════════════════════════════════════════════════════════
    Tidal Echo — PWA chat shell (open source)
@@ -2340,6 +2707,20 @@ const statusCopy = $("#statusCopy"), statusSidEl = $("#statusSid"), statusUsedEl
 const sessionBtn = $("#sessionBtn"), sessionPop = $("#sessionPop"), sessionList = $("#sessionList"), sessionNewBtn = $("#sessionNewBtn");
 const terminalBtn = $("#terminalBtn"), terminalPanel = $("#terminalPanel"), terminalBack = $("#terminalBack"), terminalLog = $("#terminalLog"), terminalForm = $("#terminalForm"), terminalInput = $("#terminalInput"), terminalSession = $("#terminalSession");
 const brainSeg = $("#brainSeg"), brainHint = $("#brainHint");
+const memoryRow = $("#memoryRow");
+const memoryPanel = $("#memoryPanel");
+const memoryClose = $("#memoryClose");
+const memoryTokenInput = $("#memoryTokenInput");
+const memoryConnectBtn = $("#memoryConnectBtn");
+const memoryStatus = $("#memoryStatus");
+const memoryFilters = $("#memoryFilters");
+const memoryList = $("#memoryList");
+const MEMORY_API_BASE =
+  "https://ouo-home-api.onrender.com";
+
+let memoryAdminToken = "";
+let memoryItems = [];
+let activeMemoryFilter = "pending";
 
 /* ════════ 固定聊天背景 + 本地头像 ════════ */
 const THEMES = ["light","harbor"];
@@ -2442,6 +2823,195 @@ function closeProfile(){
   profileCloseTimer = setTimeout(() => profilePanel.classList.add("hidden"), 360);
 }
 
+function openMemoryPanel() {
+  if (!memoryPanel) return;
+
+  closeProfile();
+  memoryPanel.classList.remove("hidden");
+
+  setTimeout(() => {
+    memoryTokenInput?.focus();
+  }, 80);
+}
+
+function closeMemoryPanel() {
+  if (!memoryPanel) return;
+
+  memoryPanel.classList.add("hidden");
+  openProfile();
+}
+
+function setMemoryStatus(text, isError = false) {
+  if (!memoryStatus) return;
+
+  memoryStatus.textContent = text;
+  memoryStatus.style.color = isError
+    ? "#b24b4b"
+    : "";
+}
+
+function normalizedMemoryStatus(memory) {
+  if (memory?.status) {
+    return memory.status;
+  }
+
+  return memory?.enabled
+    ? "active"
+    : "pending";
+}
+
+function memoryStatusLabel(status) {
+  if (status === "active") return "已启用";
+  if (status === "rejected") return "已拒绝";
+  return "待确认";
+}
+
+function renderMemoryList() {
+  if (!memoryList) return;
+
+  memoryList.replaceChildren();
+
+  const filtered =
+    activeMemoryFilter === "all"
+      ? memoryItems
+      : memoryItems.filter(
+          (memory) =>
+            normalizedMemoryStatus(memory) ===
+            activeMemoryFilter
+        );
+
+  if (!filtered.length) {
+    const empty = document.createElement("div");
+    empty.className = "memory-empty";
+    empty.textContent = "这里暂时没有记忆。";
+    memoryList.appendChild(empty);
+    return;
+  }
+
+  for (const memory of filtered) {
+    const card = document.createElement("article");
+    card.className = "memory-card";
+
+    const header = document.createElement("div");
+    header.className = "memory-card-header";
+
+    const category = document.createElement("span");
+    category.className = "memory-category";
+    category.textContent =
+      memory.category || "general";
+
+    const status = document.createElement("span");
+    status.className = "memory-card-status";
+    status.textContent = memoryStatusLabel(
+      normalizedMemoryStatus(memory)
+    );
+
+    header.append(category, status);
+
+    const content = document.createElement("p");
+    content.className = "memory-card-content";
+    content.textContent =
+      memory.content || "无记忆内容";
+
+    const meta = document.createElement("div");
+    meta.className = "memory-card-meta";
+
+    const confidence = Number(
+      memory.confidence
+    );
+
+    const confidenceText =
+      Number.isFinite(confidence)
+        ? ` · 置信度 ${Math.round(
+            confidence * 100
+          )}%`
+        : "";
+
+    meta.textContent =
+      `重要度 ${memory.importance ?? 1}` +
+      confidenceText;
+
+    card.append(header, content, meta);
+    memoryList.appendChild(card);
+  }
+}
+
+async function loadMemories() {
+  if (!memoryAdminToken) {
+    setMemoryStatus(
+      "请先输入记忆管理密钥",
+      true
+    );
+    return;
+  }
+
+  setMemoryStatus("正在连接记忆库……");
+
+  try {
+    const response = await fetch(
+      `${MEMORY_API_BASE}/memories`,
+      {
+        method: "GET",
+        headers: {
+          "x-memory-admin-token":
+            memoryAdminToken,
+        },
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        data?.error ||
+          `加载失败：${response.status}`
+      );
+    }
+
+    memoryItems = Array.isArray(
+      data.memories
+    )
+      ? data.memories
+      : [];
+
+    setMemoryStatus(
+      `已连接，共 ${memoryItems.length} 条记忆`
+    );
+
+    renderMemoryList();
+  } catch (error) {
+    memoryItems = [];
+    renderMemoryList();
+
+    setMemoryStatus(
+      error?.message || "连接记忆库失败",
+      true
+    );
+  }
+}
+
+async function connectMemoryPanel() {
+  const token =
+    memoryTokenInput?.value.trim() || "";
+
+  if (!token) {
+    setMemoryStatus(
+      "请输入记忆管理密钥",
+      true
+    );
+    return;
+  }
+
+  // 只保存在当前网页运行内存中
+  memoryAdminToken = token;
+
+  if (memoryTokenInput) {
+    memoryTokenInput.value = "";
+  }
+
+  await loadMemories();
+}
+
 try{ localStorage.removeItem("companion_bg"); }catch(e){}
 applyIdentity();
 applyWall(currentWall());
@@ -2450,10 +3020,78 @@ applyRemark(localStorage.getItem(REMARK_KEY));
 /* 主题只由日夜 toggle 控制(持久化),不再实时跟随系统;首次打开的初始值由 <head> 早期脚本取一次系统值 */
 if (avatarBtn) avatarBtn.addEventListener("click", openProfile);
 if (moreBtn) moreBtn.addEventListener("click", openProfile);
+if (memoryRow) {
+  memoryRow.addEventListener("click", openMemoryPanel);
+}
+if (memoryClose) {
+  memoryClose.addEventListener(
+    "click",
+    closeMemoryPanel
+  );
+}
+if (memoryConnectBtn) {
+  memoryConnectBtn.addEventListener(
+    "click",
+    connectMemoryPanel
+  );
+}
+
+if (memoryTokenInput) {
+  memoryTokenInput.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Enter") {
+        connectMemoryPanel();
+      }
+    }
+  );
+}
+
+if (memoryFilters) {
+  memoryFilters.addEventListener(
+    "click",
+    (event) => {
+      const button = event.target.closest(
+        "[data-memory-filter]"
+      );
+
+      if (!button) return;
+
+      activeMemoryFilter =
+        button.dataset.memoryFilter || "pending";
+
+      memoryFilters
+        .querySelectorAll("[data-memory-filter]")
+        .forEach((item) => {
+          item.classList.toggle(
+            "active",
+            item === button
+          );
+        });
+
+      renderMemoryList();
+    }
+  );
+}
 if (profileAvatarBtn) profileAvatarBtn.addEventListener("click", () => avatarInput && avatarInput.click());
 if (profileClose) profileClose.addEventListener("click", closeProfile);
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && profilePanel && !profilePanel.classList.contains("hidden")) closeProfile();
+  if (e.key !== "Escape") return;
+
+  if (
+    memoryPanel &&
+    !memoryPanel.classList.contains("hidden")
+  ) {
+    closeMemoryPanel();
+    return;
+  }
+
+  if (
+    profilePanel &&
+    !profilePanel.classList.contains("hidden")
+  ) {
+    closeProfile();
+  }
 });
 
 /* ── Main menu (hub · entered from the chat back-arrow). Chat returns to chat. ── */
