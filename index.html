@@ -2131,6 +2131,121 @@ html[data-theme="harbor"] .memory-card {
   background: rgba(32, 43, 51, 0.88);
   border-color: rgba(220, 235, 242, 0.08);
 }
+
+.memory-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 15px;
+  padding-top: 13px;
+  border-top: 1px solid
+    rgba(70, 95, 110, 0.09);
+}
+
+.memory-action-button {
+  min-width: 66px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 1px solid
+    rgba(70, 95, 110, 0.13);
+  border-radius: 12px;
+  background: rgba(
+    255,
+    255,
+    255,
+    0.72
+  );
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    opacity 0.15s ease,
+    background 0.15s ease;
+}
+
+.memory-action-button:hover {
+  transform: translateY(-1px);
+}
+
+.memory-action-button:disabled {
+  cursor: wait;
+  opacity: 0.45;
+}
+
+.memory-action-button.approve {
+  border-color: rgba(
+    52,
+    126,
+    91,
+    0.2
+  );
+  background: rgba(
+    73,
+    151,
+    108,
+    0.12
+  );
+}
+
+.memory-action-button.reject {
+  border-color: rgba(
+    167,
+    115,
+    54,
+    0.2
+  );
+  background: rgba(
+    187,
+    137,
+    73,
+    0.11
+  );
+}
+
+.memory-action-button.delete {
+  margin-left: auto;
+  border-color: rgba(
+    177,
+    71,
+    71,
+    0.2
+  );
+  background: rgba(
+    190,
+    76,
+    76,
+    0.09
+  );
+  color: #a34444;
+}
+
+html[data-theme="harbor"]
+  .memory-action-button {
+  background: rgba(
+    19,
+    28,
+    34,
+    0.78
+  );
+  border-color: rgba(
+    220,
+    235,
+    242,
+    0.1
+  );
+}
+
+@media (max-width: 560px) {
+  .memory-action-button {
+    flex: 1;
+  }
+
+  .memory-action-button.delete {
+    margin-left: 0;
+  }
+}
 </style>
 </head>
 <body>
@@ -2931,7 +3046,87 @@ function renderMemoryList() {
       `重要度 ${memory.importance ?? 1}` +
       confidenceText;
 
-    card.append(header, content, meta);
+    const actions =
+  document.createElement("div");
+
+actions.className =
+  "memory-card-actions";
+
+function createActionButton(
+  label,
+  action,
+  extraClass = ""
+) {
+  const button =
+    document.createElement("button");
+
+  button.type = "button";
+  button.className =
+    `memory-action-button ${extraClass}`.trim();
+
+  button.textContent = label;
+
+  button.addEventListener(
+    "click",
+    async () => {
+      button.disabled = true;
+
+      try {
+        await action();
+      } finally {
+        button.disabled = false;
+      }
+    }
+  );
+
+  return button;
+}
+
+const currentStatus =
+  normalizedMemoryStatus(memory);
+
+if (currentStatus !== "active") {
+  actions.appendChild(
+    createActionButton(
+      "批准",
+      () => approveMemory(memory),
+      "approve"
+    )
+  );
+}
+
+if (currentStatus !== "rejected") {
+  actions.appendChild(
+    createActionButton(
+      "拒绝",
+      () => rejectMemory(memory),
+      "reject"
+    )
+  );
+}
+
+actions.appendChild(
+  createActionButton(
+    "编辑",
+    () => editMemory(memory),
+    "edit"
+  )
+);
+
+actions.appendChild(
+  createActionButton(
+    "删除",
+    () => deleteMemory(memory),
+    "delete"
+  )
+);
+
+card.append(
+  header,
+  content,
+  meta,
+  actions
+);
     memoryList.appendChild(card);
   }
 }
@@ -3010,6 +3205,178 @@ async function connectMemoryPanel() {
   }
 
   await loadMemories();
+}
+async function memoryApiRequest(path, options = {}) {
+  if (!memoryAdminToken) {
+    throw new Error("请先连接记忆库");
+  }
+
+  const response = await fetch(
+    `${MEMORY_API_BASE}${path}`,
+    {
+      ...options,
+      headers: {
+        "Content-Type":
+          "application/json; charset=utf-8",
+        "x-memory-admin-token":
+          memoryAdminToken,
+        ...(options.headers || {}),
+      },
+    }
+  );
+
+  const data = await response
+    .json()
+    .catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      data?.error ||
+        `操作失败：${response.status}`
+    );
+  }
+
+  return data;
+}
+
+async function runMemoryAction(
+  loadingText,
+  action
+) {
+  setMemoryStatus(loadingText);
+
+  try {
+    await action();
+    await loadMemories();
+  } catch (error) {
+    setMemoryStatus(
+      error?.message || "操作失败",
+      true
+    );
+  }
+}
+
+async function approveMemory(memory) {
+  await runMemoryAction(
+    "正在批准这条记忆……",
+    async () => {
+      await memoryApiRequest(
+        `/memories/${memory.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            status: "active",
+          }),
+        }
+      );
+    }
+  );
+}
+
+async function rejectMemory(memory) {
+  await runMemoryAction(
+    "正在拒绝这条记忆……",
+    async () => {
+      await memoryApiRequest(
+        `/memories/${memory.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            status: "rejected",
+          }),
+        }
+      );
+    }
+  );
+}
+
+async function editMemory(memory) {
+  const contentInput = window.prompt(
+    "修改记忆内容",
+    memory.content || ""
+  );
+
+  if (contentInput === null) return;
+
+  const content = contentInput.trim();
+
+  if (!content) {
+    setMemoryStatus(
+      "记忆内容不能为空",
+      true
+    );
+    return;
+  }
+
+  const categoryInput = window.prompt(
+    "修改分类",
+    memory.category || "general"
+  );
+
+  if (categoryInput === null) return;
+
+  const category =
+    categoryInput.trim() || "general";
+
+  const importanceInput = window.prompt(
+    "修改重要度（1～5）",
+    String(memory.importance ?? 3)
+  );
+
+  if (importanceInput === null) return;
+
+  const importance = Number(
+    importanceInput
+  );
+
+  if (
+    !Number.isInteger(importance) ||
+    importance < 1 ||
+    importance > 5
+  ) {
+    setMemoryStatus(
+      "重要度必须是 1 到 5 的整数",
+      true
+    );
+    return;
+  }
+
+  await runMemoryAction(
+    "正在保存修改……",
+    async () => {
+      await memoryApiRequest(
+        `/memories/${memory.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            content,
+            category,
+            importance,
+          }),
+        }
+      );
+    }
+  );
+}
+
+async function deleteMemory(memory) {
+  const confirmed = window.confirm(
+    `确定删除这条记忆吗？\n\n${memory.content || ""}`
+  );
+
+  if (!confirmed) return;
+
+  await runMemoryAction(
+    "正在删除记忆……",
+    async () => {
+      await memoryApiRequest(
+        `/memories/${memory.id}`,
+        {
+          method: "DELETE",
+        }
+      );
+    }
+  );
 }
 
 try{ localStorage.removeItem("companion_bg"); }catch(e){}
