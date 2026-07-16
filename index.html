@@ -600,6 +600,20 @@
   .meta .tick{ color: var(--tick); margin-left: 7px; letter-spacing:0; }
   .meta .state{ color: var(--accent); }
   .meta .fail{ color:#c0533f; cursor:pointer; }
+  .meta .generation-state{ color:var(--text-faint); display:inline-flex; align-items:center; gap:5px; white-space:normal; flex-wrap:wrap; }
+  .meta .generation-state.failed,
+  .meta .generation-state.interrupted{ color:#c0533f; }
+  .meta .generation-state.stopped{ color:var(--text-soft); }
+  .generation-action{
+    border:0; padding:0; margin:0; background:transparent; color:inherit;
+    font:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer;
+  }
+  .bubble.streaming .txt::after{
+    content:""; display:inline-block; width:1.5px; height:1em; margin-left:3px;
+    vertical-align:-.12em; background:currentColor; opacity:.72;
+    animation:generation-cursor .85s steps(1,end) infinite;
+  }
+  @keyframes generation-cursor{ 0%,48%{ opacity:.78; } 49%,100%{ opacity:.08; } }
   .row.human .meta,
   .row.ai .meta{ color: var(--text-faint); }
   .row.human .meta .tick,
@@ -857,7 +871,12 @@
   .floatbtn.send:active{ transform: scale(.97); }      /* 发送键按压:轻收 3%(比通用 .floatbtn 的 .9 克制) */
   @keyframes send-go{ from{ transform: scale(.96); } to{ transform: scale(1); } }
   .floatbtn.send.send-go{ animation: send-go .22s cubic-bezier(.2,.8,.2,1); }
+  .floatbtn.send .stop-icon{ display:none; }
+  .floatbtn.send.stopping-mode .send-icon{ display:none; }
+  .floatbtn.send.stopping-mode .stop-icon{ display:block; }
+  .floatbtn.send.stopping-mode{ background:#5b6773; }
   @media (prefers-reduced-motion: reduce){ .floatbtn.send.send-go{ animation: none; } }
+  @media (prefers-reduced-motion: reduce){ .bubble.streaming .txt::after{ animation:none; opacity:.65; } }
   .composer .field{
     flex:1 1 auto; display:flex; align-items:center; gap: clamp(4px, 0.8vw, 10px);
     background: var(--field-bg);
@@ -2350,8 +2369,9 @@ html[data-theme="harbor"]
     <button class="floatbtn hidden" id="micBtn" aria-label="语音" title="语音">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21.5"/></svg>
     </button>
-    <button class="floatbtn send" id="sendBtn" aria-label="发送">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6.5 10.5L12 5l5.5 5.5"/></svg>
+    <button class="floatbtn send" id="sendBtn" type="button" aria-label="发送">
+      <svg class="send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6.5 10.5L12 5l5.5 5.5"/></svg>
+      <svg class="stop-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.8"/></svg>
     </button>
   </footer>
   <button class="newmsg-pill" id="newMsgBtn" type="button" aria-label="回到最新消息">
@@ -2818,9 +2838,6 @@ let backfillInFlight = false;
 const STREAM_STALE_MS = 45000;
 const BACKFILL_MS = 20000;
 const STREAM_FLUSH_MS = 80;
-let typingTimer = null;
-let typingActive = false;
-let isSending = false;
 let loginSubmitting = false;
 const LEGACY_SESSION_ID = "__legacy__";
 let sessionEpoch = 0;
@@ -2828,9 +2845,28 @@ let sessionContext = Object.freeze({ epoch:0, sessionId:LEGACY_SESSION_ID });
 const sessionRequestControllers = new Set();
 const freshKeys = new Set();   // 刚发/刚收到、待播一次入场动画的消息 key
 const freshReactionKeys = new Set();   // messages whose AI reaction just arrived, pending a one-shot pop
-const streamDrafts = new Map();        // stream_id+kind -> temporary bubble key
-const streamDeltaBuffers = new Map();  // stream_id+kind -> batched delta
+const streamDeltaBuffers = new Map();  // attemptId+kind -> throttled delta batch
 let streamFlushTimer = null;
+const GENERATION_ACTIVE_STATES = new Set(["sending", "waiting", "streaming", "stopping"]);
+const GENERATION_TERMINAL_STATES = new Set(["stopped", "failed", "completed"]);
+const GENERATION_EARLY_EVENT_MAX = 100;
+const GENERATION_EARLY_EVENT_TTL_MS = 15000;
+const GENERATION_ASSOCIATION_TIMEOUT_MS = 45000;
+const GENERATION_TERMINAL_GUARD_MS = 30000;
+const DELIVERY_UNCERTAIN_WARNING = "服务端可能已经处理过这条消息，再次请求可能产生重复回复或额外费用。";
+const GENERATION_TRANSITIONS = Object.freeze({
+  idle:new Set(["sending"]),
+  sending:new Set(["waiting", "streaming", "stopping", "failed", "completed"]),
+  waiting:new Set(["streaming", "stopping", "failed", "completed"]),
+  streaming:new Set(["waiting", "stopping", "failed", "completed"]),
+  stopping:new Set(["stopped", "failed"]),
+  stopped:new Set(["sending"]),
+  failed:new Set(["sending"]),
+  completed:new Set(["sending"]),
+});
+const generationBySession = new Map();
+let generationAttemptSeq = 0;
+const GENERATION_SLOW_MS = 12000;
 // messages you deleted locally (view only; never touches the server); persisted so refresh/backfill won't bring them back
 const deletedKeys = new Set();
 try{
@@ -4480,6 +4516,212 @@ function syncSessionContext(sessionId = activeApiSession){
   sessionContext = Object.freeze({ epoch:sessionEpoch, sessionId:normalizeSessionId(sessionId) });
   return sessionContext;
 }
+function generationSessionKey(sessionId = activeApiSession){
+  return normalizeSessionId(sessionId);
+}
+function generationForSession(sessionId = activeApiSession){
+  return generationBySession.get(generationSessionKey(sessionId)) || null;
+}
+function currentGeneration(){
+  return generationForSession(activeApiSession);
+}
+function generationIsActive(generation = currentGeneration()){
+  return !!generation && GENERATION_ACTIVE_STATES.has(generation.state);
+}
+function generationBlocksSubmission(generation = currentGeneration()){
+  return generationIsActive(generation) || !!(generation && generation.state === "completed" && !generation.postSettled);
+}
+function isGenerationCurrent(generation){
+  return !!generation
+    && generationBySession.get(generation.sessionKey) === generation
+    && isSessionContextCurrent(generation.sessionContext)
+    && generation.sessionKey === generationSessionKey(activeApiSession);
+}
+function clearGenerationTimer(generation, key){
+  if (!generation || !generation[key]) return;
+  clearTimeout(generation[key]);
+  generation[key] = null;
+}
+function clearGenerationBuffers(generation){
+  if (!generation) return;
+  Array.from(streamDeltaBuffers.keys()).forEach((key) => {
+    if (key.startsWith(generation.attemptId + ":")) streamDeltaBuffers.delete(key);
+  });
+  if (streamFlushTimer && !streamDeltaBuffers.size){ clearTimeout(streamFlushTimer); streamFlushTimer = null; }
+}
+function clearGenerationEarlyEvents(generation){
+  if (!generation) return;
+  clearGenerationTimer(generation, "earlyEventTimer");
+  generation.earlyEvents = [];
+}
+function expireEarlyGenerationEvents(generation){
+  if (!generation) return;
+  generation.earlyEventTimer = null;
+  generation.earlyEvents = [];
+}
+function releaseTerminalGeneration(generation){
+  if (!generation) return;
+  clearGenerationTimer(generation, "releaseTimer");
+  if (generationBySession.get(generation.sessionKey) === generation && GENERATION_TERMINAL_STATES.has(generation.state)){
+    generationBySession.delete(generation.sessionKey);
+    generation.text = "";
+    generation.attachments = [];
+    generation.replyBuffer = "";
+    generation.thinkingBuffer = "";
+    generation.acceptedEventIds?.clear?.();
+    clearGenerationEarlyEvents(generation);
+    if (generation.sessionKey === generationSessionKey(activeApiSession)) renderGenerationControls();
+  }
+}
+function renderGenerationControls(){
+  const generation = currentGeneration();
+  const active = generationIsActive(generation);
+  const blocked = generationBlocksSubmission(generation);
+  if (sendBtn){
+    sendBtn.classList.toggle("stopping-mode", active);
+    sendBtn.disabled = generation?.state === "stopping" || (blocked && !active);
+    sendBtn.setAttribute("aria-label", active ? "停止生成" : (blocked ? "等待发送确认" : "发送"));
+    sendBtn.title = active ? "停止生成" : (blocked ? "等待发送确认" : "发送");
+  }
+  if (inputEl) inputEl.disabled = blocked;
+  if (typeof renderStatus === "function") renderStatus();
+}
+function transitionGeneration(generation, nextState, patch = {}){
+  if (!generation || generationBySession.get(generation.sessionKey) !== generation) return false;
+  const current = generation.state || "idle";
+  if (nextState !== current && !GENERATION_TRANSITIONS[current]?.has(nextState)) return false;
+  generation.state = nextState;
+  Object.assign(generation, patch, { updatedAt:Date.now() });
+  if (GENERATION_TERMINAL_STATES.has(nextState)){
+    clearGenerationTimer(generation, "slowTimer");
+    clearGenerationTimer(generation, "interruptTimer");
+    clearGenerationTimer(generation, "typingTimer");
+    clearGenerationTimer(generation, "associationTimer");
+    clearGenerationBuffers(generation);
+    clearGenerationEarlyEvents(generation);
+    generation.controller = null;
+    generation.stream = null;
+    generation.typing = false;
+    generation.terminalExpiresAt = Date.now() + GENERATION_TERMINAL_GUARD_MS;
+    clearGenerationTimer(generation, "releaseTimer");
+    generation.releaseTimer = setTimeout(() => releaseTerminalGeneration(generation), GENERATION_TERMINAL_GUARD_MS);
+  }
+  if (isGenerationCurrent(generation)) renderGenerationControls();
+  return true;
+}
+function createGenerationContext({ text = "", attachments = [], userMessageKey = "", source = "chat", uncertainRetry = false } = {}){
+  const sessionContext = captureSessionContext();
+  const sessionKey = generationSessionKey(sessionContext.sessionId);
+  const previous = generationBySession.get(sessionKey);
+  if (generationIsActive(previous)) return null;
+  if (previous){
+    clearGenerationTimer(previous, "releaseTimer");
+    clearGenerationEarlyEvents(previous);
+    previous.text = "";
+    previous.attachments = [];
+  }
+  const attemptId = `attempt-${Date.now().toString(36)}-${++generationAttemptSeq}`;
+  const generation = {
+    sessionKey,
+    api_session:sessionContext.sessionId === LEGACY_SESSION_ID ? "" : sessionContext.sessionId,
+    sessionContext,
+    generationId:attemptId,
+    attemptId,
+    userMessageId:null,
+    userMessageKey,
+    assistantTemporaryMessageId:`generation-assistant-${attemptId}`,
+    thinkingTemporaryMessageId:`generation-thinking-${attemptId}`,
+    state:"idle",
+    controller:new AbortController(),
+    stream:es || null,
+    streamId:"",
+    serverGenerationId:"",
+    serverAttemptId:"",
+    assistantMessageId:"",
+    replyBuffer:"",
+    thinkingBuffer:"",
+    acknowledged:false,
+    firstDelta:false,
+    typing:false,
+    slow:false,
+    errorPhase:"",
+    errorReason:"",
+    text:String(text || ""),
+    attachments:Array.isArray(attachments) ? attachments.map((item) => ({ ...item })) : [],
+    source,
+    uncertainRetry:!!uncertainRetry,
+    deliveryUncertain:false,
+    postCount:0,
+    postSettled:false,
+    stopRequested:false,
+    createdAt:Date.now(),
+    updatedAt:Date.now(),
+    slowTimer:null,
+    interruptTimer:null,
+    typingTimer:null,
+    associationTimer:null,
+    earlyEventTimer:null,
+    releaseTimer:null,
+    terminalExpiresAt:0,
+    earlyEvents:[],
+    acceptedEventIds:new Set(),
+  };
+  generationBySession.set(sessionKey, generation);
+  transitionGeneration(generation, "sending");
+  return generation;
+}
+function setGenerationTyping(generation, active){
+  if (!isGenerationCurrent(generation) || !GENERATION_ACTIVE_STATES.has(generation.state)) return;
+  if (generation.typing === !!active) return;
+  transitionGeneration(generation, generation.state, { typing:!!active, ...(active ? { acknowledged:true } : {}) });
+  clearGenerationTimer(generation, "typingTimer");
+  if (active){
+    generation.typingTimer = setTimeout(() => {
+      if (isGenerationCurrent(generation)) setGenerationTyping(generation, false);
+    }, 120000);
+  }
+  if (window.VoiceCall?.isOpen?.()) window.VoiceCall.peerTyping(!!active);
+}
+function armGenerationSlowTimer(generation){
+  clearGenerationTimer(generation, "slowTimer");
+  generation.slowTimer = setTimeout(() => {
+    if (!isGenerationCurrent(generation) || generation.firstDelta || !GENERATION_ACTIVE_STATES.has(generation.state)) return;
+    transitionGeneration(generation, generation.state, { slow:true });
+  }, GENERATION_SLOW_MS);
+}
+function armGenerationInterruptTimer(generation){
+  clearGenerationTimer(generation, "interruptTimer");
+  generation.interruptTimer = setTimeout(() => {
+    if (!isGenerationCurrent(generation) || !generationIsActive(generation)) return;
+    if (generation.acknowledged || generation.firstDelta) failGeneration(generation, new Error("STREAM_INTERRUPTED"), { phase:"after_ack" });
+  }, STREAM_STALE_MS);
+}
+function expireGenerationAssociation(generation){
+  if (!isGenerationCurrent(generation) || !generationIsActive(generation) || generation.firstDelta) return;
+  generation.associationTimer = null;
+  failGeneration(generation, new Error("PROTOCOL_ERROR: 流式协议缺少关联标识，无法安全接收回复"), { phase:"after_ack" });
+}
+function armGenerationAssociationTimer(generation){
+  clearGenerationTimer(generation, "associationTimer");
+  generation.associationTimer = setTimeout(() => expireGenerationAssociation(generation), GENERATION_ASSOCIATION_TIMEOUT_MS);
+}
+function disposeGenerationForSession(sessionId, { removeTemporary = true } = {}){
+  const generation = generationForSession(sessionId);
+  if (!generation) return;
+  if (generation.controller){ try{ generation.controller.abort(); }catch(_){} }
+  clearGenerationTimer(generation, "slowTimer");
+  clearGenerationTimer(generation, "interruptTimer");
+  clearGenerationTimer(generation, "typingTimer");
+  clearGenerationTimer(generation, "associationTimer");
+  clearGenerationTimer(generation, "releaseTimer");
+  clearGenerationBuffers(generation);
+  clearGenerationEarlyEvents(generation);
+  if (removeTemporary){
+    removeMessage(generation.assistantTemporaryMessageId, { render:false, cache:false });
+    removeMessage(generation.thinkingTemporaryMessageId, { render:false, cache:false });
+  }
+  generationBySession.delete(generation.sessionKey);
+}
 async function relayFetch(path, options = {}, { sessionScoped = false, context = null } = {}){
   if (USE_MOCK) throw new Error("MOCK_BACKEND_DISABLED");
   requireSecret();
@@ -4509,6 +4751,7 @@ function beginSessionTransition(targetSessionId){
   const previousSession = activeApiSession;
   const previousSnapshot = typeof cacheableMessages === "function" ? cacheableMessages(previousSession) : [];
   if (typeof writeMessageCache === "function") writeMessageCache(previousSession, previousSnapshot);
+  disposeGenerationForSession(previousSession, { removeTemporary:true });
   sessionEpoch += 1;
   sessionContext = Object.freeze({ epoch:sessionEpoch, sessionId:normalizeSessionId(targetSessionId) });
   sessionRequestControllers.forEach((controller) => controller.abort());
@@ -4517,12 +4760,11 @@ function beginSessionTransition(targetSessionId){
   if (streamWatchTimer){ clearInterval(streamWatchTimer); streamWatchTimer = null; }
   if (backfillTimer){ clearInterval(backfillTimer); backfillTimer = null; }
   if (healthTimer){ clearInterval(healthTimer); healthTimer = null; }
+  connected = false;
+  setConn("offline");
   if (streamFlushTimer){ clearTimeout(streamFlushTimer); streamFlushTimer = null; }
-  hideTyping();
   if (window.VoiceCall?.isOpen?.()) window.VoiceCall.close();
-  isSending = false;
-  if (inputEl){ inputEl.disabled = false; }
-  if (sendBtn){ sendBtn.disabled = false; }
+  renderGenerationControls();
   return sessionContext;
 }
 
@@ -5058,7 +5300,7 @@ async function apiNewerHistory(since, limit = 200, context = captureSessionConte
   return rows.filter((message) => message.meta?.api_session ? message.meta.api_session === (context.sessionId === LEGACY_SESSION_ID ? "" : context.sessionId) : context.sessionId === LEGACY_SESSION_ID);
 }
 
-async function apiSend(text, attachments, context = captureSessionContext()) {
+async function apiSend(text, attachments, context = captureSessionContext(), signal = null) {
   assertSessionContext(context);
   const sid = context.sessionId === LEGACY_SESSION_ID ? "" : context.sessionId;
   if (USE_MOCK) return Mock.send(text || "", attachments || [], sid);
@@ -5069,12 +5311,17 @@ async function apiSend(text, attachments, context = captureSessionContext()) {
     method:"POST",
     headers:{ "Content-Type":"application/json" },
     body:JSON.stringify(payload),
+    ...(signal ? { signal } : {}),
   }, { sessionScoped:true, context });
 
   let data;
   try{ data = await r.json(); }
   catch(_){
-    if (r.ok) throw new Error("PROTOCOL_ERROR: 后端返回的聊天响应不是有效 JSON");
+    if (r.ok) {
+      const error = new Error("PROTOCOL_ERROR: 后端返回的聊天响应不是有效 JSON");
+      error.deliveryUncertain = true;
+      throw error;
+    }
     throw new Error("chat " + r.status);
   }
   assertSessionContext(context);
@@ -5083,11 +5330,23 @@ async function apiSend(text, attachments, context = captureSessionContext()) {
     throw new Error((data && data.error) || ("chat " + r.status));
   }
 
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("PROTOCOL_ERROR: 后端聊天响应格式无效");
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    const error = new Error("PROTOCOL_ERROR: 后端聊天响应格式无效");
+    error.deliveryUncertain = true;
+    throw error;
+  }
   const userId = data.id || data.userMessageId || data.user_message_id || data.message?.id;
   const reply = data.reply ?? data.message?.text;
-  if (userId === undefined || userId === null || userId === "") throw new Error("PROTOCOL_ERROR: 后端聊天响应缺少消息 ID");
-  if (CHAT_ENDPOINT === "/chat" && typeof reply !== "string") throw new Error("PROTOCOL_ERROR: /chat 响应缺少 reply 字段");
+  if (userId === undefined || userId === null || userId === "") {
+    const error = new Error("PROTOCOL_ERROR: 后端聊天响应缺少消息 ID");
+    error.deliveryUncertain = true;
+    throw error;
+  }
+  if (reply !== undefined && typeof reply !== "string") {
+    const error = new Error("PROTOCOL_ERROR: reply 字段类型无效");
+    error.deliveryUncertain = true;
+    throw error;
+  }
 
   return {
     id:userId,
@@ -5096,6 +5355,11 @@ async function apiSend(text, attachments, context = captureSessionContext()) {
     assistantMessageId:data.assistantMessageId || data.assistant_message_id,
     assistantCreatedAt:data.assistantCreatedAt || data.assistant_created_at,
     sessionId:data.sessionId || data.session_id || data.api_session || sid || "",
+    streamId:data.streamId || data.stream_id || "",
+    generationId:data.generationId || data.generation_id || "",
+    attemptId:data.attemptId || data.attempt_id || "",
+    acknowledged:true,
+    replyPresent:typeof reply === "string",
   };
 }
 
@@ -5178,6 +5442,37 @@ async function apiHealth(){
 }
 
 function markStreamEvent(){ lastStreamEventAt = Date.now(); }
+function ensureRealtimeLifecycle(context = captureSessionContext()){
+  if (!isSessionContextCurrent(context)) return false;
+  if (!es || es.readyState === 2) openStream(context);
+
+  if (!streamWatchTimer) streamWatchTimer = setInterval(() => {
+    if (!isSessionContextCurrent(context)) return;
+    if (document.hidden || USE_MOCK || !secret) return;
+    if (!lastStreamEventAt || Date.now() - lastStreamEventAt <= STREAM_STALE_MS) return;
+    const generation = currentGeneration();
+    if (generation && isGenerationCurrent(generation)) hideTyping(generation);
+    connected = false;
+    setConn("reconnecting");
+    openStream(context);
+    backfill(context);
+  }, 10000);
+
+  if (!backfillTimer) backfillTimer = setInterval(() => {
+    if (isSessionContextCurrent(context) && !document.hidden && secret) backfill(context);
+  }, BACKFILL_MS);
+
+  if (!healthTimer) healthTimer = setInterval(async () => {
+    if (!isSessionContextCurrent(context) || connected) return;
+    const ok = await apiHealth();
+    if (!isSessionContextCurrent(context)) return;
+    setConn(ok ? "reconnecting" : "offline");
+  }, 25000);
+  return true;
+}
+function startRealtime(context = captureSessionContext()){
+  return ensureRealtimeLifecycle(context);
+}
 function openStream(context = captureSessionContext()){
   if (!isSessionContextCurrent(context)) return;
   if (es){ try{ es.close(); }catch(e){} es = null; }
@@ -5189,10 +5484,17 @@ function openStream(context = captureSessionContext()){
     source = new EventSource(`${relayUrl("/app/stream")}?token=${encodeURIComponent(secret)}`);
   }
   es = source;
+  const openingGeneration = currentGeneration();
+  if (openingGeneration && generationIsActive(openingGeneration)) transitionGeneration(openingGeneration, openingGeneration.state, { stream:source });
   const valid = () => es === source && isSessionContextCurrent(context);
   source.onopen = () => {
     if (!valid()) return;
+    const generation = currentGeneration();
+    if (generation && isGenerationCurrent(generation)){
+      transitionGeneration(generation, generation.state, { stream:source });
+    }
     connected = true; markStreamEvent(); setConn("online"); backfill(context);
+    ensureRealtimeLifecycle(context);
   };
   source.onmessage = (e) => {
     if (!valid()) return;
@@ -5207,7 +5509,13 @@ function openStream(context = captureSessionContext()){
   }
   source.onerror = () => {
     if (!valid()) return;
+    const generation = currentGeneration();
+    if (generation && isGenerationCurrent(generation) && generationIsActive(generation)){
+      hideTyping(generation);
+      armGenerationInterruptTimer(generation);
+    }
     connected = false; setConn("reconnecting");
+    ensureRealtimeLifecycle(context);
   };
 }
 
@@ -5348,14 +5656,26 @@ function openStream(context = captureSessionContext()){
 /* ════════════ 连接状态 ════════════ */
 function renderStatus(){
   const connLabel = { online:"online", reconnecting:"connecting…", offline:"offline" }[appEl.dataset.conn] || "";
-  if (typingActive){
-    if (!statusEl.classList.contains("typing")){   // 仅在进入 typing 时写一次,避免重启点动画
-      statusEl.innerHTML = 'typing<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
-      statusEl.classList.add("typing");
-    }
-  }else{
-    statusEl.textContent = connLabel;
-    statusEl.classList.remove("typing");
+  const generation = currentGeneration();
+  let label = connLabel;
+  let dots = false;
+  if (generation?.state === "completed" && !generation.postSettled) label = "正在确认发送";
+  else if (generationIsActive(generation)){
+    if (generation.state === "stopping") label = "正在停止";
+    else if (generation.state === "streaming") label = "正在接收回复";
+    else if (generation.typing){ label = AI_NAME + "正在输入"; dots = true; }
+    else if (generation.slow) label = "连接较慢，仍在等待";
+    else if (generation.state === "sending") label = "正在发送";
+    else label = "等待回复";
+  }
+  statusEl.replaceChildren(document.createTextNode(label));
+  statusEl.classList.toggle("typing", dots);
+  if (dots){
+    const dotWrap = document.createElement("span");
+    dotWrap.className = "typing-dots";
+    dotWrap.setAttribute("aria-hidden", "true");
+    dotWrap.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+    statusEl.appendChild(dotWrap);
   }
 }
 function setConn(state){
@@ -5611,46 +5931,13 @@ function setTerminalOpen(open){
 }
 async function terminalSend(){
   if (!terminalInput) return;
+  if (generationBlocksSubmission()){ showToast("当前回复完成后再发送"); return; }
   const text = terminalInput.value.trim();
   if (!text) return;
   terminalInput.value = "";
   terminalInput.style.height = "auto";
   const payload = `${TERMINAL_WRAP}\ncommand: ${text}\n\nTreat this as a command typed into the pseudo terminal. If tool access is available, run it safely and reply with concise stdout/stderr/exit code.`;
-  const optimisticTs = Date.now();
-  const requestContext = captureSessionContext();
-  const tempKey = "pending-terminal-" + (++optimisticSeq);
-  const sid = effectiveApiSession();
-  const optimisticMeta = sid ? { api_session: sid } : {};
-  const optimistic = { id: tempKey, ts: new Date(optimisticTs).toISOString(), from:"human", kind:"user", text:payload, meta:optimisticMeta, status:"sending" };
-  seen.add(tempKey);
-  setMessage(optimistic, { render:false, cache:false });
-  rememberPendingOutgoing(tempKey, payload, optimisticTs);
-  scheduleRender({ stickToBottom:true });
-  scheduleTerminalRender({ stickToBottom:true });
-  try{
-    const result = await apiSend(payload, [], requestContext);
-    if (!isSessionContextCurrent(requestContext)) return;
-    const { id, reply, assistantMessageId, assistantCreatedAt } = result;
-    confirmOptimistic(tempKey, msgKey(id));
-    dropPendingOutgoing(tempKey);
-    if (reply){
-      const aiId = Date.now() + 1;
-      setMessage({
-        id:aiId,
-        ts:assistantCreatedAt || new Date().toISOString(),
-        from:"ai", kind:"reply", text:reply,
-        meta:{ ...(sid ? { api_session:sid } : {}), ...(assistantMessageId ? { serverId:assistantMessageId } : {}) },
-      }, { render:false, cache:false });
-      scheduleRender({ stickToBottom:true });
-      scheduleTerminalRender({ stickToBottom:true });
-      scheduleCacheSave();
-    }
-  }catch(err){
-    if (!isSessionContextCurrent(requestContext) || err?.name === "AbortError" || String(err.message) === "401") return;
-    dropPendingOutgoing(tempKey);
-    if (String(err?.message || "").startsWith("PROTOCOL_ERROR:")) showToast("后端响应协议错误");
-    setMessage({ ...optimistic, status:"failed" });
-  }
+  await startGenerationAttempt({ text:payload, source:"terminal" });
 }
 if (terminalBtn) terminalBtn.addEventListener("click", () => setTerminalOpen(true));
 if (terminalBack) terminalBack.addEventListener("click", () => setTerminalOpen(false));
@@ -5701,7 +5988,6 @@ function resetChatState(){
   hasMoreOlder = true;
   openThinkKeys.clear();
   openActKeys.clear();
-  streamDrafts.clear();
   streamDeltaBuffers.clear();
   if (streamFlushTimer){ clearTimeout(streamFlushTimer); streamFlushTimer = null; }
   if (terminalRenderTimer){ clearTimeout(terminalRenderTimer); terminalRenderTimer = null; terminalRenderQueued = false; }
@@ -6078,6 +6364,27 @@ function makeAct(rowData){
   row.appendChild(block);
   return row;
 }
+function appendGenerationMeta(metaEl, message, label, { tone = "", action = "", actionLabel = "" } = {}){
+  const state = document.createElement("span");
+  state.className = "generation-state" + (tone ? " " + tone : "");
+  const text = document.createElement("span");
+  text.textContent = label;
+  state.appendChild(text);
+  if (action && actionLabel){
+    state.appendChild(document.createTextNode(" · "));
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "generation-action";
+    button.textContent = actionLabel;
+    button.setAttribute("aria-label", actionLabel);
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      handleGenerationMessageAction(action, message._key);
+    });
+    state.appendChild(button);
+  }
+  metaEl.replaceChildren(state);
+}
 function makeMessage(rowData){
   const m = rowData.message;
   const row = document.createElement("div");
@@ -6098,18 +6405,33 @@ function makeMessage(rowData){
   if (m.text) _inner += `<span class="txt">${renderText(m.text)}</span>`;
   _inner += `<span class="meta"></span>`;
   bubble.innerHTML = _inner;
+  bubble.classList.toggle("streaming", m.status === "streaming");
   if (atts.length){ bubble.classList.add("has-att"); if (!m.text) bubble.classList.add("att-only"); }
   const metaEl = bubble.querySelector(".meta");
   if (m.status === "sending") metaEl.innerHTML = `<span>${fmtTime(m.ts)}</span>` + sendingTickHtml();
+  else if (m.status === "waiting") appendGenerationMeta(metaEl, m, "等待回复…");
+  else if (m.status === "streaming") appendGenerationMeta(metaEl, m, "正在生成");
+  else if (m.status === "stopped") {
+    const stoppedLabel = m.meta?.deliveryUncertain
+      ? `已停止；${DELIVERY_UNCERTAIN_WARNING}`
+      : (m.meta?.localOnlyStoppedFragment ? "已停止；此未完成片段仅保留在当前页面" : "已停止");
+    appendGenerationMeta(metaEl, m, stoppedLabel, { tone:"stopped", action:"again", actionLabel:"再次请求回复" });
+  }
+  else if (m.status === "interrupted") appendGenerationMeta(metaEl, m, "回复中断", { tone:"interrupted", action:"again", actionLabel:"再次请求回复" });
+  else if (m.status === "generation-failed") appendGenerationMeta(metaEl, m, m.meta?.generationFailure?.label || "生成失败", { tone:"failed", action:"again", actionLabel:"再次请求回复" });
   else if (m.status === "failed"){
-    metaEl.innerHTML = `<span class="fail">未送达 · 重试</span>`;
-    const fail = metaEl.querySelector(".fail");
-    fail.addEventListener("click", () => {
-      removeMessage(m._key);
-      inputEl.value = m.text;
-      inputEl.dispatchEvent(new Event("input"));
-      doSend();
-    });
+    if (m.meta?.generationFailure){
+      appendGenerationMeta(metaEl, m, m.meta.generationFailure.label || "未送达", { tone:"failed", action:"retry", actionLabel:"重试发送" });
+    }else{
+      metaEl.innerHTML = `<span class="fail">未送达 · 重试</span>`;
+      const fail = metaEl.querySelector(".fail");
+      fail.addEventListener("click", () => {
+        removeMessage(m._key);
+        inputEl.value = m.text;
+        inputEl.dispatchEvent(new Event("input"));
+        doSend();
+      });
+    }
   }else fillMeta(metaEl, m.ts, m.from === "human");
   row.appendChild(bubble);
   // reaction chips — AI poke (one-way: AI → you), rendered only under your own bubbles; not under the AI's
@@ -6392,16 +6714,15 @@ function claimPendingOutgoing(m, key){
   if (!pending) return false;
   pending.claimed = true;
   confirmOptimistic(pending.tempKey, key, { ...m, status:"sent" });
+  const generation = currentGeneration();
+  if (generation && generation.userMessageKey === pending.tempKey){
+    generation.userMessageKey = key;
+    generation.userMessageId = m.id;
+  }
   prunePendingOutgoing();
   return true;
 }
 
-function streamDraftKey(streamId, kind){
-  return `stream:${kind}:${streamId}`;
-}
-function streamMapKey(streamId, kind){
-  return `${kind}:${streamId}`;
-}
 function streamKindFromEvent(ev){
   return ev.type === "thinking_delta" ? "thinking" : (ev.type === "reply_delta" ? "reply" : "");
 }
@@ -6418,115 +6739,370 @@ function appendStreamText(current, addition){
   }
   return base + chunk;
 }
+function generationBufferKey(generation, kind){
+  return `${generation.attemptId}:${kind}`;
+}
+function normalizeStreamEventIdentity(event){
+  const containers = [];
+  const addContainer = (value) => {
+    if (value && typeof value === "object" && !Array.isArray(value) && !containers.includes(value)) containers.push(value);
+  };
+  addContainer(event);
+  addContainer(event?.meta);
+  addContainer(event?.data);
+  addContainer(event?.data?.meta);
+  addContainer(event?.payload);
+  addContainer(event?.payload?.meta);
+  const conflicts = [];
+  const read = (name, aliases) => {
+    const values = [];
+    containers.forEach((container) => aliases.forEach((alias) => {
+      const value = container[alias];
+      if (value === undefined || value === null || value === "") return;
+      const normalized = String(value);
+      if (!values.includes(normalized)) values.push(normalized);
+    }));
+    if (values.length > 1) conflicts.push(name);
+    return values[0] || "";
+  };
+  const identity = {
+    apiSession:read("apiSession", ["api_session", "apiSession", "session_id", "sessionId"]),
+    streamId:read("streamId", ["stream_id", "streamId"]),
+    generationId:read("generationId", ["generation_id", "generationId", "request_id", "requestId"]),
+    attemptId:read("attemptId", ["attempt_id", "attemptId"]),
+    replyTo:read("replyTo", ["reply_to", "replyTo"]),
+    userMessageId:read("userMessageId", ["user_message_id", "userMessageId"]),
+    messageId:read("messageId", ["message_id", "messageId"]),
+    eventId:read("eventId", ["event_id", "eventId"]),
+    conflicts,
+  };
+  if (identity.replyTo && identity.userMessageId && identity.replyTo !== identity.userMessageId) conflicts.push("replyTo/userMessageId");
+  identity.invalid = conflicts.length > 0;
+  identity.hasStrongIdentity = !!(identity.streamId || identity.generationId || identity.attemptId || identity.replyTo || identity.userMessageId);
+  return identity;
+}
+function generationIdentityMatch(generation, identity, { requireIdentity = false, requireStream = false } = {}){
+  if (!generation || !identity || identity.invalid) return { accepted:false, matched:false, conflict:true };
+  if (identity.apiSession && normalizeSessionId(identity.apiSession) !== generation.sessionKey) return { accepted:false, matched:false, conflict:true };
+  if (requireStream && !identity.streamId) return { accepted:false, matched:false, conflict:false };
+  const pairs = [
+    [identity.streamId, generation.streamId],
+    [identity.generationId, generation.serverGenerationId],
+    [identity.attemptId, generation.serverAttemptId],
+    [identity.replyTo, generation.userMessageId],
+    [identity.userMessageId, generation.userMessageId],
+    [identity.messageId, generation.assistantMessageId],
+  ];
+  if (pairs.some(([eventValue, knownValue]) => eventValue && knownValue && String(eventValue) !== String(knownValue))) {
+    return { accepted:false, matched:false, conflict:true };
+  }
+  const matched = pairs.some(([eventValue, knownValue]) => eventValue && knownValue && String(eventValue) === String(knownValue));
+  if (requireIdentity && !matched) return { accepted:false, matched:false, conflict:false };
+  return { accepted:true, matched, conflict:false };
+}
+function generationAcceptsEvent(generation, event, context, options = {}){
+  if (!isGenerationCurrent(generation) || generation.sessionContext.epoch !== context.epoch) return false;
+  if (!new Set(["sending", "waiting", "streaming"]).has(generation.state)) return false;
+  return generationIdentityMatch(generation, normalizeStreamEventIdentity(event), options).accepted;
+}
+function markGenerationEventAccepted(generation, event){
+  const identity = normalizeStreamEventIdentity(event);
+  if (identity.eventId){
+    if (generation.acceptedEventIds.has(identity.eventId)) return false;
+    generation.acceptedEventIds.add(identity.eventId);
+  }
+  if (!generation.streamId && identity.streamId) generation.streamId = identity.streamId;
+  if (!generation.serverGenerationId && identity.generationId) generation.serverGenerationId = identity.generationId;
+  if (!generation.serverAttemptId && identity.attemptId) generation.serverAttemptId = identity.attemptId;
+  if (!generation.assistantMessageId && identity.messageId) generation.assistantMessageId = identity.messageId;
+  clearGenerationTimer(generation, "interruptTimer");
+  clearGenerationTimer(generation, "associationTimer");
+  return true;
+}
+function warnIgnoredGenerationEvent(){
+  console.warn("[chat-generation] ignored an uncorrelated generation event");
+}
+function bufferEarlyGenerationEvent(generation, event, context){
+  if (!isGenerationCurrent(generation) || generation.postSettled || generation.sessionContext.epoch !== context.epoch) return false;
+  const identity = normalizeStreamEventIdentity(event);
+  const compatible = generationIdentityMatch(generation, identity);
+  if (!identity.hasStrongIdentity || !compatible.accepted) return false;
+  if (identity.eventId && generation.earlyEvents.some((entry) => entry.identity.eventId === identity.eventId)) return true;
+  if (generation.earlyEvents.length >= GENERATION_EARLY_EVENT_MAX) generation.earlyEvents.shift();
+  generation.earlyEvents.push({ event, context, identity, bufferedAt:Date.now() });
+  if (!generation.earlyEventTimer){
+    generation.earlyEventTimer = setTimeout(() => expireEarlyGenerationEvents(generation), GENERATION_EARLY_EVENT_TTL_MS);
+  }
+  return true;
+}
+function replayEarlyGenerationEvents(generation){
+  const entries = generation.earlyEvents.slice();
+  clearGenerationEarlyEvents(generation);
+  entries.forEach((entry) => {
+    if (Date.now() - entry.bufferedAt > GENERATION_EARLY_EVENT_TTL_MS) return;
+    const match = generationIdentityMatch(generation, entry.identity, { requireIdentity:true });
+    if (!match.accepted) return;
+    onMessage(entry.event, entry.context, { replayingEarly:true });
+  });
+}
 function flushStreamDeltas(filterKey = ""){
   if (streamFlushTimer){ clearTimeout(streamFlushTimer); streamFlushTimer = null; }
-  Array.from(streamDeltaBuffers.entries()).forEach(([key, ev]) => {
+  Array.from(streamDeltaBuffers.entries()).forEach(([key, buffered]) => {
     if (filterKey && key !== filterKey) return;
     streamDeltaBuffers.delete(key);
-    applyStreamDelta(ev);
+    if (!generationAcceptsEvent(buffered.generation, buffered.event, buffered.context, { requireStream:true, requireIdentity:true })) return;
+    applyStreamDelta(buffered.event, buffered.generation, buffered.context);
   });
+  if (streamDeltaBuffers.size) scheduleStreamFlush();
 }
 function scheduleStreamFlush(){
   if (streamFlushTimer) return;
   streamFlushTimer = setTimeout(() => flushStreamDeltas(), STREAM_FLUSH_MS);
 }
-function queueStreamDelta(ev){
+function queueStreamDelta(ev, generation, context){
   const kind = streamKindFromEvent(ev);
-  const streamId = String(ev.stream_id || "");
-  if (!kind || !streamId) return;
-  const key = streamMapKey(streamId, kind);
+  if (!kind || !generationAcceptsEvent(generation, ev, context, { requireStream:true, requireIdentity:true })) return;
+  if (!markGenerationEventAccepted(generation, ev)) return;
+  const key = generationBufferKey(generation, kind);
   if (ev.done){
     flushStreamDeltas(key);
-    applyStreamDelta(ev);
+    applyStreamDelta(ev, generation, context);
     return;
   }
   const existing = streamDeltaBuffers.get(key);
   if (existing){
-    existing.text = appendStreamText(existing.text, ev.text);
-    existing.ts = existing.ts || ev.ts;
-    existing.api_session = existing.api_session || ev.api_session;
-    if (ev.api && typeof ev.api === "object") existing.api = ev.api;
+    existing.event.text = appendStreamText(existing.event.text, ev.text);
+    existing.event.ts = existing.event.ts || ev.ts;
+    if (ev.api && typeof ev.api === "object") existing.event.api = ev.api;
   }else{
-    streamDeltaBuffers.set(key, { ...ev, text:String(ev.text || "") });
+    streamDeltaBuffers.set(key, { generation, context, event:{ ...ev, text:String(ev.text || "") } });
   }
   scheduleStreamFlush();
 }
 function removeStreamDraftForMessage(m, opts = {}){
-  const meta = (m && m.meta) || {};
-  const sid = String(meta.stream_id || "");
-  if (!sid || (m.kind !== "thinking" && m.kind !== "reply")) return false;
-  const mapKey = streamMapKey(sid, m.kind);
-  streamDeltaBuffers.delete(mapKey);
-  const draftKey = streamDrafts.get(mapKey) || streamDraftKey(sid, m.kind);
-  streamDrafts.delete(mapKey);
-  return !!removeMessage(draftKey, { render: opts.render !== false, cache:false });
+  const generation = currentGeneration();
+  if (!generation || !m || m.from !== "ai") return false;
+  const streamId = String(m.meta?.stream_id || "");
+  if (streamId && generation.streamId && streamId !== generation.streamId) return false;
+  const key = m.kind === "thinking" ? generation.thinkingTemporaryMessageId : generation.assistantTemporaryMessageId;
+  return !!removeMessage(key, { render:opts.render !== false, cache:false });
 }
-function applyStreamDelta(ev){
+function applyStreamDelta(ev, generation, context){
+  if (!generationAcceptsEvent(generation, ev, context, { requireStream:true, requireIdentity:true })) return;
+  clearGenerationTimer(generation, "interruptTimer");
   const kind = streamKindFromEvent(ev);
-  const streamId = String(ev.stream_id || "");
-  if (!kind || !streamId) return;
-  const meta = { stream_id: streamId, streaming:true };
-  if (ev.api_session) meta.api_session = ev.api_session;
-  if (ev.api && typeof ev.api === "object") meta.api = ev.api;
-  if (!msgInActiveSession({ meta })) return;
-
-  const mapKey = streamMapKey(streamId, kind);
-  const key = streamDrafts.get(mapKey) || streamDraftKey(streamId, kind);
+  if (!kind) return;
+  const key = kind === "thinking" ? generation.thinkingTemporaryMessageId : generation.assistantTemporaryMessageId;
   const existing = messageByKey.get(key);
-  if (ev.done){
-    if (existing) removeMessage(key, { render:true, cache:false });
-    streamDrafts.delete(mapKey);
+  const currentText = kind === "thinking" ? generation.thinkingBuffer : generation.replyBuffer;
+  const text = appendStreamText(currentText, ev.text);
+  if (kind === "thinking") generation.thinkingBuffer = text;
+  else generation.replyBuffer = text;
+  const stick = nearBottom();
+  if (kind === "reply" && !generation.firstDelta){
+    clearGenerationTimer(generation, "slowTimer");
+    clearGenerationTimer(generation, "typingTimer");
+    if (generation.typing && window.VoiceCall?.isOpen?.()) window.VoiceCall.peerTyping(false);
+    transitionGeneration(generation, "streaming", { firstDelta:true, acknowledged:true, typing:false, slow:false });
+  }else if (kind === "thinking" && generation.state === "sending"){
+    transitionGeneration(generation, "waiting", { acknowledged:true });
+  }
+  if (text || existing){
+    const meta = {
+      generationTemporary:true,
+      attemptId:generation.attemptId,
+      stream_id:generation.streamId,
+      generationUserKey:generation.userMessageKey,
+      ...(generation.api_session ? { api_session:generation.api_session } : {}),
+      ...(ev.api && typeof ev.api === "object" ? { api:ev.api } : {}),
+    };
+    if (kind === "thinking") openThinkKeys.add(key);
+    setMessage({
+      id:key,
+      ts:ev.ts || existing?.ts || new Date().toISOString(),
+      from:"ai",
+      kind,
+      text,
+      meta,
+      status:kind === "reply" ? "streaming" : "streaming",
+    }, { render:false, cache:false });
+    scheduleRender({ stickToBottom:stick });
+    scheduleTerminalRender({ stickToBottom:stick });
+    if (!stick && kind === "reply") showNewMsgPill();
+  }
+  if (ev.done && kind === "reply") completeGeneration(generation, { event:ev });
+}
+
+function renameGenerationMessage(oldKey, finalId, patch){
+  const old = messageByKey.get(msgKey(oldKey));
+  const realKey = msgKey(finalId);
+  if (!old) return null;
+  messageByKey.delete(msgKey(oldKey));
+  seen.delete(msgKey(oldKey));
+  const previousAtKey = messageByKey.get(realKey);
+  if (previousAtKey && previousAtKey !== old) removeMessage(realKey, { render:false, cache:false });
+  Object.assign(old, patch, { id:finalId, _key:realKey });
+  messageByKey.set(realKey, old);
+  seen.add(realKey);
+  invalidateRows();
+  return old;
+}
+function completeGeneration(generation, { reply = undefined, assistantMessageId = "", assistantCreatedAt = "", event = null, message = null } = {}){
+  if (!isGenerationCurrent(generation) || GENERATION_TERMINAL_STATES.has(generation.state)) return false;
+  if (generation.typing) setGenerationTyping(generation, false);
+  flushStreamDeltas(generationBufferKey(generation, "thinking"));
+  flushStreamDeltas(generationBufferKey(generation, "reply"));
+  if (!isGenerationCurrent(generation) || GENERATION_TERMINAL_STATES.has(generation.state)) return false;
+  const incomingText = message?.text ?? reply;
+  if (typeof incomingText === "string") generation.replyBuffer = appendStreamText(generation.replyBuffer, incomingText);
+  const user = messageByKey.get(msgKey(generation.userMessageKey));
+  if (user?.status === "sending" && (generation.acknowledged || generation.firstDelta)){
+    user.status = "sent";
+    invalidateRows();
+  }
+  removeMessage(generation.thinkingTemporaryMessageId, { render:false, cache:false });
+  const temporary = messageByKey.get(msgKey(generation.assistantTemporaryMessageId));
+  const finalText = generation.replyBuffer || temporary?.text || "";
+  if (finalText){
+    const eventIdentity = normalizeStreamEventIdentity(event || message || {});
+    const finalId = message?.id || assistantMessageId || eventIdentity.messageId || event?.id || `reply-${Date.now()}-${generationAttemptSeq}`;
+    generation.assistantMessageId = String(assistantMessageId || eventIdentity.messageId || message?.id || generation.assistantMessageId || "");
+    const meta = {
+      ...(message?.meta || {}),
+      ...(generation.api_session ? { api_session:generation.api_session } : {}),
+      ...(generation.assistantMessageId ? { serverId:generation.assistantMessageId } : {}),
+    };
+    delete meta.generationTemporary;
+    delete meta.streaming;
+    renameGenerationMessage(generation.assistantTemporaryMessageId, finalId, {
+      ts:message?.ts || assistantCreatedAt || event?.ts || temporary?.ts || new Date().toISOString(),
+      from:"ai", kind:"reply", text:finalText, meta, status:"sent",
+    });
+  }else{
+    removeMessage(generation.assistantTemporaryMessageId, { render:false, cache:false });
+  }
+  transitionGeneration(generation, "completed", { typing:false, acknowledged:true, replyBuffer:finalText });
+  scheduleRender({ stickToBottom:nearBottom() });
+  scheduleTerminalRender({ stickToBottom:true });
+  if (generation.postSettled) scheduleCacheSave();
+  return true;
+}
+function generationFailureLabel(error){
+  const message = String(error?.message || error || "");
+  if (message.includes("流式协议缺少关联标识")) return "流式协议缺少关联标识，无法安全接收回复";
+  if (message.startsWith("PROTOCOL_ERROR:")) return "后端响应协议错误";
+  if (/Failed to fetch|NetworkError|network|fetch/i.test(message)) return "发送状态不确定";
+  return "未送达";
+}
+function failGeneration(generation, error, { phase = generation?.acknowledged ? "after_ack" : "before_ack" } = {}){
+  if (!isGenerationCurrent(generation) || GENERATION_TERMINAL_STATES.has(generation.state) || generation.state === "stopping") return false;
+  if (generation.typing) setGenerationTyping(generation, false);
+  const reason = String(error?.message || error || "生成失败");
+  const protocol = reason.startsWith("PROTOCOL_ERROR:");
+  const uncertain = !!error?.deliveryUncertain || (!protocol && /Failed to fetch|NetworkError|network|fetch/i.test(reason));
+  removeMessage(generation.thinkingTemporaryMessageId, { render:false, cache:false });
+  if (phase === "before_ack"){
+    removeMessage(generation.assistantTemporaryMessageId, { render:false, cache:false });
+    const user = messageByKey.get(msgKey(generation.userMessageKey));
+    if (user){
+      user.status = "failed";
+      const label = generationFailureLabel(error) + (uncertain ? `；${DELIVERY_UNCERTAIN_WARNING}` : "");
+      user.meta = { ...(user.meta || {}), deliveryUncertain:uncertain, generationFailure:{ label, phase, uncertain, attemptId:generation.attemptId } };
+      invalidateRows();
+    }
+  }else{
+    const assistant = messageByKey.get(msgKey(generation.assistantTemporaryMessageId));
+    const failureMeta = { label:generationFailureLabel(error), phase, uncertain, attemptId:generation.attemptId };
+    if (assistant){ assistant.status = protocol ? "generation-failed" : "interrupted"; assistant.meta = { ...(assistant.meta || {}), generationFailure:failureMeta }; invalidateRows(); }
+    else setMessage({
+      id:generation.assistantTemporaryMessageId, ts:new Date().toISOString(), from:"ai", kind:"reply", text:"",
+      meta:{ generationTemporary:true, attemptId:generation.attemptId, generationUserKey:generation.userMessageKey, generationFailure:failureMeta, ...(generation.api_session ? { api_session:generation.api_session } : {}) },
+      status:protocol ? "generation-failed" : "interrupted",
+    }, { render:false, cache:false });
+  }
+  transitionGeneration(generation, "failed", { typing:false, errorPhase:phase, errorReason:reason, uncertainRetry:uncertain, deliveryUncertain:uncertain });
+  scheduleRender({ stickToBottom:nearBottom() });
+  scheduleTerminalRender({ stickToBottom:true });
+  if (protocol) showToast("后端响应协议错误");
+  return true;
+}
+function stopCurrentGeneration(){
+  const generation = currentGeneration();
+  if (!generation || !new Set(["sending", "waiting", "streaming"]).has(generation.state)) return false;
+  if (generation.typing) setGenerationTyping(generation, false);
+  if (!transitionGeneration(generation, "stopping", { stopRequested:true, typing:false })) return false;
+  if (generation.controller){ try{ generation.controller.abort(); }catch(_){} }
+  clearGenerationTimer(generation, "slowTimer");
+  clearGenerationTimer(generation, "interruptTimer");
+  clearGenerationTimer(generation, "associationTimer");
+  clearGenerationBuffers(generation);
+  clearGenerationEarlyEvents(generation);
+  const deliveryUncertain = generation.postCount > 0 && !generation.postSettled;
+  removeMessage(generation.thinkingTemporaryMessageId, { render:false, cache:false });
+  const user = messageByKey.get(msgKey(generation.userMessageKey));
+  if (user?.status === "sending"){
+    user.status = generation.acknowledged || generation.firstDelta ? "sent" : "stopped";
+    user.meta = { ...(user.meta || {}), generationUserKey:generation.userMessageKey, deliveryUncertain };
+    invalidateRows();
+  }
+  const assistant = messageByKey.get(msgKey(generation.assistantTemporaryMessageId));
+  if (assistant && String(assistant.text || "")){
+    assistant.status = "stopped";
+    assistant.meta = { ...(assistant.meta || {}), generationUserKey:generation.userMessageKey, localOnlyStoppedFragment:true };
+    invalidateRows();
+  }else removeMessage(generation.assistantTemporaryMessageId, { render:false, cache:false });
+  transitionGeneration(generation, "stopped", { replyBuffer:generation.replyBuffer, typing:false, deliveryUncertain });
+  ensureRealtimeLifecycle(generation.sessionContext);
+  scheduleRender({ stickToBottom:nearBottom() });
+  scheduleTerminalRender({ stickToBottom:true });
+  showToast("已在本机停止接收");
+  return true;
+}
+function showTyping(generation = currentGeneration()){
+  setGenerationTyping(generation, true);
+}
+function hideTyping(generation = currentGeneration()){
+  if (generation && isGenerationCurrent(generation)) setGenerationTyping(generation, false);
+}
+
+function onMessage(m, context = captureSessionContext(), { replayingEarly = false } = {}){
+  if (!isSessionContextCurrent(context) || !m || typeof m !== "object") return;
+  const identity = normalizeStreamEventIdentity(m);
+  if (identity.invalid) { warnIgnoredGenerationEvent(); return; }
+  if (identity.apiSession && normalizeSessionId(identity.apiSession) !== context.sessionId) return;
+  let generation = currentGeneration();
+  const generationEvent = new Set(["thinking_delta", "reply_delta", "typing", "done", "completed", "error"]).has(m.type);
+  const fullAiReply = m.from === "ai" && (m.kind === "reply" || !m.kind);
+  if (m.type === "ping") return;
+
+  if ((generationEvent || fullAiReply) && generation && generationIsActive(generation) && !generation.postSettled && !replayingEarly){
+    if (!bufferEarlyGenerationEvent(generation, m, context)) warnIgnoredGenerationEvent();
     return;
   }
-
-  const text = appendStreamText(existing ? existing.text : "", ev.text);
-  if (!text) return;
-  const stick = nearBottom();
-  if (!existing){
-    streamDrafts.set(mapKey, key);
-    if (kind === "thinking") openThinkKeys.add(key);
-    if (stick && kind === "reply") freshKeys.add(key);
+  if ((generationEvent || fullAiReply) && generation && GENERATION_TERMINAL_STATES.has(generation.state)){
+    if (Date.now() <= generation.terminalExpiresAt) return;
+    releaseTerminalGeneration(generation);
+    generation = currentGeneration();
   }
-  hideTyping();
-  setMessage({
-    id:key,
-    ts:ev.ts || (existing && existing.ts) || new Date().toISOString(),
-    from:"ai",
-    kind,
-    text,
-    meta,
-    status:"streaming",
-  }, { render:false, cache:false });
-  scheduleRender({ stickToBottom: stick });
-  scheduleTerminalRender({ stickToBottom: stick });
-  if (!stick && kind === "reply") showNewMsgPill();
-}
-
-function showTyping(){
-  typingActive = true;
-  renderStatus();
-  if (window.VoiceCall && window.VoiceCall.isOpen()) window.VoiceCall.peerTyping(true);
-  if (typingTimer) clearTimeout(typingTimer);
-  typingTimer = setTimeout(hideTyping, 120000);
-}
-function hideTyping(){
-  typingActive = false;
-  renderStatus();
-  if (window.VoiceCall && window.VoiceCall.isOpen()) window.VoiceCall.peerTyping(false);
-  if (typingTimer){ clearTimeout(typingTimer); typingTimer = null; }
-}
-
-function onMessage(m, context = captureSessionContext()){
-  if (!isSessionContextCurrent(context)) return;
-  const eventSession = m && (m.api_session || m.sessionId || m.session_id || m.meta?.api_session);
-  if (eventSession && normalizeSessionId(eventSession) !== context.sessionId) return;
-  if (m.type === "ping") return;
   if (m.type === "thinking_delta" || m.type === "reply_delta"){
-    queueStreamDelta(m);
+    if (generation) queueStreamDelta(m, generation, context);
     return;
   }
   if (m.type === "typing"){
-    if (m.active) showTyping(); else hideTyping();
+    if (!generation || !generationAcceptsEvent(generation, m, context, { requireIdentity:true }) || !markGenerationEventAccepted(generation, m)) return;
+    if (m.active) showTyping(generation); else hideTyping(generation);
+    return;
+  }
+  if (m.type === "done" || m.type === "completed"){
+    if (generation && generationAcceptsEvent(generation, m, context, { requireIdentity:true }) && markGenerationEventAccepted(generation, m)) {
+      completeGeneration(generation, { event:m, reply:typeof m.reply === "string" ? m.reply : undefined });
+    }
+    return;
+  }
+  if (m.type === "error"){
+    if (generation && generationAcceptsEvent(generation, m, context, { requireIdentity:true }) && markGenerationEventAccepted(generation, m)) {
+      failGeneration(generation, new Error(String(m.error || m.message || "流式回复失败")), { phase:generation.acknowledged ? "after_ack" : "before_ack" });
+    }
     return;
   }
   if (m.type === "context_status"){
@@ -6538,7 +7114,6 @@ function onMessage(m, context = captureSessionContext()){
     return;
   }
   if (m.type === "reaction"){            // the AI reacted to a message → patch its meta.reactions
-    hideTyping();                         // a react also means the AI acted: a react-only turn won't send a reply to clear typing, so clear it here
     applyReaction(m);
     return;
   }
@@ -6549,6 +7124,11 @@ function onMessage(m, context = captureSessionContext()){
     setMessage({ ...m, status:"sent" }, { render:false });
     scheduleRender({ stickToBottom: callStick });
     if (!callStick) showNewMsgPill();
+    return;
+  }
+  if (fullAiReply && generationIsActive(generation)){
+    if (generationAcceptsEvent(generation, m, context, { requireIdentity:true }) && markGenerationEventAccepted(generation, m)) completeGeneration(generation, { message:m });
+    else warnIgnoredGenerationEvent();
     return;
   }
   if (!msgInActiveSession(m)) return;
@@ -6849,7 +7429,10 @@ async function readCachedMessages(sessionId = activeApiSession){
 function cacheableMessages(sessionId = activeApiSession){
   const scoped = sessionCacheKey(sessionId);
   return sortedMessages()
-    .filter((m) => m.id != null && !String(m.id).startsWith("pending-") && m.status !== "sending" && m.status !== "failed")
+    .filter((m) => m.id != null
+      && !String(m.id).startsWith("pending-")
+      && !m.meta?.generationTemporary
+      && !new Set(["sending", "waiting", "streaming", "stopped", "interrupted", "failed", "generation-failed"]).has(m.status))
     .slice(-CACHE_KEEP)
     .map((m) => ({
       cacheKey:`${scoped}::${msgKey(m.id)}`,
@@ -6990,11 +7573,14 @@ inputEl.addEventListener("input", () => {
 inputEl.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !composing){
     e.preventDefault();
-    doSend();
+    if (!generationBlocksSubmission()) doSend();
   }
 });
 inputEl.addEventListener("focus", () => setTimeout(scrollToBottom, 60));
-sendBtn.addEventListener("click", doSend);
+sendBtn.addEventListener("click", () => {
+  if (generationIsActive()) stopCurrentGeneration();
+  else doSend();
+});
 
 function triggerSendPress(){
   if (!sendBtn) return;
@@ -7004,86 +7590,165 @@ function triggerSendPress(){
   sendBtn.addEventListener("animationend", () => sendBtn.classList.remove("send-go"), { once:true });
 }
 
-async function doSend(){
-  if (isSending) return;
+function generationAttachmentsAreReusable(attachments){
+  return (attachments || []).every((item) => item && item.url && !item.uploading && !item.failed && !/^blob:/i.test(item.url));
+}
+function findGenerationUserMessage(messageKey){
+  const direct = messageByKey.get(msgKey(messageKey));
+  if (!direct) return null;
+  const linked = direct.meta?.generationUserKey;
+  let user = direct.from === "human" ? direct : null;
+  if (linked){
+    user = messageByKey.get(msgKey(linked)) || null;
+    if (!user) return null;
+  }else if (!user){
+    return null;
+  }
+  if (user.from !== "human" || user.kind !== "user") return null;
+  if (!msgInActiveSession(user) || user.meta?.generationSource === "terminal") return null;
+  if (messageByKey.get(user._key) !== user || deletedKeys.has(deletedMessageKey(user))) return null;
+  return user;
+}
+async function handleGenerationMessageAction(action, messageKey){
+  if (generationBlocksSubmission()) return;
+  const user = findGenerationUserMessage(messageKey);
+  if (!user){ showToast("找不到原始用户消息，无法安全再次请求"); return; }
+  const attachments = Array.isArray(user.meta?.attachments) ? user.meta.attachments.map((item) => ({ ...item })) : [];
+  if (attachments.length && !generationAttachmentsAreReusable(attachments)){
+    showToast("附件已失效，无法安全重试");
+    return;
+  }
+  const deliveryUncertain = !!(user.meta?.deliveryUncertain || user.meta?.generationFailure?.uncertain);
+  if (deliveryUncertain && (action === "retry" || action === "again")){
+    const confirmed = window.confirm(DELIVERY_UNCERTAIN_WARNING);
+    if (!confirmed) return;
+  }
+  await startGenerationAttempt({
+    text:user.text || "",
+    attachments,
+    existingUserKey:user._key,
+    preserveUser:action === "again",
+    source:action === "again" ? "again" : "retry",
+  });
+}
+function createAssistantPlaceholder(generation){
+  setMessage({
+    id:generation.assistantTemporaryMessageId,
+    ts:new Date().toISOString(),
+    from:"ai",
+    kind:"reply",
+    text:"",
+    meta:{
+      generationTemporary:true,
+      attemptId:generation.attemptId,
+      generationUserKey:generation.userMessageKey,
+      ...(generation.api_session ? { api_session:generation.api_session } : {}),
+    },
+    status:"waiting",
+  }, { render:false, cache:false });
+}
+async function startGenerationAttempt({ text = "", attachments = [], existingUserKey = "", preserveUser = false, source = "chat" } = {}){
+  if (generationBlocksSubmission()) return null;
+  const cleanText = String(text || "");
+  if (!cleanText.trim() && !(attachments || []).length) return null;
+  if (attachments.length && !generationAttachmentsAreReusable(attachments)){
+    showToast("附件已失效，无法安全发送");
+    return null;
+  }
+  const optimisticTs = Date.now();
+  const currentSid = effectiveApiSession();
+  let user = existingUserKey ? messageByKey.get(msgKey(existingUserKey)) : null;
+  let userKey = user?._key || `pending-${++optimisticSeq}`;
+  if (!user){
+    const meta = { ...(currentSid ? { api_session:currentSid } : {}), ...(attachments.length ? { attachments } : {}), generationSource:source };
+    user = { id:userKey, ts:new Date(optimisticTs).toISOString(), from:"human", kind:"user", text:cleanText, meta, status:"sending" };
+    seen.add(userKey);
+    setMessage(user, { render:false, cache:false });
+    freshKeys.add(userKey);
+    playSendSound();
+  }else if (!preserveUser){
+    user.status = "sending";
+    user.meta = { ...(user.meta || {}), ...(attachments.length ? { attachments } : {}), generationSource:user.meta?.generationSource || source, deliveryUncertain:false };
+    delete user.meta.generationFailure;
+    invalidateRows();
+  }else{
+    user.meta = { ...(user.meta || {}), generationSource:user.meta?.generationSource || source, deliveryUncertain:false };
+    delete user.meta.generationFailure;
+    invalidateRows();
+  }
+  const generation = createGenerationContext({ text:cleanText, attachments, userMessageKey:userKey, source });
+  if (!generation) return null;
+  rememberPendingOutgoing(userKey, cleanText, optimisticTs);
+  scheduleRender({ stickToBottom:true });
+  scheduleTerminalRender({ stickToBottom:true });
+  ensureRealtimeLifecycle(generation.sessionContext);
+  armGenerationSlowTimer(generation);
+  try{
+    generation.postCount += 1;
+    const result = await apiSend(cleanText, attachments, generation.sessionContext, generation.controller.signal);
+    if (!isGenerationCurrent(generation) || generation.stopRequested || generation.state === "stopped" || generation.state === "failed") return generation;
+    const confirmedUserKey = msgKey(result.id);
+    const keyBeforeConfirm = generation.userMessageKey;
+    confirmOptimistic(keyBeforeConfirm, confirmedUserKey);
+    dropPendingOutgoing(userKey);
+    dropPendingOutgoing(keyBeforeConfirm);
+    generation.userMessageKey = confirmedUserKey;
+    generation.userMessageId = result.userMessageId || result.id;
+    generation.postSettled = true;
+    generation.assistantMessageId = String(result.assistantMessageId || "");
+    if (generation.userMessageId) loadedHistoryIds(currentSid).add(generation.userMessageId);
+    if (result.assistantMessageId) loadedHistoryIds(currentSid).add(result.assistantMessageId);
+    if (!messageByKey.has(msgKey(generation.assistantTemporaryMessageId))) createAssistantPlaceholder(generation);
+    const assistant = messageByKey.get(msgKey(generation.assistantTemporaryMessageId));
+    if (assistant) assistant.meta = { ...(assistant.meta || {}), generationUserKey:generation.userMessageKey };
+    transitionGeneration(generation, "waiting", {
+      acknowledged:true,
+      postSettled:true,
+      streamId:result.streamId || generation.streamId,
+      serverGenerationId:result.generationId || generation.serverGenerationId,
+      serverAttemptId:result.attemptId || generation.serverAttemptId,
+      assistantMessageId:generation.assistantMessageId,
+      typing:false,
+    });
+    if (result.replyPresent && result.reply){
+      clearGenerationEarlyEvents(generation);
+      completeGeneration(generation, {
+        reply:result.reply,
+        assistantMessageId:result.assistantMessageId,
+        assistantCreatedAt:result.assistantCreatedAt,
+      });
+    }else{
+      armGenerationAssociationTimer(generation);
+      replayEarlyGenerationEvents(generation);
+      if (GENERATION_TERMINAL_STATES.has(generation.state)) return generation;
+      if (!connected) armGenerationInterruptTimer(generation);
+      armGenerationSlowTimer(generation);
+    }
+    return generation;
+  }catch(error){
+    if (!isGenerationCurrent(generation) || generation.stopRequested || error?.name === "AbortError") return generation;
+    generation.postSettled = true;
+    if (generation.state === "completed"){
+      transitionGeneration(generation, "completed", { postSettled:true });
+      return generation;
+    }
+    dropPendingOutgoing(userKey);
+    failGeneration(generation, error, { phase:generation.acknowledged || generation.firstDelta ? "after_ack" : "before_ack" });
+    return generation;
+  }
+}
 
+async function doSend(){
+  if (generationBlocksSubmission()) return;
   const text = inputEl.value.trim();
   if (!text) return;
-
-  isSending = true;
-  triggerSendPress();            // 发送键:轻按回弹的小反馈
-  ensureAudio();                 // 手势内解锁/预热音频
+  triggerSendPress();
+  ensureAudio();
   inputEl.value = "";
   inputEl.style.height = "auto";
   sendBtn.classList.remove("hidden");
   micBtn.classList.add("hidden");
-
-  const optimisticTs = Date.now();
-  const requestContext = captureSessionContext();
-  const tempKey = "pending-" + (++optimisticSeq);
-  const currentSid = effectiveApiSession();
-  const optimisticMeta = currentSid ? { api_session: currentSid } : {};
-  const optimistic = { id: tempKey, ts: new Date(optimisticTs).toISOString(), from:"human", kind:"user", text, meta:optimisticMeta, status:"sending" };
-  seen.add(tempKey);
-  setMessage(optimistic, { render:false, cache:false });
-  freshKeys.add(tempKey);        // 入场弹一下
-  playSendSound();               // 发出反馈音
-  rememberPendingOutgoing(tempKey, text, optimisticTs);
-  scheduleRender({ stickToBottom:true });
-
-  try{
-    const {
-  id,
-  reply,
-  userMessageId,
-  assistantMessageId,
-  assistantCreatedAt,
-  sessionId
-} = await apiSend(text, [], requestContext);
-    if (!isSessionContextCurrent(requestContext)) return;
-    const key = msgKey(id);
-    confirmOptimistic(tempKey, key);
-    dropPendingOutgoing(tempKey);
-
-if (userMessageId) {
-  loadedHistoryIds(currentSid).add(userMessageId);
-}
-
-if (assistantMessageId) {
-  loadedHistoryIds(currentSid).add(assistantMessageId);
-}
-
-if (reply) {
-const aiId = Date.now() + 1;
-const aiTs =
-  assistantCreatedAt || new Date().toISOString();
-
-const aiMessage = {
-  id: aiId,
-  ts: aiTs,
-  from: "ai",
-  kind: "reply",
-  text: reply,
-  meta: {
-  serverId: assistantMessageId,
-  api_session:
-    sessionId || effectiveApiSession(),
-}
-};
-
-seen.add(aiId);
-setMessage(aiMessage, { render: false, cache: false });
-scheduleRender({ stickToBottom: true });
-scheduleCacheSave();
-}
- } catch(err){
-    if (!isSessionContextCurrent(requestContext) || err?.name === "AbortError" || String(err.message) === "401") return;
-    dropPendingOutgoing(tempKey);
-    if (String(err?.message || "").startsWith("PROTOCOL_ERROR:")) showToast("后端响应协议错误，消息未确认发送");
-    setMessage({ ...optimistic, status:"failed" });
-  } finally {
-    if (isSessionContextCurrent(requestContext)) isSending = false;
-  }
+  await startGenerationAttempt({ text, source:"chat" });
 }
 
 /* ════════════ 附件发送 ════════════ */
@@ -7118,57 +7783,70 @@ function imageToJpeg(file){
     img.src = url;
   });
 }
-async function sendOneFile(file){
-  if (!USE_MOCK && !secret){ showLogin("请输入连接密钥后再发送附件。"); return; }
-  ensureAudio();
-  const image = isImageFile(file);
-  let blob = file, name = file.name || (image ? "image" : "file"), mime = file.type || "";
-  let imgW = 0, imgH = 0;
-  if (image){
-    try{
-      const conv = await imageToJpeg(file);
-      if (conv){ blob = conv.blob; name = conv.name; mime = "image/jpeg"; imgW = conv.width || 0; imgH = conv.height || 0; }
-    }catch(_){}
-  }
-  if (blob.size > ATT_MAX){ showToast("文件超过 10MB，发不了"); return; }
-  const kind = image ? "image" : "file";
-  const localUrl = image ? URL.createObjectURL(blob) : "";
-  const optimisticTs = Date.now();
-  const requestContext = captureSessionContext();
-  const tempKey = "pending-" + (++optimisticSeq);
-  const att0 = { url: "", localUrl: localUrl, name: name, size: blob.size, mime: mime, kind: kind, width: imgW, height: imgH, uploading: true };
-  const currentSid = effectiveApiSession();
-  const optimisticMeta = { attachments: [att0] };
-  if (currentSid) optimisticMeta.api_session = currentSid;
-  const optimistic = { id: tempKey, ts: new Date(optimisticTs).toISOString(), from: "human", kind: "user", text: "", meta: optimisticMeta, status: "sending" };
-  seen.add(tempKey);
-  setMessage(optimistic, { render: false, cache: false });
-  freshKeys.add(tempKey);
-  playSendSound();
-  scheduleRender({ stickToBottom: true });
-  try{
-    const up = await apiUpload(blob, name, mime, requestContext);
-    if (!isSessionContextCurrent(requestContext)) return;
-    if (localUrl && up && up.url) localPreview.set(up.url, localUrl);
-    const finalAtt = { url: up.url, name: up.name, size: up.size, mime: up.mime, kind: up.kind, width: imgW, height: imgH };
-    rememberPendingOutgoing(tempKey, "", optimisticTs);
-    const { id } = await apiSend("", [finalAtt], requestContext);
-    if (!isSessionContextCurrent(requestContext)) return;
-    const finalMeta = { attachments: [finalAtt] };
-    if (currentSid) finalMeta.api_session = currentSid;
-    confirmOptimistic(tempKey, msgKey(id), { id: id, ts: optimistic.ts, from: "human", kind: "user", text: "", meta: finalMeta, status: "sent" });
-    dropPendingOutgoing(tempKey);
-  }catch(err){
-    if (!isSessionContextCurrent(requestContext) || err?.name === "AbortError" || String(err.message) === "401") return;
-    dropPendingOutgoing(tempKey);
-    if (String(err?.message || "").startsWith("PROTOCOL_ERROR:")) showToast("后端响应协议错误，附件消息未确认发送");
-    if (String(err.message) === "413") showToast("文件太大（上限 10MB）");
-    setMessage({ ...optimistic, meta: { attachments: [{ ...att0, uploading: false, failed: true }] }, status: "failed" });
-  }
-}
 async function handleFiles(list){
   const files = Array.from(list || []);
-  for (const f of files){ await sendOneFile(f); }
+  if (!files.length) return;
+  if (generationBlocksSubmission()){ showToast("当前回复完成后再发送附件"); return; }
+  if (!USE_MOCK && !secret){ showLogin("请输入连接密钥后再发送附件。"); return; }
+  ensureAudio();
+  const prepared = [];
+  for (const file of files){
+    const image = isImageFile(file);
+    let blob = file, name = file.name || (image ? "image" : "file"), mime = file.type || "";
+    let width = 0, height = 0;
+    if (image){
+      try{
+        const converted = await imageToJpeg(file);
+        if (converted){ blob = converted.blob; name = converted.name; mime = "image/jpeg"; width = converted.width || 0; height = converted.height || 0; }
+      }catch(_){}
+    }
+    if (blob.size > ATT_MAX){ showToast(`${name} 超过 10MB，未发送`); return; }
+    const kind = image ? "image" : "file";
+    prepared.push({ blob, name, mime, kind, width, height, localUrl:image ? URL.createObjectURL(blob) : "" });
+  }
+  const optimisticTs = Date.now();
+  const requestContext = captureSessionContext();
+  const tempKey = `pending-${++optimisticSeq}`;
+  const currentSid = effectiveApiSession();
+  const pendingAttachments = prepared.map((item) => ({
+    url:"", localUrl:item.localUrl, name:item.name, size:item.blob.size, mime:item.mime,
+    kind:item.kind, width:item.width, height:item.height, uploading:true,
+  }));
+  const optimisticMeta = { attachments:pendingAttachments, ...(currentSid ? { api_session:currentSid } : {}) };
+  const optimistic = { id:tempKey, ts:new Date(optimisticTs).toISOString(), from:"human", kind:"user", text:"", meta:optimisticMeta, status:"sending" };
+  seen.add(tempKey);
+  setMessage(optimistic, { render:false, cache:false });
+  freshKeys.add(tempKey);
+  playSendSound();
+  scheduleRender({ stickToBottom:true });
+  try{
+    const finalAttachments = [];
+    for (const item of prepared){
+      const uploaded = await apiUpload(item.blob, item.name, item.mime, requestContext);
+      if (!isSessionContextCurrent(requestContext)) return;
+      if (item.localUrl && uploaded?.url) localPreview.set(uploaded.url, item.localUrl);
+      finalAttachments.push({
+        url:uploaded.url, name:uploaded.name, size:uploaded.size, mime:uploaded.mime, kind:uploaded.kind,
+        width:item.width, height:item.height,
+      });
+    }
+    const finalMeta = { attachments:finalAttachments, ...(currentSid ? { api_session:currentSid } : {}) };
+    if (generationBlocksSubmission()){
+      setMessage({ ...optimistic, meta:{ ...finalMeta, generationFailure:{ label:"等待当前回复完成后重试", phase:"before_ack", uncertain:false } }, status:"failed" });
+      showToast("当前回复仍在生成，附件尚未发送");
+      return;
+    }
+    setMessage({ ...optimistic, meta:finalMeta, status:"sending" }, { render:false, cache:false });
+    await startGenerationAttempt({ text:"", attachments:finalAttachments, existingUserKey:tempKey, preserveUser:false, source:"attachment" });
+  }catch(error){
+    if (!isSessionContextCurrent(requestContext) || error?.name === "AbortError" || String(error?.message) === "401") return;
+    if (String(error?.message) === "413") showToast("文件太大（上限 10MB）");
+    setMessage({
+      ...optimistic,
+      meta:{ attachments:pendingAttachments.map((item) => ({ ...item, uploading:false, failed:true })), generationFailure:{ label:"附件上传失败", phase:"upload", uncertain:false } },
+      status:"failed",
+    });
+  }
 }
 if (clipBtn && clipInput){
   clipBtn.addEventListener("click", () => clipInput.click());
@@ -7177,6 +7855,7 @@ if (clipBtn && clipInput){
 
 /* ════════════ 登录 / 401 ════════════ */
 function handle401(){
+  disposeGenerationForSession(activeApiSession, { removeTemporary:true });
   secret = null;
   try{ localStorage.removeItem(LS_KEY); }catch(_){}
   if (es){ try{ es.close(); }catch(e){} es = null; }
@@ -7225,36 +7904,6 @@ $("#loginForm").addEventListener("submit", async (e) => {
 });
 
 /* ════════════ 启动 ════════════ */
-function startRealtime(context = captureSessionContext()){
-  if (!isSessionContextCurrent(context)) return;
-  openStream(context);
-
-  if (streamWatchTimer) clearInterval(streamWatchTimer);
-  streamWatchTimer = setInterval(() => {
-    if (!isSessionContextCurrent(context)) return;
-    if (document.hidden || USE_MOCK || !secret) return;
-    if (!lastStreamEventAt || Date.now() - lastStreamEventAt <= STREAM_STALE_MS) return;
-    connected = false;
-    setConn("reconnecting");
-    openStream(context);
-    backfill(context);
-  }, 10000);
-
-  if (backfillTimer) clearInterval(backfillTimer);
-  backfillTimer = setInterval(() => {
-    if (isSessionContextCurrent(context) && !document.hidden && secret) backfill(context);
-  }, BACKFILL_MS);
-
-  // healthz 兜底:stream 没连上时也能反映在线/离线
-  if (healthTimer) clearInterval(healthTimer);
-  healthTimer = setInterval(async () => {
-    if (!isSessionContextCurrent(context)) return;
-    if (connected) return;
-    const ok = await apiHealth();
-    if (!isSessionContextCurrent(context)) return;
-    setConn(ok ? "reconnecting" : "offline");
-  }, 25000);
-}
 function startChat(initialMsgs, { connect = true, fromCache = false, context = captureSessionContext() } = {}){
   if (!isSessionContextCurrent(context)) return;
   loginEl.classList.add("hidden");
@@ -7311,11 +7960,12 @@ document.addEventListener("visibilitychange", () => {
   const context = captureSessionContext();
   backfill(context);
   refreshContextStatus();
-  if (!es || es.readyState !== 1 || Date.now() - lastStreamEventAt > STREAM_STALE_MS) openStream(context);
+  if (es && es.readyState === 1 && Date.now() - lastStreamEventAt > STREAM_STALE_MS) openStream(context);
+  ensureRealtimeLifecycle(context);
 });
 
 navigator.serviceWorker&&navigator.serviceWorker.addEventListener("message",(e)=>{
-  if(e.data&&e.data.type==="backfill"&&secret){ const context=captureSessionContext(); backfill(context); if(!es||es.readyState!==1) openStream(context); }
+  if(e.data&&e.data.type==="backfill"&&secret){ const context=captureSessionContext(); backfill(context); ensureRealtimeLifecycle(context); }
 });
 
 

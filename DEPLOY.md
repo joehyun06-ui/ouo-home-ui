@@ -75,6 +75,22 @@ window.TIDAL_ECHO_CONFIG = Object.freeze({
 
 登录页输入的「连接密钥」= 后端 `RELAY_SECRET`，存在本机 `localStorage`（key 全部以 `companion_` 开头）。
 
+### 流式生成最低关联契约
+
+- 聊天 POST 响应与 SSE 事件**不要求固定先后顺序**；SSE 可以先到，但后端必须提供可与本次请求匹配的强关联 ID。
+- `reply_delta`、`thinking_delta`、`typing`、`done`、`completed`、`error` 和完整 AI reply 至少应携带 `stream_id` / `streamId`、`generation_id` / `generationId`、`attempt_id` / `attemptId`、`reply_to` / `replyTo`、`user_message_id` / `userMessageId` 之一，并与聊天 POST 返回的对应 ID 一致。
+- `api_session` / `apiSession` 只用于会话隔离，不能单独证明事件属于某个 generation。只有会话 ID、没有强关联 ID 的生成事件会被前端安全拒绝，不会猜测归属或自动重新 POST。
+- 事件身份字段可位于顶层、`meta`、`data` 或 `payload`；同一字段在不同位置出现时值必须一致。任意已知关联字段冲突都会导致事件被拒绝。
+- POST 只确认发送但后续 45 秒内没有任何可归属事件时，前端会显示流式协议关联错误并结束本地 attempt，不会自动重发。
+- 当前「停止生成」仅停止浏览器本地 fetch/接收和 UI 更新；仓库中没有可确认的服务端取消接口，不能保证服务端推理或计费已经停止。
+- 已停止的未完成回复片段仅保留在当前页面内存中；切换会话或刷新后可能消失。
+
+从 `web/` 仓库根目录运行聊天生成测试：
+
+```bash
+node tests/chat-generation.test.js
+```
+
 ---
 
 ## 4. 主题
@@ -93,7 +109,7 @@ window.TIDAL_ECHO_CONFIG = Object.freeze({
 `sw.js` 使用本应用独有的两个缓存：
 
 ```js
-const SHELL_CACHE = "ouo-home-shell-v1-foundation-sessions";
+const SHELL_CACHE = "ouo-home-shell-v2-chat-generation";
 const CONFIG_CACHE = "ouo-home-config-v1";
 ```
 

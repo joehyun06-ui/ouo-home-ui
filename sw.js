@@ -1,11 +1,12 @@
 /* 欧欧之家 service worker: offline shell, fresh runtime config and Web Push. */
 const AI_NAME = "欧欧之家";
-const SHELL_CACHE = "ouo-home-shell-v1-foundation-sessions";
+const SHELL_CACHE = "ouo-home-shell-v2-chat-generation";
 const CONFIG_CACHE = "ouo-home-config-v1";
 const KNOWN_OLD_CACHES = Object.freeze([
   "companion-v1",
   "companion-v2-api-loop",
   "companion-v3-foundation-sessions",
+  "ouo-home-shell-v1-foundation-sessions",
 ]);
 const PRECACHE = Object.freeze([
   "./index.html",
