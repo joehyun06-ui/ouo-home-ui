@@ -4,7 +4,7 @@
 
 > 这是从一对 AI 伴侣的自用系统里抽出来、**彻底脱敏**的可复用前端。没有任何域名、密钥、私人称呼写死在代码里——名字走 `CONFIG`，地址走相对路径 + 你的 nginx 前缀。
 
-纯静态：一个 `index.html`（自带全部 CSS/JS，无构建步骤）、一个 `sw.js`、一个 `manifest.webmanifest`、几张主题图。丢进 nginx 就能跑。
+纯静态：一个 `index.html`（自带全部 CSS/JS，无构建步骤）、一个公开的 `config.js`、一个 `sw.js`、一个 `manifest.webmanifest`、几张主题图。丢进 nginx 就能跑。
 
 ---
 
@@ -32,22 +32,28 @@ nginx 把它挂在 `/chat/`（见 `../backend/nginx-companion.conf.example` 里�
 
 ## 2. 配置（改一处就够）
 
-打开 `index.html`，顶部 `<script>` 里有**唯一的配置块**：
+打开 `config.js`，这里是**唯一的公开运行配置入口**（禁止放密钥）：
 
 ```js
-const CONFIG = {
-  APP_NAME:   "Tidal Echo",  // App / 菜单标题（manifest 里也改一下，见下）
-  AI_NAME:    "Claude",       // 你 AI 伴侣的显示名（顶栏 / 通话 / 推送 / 旁白）
-  HUMAN_NAME: "你",           // 旁白里怎么称呼你（很少露出）
-  SINCE:      "2026/01/01",   // 菜单页「在一起多少天」的起点 YYYY/MM/DD（留空 "" 则隐藏计数）
-};
+window.TIDAL_ECHO_CONFIG = Object.freeze({
+  APP_NAME: "欧欧之家",
+  AI_NAME: "欧欧",
+  HUMAN_NAME: "童童",
+  SINCE: "2026/01/01",
+  MODE: "real",       // real=真实后端；mock=完全本地演示
+  API_BASE: "/relay", // 所有真实模式 API 共用的唯一基地址
+  CHAT_ENDPOINT: "/chat", // 部署契约若是旧版可显式改为 /app/send
+  ALLOWED_API_ORIGINS: [], // 跨源开发后端必须在这里显式允许；生产建议保持同源
+});
 ```
 
 - `AI_NAME` 建议和后端 `relay.env` 的 `RELAY_AI_NAME` 一致（推送标题由后端发，用的是后端那个名字）。
 - 顶栏名字用户还能在「个人信息」页就地改备注，存本机，不影响别人。
 - 想换 App 名字：同时改 `manifest.webmanifest` 的 `name` / `short_name`，和 `sw.js` 顶部的 `AI_NAME`（推送兜底标题）。
 
-**路径**：`const API_BASE = "/relay"` —— 同源相对路径，对应后端 `RELAY_PUBLIC_PREFIX`。若你把 API 挂在别的前缀，改这一处即可（别写死域名）。
+**路径**：`API_BASE: "/relay"` 是同源相对路径，对应后端 `RELAY_PUBLIC_PREFIX`。开发环境需要其他地址时只改 `config.js`，不要在业务代码里写死域名。跨源地址必须使用 HTTPS（本机 localhost 可用 HTTP），并把纯 origin 加进 `ALLOWED_API_ORIGINS`。`config.js` 会拒绝未知字段和任何疑似密钥字段。
+
+**发送端点**：一条消息只会向 `CHAT_ENDPOINT` POST 一次，不会在 `/chat` 与 `/app/send` 之间自动重发。部署前按真实后端契约显式选择。
 
 **头像 / 图标**：`avatar-sea.png` 是默认头像（抽象海面，用户可在 App 里自己换）；`icon-192/512.png`、`apple-touch-icon.png`、`favicon.png` 是占位「潮汐」图标，换成你自己的同名文件即可。
 
@@ -84,14 +90,17 @@ const CONFIG = {
 
 ## 5. Service Worker / 缓存（**改前端必读**）
 
-`sw.js` 顶部：
+`sw.js` 使用本应用独有的两个缓存：
 
 ```js
-const CACHE = "companion-v1";   // ← 每次改前端都要 bump（v1 → v2 → …）
+const SHELL_CACHE = "ouo-home-shell-v1-foundation-sessions";
+const CONFIG_CACHE = "ouo-home-config-v1";
 ```
 
-- 策略：导航请求 **network-first**（在线刷新即拿最新 `index.html`），其余同源 GET **cache-first**，`/relay/` 全程不拦截。
-- **不 bump 版本号，已装到主屏的用户会一直停在旧壳**（预缓存的旧 `index.html` 不更新）。bump → SW 重装 → 重新 precache → activate 清旧 cache。
+- 策略：导航请求 **network-first**；静态壳资源 cache-first；`config.js` 独立 **network-first + `no-store`**，只有离线时才读取最后一份成功配置。
+- Authorization、SSE、带 `token` 查询参数的请求完全绕过 Service Worker，不进入任何缓存。
+- 只有完整预缓存和配置刷新都成功后新 Service Worker 才会激活；失败时旧版本继续工作。升级只清理由代码明确列出的本应用旧缓存，不碰同源其他应用缓存。
+- 修改壳资源后要更新 `SHELL_CACHE` 版本；配置更新无需更新壳缓存版本。
 - 验证：在线刷新一次即为新版（SW 后台换代）；偶尔需刷第二次让 SW 完全切过去。
 
 ---
@@ -121,3 +130,6 @@ const CACHE = "companion-v1";   // ← 每次改前端都要 bump（v1 → v2 �
 
 - 别把填好的密钥、你的域名、真实头像/图标提交进公开仓库。
 - `companion_secret` 存在用户浏览器本机；它等于后端 `RELAY_SECRET`，泄露=别人能读你们全部对话。这是单用户模型，一把钥匙代表「就你和你的 AI」。
+- 浏览器目前受 EventSource 限制，SSE 与媒体 URL 仍可能携带 `token` 查询参数。页面使用 `Referrer-Policy: no-referrer`，但部署时还必须在 nginx / CDN / Render 对 `token` 查询参数关闭 access log，或在日志进入存储前做脱敏；错误页、监控和调试日志也不得记录完整 URL。
+- 后续安全阶段应由后端提供短期、限用途的 SSE / 媒体 token；在后端契约确认前，本阶段不伪造或改动现有 token 协议。
+- 后续启用 CSP 时，当前资源所需白名单为：`default-src 'self'`；`style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net`；`font-src 'self' https://cdn.jsdelivr.net`；`img-src 'self' data: blob:`；`media-src 'self' blob:`；`connect-src 'self'`（若开发环境把 `API_BASE` 改成跨域地址，需显式加入该源）；`worker-src 'self'`。正式启用前还需先清理现有内联脚本和样式。

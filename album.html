@@ -3,7 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>相册 · Album Archive</title>
+<script>
+  window.__showOuoConfigFailure = function(message){
+    window.__OUO_CONFIG_BLOCKED__ = true;
+    if (!window.__OUO_CONFIG_GUARD__){
+      window.__OUO_CONFIG_GUARD__ = true;
+      document.addEventListener("click", function(event){ event.preventDefault(); event.stopImmediatePropagation(); }, true);
+      document.addEventListener("submit", function(event){ event.preventDefault(); event.stopImmediatePropagation(); }, true);
+    }
+    function render(){
+      if (!document.body) return;
+      var main = document.createElement("main");
+      main.setAttribute("role", "alert");
+      main.style.cssText = "min-height:100vh;display:grid;place-content:center;gap:12px;padding:32px;text-align:center;font-family:system-ui,sans-serif;background:#f7fafc;color:#253447";
+      var title = document.createElement("h1");
+      title.textContent = "运行配置加载失败";
+      var detail = document.createElement("p");
+      detail.textContent = message || "无法读取有效的运行配置，请联系管理员后刷新页面。";
+      main.append(title, detail);
+      document.body.replaceChildren(main);
+    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", render, { once:true });
+    else render();
+  };
+</script>
+<script src="config.js" onerror="window.__showOuoConfigFailure('无法加载 config.js，请检查网络或部署配置。')"></script>
+<script>
+  (function(){
+    var runtime = window.OUO_RUNTIME;
+    var state = runtime && runtime.validateConfig ? runtime.validateConfig(window.TIDAL_ECHO_CONFIG) : null;
+    window.OUO_CONFIG_STATE = state;
+    if (!state || !state.ok) window.__showOuoConfigFailure(state && state.error ? state.error : "运行配置验证器不可用。");
+  })();
+</script>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://cdn.jsdelivr.net/npm/@fontsource/cormorant-garamond@5/400.min.css" rel="stylesheet">
@@ -406,13 +440,17 @@ button{ font:inherit; color:inherit; cursor:pointer; border:none; background:non
      POST /relay/app/trace                  → optional analytics (safe to ignore)
    Until then the gallery shows the key gate / empty state.
    ───────────────────────────────────────────────────────────── */
-const API_BASE="/relay";
+const CONFIG_STATE=window.OUO_CONFIG_STATE;
+const CONFIG_READY=!!(CONFIG_STATE&&CONFIG_STATE.ok&&!window.__OUO_CONFIG_BLOCKED__);
+const CONFIG=CONFIG_READY?CONFIG_STATE.config:Object.freeze({});
+const API_BASE=CONFIG_READY?CONFIG.API_BASE:"";
+const USE_MOCK=CONFIG.MODE==="mock";
 const LS_KEY="companion_secret";
 let secret=localStorage.getItem(LS_KEY)||"";
 
 /* sync the AI avatar + remark name from the PWA (same localStorage keys) */
 const peerAvatar=localStorage.getItem("companion_avatar");
-const AI_NAME="Claude";  // keep in sync with the PWA's CONFIG.AI_NAME
+const AI_NAME=CONFIG.AI_NAME;
 const peerName=(localStorage.getItem("companion_profile_remark")||"").trim()||AI_NAME;
 document.documentElement.style.setProperty("--peer-avatar", peerAvatar?`url("${peerAvatar}")`:'url("avatar-sea.png")');
 
@@ -445,16 +483,24 @@ function imgUrl(p){
   return u+(u.indexOf("?")>=0?"&":"?")+"token="+encodeURIComponent(secret);
 }
 function authHeaders(extra){ return Object.assign({"Authorization":"Bearer "+secret}, extra||{}); }
+function apiUrl(path){
+  if(!CONFIG_READY) throw new Error("运行配置加载失败");
+  return window.OUO_RUNTIME.joinApiUrl(API_BASE,path);
+}
 function trace(kind, fields){
+  if(USE_MOCK||!CONFIG_READY) return;
   try{
-    fetch(API_BASE+"/app/trace",{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),
+    fetch(apiUrl("/app/trace"),{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),
       body:JSON.stringify({surface:"album",kind:kind,fields:fields||{}}),keepalive:true}).catch(function(){});
   }catch(_){}
 }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
 async function api(path,opts){
-  const r=await fetch(API_BASE+path, opts||{headers:authHeaders()});
+  if(!CONFIG_READY) throw new Error("运行配置加载失败");
+  if(USE_MOCK) throw new Error("Mock 模式不连接后端");
+  const options=opts||{};
+  const r=await fetch(apiUrl(path),{...options,headers:authHeaders(options.headers)});
   if(r.status===401){ secret=""; localStorage.removeItem(LS_KEY); show("gate"); throw new Error("401"); }
   if(!r.ok){ let d=""; try{ d=(await r.json()).detail; }catch(_){} throw new Error(d||("HTTP "+r.status)); }
   return r;
@@ -667,7 +713,7 @@ $("gateHome").onclick=()=>location.assign("index.html");
 $("gateSave").onclick=()=>{ const v=$("gateInput").value.trim(); if(v){ secret=v; localStorage.setItem(LS_KEY,v); loadList(); } };
 
 /* 启动 */
-if(!secret) show("gate"); else loadList();
+if(CONFIG_READY){ if(!secret) show("gate"); else loadList(); }
 </script>
 </body>
 </html>

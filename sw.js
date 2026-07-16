@@ -1,85 +1,156 @@
-/* Tidal Echo — service worker (offline shell + Web Push).
-   IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
-   old shell (the precached index.html won't refresh until the SW reinstalls). */
-const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v2-api-loop";
-const PRECACHE = [
+/* 欧欧之家 service worker: offline shell, fresh runtime config and Web Push. */
+const AI_NAME = "欧欧之家";
+const SHELL_CACHE = "ouo-home-shell-v1-foundation-sessions";
+const CONFIG_CACHE = "ouo-home-config-v1";
+const KNOWN_OLD_CACHES = Object.freeze([
+  "companion-v1",
+  "companion-v2-api-loop",
+  "companion-v3-foundation-sessions",
+]);
+const PRECACHE = Object.freeze([
   "./index.html",
   "./chat-light.webp", "./chat-harbor.webp",
   "./menu-light.webp", "./menu-harbor.webp",
   "./avatar-sea.png",
-];
+]);
+const CONFIG_URL = new URL("./config.js", self.registration.scope).href;
 
-self.addEventListener("install", (e) => {
-  e.waitUntil(
-    caches.open(CACHE)
-      .then((c) => c.addAll(PRECACHE))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting())
-  );
+async function responseHasValidConfig(response){
+  try{
+    const source = await response.clone().text();
+    const match = source.match(/const RAW_CONFIG = Object\.freeze\((\{[\s\S]*?\})\);/);
+    if (!match) return false;
+    const raw = JSON.parse(match[1]);
+    const allowedKeys = new Set(["APP_NAME", "AI_NAME", "HUMAN_NAME", "SINCE", "MODE", "API_BASE", "CHAT_ENDPOINT", "ALLOWED_API_ORIGINS"]);
+    if (Object.keys(raw).some((key) => !allowedKeys.has(key) || /(secret|token|password|passwd|api[_-]?key|authorization|credential)/i.test(key))) return false;
+    if (typeof raw.APP_NAME !== "string" || !raw.APP_NAME.trim() || typeof raw.AI_NAME !== "string" || !raw.AI_NAME.trim()) return false;
+    if (raw.MODE !== "mock" && raw.MODE !== "real") return false;
+    if (raw.CHAT_ENDPOINT !== "/chat" && raw.CHAT_ENDPOINT !== "/app/send") return false;
+    if (typeof raw.API_BASE !== "string" || !raw.API_BASE.trim()) return false;
+    if (raw.ALLOWED_API_ORIGINS !== undefined && !Array.isArray(raw.ALLOWED_API_ORIGINS)) return false;
+    if (raw.MODE === "real") {
+      const base = raw.API_BASE.trim();
+      if (/^\/(?!\/)/.test(base)) {
+        if (base.includes("?") || base.includes("#") || base.split("/").includes("..")) return false;
+      } else {
+        const apiUrl = new URL(base);
+        const allowed = [];
+        for (const value of (raw.ALLOWED_API_ORIGINS || [])) {
+          const originUrl = new URL(String(value));
+          const localHttp = originUrl.protocol === "http:" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(originUrl.hostname);
+          if (originUrl.username || originUrl.password || originUrl.search || originUrl.hash || originUrl.pathname !== "/") return false;
+          if (originUrl.protocol !== "https:" && !localHttp) return false;
+          allowed.push(originUrl.origin);
+        }
+        if (apiUrl.username || apiUrl.password || apiUrl.search || apiUrl.hash || !allowed.includes(apiUrl.origin)) return false;
+      }
+    }
+    return true;
+  }catch(_){
+    return false;
+  }
+}
+
+async function fetchAndCacheConfig({ requireValid = false } = {}){
+  const response = await fetch(CONFIG_URL, { cache:"no-store" });
+  if (!response.ok) throw new Error("config.js " + response.status);
+  const valid = await responseHasValidConfig(response);
+  if (!valid) {
+    if (requireValid) throw new Error("config.js validation failed");
+    return response;
+  }
+  const cache = await caches.open(CONFIG_CACHE);
+  await cache.put(CONFIG_URL, response.clone());
+  return response;
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil((async () => {
+    const shell = await caches.open(SHELL_CACHE);
+    await shell.addAll(PRECACHE);
+    await fetchAndCacheConfig({ requireValid:true });
+    await self.skipWaiting();
+  })());
 });
-self.addEventListener("activate", (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(KNOWN_OLD_CACHES.filter((name) => names.includes(name)).map((name) => caches.delete(name)));
+    await self.clients.claim();
+  })());
 });
-self.addEventListener("fetch", (e) => {
-  const url = new URL(e.request.url);
-  if (url.pathname.startsWith("/relay/")) return;          // never intercept the API / SSE
-  if (e.request.mode === "navigate") {
-    // network-first for the page → an online reload always gets the latest index.html
-    e.respondWith(fetch(e.request, { cache: "reload" }).catch(() => caches.match("./index.html")));
+
+function isSensitiveRequest(request, url){
+  const accept = request.headers.get("Accept") || "";
+  return request.headers.has("Authorization")
+    || accept.includes("text/event-stream")
+    || url.searchParams.has("token");
+}
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (isSensitiveRequest(request, url)) return;
+
+  if (request.method === "GET" && url.href === CONFIG_URL) {
+    event.respondWith((async () => {
+      try{
+        return await fetchAndCacheConfig();
+      }catch(networkError){
+        const cached = await (await caches.open(CONFIG_CACHE)).match(CONFIG_URL);
+        if (cached) return cached;
+        throw networkError;
+      }
+    })());
     return;
   }
-  if (e.request.method === "GET" && url.origin === location.origin) {
-    e.respondWith(
-      caches.match(e.request).then((r) => {
-        if (r) return r;
-        return fetch(e.request).then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-          return res;
-        });
-      })
-    );
+
+  if (request.mode === "navigate") {
+    event.respondWith(fetch(request, { cache:"no-store" }).catch(async () => {
+      const shell = await caches.open(SHELL_CACHE);
+      return shell.match("./index.html");
+    }));
+    return;
+  }
+
+  if (request.method === "GET" && url.origin === self.location.origin) {
+    event.respondWith((async () => {
+      const shell = await caches.open(SHELL_CACHE);
+      const cached = await shell.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) await shell.put(request, response.clone());
+      return response;
+    })());
   }
 });
 
-// ── Web Push (VAPID) ──────────────────────────────
-// The relay sends a push when the AI replies and no PWA tab is holding the stream;
-// here we surface it on the lock screen.
-self.addEventListener("push", (e) => {
-  let d = {};
-  try { d = e.data ? e.data.json() : {}; }
-  catch (_) { d = { body: (e.data && e.data.text && e.data.text()) || "" }; }
-  const title = d.title || AI_NAME;                        // backend sends RELAY_AI_NAME as title
-  const body  = d.body  || "你有一条新消息";
-  const tag   = d.id ? ("companion-" + d.id) : "companion-msg";
-  e.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      tag,
-      renotify: true,
-      icon:  "./icon-192.png",
-      badge: "./icon-192.png",
-      vibrate: [80, 40, 80],
-      data: { url: d.url || "./" },
-    })
-  );
+self.addEventListener("push", (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; }
+  catch (_) { data = { body:(event.data && event.data.text && event.data.text()) || "" }; }
+  const title = data.title || AI_NAME;
+  const body = data.body || "你有一条新消息";
+  const tag = data.id ? ("ouo-home-" + data.id) : "ouo-home-message";
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    tag,
+    renotify:true,
+    icon:"./icon-192.png",
+    badge:"./icon-192.png",
+    vibrate:[80, 40, 80],
+    data:{ url:data.url || "./" },
+  }));
 });
 
-self.addEventListener("notificationclick", (e) => {
-  e.notification.close();
-  const target = (e.notification.data && e.notification.data.url) || "./";
-  e.waitUntil(
-    // matchAll only returns clients this SW controls (our own scope), so focus the first one.
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cls) => {
-      for (const c of cls) {
-        if ("focus" in c){ c.postMessage({ type: "backfill" }); return c.focus(); }
-      }
-      return self.clients.openWindow ? self.clients.openWindow(target) : null;
-    })
-  );
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "./";
+  event.waitUntil(self.clients.matchAll({ type:"window", includeUncontrolled:true }).then((clients) => {
+    for (const client of clients) {
+      if ("focus" in client){ client.postMessage({ type:"backfill" }); return client.focus(); }
+    }
+    return self.clients.openWindow ? self.clients.openWindow(target) : null;
+  }));
 });
