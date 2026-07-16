@@ -59,6 +59,8 @@ function createHarness(){
     let lastStreamEventAt = Date.now();
     const BACKFILL_MS = 20;
     const USE_MOCK = false;
+    const DATA_TOOLS = null;
+    const MODEL_PRICING = {};
     let secret = "test-placeholder";
     const messageByKey = new Map();
     let chatMessages = [];
@@ -88,6 +90,7 @@ function createHarness(){
     function captureSessionContext(id = activeApiSession){ return Object.freeze({ epoch:sessionEpoch, sessionId:normalizeSessionId(id) }); }
     function isSessionContextCurrent(c){ return !!c && c.epoch === sessionEpoch && c.sessionId === normalizeSessionId(activeApiSession); }
     function effectiveApiSession(){ return activeApiSession === LEGACY_SESSION_ID ? "" : activeApiSession; }
+    function activeSessionObj(){ return null; }
     function msgKey(id){ return String(id); }
     function setMessage(raw){
       const key = msgKey(raw.id), existing = messageByKey.get(key);
@@ -120,6 +123,7 @@ function createHarness(){
     function scheduleCacheSave(){ cacheWrites++; }
     function showNewMsgPill(){}
     function showToast(text){ lastToast=String(text); }
+    function safeLog(){}
     function playSendSound(){}
     function ensureAudio(){}
     function openStream(){ openStreamCalls++; es={readyState:1,close(){this.closed=(this.closed||0)+1;}}; }

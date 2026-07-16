@@ -44,6 +44,7 @@ window.TIDAL_ECHO_CONFIG = Object.freeze({
   API_BASE: "/relay", // 所有真实模式 API 共用的唯一基地址
   CHAT_ENDPOINT: "/chat", // 部署契约若是旧版可显式改为 /app/send
   ALLOWED_API_ORIGINS: [], // 跨源开发后端必须在这里显式允许；生产建议保持同源
+  MODEL_PRICING: {}, // 可选公开价格表；不配置就只显示后端 Token，不计算费用
 });
 ```
 
@@ -54,6 +55,25 @@ window.TIDAL_ECHO_CONFIG = Object.freeze({
 **路径**：`API_BASE: "/relay"` 是同源相对路径，对应后端 `RELAY_PUBLIC_PREFIX`。开发环境需要其他地址时只改 `config.js`，不要在业务代码里写死域名。跨源地址必须使用 HTTPS（本机 localhost 可用 HTTP），并把纯 origin 加进 `ALLOWED_API_ORIGINS`。`config.js` 会拒绝未知字段和任何疑似密钥字段。
 
 **发送端点**：一条消息只会向 `CHAT_ENDPOINT` POST 一次，不会在 `/chat` 与 `/app/send` 之间自动重发。部署前按真实后端契约显式选择。
+
+**公开价格配置**：`MODEL_PRICING` 只允许模型名称、三字母币种、正整数计价单位和最多 9 位小数的分类价格。它不是后端价格发现机制，部署者必须自行核对公开价格；不要在这里放密钥。例如：
+
+```js
+MODEL_PRICING: {
+  "your-model-name": {
+    currency: "USD",
+    unitTokens: 1000000,
+    input: "0",
+    cachedInput: "0",
+    output: "0",
+    reasoning: "0",
+    cachedInputIncludedInInput: true,
+    reasoningIncludedInOutput: true,
+  },
+},
+```
+
+上例的 `0` 只是结构示例，不代表任何真实模型价格。两个布尔字段必须按后端 usage 语义明确配置：缓存 Token 是否已包含在 input、reasoning Token 是否已包含在 output；存在细分类但未说明包含关系时，前端会标记“计价关系不明确”并拒绝给出费用，避免重复计费。前端只统计后端明确返回的 `usage`，兼容 input/prompt、output/completion、cached input、reasoning、total 的 snake_case / camelCase。后端没有返回时会记录请求状态并显示“暂无服务端 Token 数据”，不会按消息长度伪造真实 Token。
 
 **头像 / 图标**：`avatar-sea.png` 是默认头像（抽象海面，用户可在 App 里自己换）；`icon-192/512.png`、`apple-touch-icon.png`、`favicon.png` 是占位「潮汐」图标，换成你自己的同名文件即可。
 
@@ -97,6 +117,12 @@ node tests/chat-generation.test.js
 node tests/browser-ui.test.js
 ```
 
+使用统计、备份恢复和导入安全测试：
+
+```bash
+node tests/backup-usage-security.test.js
+```
+
 测试会在系统临时目录生成手机、小屏手机、平板和桌面截图；运行时通过本地测试服务器覆盖为 Mock 配置，不会改写仓库中的 `config.js`，也不会连接真实后端。
 
 ---
@@ -117,12 +143,12 @@ node tests/browser-ui.test.js
 `sw.js` 使用本应用独有的两个缓存：
 
 ```js
-const SHELL_CACHE = "ouo-home-shell-v3-chat-ui-browser-qa";
+const SHELL_CACHE = "ouo-home-shell-v4-usage-backup-security";
 const CONFIG_CACHE = "ouo-home-config-v1";
 ```
 
 - 策略：导航请求 **network-first**；静态壳资源 cache-first；`config.js` 独立 **network-first + `no-store`**，只有离线时才读取最后一份成功配置。
-- Authorization、SSE、带 `token` 查询参数的请求完全绕过 Service Worker，不进入任何缓存。
+- Authorization、SSE、带 `token` 查询参数以及路径含 usage / stats / backup / export / import 的请求完全绕过 Service Worker，不进入任何缓存。
 - 只有完整预缓存和配置刷新都成功后新 Service Worker 才会激活；失败时旧版本继续工作。升级只清理由代码明确列出的本应用旧缓存，不碰同源其他应用缓存。
 - 修改壳资源后要更新 `SHELL_CACHE` 版本；配置更新无需更新壳缓存版本。
 - 验证：在线刷新一次即为新版（SW 后台换代）；偶尔需刷第二次让 SW 完全切过去。
@@ -156,4 +182,12 @@ const CONFIG_CACHE = "ouo-home-config-v1";
 - `companion_secret` 存在用户浏览器本机；它等于后端 `RELAY_SECRET`，泄露=别人能读你们全部对话。这是单用户模型，一把钥匙代表「就你和你的 AI」。
 - 浏览器目前受 EventSource 限制，SSE 与媒体 URL 仍可能携带 `token` 查询参数。页面使用 `Referrer-Policy: no-referrer`，但部署时还必须在 nginx / CDN / Render 对 `token` 查询参数关闭 access log，或在日志进入存储前做脱敏；错误页、监控和调试日志也不得记录完整 URL。
 - 后续安全阶段应由后端提供短期、限用途的 SSE / 媒体 token；在后端契约确认前，本阶段不伪造或改动现有 token 协议。
-- 后续启用 CSP 时，当前资源所需白名单为：`default-src 'self'`；`style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net`；`font-src 'self' https://cdn.jsdelivr.net`；`img-src 'self' data: blob:`；`media-src 'self' blob:`；`connect-src 'self'`（若开发环境把 `API_BASE` 改成跨域地址，需显式加入该源）；`worker-src 'self'`。正式启用前还需先清理现有内联脚本和样式。
+- 建议由 nginx / CDN 返回 `Permissions-Policy: geolocation=(), payment=(), usb=(), serial=(), hid=(), microphone=(self), camera=(self), fullscreen=(self)`。麦克风、摄像头和全屏保留同源能力，以免破坏现有语音/通话；地理位置、支付和硬件接口默认关闭。请在你的目标浏览器上验证后再部署该响应头。
+- 本阶段未直接启用 CSP，因为页面仍有内联脚本/样式、jsDelivr 字体、blob 媒体和可配置连接源。建议白名单为：`default-src 'self'`；`script-src 'self' 'unsafe-inline'`；`style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net`；`font-src 'self' https://cdn.jsdelivr.net data:`；`img-src 'self' data: blob: https:`；`media-src 'self' blob:` 加配置允许的媒体源；`connect-src 'self'` 加 `ALLOWED_API_ORIGINS`；`worker-src 'self'`；`manifest-src 'self'`；`object-src 'none'`；`base-uri 'self'`；`frame-ancestors 'none'`。正式启用前应先把内联脚本/样式迁出并逐项做浏览器回归。
+
+### 本地灾备边界
+
+- 设置页导出的版本化 JSON 包含本机可恢复的会话、消息缓存、非敏感设置、删除/隐藏状态和使用记录，并为每个区块生成 SHA-256 摘要；绝不包含 `companion_secret`、Authorization、SSE token、API Key、blob 临时 URL或生成运行态。
+- 导入只支持普通 JSON（最大 25MB），不支持 zip。导入会先检查 schema、记录数量、角色/状态、字符串长度、原型污染键和 URL；文件中的疑似密钥字段会被忽略并报告。
+- 合并模式按 `api_session + message ID` 去重并保留较新的本地消息。替换模式会二次确认，写入前把当前状态保存到 IndexedDB 的独立安全备份 store；主消息、恢复会话与 usage 在同一事务中写入，失败会回滚。
+- 从备份恢复、但服务端会话列表中不存在的会话会标为“本机恢复 · 只读”。它可以查看本机缓存，不能直接向后端发送；请新建服务端会话继续聊天。

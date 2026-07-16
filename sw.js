@@ -1,6 +1,6 @@
 /* 欧欧之家 service worker: offline shell, fresh runtime config and Web Push. */
 const AI_NAME = "欧欧之家";
-const SHELL_CACHE = "ouo-home-shell-v3-chat-ui-browser-qa";
+const SHELL_CACHE = "ouo-home-shell-v4-usage-backup-security";
 const CONFIG_CACHE = "ouo-home-config-v1";
 const KNOWN_OLD_CACHES = Object.freeze([
   "companion-v1",
@@ -8,9 +8,11 @@ const KNOWN_OLD_CACHES = Object.freeze([
   "companion-v3-foundation-sessions",
   "ouo-home-shell-v1-foundation-sessions",
   "ouo-home-shell-v2-chat-generation",
+  "ouo-home-shell-v3-chat-ui-browser-qa",
 ]);
 const PRECACHE = Object.freeze([
   "./index.html",
+  "./usage-backup.js",
   "./chat-light.webp", "./chat-harbor.webp",
   "./menu-light.webp", "./menu-harbor.webp",
   "./avatar-sea.png",
@@ -23,13 +25,24 @@ async function responseHasValidConfig(response){
     const match = source.match(/const RAW_CONFIG = Object\.freeze\((\{[\s\S]*?\})\);/);
     if (!match) return false;
     const raw = JSON.parse(match[1]);
-    const allowedKeys = new Set(["APP_NAME", "AI_NAME", "HUMAN_NAME", "SINCE", "MODE", "API_BASE", "CHAT_ENDPOINT", "ALLOWED_API_ORIGINS"]);
+    const allowedKeys = new Set(["APP_NAME", "AI_NAME", "HUMAN_NAME", "SINCE", "MODE", "API_BASE", "CHAT_ENDPOINT", "ALLOWED_API_ORIGINS", "MODEL_PRICING"]);
     if (Object.keys(raw).some((key) => !allowedKeys.has(key) || /(secret|token|password|passwd|api[_-]?key|authorization|credential)/i.test(key))) return false;
     if (typeof raw.APP_NAME !== "string" || !raw.APP_NAME.trim() || typeof raw.AI_NAME !== "string" || !raw.AI_NAME.trim()) return false;
     if (raw.MODE !== "mock" && raw.MODE !== "real") return false;
     if (raw.CHAT_ENDPOINT !== "/chat" && raw.CHAT_ENDPOINT !== "/app/send") return false;
     if (typeof raw.API_BASE !== "string" || !raw.API_BASE.trim()) return false;
     if (raw.ALLOWED_API_ORIGINS !== undefined && !Array.isArray(raw.ALLOWED_API_ORIGINS)) return false;
+    if (raw.MODEL_PRICING !== undefined) {
+      if (!raw.MODEL_PRICING || Object.prototype.toString.call(raw.MODEL_PRICING) !== "[object Object]") return false;
+      const pricingFields = new Set(["currency", "unitTokens", "input", "cachedInput", "output", "reasoning", "cachedInputIncludedInInput", "reasoningIncludedInOutput"]);
+      for (const [model, price] of Object.entries(raw.MODEL_PRICING)) {
+        if (!model.trim() || model.length > 500 || ["__proto__", "prototype", "constructor"].includes(model) || !price || Object.prototype.toString.call(price) !== "[object Object]") return false;
+        if (Object.keys(price).some((key) => !pricingFields.has(key))) return false;
+        if (!Number.isSafeInteger(Number(price.unitTokens)) || Number(price.unitTokens) <= 0 || !/^[A-Z]{3}$/i.test(String(price.currency || ""))) return false;
+        for (const key of ["input", "cachedInput", "output", "reasoning"]) if (price[key] !== undefined && !/^\d+(?:\.\d{1,9})?$/.test(String(price[key]))) return false;
+        for (const key of ["cachedInputIncludedInInput", "reasoningIncludedInOutput"]) if (price[key] !== undefined && typeof price[key] !== "boolean") return false;
+      }
+    }
     if (raw.MODE === "real") {
       const base = raw.API_BASE.trim();
       if (/^\/(?!\/)/.test(base)) {
@@ -87,7 +100,17 @@ function isSensitiveRequest(request, url){
   const accept = request.headers.get("Accept") || "";
   return request.headers.has("Authorization")
     || accept.includes("text/event-stream")
-    || url.searchParams.has("token");
+    || url.searchParams.has("token")
+    || /(?:^|\/)(?:usage|stats|backup|export|import)(?:\/|$)/i.test(url.pathname);
+}
+
+function safeNotificationTarget(value){
+  try{
+    const url = new URL(String(value || "./"), self.registration.scope);
+    if (url.origin !== self.location.origin || url.username || url.password) return "./";
+    if (Array.from(url.searchParams.keys()).some((key) => /(secret|token|password|api[_-]?key|authorization|credential)/i.test(key))) return "./";
+    return url.href;
+  }catch(_){ return "./"; }
 }
 
 self.addEventListener("fetch", (event) => {
@@ -142,7 +165,7 @@ self.addEventListener("push", (event) => {
     icon:"./icon-192.png",
     badge:"./icon-192.png",
     vibrate:[80, 40, 80],
-    data:{ url:data.url || "./" },
+    data:{ url:safeNotificationTarget(data.url) },
   }));
 });
 

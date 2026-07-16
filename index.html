@@ -1205,6 +1205,71 @@
   }
   .toast.show{ opacity:1; transform: translate(-50%, 0); }
 
+  /* 使用统计与灾备：沿用设置页的轻量全屏层，不影响聊天布局。 */
+  .data-panel{
+    position:fixed; inset:0; z-index:215; pointer-events:none;
+    transform:translateX(100%); opacity:0;
+    transition:transform .34s var(--ease-soft), opacity .26s ease;
+  }
+  .data-panel.open{ transform:none; opacity:1; pointer-events:auto; }
+  .data-page{
+    position:absolute; inset:0; display:flex; flex-direction:column;
+    background-color:var(--bg); background-image:var(--wall-default);
+    background-size:cover; background-position:center; overflow:hidden;
+  }
+  .data-page::before{ content:""; position:absolute; inset:0; background:var(--scrim); pointer-events:none; }
+  .data-topbar{
+    position:relative; z-index:1; flex:0 0 auto; display:flex; align-items:center; gap:8px;
+    min-height:calc(56px + env(safe-area-inset-top)); padding:env(safe-area-inset-top) var(--side-pad) 0;
+  }
+  .data-back{
+    width:44px; height:44px; border:0; border-radius:50%; background:transparent; color:var(--text);
+    display:grid; place-items:center; cursor:pointer; flex:none;
+  }
+  .data-back svg{ width:24px; height:24px; }
+  .data-title{ margin:0; font-size:18px; font-weight:600; color:var(--text); }
+  .data-scroll{
+    position:relative; z-index:1; flex:1 1 auto; min-width:0; overflow:auto; overscroll-behavior:contain;
+    padding:12px var(--side-pad) calc(30px + env(safe-area-inset-bottom));
+  }
+  .data-content{ width:min(100%, 760px); margin:0 auto; display:flex; flex-direction:column; gap:16px; min-width:0; }
+  .data-card{
+    min-width:0; padding:16px; border:1px solid var(--card-line); border-radius:18px;
+    background:var(--card-bg); box-shadow:var(--card-shadow);
+  }
+  .data-card h3{ margin:0 0 10px; font-size:15px; font-weight:600; }
+  .data-note{ margin:0; color:var(--text-soft); font-size:12.5px; line-height:1.6; overflow-wrap:anywhere; }
+  .data-periods{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding:4px; border-radius:14px; background:var(--seg-track); }
+  .data-periods button{ min-height:40px; border:0; border-radius:10px; background:transparent; color:var(--text-soft); font:inherit; font-size:12px; cursor:pointer; }
+  .data-periods button.active{ color:var(--text); background:var(--seg-thumb); box-shadow:var(--seg-thumb-shadow); }
+  .data-metrics{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:12px; }
+  .data-metric{ min-width:0; padding:11px; border-radius:14px; background:var(--seg-track); }
+  .data-metric span{ display:block; color:var(--text-soft); font-size:11px; margin-bottom:5px; }
+  .data-metric strong{ display:block; color:var(--text); font-size:17px; overflow-wrap:anywhere; }
+  .data-source{ display:inline-flex; align-items:center; min-height:26px; margin-top:10px; padding:3px 9px; border-radius:999px; background:var(--seg-track); color:var(--text-soft); font-size:11.5px; }
+  .data-list{ display:flex; flex-direction:column; gap:8px; }
+  .usage-item{ min-width:0; padding:11px 0; border-bottom:1px solid var(--card-line); }
+  .usage-item:last-child{ border-bottom:0; }
+  .usage-line{ display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; }
+  .usage-model{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+  .usage-time{ flex:none; color:var(--text-faint); font-size:11px; }
+  .usage-detail{ margin-top:4px; color:var(--text-soft); font-size:11.5px; line-height:1.5; overflow-wrap:anywhere; }
+  .data-actions{ display:flex; flex-wrap:wrap; gap:9px; margin-top:13px; }
+  .data-button{
+    min-height:44px; border:1px solid var(--card-line); border-radius:13px; padding:9px 14px;
+    background:var(--seg-thumb); color:var(--text); font:inherit; font-size:13px; cursor:pointer;
+  }
+  .data-button.primary{ background:var(--accent); border-color:transparent; color:var(--accent-fg); }
+  .data-button.danger{ color:#b9473a; }
+  .data-button:disabled{ opacity:.5; cursor:not-allowed; }
+  .data-status{ min-height:22px; margin-top:10px; color:var(--text-soft); font-size:12.5px; line-height:1.5; overflow-wrap:anywhere; }
+  .backup-preview{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-top:10px; }
+  .backup-preview div{ min-width:0; padding:9px; border-radius:11px; background:var(--seg-track); font-size:12px; overflow-wrap:anywhere; }
+  .storage-meter{ height:7px; margin:10px 0 6px; overflow:hidden; border-radius:999px; background:var(--seg-track); }
+  .storage-meter span{ display:block; width:0; height:100%; background:var(--accent); border-radius:inherit; }
+  .data-danger-note{ color:#a94b40; }
+  @media (min-width:620px){ .data-metrics{ grid-template-columns:repeat(4,minmax(0,1fr)); } }
+
   @media (max-width: 520px){
     :root{
       --side-pad: 16px;
@@ -1252,6 +1317,11 @@
     .settings-card{ padding:14px 15px; }
     .action-row{ padding:12px 15px; }
     .profile-scroll{ gap:22px; }
+    .data-scroll{ padding-left:12px; padding-right:12px; }
+    .data-card{ padding:14px; }
+    .data-periods button{ font-size:11px; padding:0 2px; }
+    .data-actions{ display:grid; grid-template-columns:1fr; }
+    .data-button{ width:100%; }
   }
 
   /* ── Menu (hub / home page · 从聊天页左箭头进入) ── */
@@ -2488,6 +2558,26 @@ html[data-theme="harbor"]
 
   <span class="action-chevron" aria-hidden="true">›</span>
 </button>
+      <button class="action-row" id="usageRow" type="button" aria-haspopup="dialog">
+        <span class="action-icon" aria-hidden="true">∑</span>
+        <span class="action-name">使用统计</span>
+        <span class="action-value" id="usageRowValue">请求与 Token</span>
+        <span class="action-chevron" aria-hidden="true">›</span>
+      </button>
+
+      <button class="action-row" id="backupRow" type="button" aria-haspopup="dialog">
+        <span class="action-icon" aria-hidden="true">↕</span>
+        <span class="action-name">备份与恢复</span>
+        <span class="action-value">本机灾备 JSON</span>
+        <span class="action-chevron" aria-hidden="true">›</span>
+      </button>
+
+      <button class="action-row" id="clearSecretRow" type="button">
+        <span class="action-icon" aria-hidden="true">⌁</span>
+        <span class="action-name">本机连接密钥</span>
+        <span class="action-value" id="secretState">未配置</span>
+        <span class="action-chevron" aria-hidden="true">›</span>
+      </button>
       <!-- reset（占位 · 假按键）-->
       <button class="action-row" id="resetRow" type="button">
         <span class="action-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg></span>
@@ -2528,6 +2618,84 @@ html[data-theme="harbor"]
     <input type="file" id="avatarInput" accept="image/*" class="hidden">
   </div>
 </div>
+
+<section class="data-panel hidden" id="usagePanel" role="dialog" aria-modal="true" aria-labelledby="usageTitle">
+  <div class="data-page">
+    <header class="data-topbar">
+      <button class="data-back" id="usageClose" type="button" aria-label="返回设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="data-title" id="usageTitle">使用统计</h2>
+    </header>
+    <div class="data-scroll">
+      <div class="data-content">
+        <section class="data-card">
+          <div class="backup-preview" id="usageOverview" aria-label="使用统计摘要"></div>
+          <div class="data-periods" id="usagePeriods" role="group" aria-label="统计时间范围">
+            <button type="button" class="active" data-period="session">本会话</button>
+            <button type="button" data-period="today">今日</button>
+            <button type="button" data-period="7d">最近 7 天</button>
+            <button type="button" data-period="all">全部</button>
+          </div>
+          <div class="data-metrics" id="usageMetrics" aria-live="polite"></div>
+          <div class="data-source" id="usageSource">正在读取本地统计…</div>
+        </section>
+        <section class="data-card">
+          <h3>最近请求</h3>
+          <div class="data-list" id="usageRecent"></div>
+        </section>
+        <section class="data-card">
+          <h3>存储与重置</h3>
+          <div class="storage-meter" aria-hidden="true"><span id="storageMeterFill"></span></div>
+          <p class="data-note" id="storageEstimate">正在估算浏览器存储空间…</p>
+          <div class="data-actions">
+            <button class="data-button danger" id="clearUsageBtn" type="button">清除本地统计</button>
+          </div>
+          <p class="data-status" id="usageStatus" aria-live="polite"></p>
+        </section>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="data-panel hidden" id="backupPanel" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
+  <div class="data-page">
+    <header class="data-topbar">
+      <button class="data-back" id="backupClose" type="button" aria-label="返回设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="data-title" id="backupTitle">备份与恢复</h2>
+    </header>
+    <div class="data-scroll">
+      <div class="data-content">
+        <section class="data-card">
+          <h3>导出本机数据</h3>
+          <p class="data-note">包含会话、可恢复消息、非敏感设置、删除状态与使用统计。不会包含连接密钥、Authorization、临时 URL 或生成运行态。</p>
+          <div class="backup-preview" id="exportSummary"></div>
+          <div class="data-actions">
+            <button class="data-button primary" id="exportBackupBtn" type="button">导出 JSON 备份</button>
+          </div>
+          <p class="data-status" id="exportStatus" aria-live="polite"></p>
+        </section>
+        <section class="data-card">
+          <h3>导入备份</h3>
+          <p class="data-note">只支持普通 JSON，最大 25MB。选择文件后会先校验、清理危险字段并显示预览，不会立即写入。</p>
+          <input class="hidden" id="importBackupInput" type="file" accept="application/json,.json">
+          <div class="data-actions">
+            <button class="data-button" id="chooseBackupBtn" type="button">选择备份文件</button>
+          </div>
+          <div class="backup-preview" id="importPreview"></div>
+          <p class="data-note data-danger-note hidden" id="importSecretWarning">文件中的敏感字段已忽略，不会写入本机。</p>
+          <div class="data-actions hidden" id="importActions">
+            <button class="data-button primary" id="mergeBackupBtn" type="button">合并导入</button>
+            <button class="data-button danger" id="replaceBackupBtn" type="button">替换本地数据</button>
+          </div>
+          <p class="data-status" id="importStatus" aria-live="polite"></p>
+        </section>
+      </div>
+    </div>
+  </div>
+</section>
 
 <!-- ── Menu (hub / 主菜单页 · 聊天页左箭头进入) ── -->
 <div class="menu-panel hidden" id="menuPanel" role="dialog" aria-modal="true" aria-label="主菜单">
@@ -2794,6 +2962,7 @@ html[data-theme="harbor"]
     </div>
   </div>
 </div>
+<script src="usage-backup.js"></script>
 <script>
 /* ════════════════════════════════════════════════════════════════
    Tidal Echo — PWA chat shell (open source)
@@ -2807,6 +2976,11 @@ const CONFIG_STATE = window.OUO_CONFIG_STATE;
 const CONFIG_READY = !!(CONFIG_STATE && CONFIG_STATE.ok && !window.__OUO_CONFIG_BLOCKED__);
 const CONFIG = CONFIG_READY ? CONFIG_STATE.config : Object.freeze({});
 const AI_NAME = CONFIG.AI_NAME, HUMAN_NAME = CONFIG.HUMAN_NAME, APP_NAME = CONFIG.APP_NAME;
+const DATA_TOOLS = window.OuoDataTools || null;
+const safeLog = DATA_TOOLS?.safeLog || (() => {});
+let MODEL_PRICING = Object.freeze({});
+try{ MODEL_PRICING = DATA_TOOLS ? DATA_TOOLS.normalizePricing(CONFIG.MODEL_PRICING || {}) : Object.freeze({}); }
+catch(_){ safeLog("warn", "pricing_config_invalid"); }
 
 const USE_MOCK = CONFIG.MODE === "mock";
 const API_BASE = CONFIG_READY ? CONFIG.API_BASE : "";
@@ -2900,6 +3074,17 @@ const memoryConnectBtn = $("#memoryConnectBtn");
 const memoryStatus = $("#memoryStatus");
 const memoryFilters = $("#memoryFilters");
 const memoryList = $("#memoryList");
+const usageRow = $("#usageRow"), backupRow = $("#backupRow"), clearSecretRow = $("#clearSecretRow");
+const usagePanel = $("#usagePanel"), usageClose = $("#usageClose"), usagePeriods = $("#usagePeriods");
+const usageMetrics = $("#usageMetrics"), usageOverview = $("#usageOverview"), usageSource = $("#usageSource"), usageRecent = $("#usageRecent");
+const usageStatus = $("#usageStatus"), usageRowValue = $("#usageRowValue"), clearUsageBtn = $("#clearUsageBtn");
+const storageEstimateEl = $("#storageEstimate"), storageMeterFill = $("#storageMeterFill");
+const backupPanel = $("#backupPanel"), backupClose = $("#backupClose"), exportSummary = $("#exportSummary");
+const exportBackupBtn = $("#exportBackupBtn"), exportStatus = $("#exportStatus");
+const importBackupInput = $("#importBackupInput"), chooseBackupBtn = $("#chooseBackupBtn");
+const importPreview = $("#importPreview"), importActions = $("#importActions"), importStatus = $("#importStatus");
+const importSecretWarning = $("#importSecretWarning"), mergeBackupBtn = $("#mergeBackupBtn"), replaceBackupBtn = $("#replaceBackupBtn");
+const secretState = $("#secretState");
 let memoryAdminToken = "";
 let memoryItems = [];
 let activeMemoryFilter = "pending";
@@ -3017,6 +3202,382 @@ function closeProfile(restoreFocus = true){
     profilePanel.classList.add("hidden");
     if (restoreFocus && profileReturnFocus?.isConnected) profileReturnFocus.focus({ preventScroll:true });
   }, 360);
+}
+
+const DATA_ALLOWED_ORIGINS = Object.freeze(Array.from(new Set([
+  location.origin,
+  ...(Array.isArray(CONFIG.ALLOWED_API_ORIGINS) ? CONFIG.ALLOWED_API_ORIGINS : []),
+].filter((value) => typeof value === "string" && /^https?:\/\//i.test(value)))));
+let dataPanelReturnFocus = null;
+let activeUsagePeriod = "session";
+let importCandidate = null;
+let dataOperationBusy = false;
+
+function setDataStatus(element, message){
+  if (element) element.textContent = String(message || "");
+}
+function appendSummaryItem(parent, label, value){
+  if (!parent) return;
+  const item = document.createElement("div");
+  const labelNode = document.createElement("strong");
+  labelNode.textContent = `${label}：`;
+  item.append(labelNode, document.createTextNode(String(value)));
+  parent.appendChild(item);
+}
+function formatCount(value){
+  return new Intl.NumberFormat("zh-CN").format(Number(value || 0));
+}
+function formatBytes(value){
+  const bytes = Math.max(0, Number(value || 0));
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+function setDataBusy(busy){
+  dataOperationBusy = !!busy;
+  [exportBackupBtn, chooseBackupBtn, mergeBackupBtn, replaceBackupBtn, clearUsageBtn].forEach((button) => {
+    if (button) button.disabled = dataOperationBusy;
+  });
+}
+function openDataPanel(panel, closeButton, trigger){
+  if (!panel || dataOperationBusy) return;
+  dataPanelReturnFocus = trigger instanceof HTMLElement ? trigger : document.activeElement;
+  closeProfile(false);
+  panel.classList.remove("hidden");
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    panel.classList.add("open");
+    closeButton?.focus({ preventScroll:true });
+  }));
+}
+function closeDataPanel(panel){
+  if (!panel || dataOperationBusy) return;
+  panel.classList.remove("open");
+  setTimeout(() => {
+    panel.classList.add("hidden");
+    openProfile(dataPanelReturnFocus || moreBtn);
+  }, 350);
+}
+function updateSecretState(){
+  if (secretState) secretState.textContent = secret ? "已配置（不显示内容）" : "未配置";
+}
+
+async function readRestoredSessions(){
+  if (!DATA_TOOLS) return [];
+  try{
+    const db = await openMessageDb();
+    const rows = await DATA_TOOLS.getAllFromStore(db, DATA_TOOLS.SESSION_STORE);
+    db.close();
+    return rows.map((item) => ({ ...item, local_only:true }));
+  }catch(error){
+    safeLog("warn", "restored_session_read_failed", { name:error?.name || "Error", store:DATA_TOOLS?.SESSION_STORE || "backup_sessions" });
+    return [];
+  }
+}
+async function mergeRestoredSessions(sessions){
+  const server = Array.isArray(sessions) ? sessions : [];
+  const ids = new Set(server.map((item) => String(item.id)));
+  const restored = await readRestoredSessions();
+  return server.concat(restored.filter((item) => !ids.has(String(item.id))));
+}
+async function writeRestoredSession(session){
+  const db = await openMessageDb();
+  const tx = db.transaction(DATA_TOOLS.SESSION_STORE, "readwrite");
+  tx.objectStore(DATA_TOOLS.SESSION_STORE).put({ ...session, local_only:true });
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error("restored session transaction aborted"));
+    tx.onerror = () => reject(tx.error || new Error("restored session transaction failed"));
+  });
+  db.close();
+}
+async function removeRestoredSession(sessionId){
+  const db = await openMessageDb();
+  const tx = db.transaction(DATA_TOOLS.SESSION_STORE, "readwrite");
+  tx.objectStore(DATA_TOOLS.SESSION_STORE).delete(String(sessionId));
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error("restored session transaction aborted"));
+    tx.onerror = () => reject(tx.error || new Error("restored session transaction failed"));
+  });
+  db.close();
+}
+
+async function collectBackupState(){
+  if (!DATA_TOOLS) throw new Error("本地数据工具未加载");
+  const db = await openMessageDb();
+  try{
+    const [storedMessages, storedUsage, restoredSessions] = await Promise.all([
+      DATA_TOOLS.getAllFromStore(db, DATA_TOOLS.MESSAGE_STORE),
+      DATA_TOOLS.getAllFromStore(db, DATA_TOOLS.USAGE_STORE),
+      DATA_TOOLS.getAllFromStore(db, DATA_TOOLS.SESSION_STORE),
+    ]);
+    const messageMap = new Map(storedMessages.map((item) => [String(item.cacheKey || `${item.sessionKey}::${item.id}`), item]));
+    cacheableMessages(activeApiSession).forEach((item) => messageMap.set(String(item.cacheKey), item));
+    const sessionMap = new Map();
+    [...apiSessions, ...restoredSessions].forEach((item) => {
+      if (item?.id) sessionMap.set(String(item.id), { ...item, local_only:!!item.local_only });
+    });
+    const settings = {};
+    DATA_TOOLS.SETTING_KEYS.forEach((key) => {
+      try{
+        const value = localStorage.getItem(key);
+        if (value !== null) settings[key] = value;
+      }catch(_){ }
+    });
+    return { sessions:Array.from(sessionMap.values()), messages:Array.from(messageMap.values()), settings, deleted:Array.from(deletedKeys), usage:storedUsage };
+  }finally{ db.close(); }
+}
+async function buildCurrentBackup(statusElement = null){
+  const state = await collectBackupState();
+  const backup = await DATA_TOOLS.buildBackup({
+    ...state,
+    appName:APP_NAME,
+    compatibility:"web-phase4-v1",
+    allowedOrigins:DATA_ALLOWED_ORIGINS,
+    onProgress:({ phase, completed, total }) => {
+      if (statusElement) statusElement.textContent = total > 1 ? `正在处理 ${phase}：${completed}/${total}` : `正在校验 ${phase}…`;
+    },
+  });
+  return { state, backup };
+}
+function usagePeriodOptions(){
+  const now = new Date();
+  if (activeUsagePeriod === "session") return { sessionId:effectiveApiSession(), since:0 };
+  if (activeUsagePeriod === "today") return { since:new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() };
+  if (activeUsagePeriod === "7d") return { since:Date.now() - 7 * 86400000 };
+  return { since:0 };
+}
+function addMetric(label, value){
+  const item = document.createElement("div");
+  item.className = "data-metric";
+  const caption = document.createElement("span");
+  caption.textContent = label;
+  const number = document.createElement("strong");
+  number.textContent = String(value);
+  item.append(caption, number);
+  usageMetrics?.appendChild(item);
+}
+async function refreshUsagePanel(){
+  if (!DATA_TOOLS || !usageMetrics || !usageRecent) return;
+  setDataStatus(usageStatus, "");
+  try{
+    const db = await openMessageDb();
+    const records = await DATA_TOOLS.getAllFromStore(db, DATA_TOOLS.USAGE_STORE);
+    db.close();
+    const options = usagePeriodOptions();
+    const totals = DATA_TOOLS.aggregateUsage(records, options);
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const sessionTotals = DATA_TOOLS.aggregateUsage(records, { sessionId:effectiveApiSession() });
+    const todayTotals = DATA_TOOLS.aggregateUsage(records, { since:todayStart.getTime() });
+    const allTotals = DATA_TOOLS.aggregateUsage(records);
+    const costText = (summary) => summary.costs.length ? summary.costs.map((item) => `${item.currency} ${item.amount}`).join(" · ") : "暂不可计算";
+    usageOverview?.replaceChildren();
+    appendSummaryItem(usageOverview, "本会话 Token", formatCount(sessionTotals.totalTokens));
+    appendSummaryItem(usageOverview, "今日 Token", formatCount(todayTotals.totalTokens));
+    appendSummaryItem(usageOverview, "总 Token", formatCount(allTotals.totalTokens));
+    appendSummaryItem(usageOverview, "本会话费用", costText(sessionTotals));
+    appendSummaryItem(usageOverview, "今日费用", costText(todayTotals));
+    usageMetrics.replaceChildren();
+    addMetric("请求", formatCount(totals.requests));
+    addMetric("输入 Token", formatCount(totals.inputTokens));
+    addMetric("输出 Token", formatCount(totals.outputTokens));
+    addMetric("缓存 Token", formatCount(totals.cachedInputTokens));
+    addMetric("成功 / 失败", `${totals.completed} / ${totals.failed}`);
+    addMetric("停止 / 重试", `${totals.stopped} / ${totals.retries}`);
+    addMetric("总 Token", formatCount(totals.totalTokens));
+    const costs = totals.costs.length ? totals.costs.map((item) => `${item.currency} ${item.amount}`).join(" · ") : "暂不可计算";
+    addMetric("估算费用", costs);
+    const realCount = records.filter((record) => record.source === "backend"
+      && (options.sessionId === undefined || String(record.api_session || "") === String(options.sessionId || ""))
+      && (!options.since || new Date(record.timestamp).getTime() >= options.since)).length;
+    usageSource.textContent = realCount
+      ? `服务端真实 Token：${realCount} 次；暂无数据：${totals.unavailable} 次。费用仅按公开配置估算。`
+      : "暂无服务端 Token 数据；未根据消息长度伪造 Token。";
+    usageRowValue.textContent = `${formatCount(records.length)} 次请求`;
+    const filtered = records.filter((record) => {
+      if (options.sessionId !== undefined && String(record.api_session || "") !== String(options.sessionId || "")) return false;
+      return !options.since || new Date(record.timestamp).getTime() >= options.since;
+    }).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).slice(0, 30);
+    usageRecent.replaceChildren();
+    if (!filtered.length){
+      const empty = document.createElement("p"); empty.className = "data-note"; empty.textContent = "这个范围还没有请求记录。"; usageRecent.appendChild(empty);
+    }
+    filtered.forEach((record) => {
+      const item = document.createElement("div"); item.className = "usage-item";
+      const line = document.createElement("div"); line.className = "usage-line";
+      const model = document.createElement("span"); model.className = "usage-model"; model.textContent = record.model || "模型未知"; model.title = record.model || "模型未知";
+      const time = document.createElement("time"); time.className = "usage-time"; time.dateTime = record.timestamp; time.textContent = new Date(record.timestamp).toLocaleString("zh-CN", { month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit" });
+      const detail = document.createElement("div"); detail.className = "usage-detail";
+      const tokenText = record.source === "backend" ? `总计 ${formatCount(record.totalTokens)} Token` : "暂无服务端 Token 数据";
+      const statusText = ({ completed:"完成", failed:"失败", stopped:"停止" })[record.generationStatus] || "未知";
+      detail.textContent = `${tokenText} · ${statusText}${record.retryKind !== "none" ? " · 重试/再次请求" : ""}`;
+      line.append(model, time); item.append(line, detail); usageRecent.appendChild(item);
+    });
+    const estimate = await DATA_TOOLS.storageEstimate();
+    if (estimate && storageEstimateEl){
+      storageEstimateEl.textContent = `已用 ${formatBytes(estimate.usage)} / 配额 ${formatBytes(estimate.quota)}`;
+      if (storageMeterFill) storageMeterFill.style.width = `${Math.min(100, estimate.quota ? estimate.usage / estimate.quota * 100 : 0)}%`;
+    }else if (storageEstimateEl){
+      storageEstimateEl.textContent = "当前浏览器未提供存储容量估计。";
+    }
+  }catch(error){
+    safeLog("warn", "usage_panel_read_failed", { name:error?.name || "Error", store:DATA_TOOLS.USAGE_STORE });
+    setDataStatus(usageStatus, "使用统计读取失败，聊天仍可继续使用。");
+  }
+}
+async function refreshExportSummary(){
+  if (!exportSummary) return;
+  exportSummary.replaceChildren();
+  setDataStatus(exportStatus, "正在统计本机可导出数据…");
+  try{
+    const state = await collectBackupState();
+    appendSummaryItem(exportSummary, "会话", formatCount(state.sessions.length));
+    appendSummaryItem(exportSummary, "消息", formatCount(state.messages.length));
+    appendSummaryItem(exportSummary, "使用记录", formatCount(state.usage.length));
+    appendSummaryItem(exportSummary, "密钥", "不包含");
+    setDataStatus(exportStatus, "导出时会再次清理临时状态并生成区块校验摘要。");
+  }catch(error){
+    safeLog("warn", "backup_summary_failed", { name:error?.name || "Error", operation:"export" });
+    setDataStatus(exportStatus, "无法读取本机数据，请检查浏览器存储权限。");
+  }
+}
+function backupFilename(){
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  return `ouo-home-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.json`;
+}
+async function exportBackupFile(){
+  if (dataOperationBusy) return;
+  if (!window.confirm("即将导出会话、消息、非敏感设置和使用统计。备份不会包含连接密钥。继续吗？")) return;
+  setDataBusy(true);
+  try{
+    const { backup } = await buildCurrentBackup(exportStatus);
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type:"application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url; link.download = backupFilename(); link.rel = "noopener";
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setDataStatus(exportStatus, `备份已生成：${backup.summary.sessions} 个会话、${backup.summary.messages} 条消息、${backup.summary.usage} 条使用记录。`);
+  }catch(error){
+    safeLog("warn", "backup_export_failed", { name:error?.name || "Error", operation:"export" });
+    setDataStatus(exportStatus, error?.name === "QuotaExceededError" ? "存储空间不足，无法完成导出。" : "导出失败，未修改任何本机数据。");
+  }finally{ setDataBusy(false); }
+}
+function renderImportPreview(candidate){
+  importPreview?.replaceChildren();
+  const preview = candidate.preview;
+  appendSummaryItem(importPreview, "新增", formatCount(preview.added));
+  appendSummaryItem(importPreview, "冲突", formatCount(preview.conflicts));
+  appendSummaryItem(importPreview, "跳过", formatCount(preview.skipped));
+  appendSummaryItem(importPreview, "无效", formatCount(preview.invalid + candidate.report.invalid));
+  appendSummaryItem(importPreview, "会话", formatCount(preview.sessions));
+  appendSummaryItem(importPreview, "消息", formatCount(preview.messages));
+  if (importSecretWarning) importSecretWarning.classList.toggle("hidden", candidate.report.sensitiveFieldsIgnored < 1);
+  importActions?.classList.remove("hidden");
+}
+async function prepareImport(file){
+  importCandidate = null;
+  importActions?.classList.add("hidden");
+  importPreview?.replaceChildren();
+  importSecretWarning?.classList.add("hidden");
+  if (!file) return;
+  if (!/\.json$/i.test(file.name || "")){ setDataStatus(importStatus, "请选择扩展名为 .json 的普通备份文件。"); return; }
+  if (file.size > DATA_TOOLS.LIMITS.fileBytes){ setDataStatus(importStatus, "备份文件超过 25MB 上限。"); return; }
+  const allowedMime = new Set(["", "application/json", "text/json", "text/plain"]);
+  if (!allowedMime.has(String(file.type || "").toLowerCase())){ setDataStatus(importStatus, "文件 MIME 类型不是可接受的 JSON 文本。"); return; }
+  setDataBusy(true);
+  setDataStatus(importStatus, "正在解析和安全检查，不会写入数据…");
+  try{
+    const parsed = DATA_TOOLS.safeJsonParse(await file.text());
+    const validated = await DATA_TOOLS.validateBackup(parsed, { allowedOrigins:DATA_ALLOWED_ORIGINS });
+    const current = await collectBackupState();
+    const preview = DATA_TOOLS.previewImport(validated.backup, current);
+    importCandidate = { ...validated, preview };
+    renderImportPreview(importCandidate);
+    setDataStatus(importStatus, "校验完成。请选择合并或替换；写入前仍会再次确认。");
+  }catch(error){
+    safeLog("warn", "backup_import_validation_failed", { name:error?.name || "Error", operation:"validate" });
+    setDataStatus(importStatus, String(error?.message || "备份校验失败").slice(0, 180));
+  }finally{ setDataBusy(false); }
+}
+function captureLocalImportSettings(){
+  const snapshot = new Map();
+  DATA_TOOLS.SETTING_KEYS.forEach((key) => { try{ snapshot.set(key, localStorage.getItem(key)); }catch(_){ snapshot.set(key, null); } });
+  try{ snapshot.set("companion_deleted_ids", localStorage.getItem("companion_deleted_ids")); }catch(_){ snapshot.set("companion_deleted_ids", null); }
+  return snapshot;
+}
+function restoreLocalImportSettings(snapshot){
+  snapshot.forEach((value, key) => { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); });
+}
+function applyImportedLocalSettings(backup, mode){
+  if (mode === "replace") DATA_TOOLS.SETTING_KEYS.forEach((key) => localStorage.removeItem(key));
+  Object.entries(backup.data.settings || {}).forEach(([key, value]) => {
+    if (DATA_TOOLS.SETTING_KEYS.has(key)) localStorage.setItem(key, String(value));
+  });
+  if (mode === "replace") deletedKeys.clear();
+  backup.data.deleted.forEach((key) => deletedKeys.add(String(key)));
+  persistDeletedKeys();
+}
+async function applyImport(mode){
+  if (!importCandidate || dataOperationBusy || generationBlocksSubmission()){
+    if (generationBlocksSubmission()) setDataStatus(importStatus, "请先停止或等待当前回复完成，再恢复数据。");
+    return;
+  }
+  if (mode === "replace"){
+    if (!window.confirm("替换会清除当前本地消息缓存、恢复会话和使用统计，再写入备份。服务端数据不会被删除。继续吗？")) return;
+    if (!window.confirm("请再次确认：写入前会自动保存当前本地状态，但替换操作会立即改变本机数据。")) return;
+  }else if (!window.confirm("合并导入会保留较新的本地消息，并按会话和稳定 ID 去重。继续吗？")) return;
+  setDataBusy(true);
+  setDataStatus(importStatus, "正在创建安全备份…");
+  let db = null;
+  let safetyBackup = null;
+  let dbChanged = false;
+  const localSnapshot = captureLocalImportSettings();
+  try{
+    const current = await buildCurrentBackup(importStatus);
+    safetyBackup = current.backup;
+    db = await openMessageDb();
+    await DATA_TOOLS.saveSafetyBackup(db, safetyBackup);
+    setDataStatus(importStatus, mode === "replace" ? "正在原子替换本地数据…" : "正在原子合并本地数据…");
+    await DATA_TOOLS.applyBackupToDb(db, importCandidate.backup, mode);
+    dbChanged = true;
+    applyImportedLocalSettings(importCandidate.backup, mode);
+    const [messages, usage, sessions] = await Promise.all([
+      DATA_TOOLS.getAllFromStore(db, DATA_TOOLS.MESSAGE_STORE),
+      DATA_TOOLS.getAllFromStore(db, DATA_TOOLS.USAGE_STORE),
+      DATA_TOOLS.getAllFromStore(db, DATA_TOOLS.SESSION_STORE),
+    ]);
+    if (mode === "replace" && (messages.length !== importCandidate.backup.data.messages.length || usage.length !== importCandidate.backup.data.usage.length || sessions.length !== importCandidate.backup.data.sessions.length)) throw new Error("写入后数量校验失败");
+    setDataStatus(importStatus, "恢复成功，正在重新载入本机数据…");
+    importCandidate = null;
+    setTimeout(() => location.reload(), 650);
+  }catch(error){
+    safeLog("warn", "backup_import_apply_failed", { name:error?.name || "Error", operation:mode });
+    try{
+      if (dbChanged && db && safetyBackup) await DATA_TOOLS.applyBackupToDb(db, safetyBackup, "replace");
+      restoreLocalImportSettings(localSnapshot);
+    }catch(rollbackError){
+      safeLog("error", "backup_import_rollback_failed", { name:rollbackError?.name || "Error", operation:"rollback" });
+    }
+    setDataStatus(importStatus, error?.name === "QuotaExceededError" ? "存储空间不足，导入已取消；原数据未被替换。" : "导入失败，已尝试恢复写入前的本机状态。");
+  }finally{
+    if (db) db.close();
+    setDataBusy(false);
+  }
+}
+
+async function openUsagePanel(trigger){
+  openDataPanel(usagePanel, usageClose, trigger);
+  await refreshUsagePanel();
+}
+async function openBackupPanel(trigger){
+  openDataPanel(backupPanel, backupClose, trigger);
+  importCandidate = null;
+  importActions?.classList.add("hidden");
+  importPreview?.replaceChildren();
+  await refreshExportSummary();
 }
 
 function openMemoryPanel() {
@@ -3467,12 +4028,62 @@ applyIdentity();
 applyWall(currentWall());
 applyAvatar(localStorage.getItem(AVATAR_KEY));
 applyRemark(localStorage.getItem(REMARK_KEY));
+updateSecretState();
 /* 主题只由日夜 toggle 控制(持久化),不再实时跟随系统;首次打开的初始值由 <head> 早期脚本取一次系统值 */
 if (avatarBtn) avatarBtn.addEventListener("click", () => openProfile(avatarBtn));
 if (moreBtn) moreBtn.addEventListener("click", () => openProfile(moreBtn));
 if (memoryRow) {
   memoryRow.addEventListener("click", openMemoryPanel);
 }
+usageRow?.addEventListener("click", () => openUsagePanel(usageRow));
+backupRow?.addEventListener("click", () => openBackupPanel(backupRow));
+usageClose?.addEventListener("click", () => closeDataPanel(usagePanel));
+backupClose?.addEventListener("click", () => closeDataPanel(backupPanel));
+usagePeriods?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-period]");
+  if (!button || dataOperationBusy) return;
+  activeUsagePeriod = button.dataset.period || "session";
+  usagePeriods.querySelectorAll("button[data-period]").forEach((item) => item.classList.toggle("active", item === button));
+  refreshUsagePanel();
+});
+clearUsageBtn?.addEventListener("click", async () => {
+  if (dataOperationBusy) return;
+  if (!window.confirm("清除全部本地使用统计吗？聊天记录和会话不会被删除。")) return;
+  if (!window.confirm("请再次确认：使用统计清除后无法从聊天记录自动重建。")) return;
+  setDataBusy(true);
+  try{
+    const db = await openMessageDb();
+    await DATA_TOOLS.clearUsageRecords(db);
+    db.close();
+    setDataStatus(usageStatus, "本地使用统计已清除，聊天记录未受影响。");
+    await refreshUsagePanel();
+  }catch(error){
+    safeLog("warn", "usage_clear_failed", { name:error?.name || "Error", store:DATA_TOOLS.USAGE_STORE });
+    setDataStatus(usageStatus, "统计清除失败，聊天记录未受影响。");
+  }finally{ setDataBusy(false); }
+});
+exportBackupBtn?.addEventListener("click", exportBackupFile);
+chooseBackupBtn?.addEventListener("click", () => { if (!dataOperationBusy) importBackupInput?.click(); });
+importBackupInput?.addEventListener("change", () => {
+  const file = importBackupInput.files?.[0] || null;
+  importBackupInput.value = "";
+  prepareImport(file);
+});
+mergeBackupBtn?.addEventListener("click", () => applyImport("merge"));
+replaceBackupBtn?.addEventListener("click", () => applyImport("replace"));
+clearSecretRow?.addEventListener("click", () => {
+  if (!secret){ showToast("本机尚未保存连接密钥"); return; }
+  if (!window.confirm("清除这台设备保存的连接密钥吗？聊天和备份数据不会被删除。")) return;
+  if (!window.confirm("请再次确认：真实后端模式下需要重新输入密钥才能连接。")) return;
+  secret = "";
+  try{ localStorage.removeItem(LS_KEY); }catch(_){ }
+  updateSecretState();
+  disposeGenerationForSession(activeApiSession, { removeTemporary:true });
+  if (es){ try{ es.close(); }catch(_){ } es = null; }
+  if (healthTimer){ clearInterval(healthTimer); healthTimer = null; }
+  if (USE_MOCK) showToast("本机连接密钥已清除");
+  else showLogin("本机连接密钥已清除，请重新输入后回家。");
+});
 if (memoryClose) {
   memoryClose.addEventListener(
     "click",
@@ -3527,6 +4138,15 @@ if (profileAvatarBtn) profileAvatarBtn.addEventListener("click", () => avatarInp
 if (profileClose) profileClose.addEventListener("click", closeProfile);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+
+  if (usagePanel && !usagePanel.classList.contains("hidden")) {
+    closeDataPanel(usagePanel);
+    return;
+  }
+  if (backupPanel && !backupPanel.classList.contains("hidden")) {
+    closeDataPanel(backupPanel);
+    return;
+  }
 
   if (
     memoryPanel &&
@@ -4037,7 +4657,7 @@ if (themeSeg) themeSeg.addEventListener("click", e => {
     src.buffer = buf;
     src.connect(ttsCtx.destination);
     src.start(0);
-    console.log("[call] AudioContext created & resumed");
+    safeLog("debug", "call_audio_ready");
     return ttsCtx;
   }
 
@@ -4128,7 +4748,7 @@ if (themeSeg) themeSeg.addEventListener("click", e => {
       try{
         await speakOne(text);
       }catch(e){
-        console.error("[speak] speakOne error:", e);
+        safeLog("warn", "speech_item_failed", { name:e?.name || "Error" });
       }
     }
     speakBusy = false;
@@ -4141,9 +4761,9 @@ if (themeSeg) themeSeg.addEventListener("click", e => {
 
   async function speakOne(text){
     try{
-      console.log("[speak] fetching TTS…");
+      safeLog("debug", "speech_fetching");
       const blob = await apiTts(text);
-      console.log("[speak] blob:", blob && blob.size);
+      safeLog("debug", "speech_blob_ready", { count:blob?.size || 0 });
       if (blob && open){
         const ctx = ensureTtsCtx();
         if (ctx){
@@ -4181,13 +4801,13 @@ if (themeSeg) themeSeg.addEventListener("click", e => {
             const stopVu = () => { clearInterval(vuTick); setWaveLevel(0); if (lyricId) clearTimeout(lyricId); };
             const safety = setTimeout(() => { stopVu(); resolve(); }, (audioBuf.duration * 1000) + 3000);
             source.onended = () => { clearTimeout(safety); stopVu(); resolve(); };
-            console.log("[speak] WebAudio playing, duration:", audioBuf.duration.toFixed(1) + "s");
+            safeLog("debug", "speech_playing");
           });
           return;
         }
       }
     }catch(e){
-      console.error("[speak] speakOne failed:", e);
+      safeLog("warn", "speech_failed", { name:e?.name || "Error" });
     }
   }
 
@@ -4617,6 +5237,7 @@ function transitionGeneration(generation, nextState, patch = {}){
     generation.terminalExpiresAt = Date.now() + GENERATION_TERMINAL_GUARD_MS;
     clearGenerationTimer(generation, "releaseTimer");
     generation.releaseTimer = setTimeout(() => releaseTerminalGeneration(generation), GENERATION_TERMINAL_GUARD_MS);
+    void persistGenerationUsage(generation, nextState);
   }
   if (isGenerationCurrent(generation)) renderGenerationControls();
   return true;
@@ -4677,10 +5298,38 @@ function createGenerationContext({ text = "", attachments = [], userMessageKey =
     terminalExpiresAt:0,
     earlyEvents:[],
     acceptedEventIds:new Set(),
+    usagePayload:null,
+    usageRecorded:false,
+    model:"",
   };
   generationBySession.set(sessionKey, generation);
   transitionGeneration(generation, "sending");
   return generation;
+}
+let usagePersistenceFailed = false;
+function captureGenerationUsage(generation, payload){
+  if (!generation || !DATA_TOOLS || !payload) return null;
+  const normalized = DATA_TOOLS.normalizeUsage(payload);
+  if (!normalized) return null;
+  generation.usagePayload = payload;
+  if (normalized.model) generation.model = normalized.model;
+  return normalized;
+}
+async function persistGenerationUsage(generation, status){
+  if (!DATA_TOOLS || !generation || generation.usageRecorded) return;
+  generation.usageRecorded = true;
+  let db;
+  try{
+    const record = DATA_TOOLS.buildUsageRecord({ generation, status, payload:generation.usagePayload, pricing:MODEL_PRICING });
+    db = await openMessageDb();
+    const result = await DATA_TOOLS.putUsageRecord(db, record);
+    usagePersistenceFailed = !result.ok;
+    if (result.quota) showToast("本地空间不足，使用统计未保存；聊天仍可继续");
+    if (usagePanel && !usagePanel.classList.contains("hidden")) refreshUsagePanel();
+  }catch(error){
+    usagePersistenceFailed = true;
+    safeLog("warn", "usage_record_failed", { name:error?.name || "Error", store:DATA_TOOLS.USAGE_STORE });
+  }finally{ try{ db?.close(); }catch(_){} }
 }
 function setGenerationTyping(generation, active){
   if (!isGenerationCurrent(generation) || !GENERATION_ACTIVE_STATES.has(generation.state)) return;
@@ -4801,7 +5450,7 @@ function renderSessionList(){
   sessionList.innerHTML = rows.map((s) => {
     const active = (s.id || "") === activeApiSession;
     const title = String(s.title || "新对话");
-    const meta = s.virtual ? "没有 api_session 标记的记录" : `since #${s.since_id || 0}`;
+    const meta = s.virtual ? "没有 api_session 标记的记录" : (s.local_only ? "本机恢复 · 只读" : `since #${s.since_id || 0}`);
     const rename = s.virtual ? "" : `<button class="session-rename" type="button" data-rename="${escapeHtml(s.id || "")}" aria-label="将“${escapeHtml(title)}”改名" title="改名">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
     </button>`;
@@ -4852,7 +5501,7 @@ function setSessionPopover(open){
 }
 async function loadSessions() {
   if (USE_MOCK) {
-    apiSessions = Mock.listSessions();
+    apiSessions = await mergeRestoredSessions(Mock.listSessions());
     const saved = localStorage.getItem(SESSION_PICK_KEY) || "";
     activeApiSession = apiSessions.some((session) => session.id === saved)
       ? saved
@@ -4873,7 +5522,7 @@ async function loadSessions() {
       );
     }
 
-    apiSessions = Array.isArray(d) ? d : (Array.isArray(d.sessions) ? d.sessions : []);
+    apiSessions = await mergeRestoredSessions(Array.isArray(d) ? d : (Array.isArray(d.sessions) ? d.sessions : []));
 
     const saved = (() => {
       try {
@@ -4904,10 +5553,13 @@ async function loadSessions() {
       );
     } catch (_) {}
   } catch (error) {
-    console.error("加载会话失败：", error);
-    apiSessions = [];
-    activeApiSession =
-      LEGACY_SESSION_ID;
+    safeLog("warn", "session_list_failed", { name:error?.name || "Error" });
+    apiSessions = await mergeRestoredSessions([]);
+    let saved = "";
+    try{ saved = localStorage.getItem(SESSION_PICK_KEY) || ""; }catch(_){ }
+    activeApiSession = apiSessions.some((session) => session.id === saved)
+      ? saved
+      : (apiSessions[0]?.id || LEGACY_SESSION_ID);
     syncSessionContext(activeApiSession);
     if (String(error?.message) === "401" || String(error?.message) === "AUTH_REQUIRED") throw error;
   }
@@ -4939,6 +5591,15 @@ async function activateSession(
   renderSessionList();
   setSessionPopover(false);
 
+  const targetSession = activeSessionObj();
+  if (reload && targetSession?.local_only){
+    const cached = await readCachedMessages(targetSessionId);
+    if (!isSessionContextCurrent(context)) return;
+    startChat(sessionFiltered(cached), { connect:false, fromCache:true, context });
+    showToast("已打开本机恢复会话；这是只读缓存");
+    return;
+  }
+
   if (reload) {
     try {
       const msgs = await apiLatestHistory(HISTORY_PAGE_SIZE, context);
@@ -4946,7 +5607,7 @@ async function activateSession(
       startChat(msgs, { context });
     } catch (error) {
       if (!isSessionContextCurrent(context) || error?.name === "AbortError") return;
-      console.error("切换会话失败：", error);
+      safeLog("warn", "session_switch_failed", { name:error?.name || "Error" });
       startChat([], { context });
       showToast("加载对话失败");
     }
@@ -5008,7 +5669,7 @@ async function createNewSession() {
     showToast("已开启新对话");
   } catch (error) {
     if (!isSessionContextCurrent(requestContext) || error?.name === "AbortError") return;
-    console.error("新建会话失败：", error);
+    safeLog("warn", "session_create_failed", { name:error?.name || "Error" });
     showToast("新对话失败");
   }
 }
@@ -5032,7 +5693,10 @@ async function renameSession(sessionId) {
 
   try {
     let updated;
-    if (USE_MOCK){
+    if (item.local_only){
+      updated = { ...item, title, local_only:true };
+      await writeRestoredSession(updated);
+    }else if (USE_MOCK){
       updated = Mock.renameSession(sessionId, title);
     }else{
       const r = await relayFetch(`/sessions/${encodeURIComponent(sessionId)}`, {
@@ -5065,7 +5729,7 @@ async function renameSession(sessionId) {
     renderSessionList();
     showToast("窗口已改名");
   } catch (error) {
-    console.error("重命名失败：", error);
+    safeLog("warn", "session_rename_failed", { name:error?.name || "Error" });
     showToast("改名失败");
   }
 }
@@ -5083,7 +5747,9 @@ async function deleteSession(sessionId) {
   if (!confirmed) return;
 
   try {
-    if (USE_MOCK){
+    if (item.local_only){
+      await removeRestoredSession(sessionId);
+    }else if (USE_MOCK){
       Mock.deleteSession(sessionId);
     }else{
       const r = await relayFetch(`/sessions/${encodeURIComponent(sessionId)}`, { method:"DELETE" });
@@ -5110,7 +5776,7 @@ async function deleteSession(sessionId) {
 
     showToast(cacheDeleted ? "窗口已删除" : "窗口已删除，但本地缓存清理失败");
   } catch (error) {
-    console.error("删除会话失败：", error);
+    safeLog("warn", "session_delete_failed", { name:error?.name || "Error" });
     showToast("删除失败");
   }
 }
@@ -5395,6 +6061,8 @@ async function apiSend(text, attachments, context = captureSessionContext(), sig
     streamId:data.streamId || data.stream_id || "",
     generationId:data.generationId || data.generation_id || "",
     attemptId:data.attemptId || data.attempt_id || "",
+    usage:data.usage || data.meta?.usage || null,
+    model:data.model || data.model_name || data.modelName || data.meta?.model || "",
     acknowledged:true,
     replyPresent:typeof reply === "string",
   };
@@ -5740,7 +6408,7 @@ const DOM_PAD_DOWN = 1100;    // recenter 时视口下方保留行数(PAD_UP+PAD
 const DOM_EDGE = 600;         // 视口逼近物化边缘到 600 行内 → idle 时 recenter(远大于单次惯性行数,正常滚动碰不到 spacer)
 const SCROLL_IDLE_MS = 140;   // 滚动停止判定:惯性结束后再做卸载/插入
 const CACHE_DB = "companion-message-cache";
-const CACHE_DB_VERSION = 2;
+const CACHE_DB_VERSION = DATA_TOOLS?.DATA_DB_VERSION || 3;
 const CACHE_STORE = "messages_by_session";
 const LEGACY_CACHE_STORE = "messages";
 const CACHE_KEEP = 350;
@@ -6017,6 +6685,7 @@ function setTerminalOpen(open){
 async function terminalSend(){
   if (!terminalInput) return;
   if (generationBlocksSubmission()){ showToast("当前回复完成后再发送"); return; }
+  if (activeSessionObj()?.local_only){ showToast("本机恢复会话为只读；终端草稿已保留"); return; }
   const text = terminalInput.value.trim();
   if (!text) return;
   terminalInput.value = "";
@@ -6905,7 +7574,7 @@ function markGenerationEventAccepted(generation, event){
   return true;
 }
 function warnIgnoredGenerationEvent(){
-  console.warn("[chat-generation] ignored an uncorrelated generation event");
+  safeLog("warn", "generation_event_ignored");
 }
 function bufferEarlyGenerationEvent(generation, event, context){
   if (!isGenerationCurrent(generation) || generation.postSettled || generation.sessionContext.epoch !== context.epoch) return false;
@@ -6946,13 +7615,13 @@ function scheduleStreamFlush(){
 }
 function queueStreamDelta(ev, generation, context){
   const kind = streamKindFromEvent(ev);
-  if (!kind || !generationAcceptsEvent(generation, ev, context, { requireStream:true, requireIdentity:true })) return;
-  if (!markGenerationEventAccepted(generation, ev)) return;
+  if (!kind || !generationAcceptsEvent(generation, ev, context, { requireStream:true, requireIdentity:true })) return false;
+  if (!markGenerationEventAccepted(generation, ev)) return false;
   const key = generationBufferKey(generation, kind);
   if (ev.done){
     flushStreamDeltas(key);
     applyStreamDelta(ev, generation, context);
-    return;
+    return true;
   }
   const existing = streamDeltaBuffers.get(key);
   if (existing){
@@ -6963,6 +7632,7 @@ function queueStreamDelta(ev, generation, context){
     streamDeltaBuffers.set(key, { generation, context, event:{ ...ev, text:String(ev.text || "") } });
   }
   scheduleStreamFlush();
+  return true;
 }
 function removeStreamDraftForMessage(m, opts = {}){
   const generation = currentGeneration();
@@ -7034,6 +7704,7 @@ function renameGenerationMessage(oldKey, finalId, patch){
 }
 function completeGeneration(generation, { reply = undefined, assistantMessageId = "", assistantCreatedAt = "", event = null, message = null } = {}){
   if (!isGenerationCurrent(generation) || GENERATION_TERMINAL_STATES.has(generation.state)) return false;
+  captureGenerationUsage(generation, event || message);
   if (generation.typing) setGenerationTyping(generation, false);
   flushStreamDeltas(generationBufferKey(generation, "thinking"));
   flushStreamDeltas(generationBufferKey(generation, "reply"));
@@ -7170,22 +7841,25 @@ function onMessage(m, context = captureSessionContext(), { replayingEarly = fals
     generation = currentGeneration();
   }
   if (m.type === "thinking_delta" || m.type === "reply_delta"){
-    if (generation) queueStreamDelta(m, generation, context);
+    if (generation && queueStreamDelta(m, generation, context)) captureGenerationUsage(generation, m);
     return;
   }
   if (m.type === "typing"){
     if (!generation || !generationAcceptsEvent(generation, m, context, { requireIdentity:true }) || !markGenerationEventAccepted(generation, m)) return;
+    captureGenerationUsage(generation, m);
     if (m.active) showTyping(generation); else hideTyping(generation);
     return;
   }
   if (m.type === "done" || m.type === "completed"){
     if (generation && generationAcceptsEvent(generation, m, context, { requireIdentity:true }) && markGenerationEventAccepted(generation, m)) {
+      captureGenerationUsage(generation, m);
       completeGeneration(generation, { event:m, reply:typeof m.reply === "string" ? m.reply : undefined });
     }
     return;
   }
   if (m.type === "error"){
     if (generation && generationAcceptsEvent(generation, m, context, { requireIdentity:true }) && markGenerationEventAccepted(generation, m)) {
+      captureGenerationUsage(generation, m);
       failGeneration(generation, new Error(String(m.error || m.message || "流式回复失败")), { phase:generation.acknowledged ? "after_ack" : "before_ack" });
     }
     return;
@@ -7212,7 +7886,10 @@ function onMessage(m, context = captureSessionContext(), { replayingEarly = fals
     return;
   }
   if (fullAiReply && generationIsActive(generation)){
-    if (generationAcceptsEvent(generation, m, context, { requireIdentity:true }) && markGenerationEventAccepted(generation, m)) completeGeneration(generation, { message:m });
+    if (generationAcceptsEvent(generation, m, context, { requireIdentity:true }) && markGenerationEventAccepted(generation, m)) {
+      captureGenerationUsage(generation, m);
+      completeGeneration(generation, { message:m });
+    }
     else warnIgnoredGenerationEvent();
     return;
   }
@@ -7493,6 +8170,7 @@ function openMessageDb(){
           cursor.continue();
         };
       }
+      DATA_TOOLS?.upgradeDatabase(db, req.transaction);
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error("indexedDB open"));
@@ -7580,7 +8258,7 @@ async function deleteCachedSession(sessionId){
     persistDeletedKeys();
     return true;
   }catch(error){
-    console.warn("[cache] session cache cleanup failed", { name:error?.name || "Error" });
+    safeLog("warn", "session_cache_cleanup_failed", { name:error?.name || "Error", store:CACHE_STORE });
     return false;
   }
 }
@@ -7734,6 +8412,10 @@ function createAssistantPlaceholder(generation){
 }
 async function startGenerationAttempt({ text = "", attachments = [], existingUserKey = "", preserveUser = false, source = "chat" } = {}){
   if (generationBlocksSubmission()) return null;
+  if (activeSessionObj()?.local_only){
+    showToast("本机恢复会话为只读；请新建会话后再发送");
+    return null;
+  }
   const cleanText = String(text || "");
   if (!cleanText.trim() && !(attachments || []).length) return null;
   if (attachments.length && !generationAttachmentsAreReusable(attachments)){
@@ -7781,6 +8463,7 @@ async function startGenerationAttempt({ text = "", attachments = [], existingUse
     generation.userMessageId = result.userMessageId || result.id;
     generation.postSettled = true;
     generation.assistantMessageId = String(result.assistantMessageId || "");
+    captureGenerationUsage(generation, result);
     if (generation.userMessageId) loadedHistoryIds(currentSid).add(generation.userMessageId);
     if (result.assistantMessageId) loadedHistoryIds(currentSid).add(result.assistantMessageId);
     if (!messageByKey.has(msgKey(generation.assistantTemporaryMessageId))) createAssistantPlaceholder(generation);
@@ -7825,6 +8508,10 @@ async function startGenerationAttempt({ text = "", attachments = [], existingUse
 
 async function doSend(){
   if (composerSubmissionPending || generationBlocksSubmission()) return;
+  if (activeSessionObj()?.local_only){
+    showToast("本机恢复会话为只读；草稿已保留，请新建会话后发送");
+    return;
+  }
   const text = inputEl.value.trim();
   const files = pendingComposerFiles.map((item) => item.file);
   if (!text && !files.length) return;
@@ -8024,6 +8711,7 @@ function handle401(){
   disposeGenerationForSession(activeApiSession, { removeTemporary:true });
   secret = null;
   try{ localStorage.removeItem(LS_KEY); }catch(_){}
+  updateSecretState();
   if (es){ try{ es.close(); }catch(e){} es = null; }
   if (healthTimer){ clearInterval(healthTimer); healthTimer = null; }
   showLogin("密钥不对,请重新输入。");
@@ -8049,11 +8737,17 @@ $("#loginForm").addEventListener("submit", async (e) => {
   try{
     // 用 history 验证密钥(401 会抛错)
     await loadSessions();
+    if (activeSessionObj()?.local_only){
+      const serverSession = apiSessions.find((item) => !item.local_only);
+      activeApiSession = serverSession?.id || LEGACY_SESSION_ID;
+      syncSessionContext(activeApiSession);
+    }
     const context = captureSessionContext();
     loadBrain();
     const msgs = await apiLatestHistory(HISTORY_PAGE_SIZE, context);
     if (!isSessionContextCurrent(context)) return;
     localStorage.setItem(LS_KEY, secret);
+    updateSecretState();
     startChat(msgs, { context });
   }catch(err){
     secret = null;
@@ -8097,6 +8791,12 @@ async function init(){
   await loadSessions();
   const context = captureSessionContext();
   loadBrain();
+  if (activeSessionObj()?.local_only){
+    const cachedLocal = await readCachedMessages(activeApiSession);
+    if (!isSessionContextCurrent(context)) return;
+    startChat(sessionFiltered(cachedLocal), { connect:false, fromCache:true, context });
+    return;
+  }
   let showedCache = false;
   const cached = await readCachedMessages();
   if (!isSessionContextCurrent(context)) return;

@@ -10,12 +10,13 @@
     "MODE": "real",
     "API_BASE": "/relay",
     "CHAT_ENDPOINT": "/chat",
-    "ALLOWED_API_ORIGINS": []
+    "ALLOWED_API_ORIGINS": [],
+    "MODEL_PRICING": {}
   });
 
   const ALLOWED_KEYS = new Set([
     "APP_NAME", "AI_NAME", "HUMAN_NAME", "SINCE", "MODE", "API_BASE",
-    "CHAT_ENDPOINT", "ALLOWED_API_ORIGINS",
+    "CHAT_ENDPOINT", "ALLOWED_API_ORIGINS", "MODEL_PRICING",
   ]);
   const SECRET_KEY_PATTERN = /(secret|token|password|passwd|api[_-]?key|authorization|credential)/i;
 
@@ -45,6 +46,27 @@
     return url.href.replace(/\/$/, "");
   }
 
+  function validatePricing(value){
+    if (value === undefined) return Object.freeze({});
+    if (!value || Object.prototype.toString.call(value) !== "[object Object]") throw new Error("MODEL_PRICING 必须是对象");
+    const result = Object.create(null);
+    const allowed = new Set(["currency", "unitTokens", "input", "cachedInput", "output", "reasoning", "cachedInputIncludedInInput", "reasoningIncludedInOutput"]);
+    for (const [model, price] of Object.entries(value)){
+      if (!model.trim() || model.length > 500 || ["__proto__", "prototype", "constructor"].includes(model) || !price || Object.prototype.toString.call(price) !== "[object Object]") throw new Error("MODEL_PRICING 包含非法模型配置");
+      if (Object.keys(price).some((key) => !allowed.has(key))) throw new Error("MODEL_PRICING 包含未知字段");
+      if (!Number.isSafeInteger(Number(price.unitTokens)) || Number(price.unitTokens) <= 0) throw new Error("MODEL_PRICING unitTokens 必须是正整数");
+      if (!/^[A-Z]{3}$/.test(String(price.currency || "").toUpperCase())) throw new Error("MODEL_PRICING currency 必须是三字母代码");
+      ["input", "cachedInput", "output", "reasoning"].forEach((key) => {
+        if (price[key] !== undefined && !/^\d+(?:\.\d{1,9})?$/.test(String(price[key]))) throw new Error("MODEL_PRICING 价格必须是非负十进制数");
+      });
+      ["cachedInputIncludedInInput", "reasoningIncludedInOutput"].forEach((key) => {
+        if (price[key] !== undefined && typeof price[key] !== "boolean") throw new Error("MODEL_PRICING 分类包含关系必须是布尔值");
+      });
+      result[model] = Object.freeze({ ...price, currency:String(price.currency).toUpperCase(), unitTokens:Number(price.unitTokens) });
+    }
+    return Object.freeze(result);
+  }
+
   function validateConfig(raw){
     try{
       if (!raw || Object.prototype.toString.call(raw) !== "[object Object]") throw new Error("配置对象不存在");
@@ -70,6 +92,7 @@
         if (typeof raw.API_BASE !== "string" || !raw.API_BASE.trim()) throw new Error("API_BASE 必须是非空字符串");
         apiBase = raw.API_BASE.trim();
       }
+      const modelPricing = validatePricing(raw.MODEL_PRICING);
       return {
         ok:true,
         config:Object.freeze({
@@ -78,6 +101,7 @@
           AI_NAME:raw.AI_NAME.trim(),
           API_BASE:apiBase,
           ALLOWED_API_ORIGINS:Object.freeze(allowedOrigins),
+          MODEL_PRICING:modelPricing,
         }),
       };
     }catch(error){

@@ -181,6 +181,11 @@ class Cdp {
     await waitFor(() => cdp.evaluate("document.body.textContent.includes('运行配置加载失败')"), "配置故障页");
     assert.equal(await cdp.evaluate("window.__OUO_CONFIG_BLOCKED__ === true"), true);
 
+    await cdp.evaluate(`(async()=>{
+      await new Promise((resolve,reject)=>{const request=indexedDB.deleteDatabase('companion-message-cache');request.onsuccess=resolve;request.onerror=()=>reject(request.error);request.onblocked=()=>reject(new Error('delete blocked'))});
+      await new Promise((resolve,reject)=>{const request=indexedDB.open('companion-message-cache',2);request.onupgradeneeded=()=>{const db=request.result;const store=db.createObjectStore('messages_by_session',{keyPath:'cacheKey'});store.createIndex('sessionKey','sessionKey',{unique:false});store.put({cacheKey:'upgrade-session::sentinel',sessionKey:'upgrade-session',id:'sentinel',ts:new Date().toISOString(),from:'human',kind:'user',text:'upgrade sentinel',meta:{api_session:'upgrade-session'}})};request.onsuccess=()=>{request.result.close();resolve()};request.onerror=()=>reject(request.error)});
+    })()`);
+
     await navigate("mock");
     progress("[browser-ui] mock loaded");
     await waitVisible("#app", "Mock 主页面");
@@ -293,6 +298,61 @@ class Cdp {
     await cdp.call("Input.dispatchKeyEvent", { type:"keyDown", key:"Escape", code:"Escape" });
     await cdp.call("Input.dispatchKeyEvent", { type:"keyUp", key:"Escape", code:"Escape" });
     await waitFor(() => cdp.evaluate("document.querySelector('#profilePanel').classList.contains('hidden') && document.activeElement?.id==='moreBtn'"), "个人信息 Escape 与焦点返回");
+
+    await click("#moreBtn");
+    await waitFor(() => cdp.evaluate("document.querySelector('#profilePanel').classList.contains('open')"), "重新打开设置");
+    await click("#usageRow");
+    await waitFor(() => cdp.evaluate("document.querySelector('#usagePanel').classList.contains('open') && document.querySelectorAll('#usageMetrics .data-metric').length >= 8"), "使用统计面板");
+    assert.equal(await cdp.evaluate("document.querySelector('#usageSource').textContent.includes('Token')"), true, "统计来源必须明确");
+    assert.equal(await cdp.evaluate(`(()=>{const dbRequest=indexedDB.open('companion-message-cache');return new Promise((resolve,reject)=>{dbRequest.onsuccess=()=>{const db=dbRequest.result;if(!['usage_records','backup_sessions','safety_backups','messages_by_session'].every(name=>db.objectStoreNames.contains(name))){db.close();resolve(false);return}const get=db.transaction('messages_by_session','readonly').objectStore('messages_by_session').get('upgrade-session::sentinel');get.onsuccess=()=>{resolve(db.version===3&&get.result?.text==='upgrade sentinel');db.close()};get.onerror=()=>reject(get.error)};dbRequest.onerror=()=>reject(dbRequest.error)})})()`), true, "IndexedDB v2→v3 升级应新增 stores 并保留旧消息");
+    await cdp.call("Input.dispatchKeyEvent", { type:"keyDown", key:"Escape", code:"Escape" });
+    await cdp.call("Input.dispatchKeyEvent", { type:"keyUp", key:"Escape", code:"Escape" });
+    await waitFor(() => cdp.evaluate("document.querySelector('#usagePanel').classList.contains('hidden') && document.querySelector('#profilePanel').classList.contains('open')"), "统计 Escape 返回设置");
+
+    await click("#backupRow");
+    await waitFor(() => cdp.evaluate("document.querySelector('#backupPanel').classList.contains('open') && document.querySelectorAll('#exportSummary div').length===4"), "备份面板摘要");
+    assert.equal(await cdp.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, "备份面板不应横向溢出");
+    await cdp.call("Browser.setDownloadBehavior", { behavior:"allow", downloadPath:artifactDir, eventsEnabled:true });
+    await cdp.evaluate("localStorage.setItem('companion_secret','browser-test-secret');window.confirm=()=>true");
+    await click("#exportBackupBtn");
+    const downloadedBackup = await waitFor(() => {
+      const names = fs.readdirSync(artifactDir).filter((name) => /^ouo-home-backup-.*\.json$/i.test(name));
+      return names.length ? path.join(artifactDir, names.sort().at(-1)) : null;
+    }, "真实备份下载", 15000);
+    const downloadedText = fs.readFileSync(downloadedBackup, "utf8");
+    const downloadedJson = JSON.parse(downloadedText);
+    assert.equal(downloadedJson.kind, "ouo-home-backup");
+    assert.doesNotMatch(downloadedText, /browser-test-secret|Authorization|Bearer\s|blob:/i, "下载文件不得泄漏敏感内容或临时 URL");
+    await cdp.evaluate(`(()=>{const input=document.querySelector('#importBackupInput');const transfer=new DataTransfer();transfer.items.add(new File([${JSON.stringify(downloadedText)}],'roundtrip.json',{type:'application/json'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await waitFor(() => cdp.evaluate("!document.querySelector('#importActions').classList.contains('hidden') && document.querySelectorAll('#importPreview div').length >= 6"), "真实导入预览", 15000);
+    assert.equal(await cdp.evaluate("document.querySelector('#importStatus').textContent.includes('校验完成')"), true);
+
+    const abortRolledBack = await cdp.evaluate(`(async()=>{
+      const db=await openMessageDb();
+      const key='qa-abort-'+Date.now();
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction('usage_records','readwrite');
+        tx.onabort=()=>resolve();
+        tx.onerror=(event)=>event.preventDefault();
+        tx.objectStore('usage_records').put({attemptKey:key,api_session:'qa',attemptId:key,timestamp:new Date().toISOString(),generationStatus:'failed'});
+        tx.abort();
+      });
+      const absent=await new Promise((resolve,reject)=>{
+        const request=db.transaction('usage_records','readonly').objectStore('usage_records').get(key);
+        request.onsuccess=()=>resolve(request.result===undefined);
+        request.onerror=()=>reject(request.error);
+      });
+      db.close();
+      return absent;
+    })()`);
+    assert.equal(abortRolledBack, true, "IndexedDB transaction abort 应回滚未完成写入");
+    progress("[browser-ui] usage, export, import preview and IDB rollback passed");
+
+    await cdp.call("Input.dispatchKeyEvent", { type:"keyDown", key:"Escape", code:"Escape" });
+    await cdp.call("Input.dispatchKeyEvent", { type:"keyUp", key:"Escape", code:"Escape" });
+    await waitFor(() => cdp.evaluate("document.querySelector('#backupPanel').classList.contains('hidden')"), "备份 Escape 返回设置");
+    await click("#profileClose");
+    await waitFor(() => cdp.evaluate("document.querySelector('#profilePanel').classList.contains('hidden')"), "关闭设置");
     progress("[browser-ui] keyboard and attachment passed");
 
     const layoutText = `超长单词：${"A".repeat(180)}\n> 引用内容\n- 列表一\n- 列表二\n\`\`\`js\nconst value = "一段很长的代码内容";\n\`\`\``;
@@ -308,6 +368,17 @@ class Cdp {
       assert.equal(layout.overflow, false, `${name} 不应横向溢出`);
       assert.ok(layout.composerBottom <= layout.viewport + 1, `${name} 输入区应在视口内`);
       assert.ok(layout.minTouch >= 43, `${name} 主要触控按钮应接近 44px`);
+      await click("#moreBtn");
+      await waitFor(() => cdp.evaluate("document.querySelector('#profilePanel').classList.contains('open')"), `${name} 设置打开`);
+      await click("#usageRow");
+      await waitFor(() => cdp.evaluate("document.querySelector('#usagePanel').classList.contains('open')"), `${name} 统计打开`);
+      const panelLayout = await cdp.evaluate(`(()=>{const panel=document.querySelector('#usagePanel .data-scroll');return {bodyOverflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,panelOverflow:panel.scrollWidth>panel.clientWidth}})()`);
+      assert.equal(panelLayout.bodyOverflow, false, `${name} 统计页不应让页面横向溢出`);
+      assert.equal(panelLayout.panelOverflow, false, `${name} 统计内容不应横向溢出`);
+      await cdp.evaluate("closeDataPanel(usagePanel)");
+      await delay(380);
+      await cdp.evaluate("closeProfile(false)");
+      await delay(380);
       const shot = await cdp.call("Page.captureScreenshot", { format:"png", captureBeyondViewport:false });
       fs.writeFileSync(path.join(artifactDir, `${name}.png`), Buffer.from(shot.data, "base64"));
     }
@@ -316,6 +387,11 @@ class Cdp {
     assert.equal(await cdp.evaluate(`(()=>{const bubble=document.querySelector('.bubble');bubble.classList.add('streaming');const value=getComputedStyle(bubble.querySelector('.txt'),'::after').animationName;bubble.classList.remove('streaming');return value})()`), "none");
     const themeColors = await cdp.evaluate(`(()=>{const read=()=>getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();document.documentElement.dataset.theme='light';const light=read();document.documentElement.dataset.theme='harbor';const harbor=read();return {light,harbor}})()`);
     assert.notEqual(themeColors.light, themeColors.harbor, "两个现有主题应保持独立配色");
+
+    await cdp.evaluate("window.confirm=()=>true;applyImport('merge')");
+    await delay(900);
+    await waitFor(() => cdp.evaluate("document.readyState==='complete' && !!window.OuoDataTools && !document.querySelector('#app').classList.contains('hidden')"), "合并恢复后重新载入", 20000);
+    assert.equal(await cdp.evaluate(`(()=>new Promise((resolve,reject)=>{const request=indexedDB.open('companion-message-cache');request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const get=db.transaction('safety_backups','readonly').objectStore('safety_backups').getAll();get.onsuccess=()=>{resolve(get.result.length>=1);db.close()};get.onerror=()=>reject(get.error)}}))()`), true, "导入前必须创建安全备份");
 
     progress("Edge browser UI regression: PASS");
     progress(`screenshots: ${artifactDir}`);
