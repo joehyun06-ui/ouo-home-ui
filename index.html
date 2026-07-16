@@ -73,7 +73,8 @@
     --screen-height: 100vh;
     --keyboard-offset: 0px;
     --ios-pwa-bottom-bleed: 0px;
-    --ref-width: 941px;
+    --ref-width: 1120px;
+    --chat-content-width: 820px;
     --ref-height: 1672px;
     --font-en: "Cormorant Garamond", Georgia, serif;
     --font-cn: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
@@ -107,6 +108,8 @@
     --composer-bg: #EEF4FA;
     --field-bg: rgba(247,250,252,.92);
     --field-line: rgba(151,169,181,.18);
+    --panel-bg: rgba(247,250,252,.96);
+    --seg-line: rgba(120,142,165,.18);
     --shadow: 0 18px 46px rgba(74, 93, 108, 0.10);
     --soft-shadow: 0 14px 34px rgba(86, 104, 118, 0.08);
     --scrim: linear-gradient(180deg, rgba(255,255,255,0.38), rgba(255,255,255,0.12) 30%, rgba(255,255,255,0.04) 68%, rgba(255,255,255,0.22));
@@ -168,6 +171,8 @@
       --think-body: #425B69;
       --composer-bg: #E5EDF1;
       --field-bg: rgba(248,250,251,0.94);
+      --panel-bg: rgba(248,250,251,.96);
+      --seg-line: rgba(61,86,102,.16);
       --slider-thumb: #47697C;
       --status-dot: #7FAE9D;
   }
@@ -246,12 +251,13 @@
     color: var(--text-soft);
     margin-top: 4px;
     letter-spacing: 0;
+    min-height: 1.4em;
   }
   .app[data-conn="reconnecting"] .peerpill .status{ color:#9a8061; }
   .peerpill .status.typing{
-    color: #4f9fda;
+    color: var(--accent);
     font-weight: 500;
-    text-shadow: 0 0 16px rgba(79,159,218,.24);
+    text-shadow: 0 0 14px rgba(79,105,124,.18);
     display: inline-flex; align-items: center;
   }
   .typing-dots{ display:inline-flex; align-items:center; gap:3px; margin-left:6px; }
@@ -261,7 +267,7 @@
   @keyframes typingDot{ 0%,70%,100%{ transform:translateY(0); opacity:.4; } 35%{ transform:translateY(-3px); opacity:1; } }
   .backbtn{
     position:absolute; left: calc(var(--side-pad) + 4px); top: calc(env(safe-area-inset-top) + clamp(14px, 2.5vw, 36px));
-    width:36px; height:36px; border-radius:50%; padding:0; flex:none; cursor:pointer;
+    width:44px; height:44px; border-radius:50%; padding:0; flex:none; cursor:pointer;
     border: none; background: transparent;
     color: var(--text); display:grid; place-items:center;
     transition: transform .15s ease;
@@ -276,11 +282,11 @@
     align-items:center;
     justify-content:flex-end;
     gap: clamp(24px, 4vw, 42px);
-    height:36px;
+    height:44px;
   }
   .topbtn{
-    width:36px;
-    height:36px;
+    width:44px;
+    height:44px;
     border:0;
     border-radius:50%;
     padding:0;
@@ -300,40 +306,41 @@
     right: calc(var(--side-pad) + 34px);
     top: calc(env(safe-area-inset-top) + clamp(58px, 8vw, 82px));
     z-index:30;
-    width:min(82vw, 320px);
+    width:min(calc(100vw - 24px), 360px);
     max-height:min(58vh, 480px);
     overflow:auto;
-    padding:10px;
+    padding:12px;
     border-radius:18px;
     background:var(--panel-bg);
     border:1px solid var(--card-line);
     box-shadow:0 18px 50px rgba(30,45,62,.18);
-    -webkit-backdrop-filter:blur(18px);
-    backdrop-filter:blur(18px);
+    -webkit-backdrop-filter:blur(10px);
+    backdrop-filter:blur(10px);
   }
   .session-pop[hidden]{ display:none !important; }
   .session-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 2px 8px; }
   .session-title{ font-size:12px; color:var(--text-faint); font-family:var(--font-en), var(--font-cn); }
   .session-new{
-    border:1px solid var(--seg-line); border-radius:999px; padding:5px 9px;
+    min-height:40px; border:1px solid var(--seg-line); border-radius:999px; padding:7px 12px;
     background:var(--seg-track); color:var(--text-soft); font:inherit; font-size:11.5px; cursor:pointer;
   }
   .session-list{ display:flex; flex-direction:column; gap:2px; }
   .session-item{
     border:0; width:100%; background:transparent; color:var(--text);
-    display:grid; grid-template-columns:1fr auto; align-items:center; gap:8px;
+    display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:6px;
     padding:10px 9px; border-radius:12px; text-align:left; cursor:pointer; font:inherit;
   }
   .session-item.active{ background:var(--seg-track); }
   .session-item:active{ transform:scale(.992); }
   .session-main{ min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
-  .session-name{ font-size:14px; line-height:1.25; }
+  .session-name{ max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; line-height:1.25; }
   .session-meta{ font-size:11px; color:var(--text-faint); font-family:var(--font-en), var(--font-cn); }
   .session-rename{
-    border:0; background:transparent; color:var(--text-faint); width:28px; height:28px;
+    border:0; background:transparent; color:var(--text-faint); width:40px; height:40px;
     border-radius:50%; display:grid; place-items:center; cursor:pointer; padding:0;
   }
   .session-rename:hover{ color:var(--accent); background:var(--seg-track); }
+  .session-delete:hover{ color:#b54f45; background:rgba(181,79,69,.09); }
   .session-rename svg{ width:15px; height:15px; display:block; }
   .terminal-panel{
     position:fixed;
@@ -470,7 +477,10 @@
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
     overflow-anchor: none;
-    padding: clamp(14px, 2.4vw, 28px) var(--side-pad) var(--composer-zone);
+    padding-top: clamp(14px, 2.4vw, 28px);
+    padding-right: max(var(--side-pad), calc((100% - var(--chat-content-width)) / 2));
+    padding-bottom: var(--composer-zone);
+    padding-left: max(var(--side-pad), calc((100% - var(--chat-content-width)) / 2));
     display: flex; flex-direction: column;
     transition: padding-bottom .28s cubic-bezier(.2,.8,.2,1);
     /* 边缘渐隐:顶部一段、底部对齐 composer 上沿一段,消息滚到边缘自然淡出 */
@@ -536,14 +546,14 @@
   }
 
   .bubble{
-    max-width: min(61vw, 506px);
+    max-width: min(68vw, 570px);
     padding: clamp(8px, 1.05vw, 12px) clamp(13px, 1.65vw, 18px) clamp(8px, 1.1vw, 13px);
     border-radius: var(--bubble-radius);
     position: relative;
     font-family: var(--font-cn);
     font-size: clamp(14px, 1.55vw, 16px); line-height: 1.58;
     word-wrap: break-word;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
     animation: pop .24s cubic-bezier(.2,.8,.2,1) both;
   }
   .row[data-vkey] .bubble,
@@ -570,7 +580,7 @@
   .row.ai.tail .bubble{ border-bottom-left-radius: 2px; }
   .row.human.tail .bubble{ border-bottom-right-radius: 2px; }
 
-  .bubble .txt{ white-space: normal; }
+  .bubble .txt{ min-width:0; white-space:normal; overflow-wrap:anywhere; word-break:break-word; }
   .bubble.has-att{ display:flex; flex-direction:column; gap:6px; }
   .bubble.att-only{ background:transparent !important; padding:0 !important; box-shadow:none !important; }
   .att-img-link{ display:block; line-height:0; border-radius:14px; overflow:hidden; width:min(64vw,260px); aspect-ratio:var(--att-ratio, 1.04); max-height:340px; background:rgba(125,128,135,.10); }
@@ -585,12 +595,17 @@
   .att-img-dead img{ display:none; }
   .att-img-dead::after{ content:"⚠ 图片已失效"; display:inline-block; padding:16px 20px; font-size:12px; color:var(--text-faint); background:rgba(125,128,135,.14); border-radius:14px; }
   .att-failed{ outline:1.5px solid #e3534d; outline-offset:1px; }
-  .bubble .txt a{ color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  .bubble .txt a{ color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap:anywhere; }
   .bubble .txt code{
     font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .92em;
     background: rgba(120,100,80,0.14); padding: 1px 5px; border-radius: 5px;
   }
   .bubble .txt strong{ font-weight: 700; }
+  .bubble .txt pre{ max-width:100%; margin:.7em 0; padding:10px 12px; overflow:auto; border-radius:10px; background:rgba(92,108,124,.11); white-space:pre; -webkit-overflow-scrolling:touch; }
+  .bubble .txt pre code{ padding:0; background:transparent; white-space:inherit; }
+  .bubble .txt blockquote{ margin:.65em 0; padding:.1em 0 .1em .85em; border-left:3px solid var(--think-flourish); color:var(--text-soft); }
+  .bubble .txt ul, .bubble .txt ol{ margin:.55em 0; padding-left:1.45em; }
+  .bubble .txt li + li{ margin-top:.2em; }
   .meta{
     display:inline; margin-left: clamp(10px, 1.4vw, 16px); white-space: nowrap;
     font-family: var(--font-en), var(--font-cn);
@@ -605,8 +620,9 @@
   .meta .generation-state.interrupted{ color:#c0533f; }
   .meta .generation-state.stopped{ color:var(--text-soft); }
   .generation-action{
-    border:0; padding:0; margin:0; background:transparent; color:inherit;
-    font:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer;
+    min-height:32px; border:1px solid currentColor; padding:4px 10px; margin:2px 0;
+    border-radius:999px; background:transparent; color:inherit;
+    font:inherit; cursor:pointer;
   }
   .bubble.streaming .txt::after{
     content:""; display:inline-block; width:1.5px; height:1em; margin-left:3px;
@@ -845,16 +861,27 @@
     z-index: 100;
     width: min(100vw, var(--ref-width));
     margin: 0 auto;
-    display:flex; align-items:center; gap: clamp(6px, 1vw, 12px);
+    display:flex; align-items:flex-end; gap: clamp(6px, 1vw, 12px);
     background: transparent; border:none;
-    padding: 0 var(--side-pad) clamp(10px, 1.6vw, 18px);
+    padding-top:0;
+    padding-right:max(var(--side-pad), calc((100% - var(--chat-content-width)) / 2));
+    padding-left:max(var(--side-pad), calc((100% - var(--chat-content-width)) / 2));
+    padding-bottom:clamp(10px, 1.6vw, 18px);
     padding-bottom: calc(clamp(10px, 1.6vw, 18px) + env(safe-area-inset-bottom));
     transform: translate3d(0, calc(-1 * var(--keyboard-offset)), 0);
     -webkit-transform: translate3d(0, calc(-1 * var(--keyboard-offset)), 0);
     transition: transform .28s cubic-bezier(.2,.8,.2,1);
   }
+  .composer-stack{ min-width:0; flex:1 1 auto; display:flex; flex-direction:column; gap:7px; }
+  .attachment-drafts{ display:flex; gap:7px; max-width:100%; padding:0 4px; overflow-x:auto; scrollbar-width:none; }
+  .attachment-drafts::-webkit-scrollbar{ display:none; }
+  .attachment-draft{ flex:0 0 auto; max-width:min(230px, 68vw); min-height:40px; display:flex; align-items:center; gap:8px; padding:5px 6px 5px 9px; border:1px solid var(--field-line); border-radius:14px; background:var(--panel-bg); box-shadow:var(--soft-shadow); }
+  .attachment-draft-thumb{ width:30px; height:30px; flex:none; object-fit:cover; border-radius:9px; background:var(--seg-track); }
+  .attachment-draft-name{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-soft); font-size:12px; }
+  .attachment-draft-remove{ width:34px; height:34px; flex:none; display:grid; place-items:center; border:0; border-radius:50%; background:transparent; color:var(--text-faint); font:inherit; font-size:20px; cursor:pointer; }
+  .attachment-draft-remove:hover{ color:#b54f45; background:rgba(181,79,69,.09); }
   .floatbtn{
-    flex:none; width: clamp(36px, 5vw, 48px); height: clamp(36px, 5vw, 48px); border-radius:50%;
+    flex:none; width: clamp(44px, 5vw, 48px); height: clamp(44px, 5vw, 48px); border-radius:50%;
     border: none; background: transparent;
     color: var(--accent); display:grid; place-items:center; cursor:pointer; padding:0;
     transition: transform .15s ease, color .2s ease;
@@ -878,7 +905,7 @@
   @media (prefers-reduced-motion: reduce){ .floatbtn.send.send-go{ animation: none; } }
   @media (prefers-reduced-motion: reduce){ .bubble.streaming .txt::after{ animation:none; opacity:.65; } }
   .composer .field{
-    flex:1 1 auto; display:flex; align-items:center; gap: clamp(4px, 0.8vw, 10px);
+    width:100%; display:flex; align-items:center; gap: clamp(4px, 0.8vw, 10px);
     background: var(--field-bg);
     border: 1px solid var(--field-line);
     border-radius: 999px;
@@ -887,12 +914,7 @@
     box-shadow: var(--shadow);
     transition: border-color .2s ease;
   }
-  .composer .field:focus-within{ border-color: var(--field-line); }
-  .composer textarea:focus,
-  .composer textarea:focus-visible,
-  .composer button:focus-visible{
-    outline: none;
-  }
+  .composer .field:focus-within{ border-color:var(--accent); box-shadow:var(--shadow), 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); }
   textarea{
     flex:1 1 auto; border:none; outline:none; resize:none; background:transparent;
     color: var(--text); font-family: var(--font-en), var(--font-cn); font-size: clamp(15px, 2vw, 18px); line-height:1.35;
@@ -900,7 +922,7 @@
   }
   textarea::placeholder{ color: var(--text-faint); opacity: 1; }
   .emojibtn{
-    flex:none; width: clamp(28px, 3.8vw, 38px); height: clamp(28px, 3.8vw, 38px); border:none; background:transparent;
+    flex:none; width:44px; height:44px; border:none; background:transparent;
     color: var(--accent); display:grid; place-items:center; cursor:pointer; padding:0;
     transition: transform .15s ease, color .2s ease;
   }
@@ -1192,26 +1214,26 @@
     .peerpill{ padding: 0 44px; }
     .peerpill .name{ font-size: 18px; }
     .peerpill .status{ font-size: 12px; margin-top: 3px; }
-    .backbtn{ left: 16px; top: calc(env(safe-area-inset-top) + 16px); width: 32px; height: 32px; }
+    .backbtn{ left: 10px; top: calc(env(safe-area-inset-top) + 10px); width: 44px; height: 44px; }
     .backbtn svg{ width: 20px; height: 20px; }
-    .header-actions{ right: 16px; top: calc(env(safe-area-inset-top) + 16px); gap: 26px; height:32px; }
-    .topbtn{ width:32px; height:32px; }
+    .header-actions{ right: 8px; top: calc(env(safe-area-inset-top) + 10px); gap: 4px; height:44px; }
+    .topbtn{ width:44px; height:44px; }
     .topbtn svg{ width:22px; height:22px; }
     .topbtn.more svg{ width:20px; height:20px; }
     .avatar{ right: 16px; top: calc(env(safe-area-inset-top) + 16px); }
     .row{ margin-top: 18px; }
     .row.grouped{ margin-top: 8px; }
     .row.ai{ padding-left: 42px; }
-    .bubble{ max-width: min(63vw, 520px); font-size: 13.5px; line-height: 1.56; padding: 8px 13px 8px; }
+    .bubble{ max-width:min(84vw, 520px); font-size:14px; line-height:1.6; padding:9px 13px 9px; }
     .meta{ font-size: 11px; margin-left: 8px; }
     .day{ font-size: 12px; }
     .new-divider{ font-size: 12px; margin: 14px 0 10px; }
-    .composer{ gap: 5px; padding-left: 16px; padding-right: 16px; }
-    .floatbtn{ width: 36px; height: 36px; }
+    .composer{ gap:6px; padding-left:10px; padding-right:10px; }
+    .floatbtn{ width:44px; height:44px; }
     .floatbtn svg{ width: 20px; height: 20px; }
     .composer .field{ min-height: 42px; padding: 4px 8px 4px 12px; }
     textarea{ font-size: 15px; }
-    .emojibtn{ width: 28px; height: 28px; }
+    .emojibtn{ width:44px; height:44px; }
     .emojibtn svg{ width: 22px; height: 22px; }
     .row.think{ padding-left: 42px; padding-right: 0; }
     .think-block{ width: min(63vw, 520px); max-width: min(63vw, 520px); }
@@ -1876,46 +1898,10 @@
       animation: callWave var(--dur, 1s) var(--ease-soft) var(--d, 0s) infinite alternate !important;
     }
   }
-/* 童童和欧欧的家：雾蓝主题覆盖 */
-html,
-body,
-.app,
-.scroll {
-  background-color: #EEF3F5 !important;
-  color: #2F4654 !important;
-}
-
-.topbar {
-  background: rgba(238, 243, 245, 0.94) !important;
-  color: #2F4654 !important;
-  border-bottom-color: rgba(61, 86, 102, 0.18) !important;
-}
-
-.composer {
-  background: #E5EDF1 !important;
-}
-
-.field {
-  background: rgba(248, 250, 251, 0.94) !important;
-}
-
-textarea,
-input {
-  color: #2F4654 !important;
-}
-
-.send {
-  background: #47697C !important;
-  color: #FFFFFF !important;
-}
-
-.empty {
-  color: #2F4654 !important;
-}
 /* 空白聊天页欢迎卡片 */
 .empty {
   min-height: calc(100dvh - 160px);
-  display: flex !important;
+  display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
@@ -1925,7 +1911,7 @@ input {
   padding: 20px 30px;
   line-height: 1.8;
   border-radius: 22px;
-  background: rgba(248, 250, 251, 0.72);
+  background: color-mix(in srgb, var(--field-bg) 82%, transparent);
   box-shadow: 0 12px 35px rgba(61, 86, 102, 0.08);
 }
 /* ==================== 长期记忆管理面板 ==================== */
@@ -2324,10 +2310,10 @@ html[data-theme="harbor"]
     </button>
     <div class="peerpill">
       <span class="name" id="peerName">欧欧</span>
-      <span class="status" id="status">在这里等你</span>
+      <span class="status" id="status" role="status" aria-live="polite" aria-atomic="true">在这里等你</span>
     </div>
     <div class="header-actions" aria-label="通话和更多操作">
-      <button class="topbtn sessions" id="sessionBtn" type="button" aria-label="API 窗口" title="API 窗口">
+      <button class="topbtn sessions" id="sessionBtn" type="button" aria-label="管理会话" title="管理会话" aria-haspopup="dialog" aria-expanded="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="14" height="14" rx="3"/><path d="M8 3h9a4 4 0 0 1 4 4v9"/></svg>
       </button>
       <button class="topbtn terminal" id="terminalBtn" type="button" aria-label="终端视图" title="终端视图">
@@ -2342,7 +2328,7 @@ html[data-theme="harbor"]
     </div>
     <button class="avatar hidden" id="avatarBtn" aria-label="查看个人信息" title="个人信息"></button>
   </header>
-  <div class="session-pop" id="sessionPop" hidden>
+  <div class="session-pop" id="sessionPop" role="dialog" aria-modal="false" aria-label="会话管理" tabindex="-1" hidden>
     <div class="session-head">
       <div class="session-title">我们的对话</div>
       <button class="session-new" id="sessionNewBtn" type="button">新对话</button>
@@ -2356,15 +2342,18 @@ html[data-theme="harbor"]
     </div>
   </main>
   <footer class="composer">
-    <div class="field">
-      <button class="floatbtn clip-in-field" id="clipBtn" aria-label="附件" title="附件">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.8 8.8a5 5 0 0 1-7.1-7.1l8.8-8.8a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.6 1.6 0 0 1-2.3-2.3l8-8"/></svg>
-      </button>
-      <input type="file" id="clipInput" multiple class="hidden" aria-hidden="true">
-      <textarea id="input" rows="1" placeholder="写给欧欧..." enterkeyhint="send"></textarea>
-      <button class="emojibtn" id="emojiBtn" aria-label="表情" title="表情">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.3a4.2 4.2 0 0 0 7 0"/><line x1="9" y1="9.3" x2="9" y2="10"/><line x1="15" y1="9.3" x2="15" y2="10"/></svg>
-      </button>
+    <div class="composer-stack">
+      <div class="attachment-drafts" id="attachmentDrafts" aria-label="待发送附件" hidden></div>
+      <div class="field">
+        <button class="floatbtn clip-in-field" id="clipBtn" type="button" aria-label="选择附件" title="选择附件">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.8 8.8a5 5 0 0 1-7.1-7.1l8.8-8.8a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.6 1.6 0 0 1-2.3-2.3l8-8"/></svg>
+        </button>
+        <input type="file" id="clipInput" multiple class="hidden" aria-hidden="true">
+        <textarea id="input" rows="1" placeholder="写给欧欧..." enterkeyhint="send" aria-label="消息内容"></textarea>
+        <button class="emojibtn" id="emojiBtn" type="button" aria-label="选择表情" title="选择表情">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.3a4.2 4.2 0 0 0 7 0"/><line x1="9" y1="9.3" x2="9" y2="10"/><line x1="15" y1="9.3" x2="15" y2="10"/></svg>
+        </button>
+      </div>
     </div>
     <button class="floatbtn hidden" id="micBtn" aria-label="语音" title="语音">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21.5"/></svg>
@@ -2866,6 +2855,9 @@ const GENERATION_TRANSITIONS = Object.freeze({
 });
 const generationBySession = new Map();
 let generationAttemptSeq = 0;
+let composerSubmissionPending = false;
+let pendingComposerFiles = [];
+let pendingComposerFileSeq = 0;
 const GENERATION_SLOW_MS = 12000;
 // messages you deleted locally (view only; never touches the server); persisted so refresh/backfill won't bring them back
 const deletedKeys = new Set();
@@ -2886,7 +2878,9 @@ const scrollEl = $("#scroll"), emptyEl = $("#empty");
 const statusEl = $("#status"), inputEl = $("#input"), sendBtn = $("#sendBtn"), newMsgBtn = $("#newMsgBtn");
 const micBtn = $("#micBtn"), clipBtn = $("#clipBtn"), avatarBtn = $("#avatarBtn");
 const clipInput = $("#clipInput");
+const attachmentDraftsEl = $("#attachmentDrafts");
 const localPreview = new Map();   // serverUrl -> blob: 本地预览，避免上传后重新下载闪烁
+let mockUploadSeq = 0;
 const avatarInput = $("#avatarInput"), wallEl = $("#wall");
 const peerNameEl = $("#peerName"), profilePanel = $("#profilePanel");
 const profileClose = $("#profileClose"), moreBtn = $("#moreBtn");
@@ -2998,27 +2992,37 @@ function applyIdentity(){
 }
 
 let profileCloseTimer = null;
-function openProfile(){
+let profileReturnFocus = null;
+function openProfile(trigger = null){
   if (!profilePanel) return;
+  profileReturnFocus = trigger instanceof HTMLElement
+    ? trigger
+    : ([moreBtn, avatarBtn].includes(document.activeElement) ? document.activeElement : (moreBtn || avatarBtn));
   cancelNameEdit();
   clearTimeout(profileCloseTimer);
   profilePanel.classList.remove("hidden");
   // double rAF so the slide-in runs from the off-screen state
-  requestAnimationFrame(() => requestAnimationFrame(() => profilePanel.classList.add("open")));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    profilePanel.classList.add("open");
+    profileClose?.focus({ preventScroll:true });
+  }));
   refreshContextStatus();
 }
-function closeProfile(){
+function closeProfile(restoreFocus = true){
   if (!profilePanel) return;
   commitNameEdit();
   profilePanel.classList.remove("open");
   clearTimeout(profileCloseTimer);
-  profileCloseTimer = setTimeout(() => profilePanel.classList.add("hidden"), 360);
+  profileCloseTimer = setTimeout(() => {
+    profilePanel.classList.add("hidden");
+    if (restoreFocus && profileReturnFocus?.isConnected) profileReturnFocus.focus({ preventScroll:true });
+  }, 360);
 }
 
 function openMemoryPanel() {
   if (!memoryPanel) return;
 
-  closeProfile();
+  closeProfile(false);
   memoryPanel.classList.remove("hidden");
 
   setTimeout(() => {
@@ -3464,8 +3468,8 @@ applyWall(currentWall());
 applyAvatar(localStorage.getItem(AVATAR_KEY));
 applyRemark(localStorage.getItem(REMARK_KEY));
 /* 主题只由日夜 toggle 控制(持久化),不再实时跟随系统;首次打开的初始值由 <head> 早期脚本取一次系统值 */
-if (avatarBtn) avatarBtn.addEventListener("click", openProfile);
-if (moreBtn) moreBtn.addEventListener("click", openProfile);
+if (avatarBtn) avatarBtn.addEventListener("click", () => openProfile(avatarBtn));
+if (moreBtn) moreBtn.addEventListener("click", () => openProfile(moreBtn));
 if (memoryRow) {
   memoryRow.addEventListener("click", openMemoryPanel);
 }
@@ -3559,18 +3563,26 @@ function refreshDays(){
   if (menuDaysEl) menuDaysEl.textContent = daysTogether();
 }
 let menuCloseTimer = null;
+let menuReturnFocus = null;
 function openMenu(){
   if (!menuPanel) return;
+  menuReturnFocus = backBtn;
   refreshDays();
   clearTimeout(menuCloseTimer);
   menuPanel.classList.remove("hidden");
-  requestAnimationFrame(() => requestAnimationFrame(() => menuPanel.classList.add("open")));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    menuPanel.classList.add("open");
+    menuPanel.querySelector(".menu-item")?.focus({ preventScroll:true });
+  }));
 }
 function closeMenu(){
   if (!menuPanel) return;
   menuPanel.classList.remove("open");
   clearTimeout(menuCloseTimer);
-  menuCloseTimer = setTimeout(() => menuPanel.classList.add("hidden"), 400);
+  menuCloseTimer = setTimeout(() => {
+    menuPanel.classList.add("hidden");
+    if (menuReturnFocus?.isConnected) menuReturnFocus.focus({ preventScroll:true });
+  }, 400);
 }
 refreshDays();
 if (backBtn) backBtn.addEventListener("click", openMenu);
@@ -4470,7 +4482,7 @@ const Mock = (() => {
       const user = { id:nextId++, ts:new Date().toISOString(), from:"human", kind:"user", text, meta:{ ...sessionMeta(sessionId), ...(attachments?.length ? { attachments } : {}) } };
       const ai = { id:nextId++, ts:new Date().toISOString(), from:"ai", kind:"reply", text:replies[Math.floor(Math.random()*replies.length)], meta:sessionMeta(sessionId) };
       messages.push(user, ai);
-      return { id:user.id, reply:ai.text, userMessageId:user.id, assistantMessageId:ai.id, assistantCreatedAt:ai.ts, sessionId };
+      return { id:user.id, reply:ai.text, userMessageId:user.id, assistantMessageId:ai.id, assistantCreatedAt:ai.ts, sessionId, acknowledged:true, replyPresent:true };
     },
     subscribe: (s) => { subs.push(s); setTimeout(() => s._open(), 220); },
     unsubscribe: (s) => { subs = subs.filter(x => x !== s); }
@@ -4579,11 +4591,11 @@ function renderGenerationControls(){
   const blocked = generationBlocksSubmission(generation);
   if (sendBtn){
     sendBtn.classList.toggle("stopping-mode", active);
-    sendBtn.disabled = generation?.state === "stopping" || (blocked && !active);
-    sendBtn.setAttribute("aria-label", active ? "停止生成" : (blocked ? "等待发送确认" : "发送"));
-    sendBtn.title = active ? "停止生成" : (blocked ? "等待发送确认" : "发送");
+    sendBtn.disabled = composerSubmissionPending || generation?.state === "stopping" || (blocked && !active);
+    const label = active ? "停止生成" : (composerSubmissionPending ? "正在上传附件" : (blocked ? "等待发送确认" : "发送"));
+    sendBtn.setAttribute("aria-label", label);
+    sendBtn.title = label;
   }
-  if (inputEl) inputEl.disabled = blocked;
   if (typeof renderStatus === "function") renderStatus();
 }
 function transitionGeneration(generation, nextState, patch = {}){
@@ -4747,6 +4759,7 @@ async function relayFetch(path, options = {}, { sessionScoped = false, context =
   }
 }
 function beginSessionTransition(targetSessionId){
+  clearPendingComposerAttachments();
   if (cacheTimer){ clearTimeout(cacheTimer); cacheTimer = null; }
   const previousSession = activeApiSession;
   const previousSnapshot = typeof cacheableMessages === "function" ? cacheableMessages(previousSession) : [];
@@ -4787,8 +4800,9 @@ function renderSessionList(){
   const rows = [{ id:LEGACY_SESSION_ID, title:"旧主线 / Desktop 记录", since_id:0, virtual:true }].concat(apiSessions || []);
   sessionList.innerHTML = rows.map((s) => {
     const active = (s.id || "") === activeApiSession;
+    const title = String(s.title || "新对话");
     const meta = s.virtual ? "没有 api_session 标记的记录" : `since #${s.since_id || 0}`;
-    const rename = s.virtual ? "" : `<button class="session-rename" type="button" data-rename="${escapeHtml(s.id || "")}" aria-label="改名" title="改名">
+    const rename = s.virtual ? "" : `<button class="session-rename" type="button" data-rename="${escapeHtml(s.id || "")}" aria-label="将“${escapeHtml(title)}”改名" title="改名">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
     </button>`;
     const remove = s.virtual
@@ -4797,7 +4811,8 @@ function renderSessionList(){
       class="session-rename session-delete"
       type="button"
       data-delete="${escapeHtml(s.id || "")}"
-      aria-label="删除窗口"
+      aria-label="删除“${escapeHtml(title)}”"
+      title="删除"
     >
       <svg
         viewBox="0 0 24 24"
@@ -4814,9 +4829,9 @@ function renderSessionList(){
         <path d="M14 11v5"></path>
       </svg>
     </button>`;
-    return `<div class="session-item${active ? " active" : ""}" data-session="${escapeHtml(s.id || "")}" role="button" tabindex="0">
+    return `<div class="session-item${active ? " active" : ""}" data-session="${escapeHtml(s.id || "")}" role="button" tabindex="0" aria-current="${active ? "true" : "false"}" title="${escapeHtml(title)}">
       <span class="session-main">
-        <span class="session-name">${escapeHtml(s.title || "新对话")}</span>
+        <span class="session-name">${escapeHtml(title)}</span>
         <span class="session-meta">${escapeHtml(meta)}</span>
       </span>
       ${rename}
@@ -4825,7 +4840,15 @@ function renderSessionList(){
   }).join("");
 }
 function setSessionPopover(open){
-  if (sessionPop) sessionPop.hidden = !open;
+  if (!sessionPop) return;
+  const shouldOpen = !!open;
+  sessionPop.hidden = !shouldOpen;
+  sessionBtn?.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+  if (shouldOpen){
+    requestAnimationFrame(() => (sessionList?.querySelector(".session-item.active") || sessionNewBtn || sessionPop)?.focus({ preventScroll:true }));
+  }else if (sessionBtn?.isConnected && sessionPop.contains(document.activeElement)){
+    sessionBtn.focus({ preventScroll:true });
+  }
 }
 async function loadSessions() {
   if (USE_MOCK) {
@@ -5122,6 +5145,20 @@ if (deleteBtn) {
   const row = e.target.closest("[data-session]");
   if (row) activateSession(row.dataset.session || "");
 });
+if (sessionList) sessionList.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  if (e.target.closest("button")) return;
+  const row = e.target.closest("[data-session]");
+  if (!row) return;
+  e.preventDefault();
+  activateSession(row.dataset.session || "");
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && sessionPop && !sessionPop.hidden){
+    e.preventDefault();
+    setSessionPopover(false);
+  }
+});
 document.addEventListener("click", (e) => {
   if (!sessionPop || sessionPop.hidden) return;
   if (sessionPop.contains(e.target) || (sessionBtn && sessionBtn.contains(e.target))) return;
@@ -5365,7 +5402,8 @@ async function apiSend(text, attachments, context = captureSessionContext(), sig
 
 async function apiUpload(blob, name, mime, context = captureSessionContext()){
   if (USE_MOCK){
-    return { url: URL.createObjectURL(blob), name: name, size: blob.size, mime: mime, kind: /^image\//.test(mime || "") ? "image" : "file" };
+    const safeName = encodeURIComponent(name || "file");
+    return { url:`/mock-upload/${++mockUploadSeq}/${safeName}`, name:name, size:blob.size, mime:mime, kind:/^image\//.test(mime || "") ? "image" : "file" };
   }
   const r = await relayFetch(`/app/upload?name=${encodeURIComponent(name || "file")}`, {
     method: "POST",
@@ -5755,13 +5793,60 @@ function fmtDay(ts){
 function escapeHtml(s){
   return String(s || "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 }
-function renderText(t){
-  let s = escapeHtml(t);
-  s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+function renderInlineText(value){
+  const code = [];
+  let s = escapeHtml(value).replace(/`([^`\n]+)`/g, (_, body) => {
+    const token = `@@OUO_INLINE_CODE_${code.length}@@`;
+    code.push(`<code>${body}</code>`);
+    return token;
+  });
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  s = s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
-  s = s.replace(/\n/g, "<br>");
-  return s;
+  s = s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+  return s.replace(/@@OUO_INLINE_CODE_(\d+)@@/g, (_, index) => code[Number(index)] || "");
+}
+function renderText(t){
+  const lines = String(t || "").split(/\r?\n/);
+  const out = [];
+  let listType = "";
+  let codeLanguage = "";
+  let codeLines = null;
+  const closeList = () => {
+    if (!listType) return;
+    out.push(`</${listType}>`);
+    listType = "";
+  };
+  for (const line of lines){
+    const fence = /^```\s*([\w-]*)\s*$/.exec(line);
+    if (fence){
+      if (codeLines){
+        out.push(`<pre><code${codeLanguage ? ` class="language-${escapeHtml(codeLanguage)}"` : ""}>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+        codeLines = null;
+        codeLanguage = "";
+      }else{
+        closeList();
+        codeLanguage = fence[1] || "";
+        codeLines = [];
+      }
+      continue;
+    }
+    if (codeLines){ codeLines.push(line); continue; }
+    const list = /^\s*([-+*]|\d+\.)\s+(.+)$/.exec(line);
+    if (list){
+      const nextType = /\d/.test(list[1][0]) ? "ol" : "ul";
+      if (listType !== nextType){ closeList(); listType = nextType; out.push(`<${listType}>`); }
+      out.push(`<li>${renderInlineText(list[2])}</li>`);
+      continue;
+    }
+    closeList();
+    const quote = /^>\s?(.*)$/.exec(line);
+    if (quote){ out.push(`<blockquote>${renderInlineText(quote[1])}</blockquote>`); continue; }
+    out.push(line ? renderInlineText(line) : "");
+    out.push("<br>");
+  }
+  closeList();
+  if (codeLines) out.push(`<pre><code${codeLanguage ? ` class="language-${escapeHtml(codeLanguage)}"` : ""}>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+  if (out[out.length - 1] === "<br>") out.pop();
+  return out.join("");
 }
 function attImgError(img){
   try{
@@ -7610,7 +7695,7 @@ function findGenerationUserMessage(messageKey){
   return user;
 }
 async function handleGenerationMessageAction(action, messageKey){
-  if (generationBlocksSubmission()) return;
+  if (composerSubmissionPending || generationBlocksSubmission()) return;
   const user = findGenerationUserMessage(messageKey);
   if (!user){ showToast("找不到原始用户消息，无法安全再次请求"); return; }
   const attachments = Array.isArray(user.meta?.attachments) ? user.meta.attachments.map((item) => ({ ...item })) : [];
@@ -7739,22 +7824,92 @@ async function startGenerationAttempt({ text = "", attachments = [], existingUse
 }
 
 async function doSend(){
-  if (generationBlocksSubmission()) return;
+  if (composerSubmissionPending || generationBlocksSubmission()) return;
   const text = inputEl.value.trim();
-  if (!text) return;
+  const files = pendingComposerFiles.map((item) => item.file);
+  if (!text && !files.length) return;
   triggerSendPress();
   ensureAudio();
   inputEl.value = "";
   inputEl.style.height = "auto";
   sendBtn.classList.remove("hidden");
   micBtn.classList.add("hidden");
-  await startGenerationAttempt({ text, source:"chat" });
+  if (!files.length){
+    await startGenerationAttempt({ text, source:"chat" });
+    return;
+  }
+  composerSubmissionPending = true;
+  clearPendingComposerAttachments();
+  renderGenerationControls();
+  try{
+    await handleFiles(files, text);
+  }finally{
+    composerSubmissionPending = false;
+    renderGenerationControls();
+  }
 }
 
 /* ════════════ 附件发送 ════════════ */
 const ATT_MAX = 10 * 1024 * 1024;
 function isImageFile(file){
   return /^image\//.test(file.type || "") || /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i.test(file.name || "");
+}
+function renderPendingComposerAttachments(){
+  if (!attachmentDraftsEl) return;
+  attachmentDraftsEl.replaceChildren();
+  attachmentDraftsEl.hidden = pendingComposerFiles.length === 0;
+  for (const item of pendingComposerFiles){
+    const chip = document.createElement("div");
+    chip.className = "attachment-draft";
+    if (item.previewUrl){
+      const image = document.createElement("img");
+      image.className = "attachment-draft-thumb";
+      image.src = item.previewUrl;
+      image.alt = "";
+      chip.appendChild(image);
+    }else{
+      const icon = document.createElement("span");
+      icon.className = "attachment-draft-thumb";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = "📎";
+      chip.appendChild(icon);
+    }
+    const name = document.createElement("span");
+    name.className = "attachment-draft-name";
+    name.textContent = item.file.name || "附件";
+    name.title = item.file.name || "附件";
+    chip.appendChild(name);
+    const remove = document.createElement("button");
+    remove.className = "attachment-draft-remove";
+    remove.type = "button";
+    remove.dataset.attachmentDraftId = item.id;
+    remove.setAttribute("aria-label", `移除附件“${item.file.name || "附件"}”`);
+    remove.textContent = "×";
+    chip.appendChild(remove);
+    attachmentDraftsEl.appendChild(chip);
+  }
+}
+function clearPendingComposerAttachments(){
+  for (const item of pendingComposerFiles){
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  }
+  pendingComposerFiles = [];
+  renderPendingComposerAttachments();
+}
+function stageComposerFiles(list){
+  for (const file of Array.from(list || [])){
+    if (!file) continue;
+    if (file.size > ATT_MAX){
+      showToast(`${file.name || "附件"} 超过 10MB，未加入`);
+      continue;
+    }
+    pendingComposerFiles.push({
+      id:`draft-${++pendingComposerFileSeq}`,
+      file,
+      previewUrl:isImageFile(file) ? URL.createObjectURL(file) : "",
+    });
+  }
+  renderPendingComposerAttachments();
 }
 function imageToJpeg(file){
   return new Promise((resolve) => {
@@ -7783,7 +7938,7 @@ function imageToJpeg(file){
     img.src = url;
   });
 }
-async function handleFiles(list){
+async function handleFiles(list, text = ""){
   const files = Array.from(list || []);
   if (!files.length) return;
   if (generationBlocksSubmission()){ showToast("当前回复完成后再发送附件"); return; }
@@ -7813,7 +7968,7 @@ async function handleFiles(list){
     kind:item.kind, width:item.width, height:item.height, uploading:true,
   }));
   const optimisticMeta = { attachments:pendingAttachments, ...(currentSid ? { api_session:currentSid } : {}) };
-  const optimistic = { id:tempKey, ts:new Date(optimisticTs).toISOString(), from:"human", kind:"user", text:"", meta:optimisticMeta, status:"sending" };
+  const optimistic = { id:tempKey, ts:new Date(optimisticTs).toISOString(), from:"human", kind:"user", text:String(text || ""), meta:optimisticMeta, status:"sending" };
   seen.add(tempKey);
   setMessage(optimistic, { render:false, cache:false });
   freshKeys.add(tempKey);
@@ -7837,7 +7992,9 @@ async function handleFiles(list){
       return;
     }
     setMessage({ ...optimistic, meta:finalMeta, status:"sending" }, { render:false, cache:false });
-    await startGenerationAttempt({ text:"", attachments:finalAttachments, existingUserKey:tempKey, preserveUser:false, source:"attachment" });
+    composerSubmissionPending = false;
+    renderGenerationControls();
+    await startGenerationAttempt({ text:String(text || ""), attachments:finalAttachments, existingUserKey:tempKey, preserveUser:false, source:"attachment" });
   }catch(error){
     if (!isSessionContextCurrent(requestContext) || error?.name === "AbortError" || String(error?.message) === "401") return;
     if (String(error?.message) === "413") showToast("文件太大（上限 10MB）");
@@ -7850,8 +8007,17 @@ async function handleFiles(list){
 }
 if (clipBtn && clipInput){
   clipBtn.addEventListener("click", () => clipInput.click());
-  clipInput.addEventListener("change", () => { const fs = Array.from(clipInput.files || []); clipInput.value = ""; handleFiles(fs); });
+  clipInput.addEventListener("change", () => { const fs = Array.from(clipInput.files || []); clipInput.value = ""; stageComposerFiles(fs); });
 }
+if (attachmentDraftsEl) attachmentDraftsEl.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-attachment-draft-id]");
+  if (!button) return;
+  const index = pendingComposerFiles.findIndex((item) => item.id === button.dataset.attachmentDraftId);
+  if (index < 0) return;
+  const [removed] = pendingComposerFiles.splice(index, 1);
+  if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+  renderPendingComposerAttachments();
+});
 
 /* ════════════ 登录 / 401 ════════════ */
 function handle401(){

@@ -91,6 +91,14 @@ window.TIDAL_ECHO_CONFIG = Object.freeze({
 node tests/chat-generation.test.js
 ```
 
+真实浏览器 UI 回归使用本机 Microsoft Edge headless 与 DevTools 协议，不需要额外安装依赖：
+
+```bash
+node tests/browser-ui.test.js
+```
+
+测试会在系统临时目录生成手机、小屏手机、平板和桌面截图；运行时通过本地测试服务器覆盖为 Mock 配置，不会改写仓库中的 `config.js`，也不会连接真实后端。
+
 ---
 
 ## 4. 主题
@@ -109,7 +117,7 @@ node tests/chat-generation.test.js
 `sw.js` 使用本应用独有的两个缓存：
 
 ```js
-const SHELL_CACHE = "ouo-home-shell-v2-chat-generation";
+const SHELL_CACHE = "ouo-home-shell-v3-chat-ui-browser-qa";
 const CONFIG_CACHE = "ouo-home-config-v1";
 ```
 
