@@ -2753,10 +2753,10 @@ html[data-theme="harbor"]
 </div>
 <script>
 /* ════════════════════════════════════════════════════════════════
-   Tidal Echo — PWA chat shell (open source)
-   A private 1:1 chatront-end for a person and their AI companion,
-   talking to a self-hosted relay backend. No domain or secret is baked in.
-   Backend contract: GET /app/history · SSE /app/stream · POST /app/send · /healthz
+   OUO Home — private PWA chat shell
+   Production API: https://api.ouoalways.com
+   Core contract: /health · /history · /chat · /sessions · /memories
+   Legacy relay-only features remain locally mocked until their backend exists.
    ════════════════════════════════════════════════════════════════ */
 
 /* ── identity / branding — the ONE place to set names + app title ── */
@@ -2768,15 +2768,13 @@ const CONFIG = {
 };
 const AI_NAME = CONFIG.AI_NAME, HUMAN_NAME = CONFIG.HUMAN_NAME, APP_NAME = CONFIG.APP_NAME;
 
-const API_BASE = "/relay";       // same-origin; nginx mounts the relay here (RELAY_PUBLIC_PREFIX)
-const USE_MOCK = true;       // true = self-contained demo with fake data (no backend needed)
+const API_BASE = "/relay";       // optional legacy relay used by unfinished demo-only features
+const APP_API_BASE = "https://api.ouoalways.com";
+const USE_MOCK = true;       // keep unfinished relay-only features in local demo mode
 const LS_KEY    = "companion_secret";
 
 /* ── 状态 ── */
-let secret = localStorage.getItem(LS_KEY) || "ouo-home-local";
-if (!localStorage.getItem(LS_KEY)) {
-  localStorage.setItem(LS_KEY, secret);
-}
+let secret = localStorage.getItem(LS_KEY) || "";
 let lastId  = 0;
 const seen  = new Set();
 let es      = null;     // EventSource(或 MockEventSource)
@@ -2830,9 +2828,6 @@ const memoryConnectBtn = $("#memoryConnectBtn");
 const memoryStatus = $("#memoryStatus");
 const memoryFilters = $("#memoryFilters");
 const memoryList = $("#memoryList");
-const MEMORY_API_BASE =
-  "https://ouo-home-api.onrender.com";
-
 let memoryAdminToken = "";
 let memoryItems = [];
 let activeMemoryFilter = "pending";
@@ -3143,8 +3138,8 @@ async function loadMemories() {
   setMemoryStatus("正在连接记忆库……");
 
   try {
-    const response = await fetch(
-      `${MEMORY_API_BASE}/memories`,
+    const response = await appFetch(
+      "/memories",
       {
         method: "GET",
         headers: {
@@ -3211,8 +3206,8 @@ async function memoryApiRequest(path, options = {}) {
     throw new Error("请先连接记忆库");
   }
 
-  const response = await fetch(
-    `${MEMORY_API_BASE}${path}`,
+  const response = await appFetch(
+    path,
     {
       ...options,
       headers: {
@@ -4421,7 +4416,22 @@ class MockEventSource{
 }
 
 /* ════════════ API 层 ════════════ */
-function authHeaders(){ return { "Authorization": "Bearer " + secret }; }
+function authHeaders(extra = {}){
+  return secret
+    ? { ...extra, "Authorization": "Bearer " + secret }
+    : { ...extra };
+}
+async function appFetch(path, options = {}){
+  const response = await fetch(`${APP_API_BASE}${path}`, {
+    ...options,
+    headers: authHeaders(options.headers || {}),
+  });
+  if (response.status === 401){
+    handle401();
+    throw new Error("401");
+  }
+  return response;
+}
 
 function activeSessionObj(){
   return apiSessions.find((s) => s.id === activeApiSession) || null;
@@ -4483,16 +4493,8 @@ function setSessionPopover(open){
   if (sessionPop) sessionPop.hidden = !open;
 }
 async function loadSessions() {
-  if (USE_MOCK) {
-    activeApiSession = LEGACY_SESSION_ID;
-    renderSessionList();
-    return;
-  }
-
   try {
-    const r = await fetch(
-      `${API_BASE}/sessions`
-    );
+    const r = await appFetch("/sessions");
 
     const d = await r.json();
 
@@ -4534,6 +4536,7 @@ async function loadSessions() {
       );
     } catch (_) {}
   } catch (error) {
+    if (String(error?.message) === "401") throw error;
     console.error("加载会话失败：", error);
     apiSessions = [];
     activeApiSession =
@@ -4573,8 +4576,8 @@ async function activateSession(
 }
 async function createNewSession() {
   try {
-    const r = await fetch(
-      `${API_BASE}/sessions`,
+    const r = await appFetch(
+      "/sessions",
       {
         method: "POST",
         headers: {
@@ -4651,8 +4654,8 @@ async function renameSession(sessionId) {
   if (!title) return;
 
   try {
-    const r = await fetch(
-      `${API_BASE}/sessions/${encodeURIComponent(
+    const r = await appFetch(
+      `/sessions/${encodeURIComponent(
         sessionId
       )}`,
       {
@@ -4709,8 +4712,8 @@ async function deleteSession(sessionId) {
   if (!confirmed) return;
 
   try {
-    const r = await fetch(
-      `${API_BASE}/sessions/${encodeURIComponent(
+    const r = await appFetch(
+      `/sessions/${encodeURIComponent(
         sessionId
       )}`,
       {
@@ -4817,7 +4820,7 @@ async function apiHistory({
   const sid = effectiveApiSession();
 
 const historyUrl = new URL(
-  "https://ouo-home-api.onrender.com/history"
+  `${APP_API_BASE}/history`
 );
 
 if (sid) {
@@ -4827,8 +4830,8 @@ if (sid) {
   );
 }
 
-const r = await fetch(
-  historyUrl.toString()
+const r = await appFetch(
+  historyUrl.pathname + historyUrl.search
 );
 
   if (!r.ok) {
@@ -4924,7 +4927,7 @@ async function apiNewerHistory(since, limit = 200){
 
 async function apiSend(text, attachments) {
   const sid = effectiveApiSession();
-  const r = await fetch("https://ouo-home-api.onrender.com/chat", {
+  const r = await appFetch("/chat", {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
@@ -5026,9 +5029,7 @@ async function apiTts(text){
 
 async function apiHealth(){
   try{
-    if (USE_MOCK) return !!Mock.health().ok;
-    const r = await fetch(`${API_BASE}/healthz`, { headers: authHeaders() });
-    if (r.status === 401){ handle401(); return false; }
+    const r = await fetch(`${APP_API_BASE}/health`);
     return r.ok;
   }catch(e){ return false; }
 }
