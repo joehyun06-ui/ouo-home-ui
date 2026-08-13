@@ -1,0 +1,19 @@
+{
+  "name": "ouo-home-ui",
+  "version": "1.0.0",
+  "private": true,
+  "description": "欧欧之家网页端与 Android 应用",
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:open": "npm run android:sync && npx cap open android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.5.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "8.5.0",
+    "@capacitor/cli": "8.5.0"
+  }
+}
