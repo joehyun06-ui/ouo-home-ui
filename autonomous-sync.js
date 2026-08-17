@@ -1,9 +1,12 @@
 /* OUO Home — autonomous message backfill patch.
    The main shell already schedules backfill every 20s and on reconnect/foreground,
-   but its built-in backfill() is intentionally empty. This small patch fills that
-   hook without exposing Supabase credentials in the browser: it reuses the
-   authenticated /history API and merges only server messages the current page
-   has not seen yet. */
+   but its built-in backfill() is intentionally empty. This patch fills that hook
+   without exposing Supabase credentials in the browser: it reuses the authenticated
+   /history API and merges only server messages the current page has not seen yet.
+
+   NOTE: USE_MOCK only controls unfinished legacy relay features. The production
+   chat/history path uses APP_API_BASE even while USE_MOCK=true, so backfill must
+   never be disabled by USE_MOCK. */
 (() => {
   "use strict";
 
@@ -17,15 +20,15 @@
   }
 
   backfill = async function autonomousMessageBackfill() {
-    if (backfillInFlight || document.hidden || USE_MOCK || !secret) return;
+    if (backfillInFlight || document.hidden || !secret) return;
     backfillInFlight = true;
 
     try {
       const stick = nearBottom();
 
-      // Ask for the recent authenticated history, not merely messages newer than
-      // lastId. This also repairs autonomous rows that were inserted while the
-      // page stayed open and are now older than a later locally-seen message.
+      // Ask for recent authenticated history, not only rows newer than lastId.
+      // This repairs autonomous rows inserted while the page stayed open and
+      // also rows that were missed during a suspended WebView interval.
       const fetched = await apiHistory({
         since: 0,
         limit: HISTORY_FETCH_LIMIT,
