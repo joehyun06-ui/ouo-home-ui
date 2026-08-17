@@ -2,10 +2,11 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v3-autonomous-sync";
+const CACHE = "companion-v4-autonomous-sync";
+const SYNC_SCRIPT = "./autonomous-sync.js?v=20260817-2";
 const PRECACHE = [
   "./index.html",
-  "./autonomous-sync.js",
+  SYNC_SCRIPT,
   "./chat-light.webp", "./chat-harbor.webp",
   "./menu-light.webp", "./menu-harbor.webp",
   "./avatar-sea.png",
@@ -20,11 +21,25 @@ self.addEventListener("install", (e) => {
   );
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil((async () => {
+    const ks = await caches.keys();
+    await Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+    await self.clients.claim();
+
+    // One controlled refresh after this SW version activates ensures Android
+    // WebView/PWA clients stop running the stale backfill patch without asking
+    // the user to close/open twice. Activation happens once per SW version, so
+    // this cannot form a reload loop.
+    const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    await Promise.all(clients.map(async (client) => {
+      try {
+        const url = new URL(client.url);
+        if (url.origin === self.location.origin && "navigate" in client) {
+          await client.navigate(client.url);
+        }
+      } catch (_) {}
+    }));
+  })());
 });
 
 async function withAutonomousSync(response){
@@ -41,7 +56,7 @@ async function withAutonomousSync(response){
     });
   }
 
-  const tag = '<script src="./autonomous-sync.js"></script>';
+  const tag = `<script src="${SYNC_SCRIPT}"></script>`;
   const patched = /<\/body>/i.test(html)
     ? html.replace(/<\/body>/i, `${tag}\n</body>`)
     : `${html}\n${tag}`;
