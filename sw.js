@@ -2,9 +2,10 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v2-api-loop";
+const CACHE = "companion-v3-autonomous-sync";
 const PRECACHE = [
   "./index.html",
+  "./autonomous-sync.js",
   "./chat-light.webp", "./chat-harbor.webp",
   "./menu-light.webp", "./menu-harbor.webp",
   "./avatar-sea.png",
@@ -25,12 +26,51 @@ self.addEventListener("activate", (e) => {
       .then(() => self.clients.claim())
   );
 });
+
+async function withAutonomousSync(response){
+  if (!response) return response;
+  const type = response.headers.get("content-type") || "";
+  if (!response.ok || !type.includes("text/html")) return response;
+
+  const html = await response.text();
+  if (html.includes("autonomous-sync.js")) {
+    return new Response(html, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  }
+
+  const tag = '<script src="./autonomous-sync.js"></script>';
+  const patched = /<\/body>/i.test(html)
+    ? html.replace(/<\/body>/i, `${tag}\n</body>`)
+    : `${html}\n${tag}`;
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+
+  return new Response(patched, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.pathname.startsWith("/relay/")) return;          // never intercept the API / SSE
   if (e.request.mode === "navigate") {
-    // network-first for the page → an online reload always gets the latest index.html
-    e.respondWith(fetch(e.request, { cache: "reload" }).catch(() => caches.match("./index.html")));
+    // network-first for the page → an online reload always gets the latest index.html.
+    // Inject the tiny autonomous backfill patch after the main shell has declared
+    // its existing hooks and timers.
+    e.respondWith(
+      fetch(e.request, { cache: "reload" })
+        .then((res) => withAutonomousSync(res))
+        .catch(async () => {
+          const cached = await caches.match("./index.html");
+          return cached ? withAutonomousSync(cached) : Response.error();
+        })
+    );
     return;
   }
   if (e.request.method === "GET" && url.origin === location.origin) {
