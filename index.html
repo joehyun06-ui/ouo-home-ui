@@ -2754,9 +2754,9 @@ html[data-theme="harbor"]
 <script>
 /* ════════════════════════════════════════════════════════════════
    OUO Home — private PWA chat shell
-   Production API: https://api.ouoalways.com
-   Core contract: /health · /history · /chat · /sessions · /memories
-   Legacy relay-only features remain locally mocked until their backend exists.
+   Canonical relay API: https://api.ouoalways.com/relay
+   Core contract: /healthz · /app/history · /app/send · /app/stream · /app/sessions
+   Render is the only canonical chat writer; web Memory management is unavailable.
    ════════════════════════════════════════════════════════════════ */
 
 /* ── identity / branding — the ONE place to set names + app title ── */
@@ -2768,9 +2768,8 @@ const CONFIG = {
 };
 const AI_NAME = CONFIG.AI_NAME, HUMAN_NAME = CONFIG.HUMAN_NAME, APP_NAME = CONFIG.APP_NAME;
 
-const API_BASE = "/relay";       // optional legacy relay used by unfinished demo-only features
-const APP_API_BASE = "https://api.ouoalways.com";
-const USE_MOCK = true;       // keep unfinished relay-only features in local demo mode
+const API_BASE = "https://api.ouoalways.com/relay";
+const USE_MOCK = false;
 const LS_KEY    = "companion_secret";
 
 /* ── 状态 ── */
@@ -2831,6 +2830,7 @@ const memoryList = $("#memoryList");
 let memoryAdminToken = "";
 let memoryItems = [];
 let activeMemoryFilter = "pending";
+const MEMORY_WEB_MESSAGE = "Memory management is unavailable on the web in Phase 4E.";
 
 /* ════════ 固定聊天背景 + 本地头像 ════════ */
 const THEMES = ["light","harbor"];
@@ -2938,10 +2938,17 @@ function openMemoryPanel() {
 
   closeProfile();
   memoryPanel.classList.remove("hidden");
-
-  setTimeout(() => {
-    memoryTokenInput?.focus();
-  }, 80);
+  memoryAdminToken = "";
+  memoryItems = [];
+  if (memoryTokenInput) {
+    memoryTokenInput.value = "";
+    memoryTokenInput.disabled = true;
+    memoryTokenInput.placeholder = "Web Memory management unavailable";
+  }
+  if (memoryConnectBtn) memoryConnectBtn.disabled = true;
+  if (memoryFilters) memoryFilters.hidden = true;
+  setMemoryStatus(MEMORY_WEB_MESSAGE);
+  renderMemoryList();
 }
 
 function closeMemoryPanel() {
@@ -3127,251 +3134,33 @@ card.append(
 }
 
 async function loadMemories() {
-  if (!memoryAdminToken) {
-    setMemoryStatus(
-      "请先输入记忆管理密钥",
-      true
-    );
-    return;
-  }
-
-  setMemoryStatus("正在连接记忆库……");
-
-  try {
-    const response = await appFetch(
-      "/memories",
-      {
-        method: "GET",
-        headers: {
-          "x-memory-admin-token":
-            memoryAdminToken,
-        },
-      }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        data?.error ||
-          `加载失败：${response.status}`
-      );
-    }
-
-    memoryItems = Array.isArray(
-      data.memories
-    )
-      ? data.memories
-      : [];
-
-    setMemoryStatus(
-      `已连接，共 ${memoryItems.length} 条记忆`
-    );
-
-    renderMemoryList();
-  } catch (error) {
-    memoryItems = [];
-    renderMemoryList();
-
-    setMemoryStatus(
-      error?.message || "连接记忆库失败",
-      true
-    );
-  }
+  memoryAdminToken = "";
+  memoryItems = [];
+  renderMemoryList();
+  setMemoryStatus(MEMORY_WEB_MESSAGE);
 }
 
 async function connectMemoryPanel() {
-  const token =
-    memoryTokenInput?.value.trim() || "";
-
-  if (!token) {
-    setMemoryStatus(
-      "请输入记忆管理密钥",
-      true
-    );
-    return;
-  }
-
-  // 只保存在当前网页运行内存中
-  memoryAdminToken = token;
-
-  if (memoryTokenInput) {
-    memoryTokenInput.value = "";
-  }
-
   await loadMemories();
 }
-async function memoryApiRequest(path, options = {}) {
-  if (!memoryAdminToken) {
-    throw new Error("请先连接记忆库");
-  }
-
-  const response = await appFetch(
-    path,
-    {
-      ...options,
-      headers: {
-        "Content-Type":
-          "application/json; charset=utf-8",
-        "x-memory-admin-token":
-          memoryAdminToken,
-        ...(options.headers || {}),
-      },
-    }
-  );
-
-  const data = await response
-    .json()
-    .catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(
-      data?.error ||
-        `操作失败：${response.status}`
-    );
-  }
-
-  return data;
+function memoryActionUnavailable() {
+  setMemoryStatus(MEMORY_WEB_MESSAGE);
 }
 
-async function runMemoryAction(
-  loadingText,
-  action
-) {
-  setMemoryStatus(loadingText);
-
-  try {
-    await action();
-    await loadMemories();
-  } catch (error) {
-    setMemoryStatus(
-      error?.message || "操作失败",
-      true
-    );
-  }
+async function approveMemory() {
+  memoryActionUnavailable();
 }
 
-async function approveMemory(memory) {
-  await runMemoryAction(
-    "正在批准这条记忆……",
-    async () => {
-      await memoryApiRequest(
-        `/memories/${memory.id}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            status: "active",
-          }),
-        }
-      );
-    }
-  );
+async function rejectMemory() {
+  memoryActionUnavailable();
 }
 
-async function rejectMemory(memory) {
-  await runMemoryAction(
-    "正在拒绝这条记忆……",
-    async () => {
-      await memoryApiRequest(
-        `/memories/${memory.id}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            status: "rejected",
-          }),
-        }
-      );
-    }
-  );
+async function editMemory() {
+  memoryActionUnavailable();
 }
 
-async function editMemory(memory) {
-  const contentInput = window.prompt(
-    "修改记忆内容",
-    memory.content || ""
-  );
-
-  if (contentInput === null) return;
-
-  const content = contentInput.trim();
-
-  if (!content) {
-    setMemoryStatus(
-      "记忆内容不能为空",
-      true
-    );
-    return;
-  }
-
-  const categoryInput = window.prompt(
-    "修改分类",
-    memory.category || "general"
-  );
-
-  if (categoryInput === null) return;
-
-  const category =
-    categoryInput.trim() || "general";
-
-  const importanceInput = window.prompt(
-    "修改重要度（1～5）",
-    String(memory.importance ?? 3)
-  );
-
-  if (importanceInput === null) return;
-
-  const importance = Number(
-    importanceInput
-  );
-
-  if (
-    !Number.isInteger(importance) ||
-    importance < 1 ||
-    importance > 5
-  ) {
-    setMemoryStatus(
-      "重要度必须是 1 到 5 的整数",
-      true
-    );
-    return;
-  }
-
-  await runMemoryAction(
-    "正在保存修改……",
-    async () => {
-      await memoryApiRequest(
-        `/memories/${memory.id}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            content,
-            category,
-            importance,
-          }),
-        }
-      );
-    }
-  );
-}
-
-async function deleteMemory(memory) {
-  const confirmed = window.confirm(
-    `确定删除这条记忆吗？\n\n${memory.content || ""}`
-  );
-
-  if (!confirmed) return;
-
-  await runMemoryAction(
-    "正在删除记忆……",
-    async () => {
-      await memoryApiRequest(
-        `/memories/${memory.id}`,
-        {
-          method: "DELETE",
-        }
-      );
-    }
-  );
+async function deleteMemory() {
+  memoryActionUnavailable();
 }
 
 try{ localStorage.removeItem("companion_bg"); }catch(e){}
@@ -4422,7 +4211,7 @@ function authHeaders(extra = {}){
     : { ...extra };
 }
 async function appFetch(path, options = {}){
-  const response = await fetch(`${APP_API_BASE}${path}`, {
+  const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: authHeaders(options.headers || {}),
   });
@@ -4456,36 +4245,12 @@ function renderSessionList(){
     const rename = s.virtual ? "" : `<button class="session-rename" type="button" data-rename="${escapeHtml(s.id || "")}" aria-label="改名" title="改名">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
     </button>`;
-    const remove = s.virtual
-  ? ""
-  : `<button
-      class="session-rename session-delete"
-      type="button"
-      data-delete="${escapeHtml(s.id || "")}"
-      aria-label="删除窗口"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.9"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M3 6h18"></path>
-        <path d="M8 6V4h8v2"></path>
-        <path d="M19 6l-1 14H6L5 6"></path>
-        <path d="M10 11v5"></path>
-        <path d="M14 11v5"></path>
-      </svg>
-    </button>`;
     return `<div class="session-item${active ? " active" : ""}" data-session="${escapeHtml(s.id || "")}" role="button" tabindex="0">
       <span class="session-main">
         <span class="session-name">${escapeHtml(s.title || "新对话")}</span>
         <span class="session-meta">${escapeHtml(meta)}</span>
       </span>
       ${rename}
-      ${remove}
     </div>`;
   }).join("");
 }
@@ -4494,7 +4259,7 @@ function setSessionPopover(open){
 }
 async function loadSessions() {
   try {
-    const r = await appFetch("/sessions");
+    const r = await appFetch("/app/sessions");
 
     const d = await r.json();
 
@@ -4524,10 +4289,9 @@ async function loadSessions() {
       apiSessions.map((session) => session.id)
     );
 
-    activeApiSession = ids.has(saved)
-      ? saved
-      : apiSessions[0]?.id ||
-        LEGACY_SESSION_ID;
+    activeApiSession = (
+      saved === LEGACY_SESSION_ID || ids.has(saved)
+    ) ? saved : (d.active_session || LEGACY_SESSION_ID);
 
     try {
       localStorage.setItem(
@@ -4563,6 +4327,20 @@ async function activateSession(
   renderSessionList();
   setSessionPopover(false);
 
+  const sid = effectiveApiSession();
+  if (sid) {
+    try {
+      await appFetch(
+        `/app/sessions/${encodeURIComponent(sid)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: true }),
+        }
+      );
+    } catch (_) {}
+  }
+
   if (reload) {
     try {
       const msgs = await apiLatestHistory();
@@ -4577,7 +4355,7 @@ async function activateSession(
 async function createNewSession() {
   try {
     const r = await appFetch(
-      "/sessions",
+      "/app/sessions",
       {
         method: "POST",
         headers: {
@@ -4585,6 +4363,7 @@ async function createNewSession() {
             "application/json",
         },
         body: JSON.stringify({
+          activate: true,
           title: "新的对话",
         }),
       }
@@ -4599,7 +4378,7 @@ async function createNewSession() {
       );
     }
 
-    const created = d?.session;
+    const created = d?.created;
 
     if (!created?.id) {
       throw new Error(
@@ -4607,15 +4386,12 @@ async function createNewSession() {
       );
     }
 
-    apiSessions = [
+    apiSessions = Array.isArray(d.sessions) ? d.sessions : [
       created,
-      ...apiSessions.filter(
-        (session) =>
-          session.id !== created.id
-      ),
+      ...apiSessions.filter((session) => session.id !== created.id),
     ];
 
-    activeApiSession = created.id;
+    activeApiSession = d.active_session || created.id;
 
     try {
       localStorage.setItem(
@@ -4655,7 +4431,7 @@ async function renameSession(sessionId) {
 
   try {
     const r = await appFetch(
-      `/sessions/${encodeURIComponent(
+      `/app/sessions/${encodeURIComponent(
         sessionId
       )}`,
       {
@@ -4678,6 +4454,13 @@ async function renameSession(sessionId) {
       );
     }
 
+    if (Array.isArray(d.sessions)) {
+      apiSessions = d.sessions;
+      renderSessionList();
+      showToast("Session renamed");
+      return;
+    }
+
     if (!d?.session) {
       throw new Error(
         "后端没有返回会话信息"
@@ -4698,59 +4481,6 @@ async function renameSession(sessionId) {
     showToast("改名失败");
   }
 }
-async function deleteSession(sessionId) {
-  const item = apiSessions.find(
-    (session) => session.id === sessionId
-  );
-
-  if (!item) return;
-
-  const confirmed = window.confirm(
-    `确定删除“${item.title || "新的对话"}”吗？\n这个窗口里的聊天记录也会一起删除。`
-  );
-
-  if (!confirmed) return;
-
-  try {
-    const r = await appFetch(
-      `/sessions/${encodeURIComponent(
-        sessionId
-      )}`,
-      {
-        method: "DELETE",
-      }
-    );
-
-    const d = await r
-      .json()
-      .catch(() => ({}));
-
-    if (!r.ok) {
-      throw new Error(
-        d?.error || `delete ${r.status}`
-      );
-    }
-
-    apiSessions = apiSessions.filter(
-      (session) => session.id !== sessionId
-    );
-
-    if (activeApiSession === sessionId) {
-      const nextSessionId =
-        apiSessions[0]?.id ||
-        LEGACY_SESSION_ID;
-
-      await activateSession(nextSessionId);
-    } else {
-      renderSessionList();
-    }
-
-    showToast("窗口已删除");
-  } catch (error) {
-    console.error("删除会话失败：", error);
-    showToast("删除失败");
-  }
-}
 if (sessionBtn) sessionBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   renderSessionList();
@@ -4765,20 +4495,6 @@ if (sessionList) sessionList.addEventListener("click", (e) => {
     renameSession(renameBtn.dataset.rename || "");
     return;
   }
-  const deleteBtn = e.target.closest(
-  "button[data-delete]"
-);
-
-if (deleteBtn) {
-  e.preventDefault();
-  e.stopPropagation();
-
-  deleteSession(
-    deleteBtn.dataset.delete || ""
-  );
-
-  return;
-}
   const row = e.target.closest("[data-session]");
   if (row) activateSession(row.dataset.session || "");
 });
@@ -4810,77 +4526,27 @@ function mergeServerHistoryCache(msgs){
   serverHistoryCache = Array.from(byKey.values()).sort((a, b) => msgNum(a.id) - msgNum(b.id));
   return serverHistoryCache;
 }
-const loadedHistoryMessageIds = new Set();
 async function apiHistory({
   since = 0,
   beforeId = null,
   latest = false,
   limit = 200
 } = {}) {
+  if (USE_MOCK) return Mock.history({ since, beforeId, latest, limit });
+  ensureServerHistoryCache();
   const sid = effectiveApiSession();
-
-const historyUrl = new URL(
-  `${APP_API_BASE}/history`
-);
-
-if (sid) {
-  historyUrl.searchParams.set(
-    "session_id",
-    sid
-  );
-}
-
-const r = await appFetch(
-  historyUrl.pathname + historyUrl.search
-);
+  const params = new URLSearchParams({
+    since: String(since || 0),
+    limit: String(limit),
+  });
+  if (sid) params.set("session_id", sid);
+  const r = await appFetch(`/app/history?${params.toString()}`);
 
   if (!r.ok) {
     throw new Error("history " + r.status);
   }
 
-  const data = await r.json();
-const historySessionId =
-  data.sessionId || sid || "";
-
-  let msgs = (data.messages || []).map((item, index) => ({
-    id: Date.parse(item.created_at) + index,
-    ts: item.created_at,
-    from: item.role === "assistant" ? "ai" : "human",
-    kind: item.role === "assistant" ? "reply" : "user",
-    text: item.content,
-    meta: {
-  serverId: item.id,
-  api_session: historySessionId,
-}
-  }));
-
-  if (beforeId !== null) {
-    msgs = msgs.filter(
-      (m) => msgNum(m.id) < msgNum(beforeId)
-    );
-  } else if (latest) {
-    msgs = msgs.slice(-limit);
-  } else {
-    msgs = msgs
-      .filter((m) => msgNum(m.id) > msgNum(since))
-      .slice(0, limit);
-  }
-
-  msgs = msgs.filter((message) => {
-  const serverId = message.meta?.serverId;
-
-  if (!serverId) {
-    return true;
-  }
-
-  if (loadedHistoryMessageIds.has(serverId)) {
-    return false;
-  }
-
-  loadedHistoryMessageIds.add(serverId);
-  return true;
-});
-
+  const msgs = (await r.json()).messages || [];
   mergeServerHistoryCache(msgs);
   return msgs;
 }
@@ -4926,36 +4592,26 @@ async function apiNewerHistory(since, limit = 200){
 }
 
 async function apiSend(text, attachments) {
+  if (USE_MOCK) return Mock.send(text);
   const sid = effectiveApiSession();
-  const r = await appFetch("/chat", {
+  const payload = { text: text || "" };
+  if (sid) payload.api_session = sid;
+  if (attachments && attachments.length) payload.attachments = attachments;
+  const r = await appFetch("/app/send", {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({
-  message: text || "",
-  sessionId: sid || undefined,
-})
+    body: JSON.stringify(payload)
   });
 
   const data = await r.json().catch(() => ({}));
 
   if (!r.ok) {
-    throw new Error(data.error || ("chat " + r.status));
+    throw new Error(data.error || ("send " + r.status));
   }
 
-  if (!data.reply) {
-    throw new Error("模型没有返回回复");
-  }
-
-  return {
-  id: Date.now(),
-  reply: data.reply,
-  userMessageId: data.userMessageId,
-  assistantMessageId: data.assistantMessageId,
-  assistantCreatedAt: data.assistantCreatedAt,
-sessionId: data.sessionId || sid || "",
-};
+  return data;
 }
 
 async function apiUpload(blob, name, mime){
@@ -5029,7 +4685,9 @@ async function apiTts(text){
 
 async function apiHealth(){
   try{
-    const r = await fetch(`${APP_API_BASE}/health`);
+    if (USE_MOCK) return !!Mock.health().ok;
+    const r = await fetch(`${API_BASE}/healthz`, { headers: authHeaders() });
+    if (r.status === 401){ handle401(); return false; }
     return r.ok;
   }catch(e){ return false; }
 }
@@ -5293,10 +4951,40 @@ function attImgError(img){
     if (row && row.dataset.messageKey) removeMessage(row.dataset.messageKey);  // 删失效消息 + 更新缓存
   }catch(_){}
 }
+function normalizeAttachmentUrl(u){
+  const raw = String(u || "");
+  if (!raw || /^blob:|^data:/i.test(raw)) return raw;
+  try{
+    const api = new URL(API_BASE);
+    const parsed = new URL(raw, api.origin);
+    if (/^\/?uploads\//i.test(raw) || (
+      parsed.origin === api.origin && parsed.pathname.startsWith("/uploads/")
+    )){
+      return API_BASE + parsed.pathname + parsed.search + parsed.hash;
+    }
+    if (parsed.origin === api.origin && parsed.pathname.startsWith("/relay/uploads/")){
+      return api.origin + parsed.pathname + parsed.search + parsed.hash;
+    }
+    return parsed.href;
+  }catch(_){
+    return raw;
+  }
+}
 function attUrl(u){
-  if (!u) return "";
-  if (/^blob:|^data:/.test(u)) return u;
-  return u + (u.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(secret || "");
+  const normalized = normalizeAttachmentUrl(u);
+  if (!normalized) return "";
+  if (/^blob:|^data:/i.test(normalized)) return normalized;
+  try{
+    const target = new URL(normalized);
+    const api = new URL(API_BASE);
+    if (target.origin !== api.origin || !target.pathname.startsWith("/relay/uploads/")){
+      return target.href;
+    }
+    target.searchParams.set("token", secret || "");
+    return target.href;
+  }catch(_){
+    return normalized;
+  }
 }
 function fmtSize(n){
   n = Number(n) || 0;
@@ -6783,46 +6471,11 @@ async function doSend(){
   scheduleRender({ stickToBottom:true });
 
   try{
-    const {
-  id,
-  reply,
-  userMessageId,
-  assistantMessageId,
-  assistantCreatedAt,
-  sessionId
-} = await apiSend(text);
+    const { id } = await apiSend(text);
     const key = msgKey(id);
     confirmOptimistic(tempKey, key);
     dropPendingOutgoing(tempKey);
 
-if (userMessageId) {
-  loadedHistoryMessageIds.add(userMessageId);
-}
-
-if (assistantMessageId) {
-  loadedHistoryMessageIds.add(assistantMessageId);
-}
-
-const aiId = Date.now() + 1;
-const aiTs =
-  assistantCreatedAt || new Date().toISOString();
-
-const aiMessage = {
-  id: aiId,
-  ts: aiTs,
-  from: "ai",
-  kind: "reply",
-  text: reply,
-  meta: {
-  serverId: assistantMessageId,
-  api_session:
-    sessionId || effectiveApiSession(),
-}
-};
-
-seen.add(aiId);
-setMessage(aiMessage, { render: false, cache: false });
-scheduleRender({ stickToBottom: true });
  } catch(err){
     dropPendingOutgoing(tempKey);
     if (String(err.message) === "401") return;

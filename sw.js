@@ -2,7 +2,7 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v4-autonomous-sync";
+const CACHE = "companion-v5-canonical-relay-20260818";
 const SYNC_SCRIPT = "./autonomous-sync.js?v=20260817-2";
 const PRECACHE = [
   "./index.html",
@@ -73,7 +73,7 @@ async function withAutonomousSync(response){
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (url.pathname.startsWith("/relay/")) return;          // never intercept the API / SSE
+  if (url.origin === "https://api.ouoalways.com" || url.pathname.startsWith("/relay/")) return; // never intercept relay/API/SSE traffic
   if (e.request.mode === "navigate") {
     // network-first for the page → an online reload always gets the latest index.html.
     // Inject the tiny autonomous backfill patch after the main shell has declared
