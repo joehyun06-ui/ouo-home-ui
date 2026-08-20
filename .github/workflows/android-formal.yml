@@ -1,0 +1,123 @@
+name: Build formal GuiTing Android APK
+
+on:
+  push:
+    branches:
+      - android-image-hotfix
+    paths-ignore:
+      - artifacts/latest-formal-run.txt
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Publish run pointer
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          printf '%s\n' "$RUN_ID" > artifacts/latest-formal-run.txt
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add artifacts/latest-formal-run.txt
+          if ! git diff --cached --quiet; then
+            git commit -m 'ci: record formal Android run [skip ci]'
+            git push
+          fi
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare formal web bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          cp index.html album.html manifest.webmanifest sw.js dist/
+          cp ./*.png ./*.webp ./*.mp3 dist/
+          node scripts/android-image-hotfix.mjs dist/index.html
+          node scripts/android-formalize.mjs dist/index.html
+          grep -q '__INSTALL_PAIR_CODE__' dist/index.html
+          grep -q 'ensureDevicePairing' dist/index.html
+          grep -q '#login{display:none!important}' dist/index.html
+
+      - name: Generate formal Capacitor app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > package.json <<'JSON'
+          {
+            "name": "guiting-android",
+            "private": true,
+            "version": "1.0.0"
+          }
+          JSON
+
+          npm install --no-audit --no-fund \
+            @capacitor/core@6.2.0 \
+            @capacitor/cli@6.2.0 \
+            @capacitor/android@6.2.0
+
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.ouoalways.guiting",
+            "appName": "归汀",
+            "webDir": "dist",
+            "server": {
+              "hostname": "ouoalways.com",
+              "androidScheme": "https"
+            },
+            "android": {
+              "loggingBehavior": "none"
+            }
+          }
+          JSON
+
+          npx cap add android
+          npx cap sync android
+
+      - name: Build APK skeleton
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+            out/GuiTing-Android-formal-skeleton.apk
+          sha256sum out/GuiTing-Android-formal-skeleton.apk \
+            > out/GuiTing-Android-formal-skeleton.apk.sha256
+
+      - name: Upload formal APK skeleton
+        uses: actions/upload-artifact@v4
+        with:
+          name: GuiTing-Android-formal-skeleton
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
