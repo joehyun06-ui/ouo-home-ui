@@ -35,7 +35,7 @@ replaceOnce(
 
 replaceOnce(
   "image upload",
-  `async function apiUpload(blob, name, mime){\n  if (USE_MOCK){\n    return { url: URL.createObjectURL(blob), name: name, size: blob.size, mime: mime, kind: /^image\\//.test(mime || "") ? "image" : "file" };\n  }\n  const r = await fetch(\`${API_BASE}/app/upload?name=\${encodeURIComponent(name || "file")}\`, {\n    method: "POST",\n    headers: { ...authHeaders(), "Content-Type": mime || "application/octet-stream" },\n    body: blob\n  });\n  if (r.status === 401){ handle401(); throw new Error("401"); }\n  if (r.status === 413) throw new Error("413");\n  if (!r.ok) throw new Error("upload " + r.status);\n  return await r.json();\n}\n`,
+  `async function apiUpload(blob, name, mime){\n  if (USE_MOCK){\n    return { url: URL.createObjectURL(blob), name: name, size: blob.size, mime: mime, kind: /^image\\//.test(mime || "") ? "image" : "file" };\n  }\n  const r = await fetch(\`\${API_BASE}/app/upload?name=\${encodeURIComponent(name || "file")}\`, {\n    method: "POST",\n    headers: { ...authHeaders(), "Content-Type": mime || "application/octet-stream" },\n    body: blob\n  });\n  if (r.status === 401){ handle401(); throw new Error("401"); }\n  if (r.status === 413) throw new Error("413");\n  if (!r.ok) throw new Error("upload " + r.status);\n  return await r.json();\n}\n`,
   `async function apiUpload(blob, name, mime){\n  const r = await appFetch(\`/upload?name=\${encodeURIComponent(name || "file")}\`, {\n    method: "POST",\n    headers: { "Content-Type": mime || "application/octet-stream" },\n    body: blob\n  });\n  if (r.status === 413) throw new Error("413");\n  if (!r.ok) throw new Error("upload " + r.status);\n  return await r.json();\n}\n`
 );
 
