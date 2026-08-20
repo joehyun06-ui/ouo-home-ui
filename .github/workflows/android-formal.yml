@@ -3,7 +3,7 @@ name: Build formal GuiTing Android APK
 on:
   push:
     branches:
-      - android-image-hotfix
+      - android-formal-build
     paths-ignore:
       - artifacts/latest-formal-run.txt
   workflow_dispatch:
