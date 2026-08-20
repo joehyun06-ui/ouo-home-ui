@@ -22,6 +22,18 @@ function replaceOnce(label, before, after) {
 }
 
 replaceOnce(
+  "login submit button",
+  `<button type="button">回家</button>`,
+  `<button type="submit">回家</button>`
+);
+
+replaceOnce(
+  "login button label restore",
+  `    btn.disabled = false; btn.textContent = "连接";\n`,
+  `    btn.disabled = false; btn.textContent = "回家";\n`
+);
+
+replaceOnce(
   "history metadata",
   `    meta: {\n  serverId: item.id,\n  api_session: historySessionId,\n}\n`,
   `    meta: {\n  ...((item.metadata && typeof item.metadata === "object") ? item.metadata : {}),\n  serverId: item.id,\n  api_session: historySessionId,\n}\n`
