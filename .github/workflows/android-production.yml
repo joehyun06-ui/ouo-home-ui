@@ -1,0 +1,136 @@
+name: Build GuiTing production Android APK
+
+on:
+  push:
+    branches:
+      - android-production
+    paths-ignore:
+      - artifacts/production-*.txt
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate one-time bootstrap and publish safe pointers
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          bootstrap="$(openssl rand -hex 32)"
+          printf '%s' "$bootstrap" > "$RUNNER_TEMP/guiting-bootstrap-token"
+          chmod 600 "$RUNNER_TEMP/guiting-bootstrap-token"
+          bootstrap_sha="$(printf '%s' "$bootstrap" | sha256sum | awk '{print $1}')"
+
+          mkdir -p artifacts
+          printf '%s\n' "$RUN_ID" > artifacts/production-latest-run.txt
+          printf '%s\n' "$bootstrap_sha" > artifacts/production-bootstrap-sha256.txt
+
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add artifacts/production-latest-run.txt artifacts/production-bootstrap-sha256.txt
+          if ! git diff --cached --quiet; then
+            git commit -m 'ci: record production Android build pointers [skip ci]'
+            git push
+          fi
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare production web bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          cp index.html album.html manifest.webmanifest sw.js dist/
+          cp ./*.png ./*.webp ./*.mp3 dist/
+          GUITING_BOOTSTRAP_TOKEN="$(cat "$RUNNER_TEMP/guiting-bootstrap-token")" \
+            node scripts/android-production.mjs dist/index.html
+          grep -q 'BUILD_BOOTSTRAP_TOKEN' dist/index.html
+          grep -q '/bootstrap' dist/index.html
+          grep -q 'storagePath' dist/index.html
+          grep -q '/upload?name=' dist/index.html
+          if grep -q 'id="secretInput"' dist/index.html; then
+            echo 'login UI still present' >&2
+            exit 1
+          fi
+
+      - name: Generate production Capacitor app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > package.json <<'JSON'
+          {
+            "name": "guiting-android-production",
+            "private": true,
+            "version": "1.0.0"
+          }
+          JSON
+
+          npm install --no-audit --no-fund \
+            @capacitor/core@6.2.0 \
+            @capacitor/cli@6.2.0 \
+            @capacitor/android@6.2.0
+
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.ouoalways.home",
+            "appName": "归汀",
+            "webDir": "dist",
+            "server": {
+              "hostname": "ouoalways.com",
+              "androidScheme": "https"
+            },
+            "android": {
+              "loggingBehavior": "none"
+            }
+          }
+          JSON
+
+          npx cap add android
+          npx cap sync android
+
+      - name: Build unsigned release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Collect unsigned production APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          apk="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$apk"
+          cp "$apk" out/GuiTing-Android-production-unsigned.apk
+          sha256sum out/GuiTing-Android-production-unsigned.apk \
+            > out/GuiTing-Android-production-unsigned.apk.sha256
+
+      - name: Upload unsigned APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GuiTing-Android-production-unsigned
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
