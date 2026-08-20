@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+
+import fs from "node:fs";
+
+const target = process.argv[2];
+if (!target) {
+  console.error("usage: node scripts/android-image-hotfix.mjs <index.html>");
+  process.exit(2);
+}
+
+let html = fs.readFileSync(target, "utf8");
+
+function replaceOnce(label, before, after) {
+  const first = html.indexOf(before);
+  if (first < 0) {
+    throw new Error(`${label}: source pattern not found`);
+  }
+  if (html.indexOf(before, first + before.length) >= 0) {
+    throw new Error(`${label}: source pattern is not unique`);
+  }
+  html = html.slice(0, first) + after + html.slice(first + before.length);
+}
+
+replaceOnce(
+  "history metadata",
+  `    meta: {\n  serverId: item.id,\n  api_session: historySessionId,\n}\n`,
+  `    meta: {\n  ...((item.metadata && typeof item.metadata === "object") ? item.metadata : {}),\n  serverId: item.id,\n  api_session: historySessionId,\n}\n`
+);
+
+replaceOnce(
+  "chat attachments",
+  `    body: JSON.stringify({\n  message: text || "",\n  sessionId: sid || undefined,\n})\n`,
+  `    body: JSON.stringify({\n  message: text || "",\n  sessionId: sid || undefined,\n  attachments: Array.isArray(attachments) ? attachments.map((att) => ({\n    storagePath: att?.storagePath || "",\n    name: att?.name || "image",\n    size: Number(att?.size || 0),\n    mime: att?.mime || "",\n    kind: att?.kind || "image",\n    width: Number(att?.width || 0),\n    height: Number(att?.height || 0),\n  })) : [],\n})\n`
+);
+
+replaceOnce(
+  "image upload",
+  `async function apiUpload(blob, name, mime){\n  if (USE_MOCK){\n    return { url: URL.createObjectURL(blob), name: name, size: blob.size, mime: mime, kind: /^image\\//.test(mime || "") ? "image" : "file" };\n  }\n  const r = await fetch(\`${API_BASE}/app/upload?name=\${encodeURIComponent(name || "file")}\`, {\n    method: "POST",\n    headers: { ...authHeaders(), "Content-Type": mime || "application/octet-stream" },\n    body: blob\n  });\n  if (r.status === 401){ handle401(); throw new Error("401"); }\n  if (r.status === 413) throw new Error("413");\n  if (!r.ok) throw new Error("upload " + r.status);\n  return await r.json();\n}\n`,
+  `async function apiUpload(blob, name, mime){\n  const r = await appFetch(\`/upload?name=\${encodeURIComponent(name || "file")}\`, {\n    method: "POST",\n    headers: { "Content-Type": mime || "application/octet-stream" },\n    body: blob\n  });\n  if (r.status === 413) throw new Error("413");\n  if (!r.ok) throw new Error("upload " + r.status);\n  return await r.json();\n}\n`
+);
+
+replaceOnce(
+  "persist storage path",
+  `    const finalAtt = { url: up.url, name: up.name, size: up.size, mime: up.mime, kind: up.kind, width: imgW, height: imgH };\n`,
+  `    const finalAtt = { url: up.url, storagePath: up.storagePath || "", name: up.name, size: up.size, mime: up.mime, kind: up.kind, width: imgW, height: imgH };\n`
+);
+
+fs.writeFileSync(target, html, "utf8");
+console.log("android_image_hotfix=ok");
