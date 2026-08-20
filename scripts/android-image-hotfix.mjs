@@ -36,7 +36,7 @@ replaceOnce(
 replaceOnce(
   "pairing login",
   `  secret = val;\n  try{\n    // 用 history 验证密钥(401 会抛错)\n    await loadSessions();\n`,
-  `  secret = val;\n  try{\n    if (/^\\d{6}$/.test(val)){\n      const pairResponse = await fetch(\`${APP_API_BASE}/pair\`, {\n        method: "POST",\n        headers: { "Content-Type": "application/json" },\n        body: JSON.stringify({ code: val }),\n      });\n      const pairData = await pairResponse.json().catch(() => ({}));\n      if (!pairResponse.ok || typeof pairData.token !== "string" || !pairData.token){\n        secret = null;\n        $("#loginErr").textContent = "配对码无效或已过期。";\n        return;\n      }\n      secret = pairData.token;\n    }\n    await loadSessions();\n`
+  `  secret = val;\n  try{\n    if (/^\\d{6}$/.test(val)){\n      const pairResponse = await fetch(\`\${APP_API_BASE}/pair\`, {\n        method: "POST",\n        headers: { "Content-Type": "application/json" },\n        body: JSON.stringify({ code: val }),\n      });\n      const pairData = await pairResponse.json().catch(() => ({}));\n      if (!pairResponse.ok || typeof pairData.token !== "string" || !pairData.token){\n        secret = null;\n        $("#loginErr").textContent = "配对码无效或已过期。";\n        return;\n      }\n      secret = pairData.token;\n    }\n    await loadSessions();\n`
 );
 
 replaceOnce(
