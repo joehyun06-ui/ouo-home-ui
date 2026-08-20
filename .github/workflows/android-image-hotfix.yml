@@ -1,0 +1,103 @@
+name: Build Android image hotfix APK
+
+on:
+  push:
+    branches:
+      - android-image-hotfix
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare patched web bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          cp index.html album.html manifest.webmanifest sw.js dist/
+          cp ./*.png ./*.webp ./*.mp3 dist/
+          node scripts/android-image-hotfix.mjs dist/index.html
+          grep -q 'storagePath' dist/index.html
+          grep -q '/upload?name=' dist/index.html
+
+      - name: Generate isolated Capacitor test app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > package.json <<'JSON'
+          {
+            "name": "guiting-android-image-hotfix",
+            "private": true,
+            "version": "1.0.0"
+          }
+          JSON
+
+          npm install --no-audit --no-fund \
+            @capacitor/core@6.2.0 \
+            @capacitor/cli@6.2.0 \
+            @capacitor/android@6.2.0
+
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.ouoalways.guiting.imagetest",
+            "appName": "归汀·图片测试",
+            "webDir": "dist",
+            "server": {
+              "hostname": "ouoalways.com",
+              "androidScheme": "https"
+            },
+            "android": {
+              "loggingBehavior": "none"
+            }
+          }
+          JSON
+
+          npx cap add android
+          npx cap sync android
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+            out/GuiTing-Android-image-hotfix-test.apk
+          sha256sum out/GuiTing-Android-image-hotfix-test.apk \
+            > out/GuiTing-Android-image-hotfix-test.apk.sha256
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GuiTing-Android-image-hotfix-test
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
