@@ -1,0 +1,53 @@
+name: Fetch APK signer utility
+
+on:
+  push:
+    branches:
+      - tooling-apk-signer
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Publish run pointer
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          printf '%s\n' "$RUN_ID" > artifacts/latest-signer-run.txt
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add artifacts/latest-signer-run.txt
+          if ! git diff --cached --quiet; then
+            git commit -m 'ci: record signer run [skip ci]'
+            git push
+          fi
+
+      - name: Download uber-apk-signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          curl --fail --location --retry 3 \
+            'https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar' \
+            -o out/uber-apk-signer-1.3.0.jar
+          test -s out/uber-apk-signer-1.3.0.jar
+          sha256sum out/uber-apk-signer-1.3.0.jar > out/uber-apk-signer-1.3.0.jar.sha256
+
+      - name: Upload signer
+        uses: actions/upload-artifact@v4
+        with:
+          name: uber-apk-signer-1.3.0
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
