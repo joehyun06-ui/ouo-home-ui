@@ -1,0 +1,12 @@
+{
+  "appId": "com.ouoalways.home",
+  "appName": "归汀",
+  "webDir": "dist",
+  "server": {
+    "hostname": "ouoalways.com",
+    "androidScheme": "https"
+  },
+  "android": {
+    "loggingBehavior": "none"
+  }
+}
