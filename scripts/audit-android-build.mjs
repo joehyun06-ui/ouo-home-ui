@@ -7,6 +7,13 @@ const dist = join(root, "dist");
 const native = join(root, "android", "app", "src", "main", "assets", "public");
 const auditNative = process.argv.includes("--native");
 
+const rootPackage = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+assert.equal(
+  Object.hasOwn(rootPackage.scripts || {}, "build"),
+  false,
+  "root package.json must not define a generic build script",
+);
+
 const requiredRuntimeFiles = [
   "index.html",
   "album.html",

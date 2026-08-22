@@ -51,7 +51,7 @@ jobs:
         run: npm test
 
       - name: Generate dist and audit canonical transport
-        run: npm run build
+        run: npm run android:web
 
       - name: Sync Capacitor Android assets
         run: npx cap sync android
