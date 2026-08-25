@@ -60,14 +60,18 @@ jobs:
           set -euo pipefail
           rm -rf dist
           mkdir -p dist
-          cp index.html album.html manifest.webmanifest sw.js dist/
+          cp index.html album.html manifest.webmanifest sw.js autonomous-sync.js dist/
           cp ./*.png ./*.webp ./*.mp3 dist/
           GUITING_BOOTSTRAP_TOKEN="$(cat "$RUNNER_TEMP/guiting-bootstrap-token")" \
             node scripts/android-production.mjs dist/index.html
+          node scripts/enable-autonomous-sync.mjs dist/index.html
           grep -q 'BUILD_BOOTSTRAP_TOKEN' dist/index.html
           grep -q '/bootstrap' dist/index.html
           grep -q 'storagePath' dist/index.html
           grep -q '/upload?name=' dist/index.html
+          grep -q 'autonomous-sync.js' dist/index.html
+          test -s dist/autonomous-sync.js
+          grep -q 'guiting-v7-autonomous-sync-20260825' dist/sw.js
           if grep -q 'id="secretInput"' dist/index.html; then
             echo 'login UI still present' >&2
             exit 1
@@ -81,7 +85,7 @@ jobs:
           {
             "name": "guiting-android-production",
             "private": true,
-            "version": "1.0.0"
+            "version": "1.0.1"
           }
           JSON
 
