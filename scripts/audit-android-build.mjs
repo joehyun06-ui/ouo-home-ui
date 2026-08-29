@@ -6,6 +6,7 @@ const root = process.cwd();
 const dist = join(root, "dist");
 const native = join(root, "android", "app", "src", "main", "assets", "public");
 const auditNative = process.argv.includes("--native");
+const providerAdapterTag = '<script src="./autonomous-sync.js?v=20260829-p3a-1"></script>';
 
 const rootPackage = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 assert.equal(
@@ -68,10 +69,9 @@ function auditCanonicalIndex(indexSource, label) {
     /!window\.Capacitor\?\.isNativePlatform\?\.\(\) && "serviceWorker" in navigator/,
     `${label} must retain the native service-worker guard`,
   );
-  assert.match(
-    indexSource,
-    /<script src="\.\/autonomous-sync\.js\?v=20260817-2"><\/script>/,
-    `${label} must load autonomous-sync.js directly for native execution`,
+  assert.ok(
+    indexSource.includes(providerAdapterTag),
+    `${label} must load the current autonomous/P3 provider adapter directly for native execution`,
   );
 }
 
