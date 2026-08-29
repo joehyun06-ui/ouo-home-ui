@@ -7,6 +7,8 @@ const { test } = require("node:test");
 
 const indexSource = readFileSync(join(__dirname, "index.html"), "utf8");
 const workerSource = readFileSync(join(__dirname, "sw.js"), "utf8");
+const adapterSource = readFileSync(join(__dirname, "autonomous-sync.js"), "utf8");
+const buildSource = readFileSync(join(__dirname, "scripts", "build-web.mjs"), "utf8");
 
 function extractFunction(name) {
   const functionStart = indexSource.indexOf(`function ${name}`);
@@ -154,9 +156,35 @@ test("attachment authentication is canonical, fragment-safe, and origin-bound", 
   assert.equal(external.includes("relay%20secret"), false);
 });
 
-test("service worker cache is bumped and API traffic bypasses interception", () => {
-  assert.match(workerSource, /const CACHE = "companion-v5-canonical-relay-20260818";/);
-  assert.doesNotMatch(workerSource, /companion-v4-autonomous-sync/);
+test("P3 adapter treats backend provider as authority and creates explicitly", () => {
+  assert.match(adapterSource, /const API_PROVIDER = "api";/);
+  assert.match(adapterSource, /const CODEX_PROVIDER = "codex";/);
+  assert.match(adapterSource, /if \(!hasOwn\(session, "provider"\)\) return API_PROVIDER;/);
+  assert.match(adapterSource, /VALID_PROVIDERS\.has\(session\.provider\) \? session\.provider : "invalid"/);
+  assert.match(adapterSource, /body: JSON\.stringify\(\{[\s\S]*?activate: true,[\s\S]*?provider,[\s\S]*?\}\)/);
+  assert.match(adapterSource, /createdProvider !== provider/);
+  assert.match(adapterSource, /session_provider_mismatch/);
+  assert.match(adapterSource, /window\.GuiTingSessionProvider = Object\.freeze/);
+
+  // Provider must never be inferred from user-facing labels or presentation pinning.
+  assert.doesNotMatch(adapterSource, /session\.title[^\n]*(?:codex|api)/i);
+  assert.doesNotMatch(adapterSource, /session\.pinned[^\n]*(?:codex|api)/i);
+});
+
+test("P3 adapter exposes separate API and Codex creation controls", () => {
+  assert.match(adapterSource, /apiCreateButton\.textContent = "\+ API"/);
+  assert.match(adapterSource, /codexCreateButton\.textContent = "\+ Codex"/);
+  assert.match(adapterSource, /createProviderSession\(API_PROVIDER\)/);
+  assert.match(adapterSource, /createProviderSession\(CODEX_PROVIDER\)/);
+  assert.match(adapterSource, /stopImmediatePropagation\(\)/);
+});
+
+test("service worker and Android build inject the exact current provider adapter", () => {
+  assert.match(workerSource, /const CACHE = "companion-v6-p3-session-provider-20260829";/);
+  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260829-p3a-1";/);
+  assert.match(buildSource, /autonomous-sync\.js\?v=20260829-p3a-1/);
+  assert.doesNotMatch(workerSource, /companion-v5-canonical-relay-20260818/);
+
   const bypass = workerSource.indexOf('url.origin === "https://api.ouoalways.com"');
   const interception = workerSource.indexOf("e.respondWith");
   assert.notEqual(bypass, -1);
