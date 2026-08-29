@@ -5,8 +5,8 @@ const root = process.cwd();
 const output = join(root, "dist");
 
 // Audited against the current canonical HTML, manifest, service worker, and
-// autonomous-sync injection. Keep this list explicit so a missing runtime
-// asset fails the Android build instead of producing a partially working APK.
+// autonomous/provider adapter injection. Keep this list explicit so a missing
+// runtime asset fails the Android build instead of producing a partial APK.
 const requiredRuntimeFiles = [
   "index.html",
   "album.html",
@@ -67,9 +67,9 @@ let androidIndexHtml = indexHtml.replace(
 );
 
 // The website worker injects autonomous-sync.js into navigations. Native
-// execution deliberately skips that worker, so load the same current script
+// execution deliberately skips that worker, so load the same current adapter
 // directly after the canonical page has declared its hooks.
-const nativeSyncTag = '<script src="./autonomous-sync.js?v=20260817-2"></script>';
+const nativeSyncTag = '<script src="./autonomous-sync.js?v=20260829-p3a-1"></script>';
 if (!androidIndexHtml.includes(nativeSyncTag)) {
   if (!/<\/body>/i.test(androidIndexHtml)) {
     throw new Error("Cannot inject autonomous-sync.js: index.html has no closing body tag");
