@@ -41,16 +41,33 @@ async function assertFile(path, label) {
 }
 
 function auditCanonicalIndex(indexSource, label) {
-  assert.match(indexSource, /const API_BASE = "https:\/\/api\.ouoalways\.com\/relay";/);
-  assert.match(indexSource, /appFetch\("\/app\/send"/);
-  assert.doesNotMatch(indexSource, /APP_API_BASE/);
-  assert.doesNotMatch(indexSource, /["'`]\/chat(?:[/?"'`]|$)/);
-  assert.doesNotMatch(indexSource, /["'`]\/(?:history|sessions)(?:[/?"'`]|$)/);
-  assert.doesNotMatch(indexSource, /\/memories(?:[/?"'`]|$)/);
-  assert.doesNotMatch(indexSource, /x-memory-admin-token/i);
+  assert.match(
+    indexSource,
+    /const API_BASE = "https:\/\/api\.ouoalways\.com\/relay";/,
+    `${label} must retain the canonical relay API base`,
+  );
+  assert.match(
+    indexSource,
+    /appFetch\("\/app\/send"/,
+    `${label} must send ordinary chat through /app/send`,
+  );
+  assert.doesNotMatch(indexSource, /APP_API_BASE/, `${label} must not contain APP_API_BASE`);
+  assert.doesNotMatch(
+    indexSource,
+    /["'`]\/chat(?:[/?"'`]|$)/,
+    `${label} must not contain the legacy ordinary-chat route`,
+  );
+  assert.doesNotMatch(
+    indexSource,
+    /["'`]\/(?:history|sessions)(?:[/?"'`]|$)/,
+    `${label} must not contain legacy root history/session routes`,
+  );
+  assert.doesNotMatch(indexSource, /\/memories(?:[/?"'`]|$)/, `${label} must not restore Memory routes`);
+  assert.doesNotMatch(indexSource, /x-memory-admin-token/i, `${label} must not restore Memory authority`);
   assert.match(
     indexSource,
     /!window\.Capacitor\?\.isNativePlatform\?\.\(\) && "serviceWorker" in navigator/,
+    `${label} must retain the native service-worker guard`,
   );
   assert.ok(
     indexSource.includes(providerAdapterTag),
@@ -102,7 +119,7 @@ if (auditNative) {
     const nativePath = join(native, file);
     await assertFile(nativePath, `Android packaged asset ${file}`);
     const [distBytes, nativeBytes] = await Promise.all([readFile(distPath), readFile(nativePath)]);
-    assert.ok(nativeBytes.equals(distBytes), `Android packaged ${file} must match dist/${file}`);
+    assert.ok(distBytes.equals(nativeBytes), `Android packaged ${file} must match dist/${file}`);
   }
   auditCanonicalIndex(await readFile(join(native, "index.html"), "utf8"), "Android packaged index.html");
 
@@ -112,7 +129,11 @@ if (auditNative) {
   assert.equal(packagedCapacitor.appId, "com.ouoalways.home");
   assert.equal(packagedCapacitor.appName, "归汀");
   assert.equal(packagedCapacitor.webDir, "dist");
-  assert.equal(Object.hasOwn(packagedCapacitor.server || {}, "url"), false);
+  assert.equal(
+    Object.hasOwn(packagedCapacitor.server || {}, "url"),
+    false,
+    "packaged remote server.url must remain unset",
+  );
 }
 
 console.log(
