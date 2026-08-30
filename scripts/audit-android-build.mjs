@@ -8,7 +8,7 @@ const native = join(root, "android", "app", "src", "main", "assets", "public");
 const auditNative = process.argv.includes("--native");
 const providerAdapterTag = '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>';
 const providerSwitchTag = '<script src="./provider-switch.js?v=20260830-p3f-1"></script>';
-const lifecycleDeleteTag = '<script src="./lifecycle-delete.js?v=20260830-p3g-1"></script>';
+const lifecycleDeleteTag = '<script src="./lifecycle-delete.js?v=20260830-p3g-2"></script>';
 
 const rootPackage = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 assert.equal(

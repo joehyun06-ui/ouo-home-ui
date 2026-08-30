@@ -100,6 +100,38 @@ test("busy or uncertain retirement fails closed before hard-delete", () => {
   assert.match(lifecycleSource, /Provider 状态已变化，未删除任何内容/);
 });
 
+test("post-DELETE failures distinguish committed from uncertain outcomes without retrying", () => {
+  const attemptedAt = lifecycleSource.indexOf("deleteAttempted = true");
+  const deleteAt = lifecycleSource.indexOf(
+    "`/app/sessions/${encodeURIComponent(sid)}`",
+    attemptedAt,
+  );
+  const validateAt = lifecycleSource.indexOf("validateDelete(deletePayload, sid)", deleteAt);
+  const committedAt = lifecycleSource.indexOf("deleteCommitted = true", validateAt);
+  const finalRefreshAt = lifecycleSource.indexOf(
+    "const finalState = await api.refreshDeleteState()",
+    committedAt,
+  );
+  for (const [label, value] of Object.entries({ attemptedAt, deleteAt, validateAt, committedAt, finalRefreshAt })) {
+    assert.notEqual(value, -1, `${label} must exist`);
+  }
+  assert.ok(attemptedAt < deleteAt);
+  assert.ok(deleteAt < validateAt);
+  assert.ok(validateAt < committedAt);
+  assert.ok(committedAt < finalRefreshAt);
+
+  const catchAt = lifecycleSource.indexOf("} catch (error)", finalRefreshAt);
+  const committedBranch = lifecycleSource.indexOf("if (deleteCommitted)", catchAt);
+  const attemptedBranch = lifecycleSource.indexOf("else if (deleteAttempted)", committedBranch);
+  const retiredBranch = lifecycleSource.indexOf("else if (retiredConfirmed)", attemptedBranch);
+  assert.ok(catchAt < committedBranch && committedBranch < attemptedBranch && attemptedBranch < retiredBranch);
+  assert.match(lifecycleSource, /Codex 对话已永久删除，但列表状态刷新失败；请刷新页面/);
+  assert.match(lifecycleSource, /Codex 已安全退役；删除结果不确定，请刷新确认，未自动重试/);
+
+  const deletes = lifecycleSource.match(/method: "DELETE"/g) || [];
+  assert.equal(deletes.length, 1, "lifecycle controller must never retry hard-delete automatically");
+});
+
 test("lifecycle delete augments only active Codex rows without duplicating existing trash", () => {
   assert.match(lifecycleSource, /isActiveCodexDeleteCandidate\(session\)/);
   assert.match(lifecycleSource, /row\.querySelector\("\.p3-session-delete"\)/);
@@ -109,10 +141,10 @@ test("lifecycle delete augments only active Codex rows without duplicating exist
 });
 
 test("runtime injection order is authority, switch, then destructive lifecycle", () => {
-  assert.match(workerSource, /const CACHE = "companion-v11-p3-lifecycle-delete-20260830";/);
-  assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-1";/);
-  assert.match(buildSource, /lifecycle-delete\.js\?v=20260830-p3g-1/);
-  assert.match(auditSource, /lifecycle-delete\.js\?v=20260830-p3g-1/);
+  assert.match(workerSource, /const CACHE = "companion-v12-p3-lifecycle-delete-ux-20260830";/);
+  assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2";/);
+  assert.match(buildSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);
+  assert.match(auditSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);
 
   const authority = workerSource.indexOf("const SYNC_SCRIPT");
   const providerSwitch = workerSource.indexOf("const PROVIDER_SWITCH_SCRIPT");
@@ -121,7 +153,7 @@ test("runtime injection order is authority, switch, then destructive lifecycle",
 
   const buildAuthority = buildSource.indexOf("autonomous-sync.js?v=20260830-p3e-1");
   const buildSwitch = buildSource.indexOf("provider-switch.js?v=20260830-p3f-1");
-  const buildLifecycle = buildSource.indexOf("lifecycle-delete.js?v=20260830-p3g-1");
+  const buildLifecycle = buildSource.indexOf("lifecycle-delete.js?v=20260830-p3g-2");
   assert.ok(buildAuthority < buildSwitch && buildSwitch < buildLifecycle);
 });
 
