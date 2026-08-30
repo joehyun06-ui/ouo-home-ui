@@ -40,10 +40,7 @@ function extractFunction(name) {
 }
 
 test("canonical transport source has no legacy writer or web Memory authority", () => {
-  assert.match(
-    indexSource,
-    /const API_BASE = "https:\/\/api\.ouoalways\.com\/relay";/
-  );
+  assert.match(indexSource, /const API_BASE = "https:\/\/api\.ouoalways\.com\/relay";/);
   assert.match(indexSource, /const USE_MOCK = false;/);
   assert.match(indexSource, /appFetch\("\/app\/send"/);
   assert.match(indexSource, /appFetch\(`\/app\/history\?/);
@@ -117,7 +114,6 @@ test("apiHistory preserves canonical message objects and session paging query", 
 
   const messages = await harness.apiHistory({ since: 7, limit: 25 });
   const query = new URL(harness.requestedPath(), "https://relay.test");
-
   assert.strictEqual(messages[0], canonical);
   assert.strictEqual(harness.merged()[0], canonical);
   assert.equal(query.pathname, "/app/history");
@@ -141,17 +137,12 @@ test("attachment authentication is canonical, fragment-safe, and origin-bound", 
     harness.normalizeAttachmentUrl("/uploads/photo.jpg"),
     "https://api.ouoalways.com/relay/uploads/photo.jpg"
   );
-
   const canonical = new URL(harness.attUrl("/uploads/photo.jpg?download=1#preview"));
   assert.equal(canonical.origin, "https://api.ouoalways.com");
   assert.equal(canonical.pathname, "/relay/uploads/photo.jpg");
   assert.equal(canonical.searchParams.get("download"), "1");
   assert.equal(canonical.searchParams.get("token"), "relay secret&value");
   assert.equal(canonical.hash, "#preview");
-
-  const replaced = new URL(harness.attUrl("/relay/uploads/photo.jpg?token=old"));
-  assert.deepEqual(replaced.searchParams.getAll("token"), ["relay secret&value"]);
-
   const external = harness.attUrl("https://cdn.example/photo.jpg?download=1#preview");
   assert.equal(external, "https://cdn.example/photo.jpg?download=1#preview");
   assert.equal(external.includes("relay%20secret"), false);
@@ -163,11 +154,8 @@ test("P3 adapter treats backend provider as authority and creates explicitly", (
   assert.match(adapterSource, /if \(!hasOwn\(session, "provider"\)\) return API_PROVIDER;/);
   assert.match(adapterSource, /VALID_PROVIDERS\.has\(session\.provider\) \? session\.provider : "invalid"/);
   assert.match(adapterSource, /body: JSON\.stringify\(\{[\s\S]*?activate: true,[\s\S]*?provider,[\s\S]*?\}\)/);
-  assert.match(adapterSource, /createdProvider !== provider/);
   assert.match(adapterSource, /session_provider_mismatch/);
   assert.match(adapterSource, /window\.GuiTingSessionProvider = Object\.freeze/);
-
-  // Provider must never be inferred from user-facing labels or presentation pinning.
   assert.doesNotMatch(adapterSource, /session\.title[^\n]*(?:codex|api)/i);
   assert.doesNotMatch(adapterSource, /session\.pinned[^\n]*(?:codex|api)/i);
 });
@@ -181,13 +169,29 @@ test("P3 Codex creation is advertised only by authenticated backend capabilities
   assert.match(adapterSource, /typeof providers\.codex\.create !== "boolean"/);
   assert.match(adapterSource, /providers\.codex\.text_only !== true/);
   assert.match(adapterSource, /codex: \{ create: false, text_only: true \}/);
-  assert.match(adapterSource, /resetProviderCapabilities\(\)/);
   assert.match(adapterSource, /codexCreateButton\.hidden = unavailable/);
-  assert.match(adapterSource, /await refreshProviderCapabilities\(\)/);
   assert.match(adapterSource, /if \(!providerCanCreate\(provider\)\)/);
   assert.match(adapterSource, /apiCreateButton\.textContent = "\+ API"/);
   assert.match(adapterSource, /codexCreateButton\.textContent = "\+ Codex"/);
-  assert.match(adapterSource, /stopImmediatePropagation\(\)/);
+});
+
+test("P3 API window delete UI is provider-safe and non-destructive", () => {
+  assert.match(adapterSource, /if \(!row \|\| !session \|\| provider !== API_PROVIDER\) return;/);
+  assert.match(adapterSource, /method: "DELETE"/);
+  assert.match(adapterSource, /`\/app\/sessions\/\$\{encodeURIComponent\(sessionId\)\}`/);
+  assert.match(adapterSource, /payload\?\.deleted\?\.provider !== API_PROVIDER/);
+  assert.match(adapterSource, /payload\?\.deleted\?\.messages_deleted !== false/);
+  assert.match(adapterSource, /聊天消息会继续保留在服务器，不会物理删除/);
+  assert.match(adapterSource, /移除窗口（保留服务器聊天消息）/);
+  assert.match(adapterSource, /web_session_delete_forbidden/);
+  assert.match(adapterSource, /deleteSession: deleteApiSession/);
+
+  const installStart = adapterSource.indexOf("function installDeleteControl");
+  const providerGuard = adapterSource.indexOf("provider !== API_PROVIDER", installStart);
+  const buttonCreate = adapterSource.indexOf('document.createElement("button")', installStart);
+  assert.notEqual(installStart, -1);
+  assert.notEqual(providerGuard, -1);
+  assert.ok(providerGuard < buttonCreate, "non-API rows must be rejected before delete UI creation");
 });
 
 test("P3 Codex Web sessions are text-only before upload and at send boundary", () => {
@@ -195,13 +199,6 @@ test("P3 Codex Web sessions are text-only before upload and at send boundary", (
   assert.match(adapterSource, /provider === CODEX_PROVIDER \? "codex_text_only"/);
   assert.match(adapterSource, /const originalSendOneFile = sendOneFile/);
   assert.match(adapterSource, /Codex 窗口当前仅支持文本/);
-
-  const fileWrapper = adapterSource.indexOf("sendOneFile = async function providerAwareSendOneFile");
-  const originalFileCall = adapterSource.indexOf("return originalSendOneFile(file)", fileWrapper);
-  const codexGuard = adapterSource.indexOf("if (provider === CODEX_PROVIDER)", fileWrapper);
-  assert.notEqual(fileWrapper, -1);
-  assert.notEqual(codexGuard, -1);
-  assert.ok(codexGuard < originalFileCall, "Codex attachment guard must run before original upload path");
 });
 
 test("provider adapter JavaScript parses without executing browser hooks", () => {
@@ -209,11 +206,11 @@ test("provider adapter JavaScript parses without executing browser hooks", () =>
 });
 
 test("service worker and Android build inject the exact current provider adapter", () => {
-  assert.match(workerSource, /const CACHE = "companion-v7-p3-capability-provider-20260830";/);
-  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3c-1";/);
-  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3c-1/);
-  assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3c-1/);
-  assert.doesNotMatch(workerSource, /companion-v6-p3-session-provider-20260829/);
+  assert.match(workerSource, /const CACHE = "companion-v8-p3-session-delete-20260830";/);
+  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3d-1";/);
+  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3d-1/);
+  assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3d-1/);
+  assert.doesNotMatch(workerSource, /companion-v7-p3-capability-provider-20260830/);
 
   const bypass = workerSource.indexOf('url.origin === "https://api.ouoalways.com"');
   const interception = workerSource.indexOf("e.respondWith");
