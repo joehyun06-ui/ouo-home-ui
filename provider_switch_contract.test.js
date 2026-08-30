@@ -44,14 +44,25 @@ test("provider quick switch JavaScript parses", () => {
   assert.doesNotThrow(() => new Function(switchSource));
 });
 
-test("web worker and Android package the exact quick switch after provider authority", () => {
-  assert.match(workerSource, /companion-v10-p3-provider-switch-20260830/);
+test("web worker and Android package provider switch between authority and lifecycle delete", () => {
+  assert.match(workerSource, /companion-v11-p3-lifecycle-delete-20260830/);
   assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3e-1"/);
   assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1"/);
+  assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-1"/);
   assert.match(workerSource, /tags\.push\(`<script src="\$\{SYNC_SCRIPT\}"><\/script>`\)/);
   assert.match(workerSource, /tags\.push\(`<script src="\$\{PROVIDER_SWITCH_SCRIPT\}"><\/script>`\)/);
+  assert.match(workerSource, /tags\.push\(`<script src="\$\{LIFECYCLE_DELETE_SCRIPT\}"><\/script>`\)/);
   assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3e-1/);
   assert.match(buildSource, /provider-switch\.js\?v=20260830-p3f-1/);
+  assert.match(buildSource, /lifecycle-delete\.js\?v=20260830-p3g-1/);
   assert.match(auditSource, /provider-switch\.js\?v=20260830-p3f-1/);
+  assert.match(auditSource, /lifecycle-delete\.js\?v=20260830-p3g-1/);
   assert.match(packageSource.scripts.test, /provider_switch_contract\.test\.js/);
+  assert.match(packageSource.scripts.test, /lifecycle_delete_contract\.test\.js/);
+
+  const authorityDecl = workerSource.indexOf("const SYNC_SCRIPT");
+  const switchDecl = workerSource.indexOf("const PROVIDER_SWITCH_SCRIPT");
+  const lifecycleDecl = workerSource.indexOf("const LIFECYCLE_DELETE_SCRIPT");
+  assert.ok(authorityDecl < switchDecl, "provider authority must load before quick switch");
+  assert.ok(switchDecl < lifecycleDecl, "quick switch must load before destructive lifecycle UI");
 });
