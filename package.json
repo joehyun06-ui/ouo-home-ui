@@ -4,7 +4,7 @@
   "private": true,
   "description": "归汀 Android 应用与 canonical 网页端",
   "scripts": {
-    "test": "node --test phase4e_frontend_contract.test.js provider_switch_contract.test.js",
+    "test": "node --test phase4e_frontend_contract.test.js provider_switch_contract.test.js lifecycle_delete_contract.test.js",
     "android:web": "node scripts/build-web.mjs && node scripts/audit-android-build.mjs",
     "android:audit": "node scripts/audit-android-build.mjs --native",
     "android:sync": "npm run android:web && npx cap sync android && npm run android:audit",
