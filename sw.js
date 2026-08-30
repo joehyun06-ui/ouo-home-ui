@@ -2,8 +2,8 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v6-p3-session-provider-20260829";
-const SYNC_SCRIPT = "./autonomous-sync.js?v=20260829-p3a-1";
+const CACHE = "companion-v7-p3-capability-provider-20260830";
+const SYNC_SCRIPT = "./autonomous-sync.js?v=20260830-p3c-1";
 const PRECACHE = [
   "./index.html",
   SYNC_SCRIPT,
