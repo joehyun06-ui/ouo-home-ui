@@ -231,12 +231,21 @@ test("provider adapter JavaScript parses without executing browser hooks", () =>
   assert.doesNotThrow(() => new Function(adapterSource));
 });
 
-test("service worker and Android build inject the exact current provider adapter", () => {
-  assert.match(workerSource, /const CACHE = "companion-v9-p3-hard-delete-20260830";/);
+test("service worker and Android build inject the current provider runtime in authority-first order", () => {
+  assert.match(workerSource, /const CACHE = "companion-v10-p3-provider-switch-20260830";/);
   assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3e-1";/);
+  assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1";/);
   assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3e-1/);
+  assert.match(buildSource, /provider-switch\.js\?v=20260830-p3f-1/);
   assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3e-1/);
-  assert.doesNotMatch(workerSource, /companion-v8-p3-session-delete-20260830/);
+  assert.match(auditSource, /provider-switch\.js\?v=20260830-p3f-1/);
+  assert.doesNotMatch(workerSource, /companion-v9-p3-hard-delete-20260830/);
+
+  const authorityDecl = workerSource.indexOf("const SYNC_SCRIPT");
+  const switchDecl = workerSource.indexOf("const PROVIDER_SWITCH_SCRIPT");
+  assert.notEqual(authorityDecl, -1);
+  assert.notEqual(switchDecl, -1);
+  assert.ok(authorityDecl < switchDecl, "provider authority must be declared before switch UI");
 
   const bypass = workerSource.indexOf('url.origin === "https://api.ouoalways.com"');
   const interception = workerSource.indexOf("e.respondWith");
