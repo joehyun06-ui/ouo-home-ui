@@ -8,6 +8,7 @@ const native = join(root, "android", "app", "src", "main", "assets", "public");
 const auditNative = process.argv.includes("--native");
 const providerAdapterTag = '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>';
 const providerSwitchTag = '<script src="./provider-switch.js?v=20260830-p3f-1"></script>';
+const lifecycleDeleteTag = '<script src="./lifecycle-delete.js?v=20260830-p3g-1"></script>';
 
 const rootPackage = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 assert.equal(
@@ -21,6 +22,7 @@ const requiredRuntimeFiles = [
   "album.html",
   "autonomous-sync.js",
   "provider-switch.js",
+  "lifecycle-delete.js",
   "sw.js",
   "manifest.webmanifest",
   "favicon.png",
@@ -80,8 +82,16 @@ function auditCanonicalIndex(indexSource, label) {
     `${label} must load the current provider quick switch directly for native execution`,
   );
   assert.ok(
+    indexSource.includes(lifecycleDeleteTag),
+    `${label} must load the current lifecycle delete controller directly for native execution`,
+  );
+  assert.ok(
     indexSource.indexOf(providerAdapterTag) < indexSource.indexOf(providerSwitchTag),
     `${label} must load provider authority before the quick switch UI`,
+  );
+  assert.ok(
+    indexSource.indexOf(providerSwitchTag) < indexSource.indexOf(lifecycleDeleteTag),
+    `${label} must load provider/session controls before destructive lifecycle UI`,
   );
 }
 
