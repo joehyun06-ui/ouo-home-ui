@@ -5,13 +5,14 @@ const root = process.cwd();
 const output = join(root, "dist");
 
 // Audited against the current canonical HTML, manifest, service worker, and
-// autonomous/provider adapter injection. Keep this list explicit so a missing
-// runtime asset fails the Android build instead of producing a partial APK.
+// autonomous/provider/lifecycle adapter injection. Keep this list explicit so a
+// missing runtime asset fails the Android build instead of producing a partial APK.
 const requiredRuntimeFiles = [
   "index.html",
   "album.html",
   "autonomous-sync.js",
   "provider-switch.js",
+  "lifecycle-delete.js",
   "sw.js",
   "manifest.webmanifest",
   "favicon.png",
@@ -69,11 +70,12 @@ let androidIndexHtml = indexHtml.replace(
 
 // The website worker injects these scripts into navigations. Native execution
 // deliberately skips that worker, so load the exact same adapters directly after
-// the canonical page has declared its hooks. Order matters: provider-switch uses
-// the stable GuiTingSessionProvider adapter exported by autonomous-sync.
+// the canonical page has declared its hooks. Order is authority-first: provider
+// state, quick switch, then the destructive lifecycle controller.
 const nativeTags = [
   '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>',
   '<script src="./provider-switch.js?v=20260830-p3f-1"></script>',
+  '<script src="./lifecycle-delete.js?v=20260830-p3g-1"></script>',
 ];
 for (const tag of nativeTags) {
   if (androidIndexHtml.includes(tag)) continue;
