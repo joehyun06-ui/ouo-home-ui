@@ -7,6 +7,9 @@ const { test } = require("node:test");
 
 const indexSource = readFileSync(join(__dirname, "index.html"), "utf8");
 const workerSource = readFileSync(join(__dirname, "sw.js"), "utf8");
+const adapterSource = readFileSync(join(__dirname, "autonomous-sync.js"), "utf8");
+const buildSource = readFileSync(join(__dirname, "scripts", "build-web.mjs"), "utf8");
+const auditSource = readFileSync(join(__dirname, "scripts", "audit-android-build.mjs"), "utf8");
 
 function extractFunction(name) {
   const functionStart = indexSource.indexOf(`function ${name}`);
@@ -154,9 +157,64 @@ test("attachment authentication is canonical, fragment-safe, and origin-bound", 
   assert.equal(external.includes("relay%20secret"), false);
 });
 
-test("service worker cache is bumped and API traffic bypasses interception", () => {
-  assert.match(workerSource, /const CACHE = "companion-v5-canonical-relay-20260818";/);
-  assert.doesNotMatch(workerSource, /companion-v4-autonomous-sync/);
+test("P3 adapter treats backend provider as authority and creates explicitly", () => {
+  assert.match(adapterSource, /const API_PROVIDER = "api";/);
+  assert.match(adapterSource, /const CODEX_PROVIDER = "codex";/);
+  assert.match(adapterSource, /if \(!hasOwn\(session, "provider"\)\) return API_PROVIDER;/);
+  assert.match(adapterSource, /VALID_PROVIDERS\.has\(session\.provider\) \? session\.provider : "invalid"/);
+  assert.match(adapterSource, /body: JSON\.stringify\(\{[\s\S]*?activate: true,[\s\S]*?provider,[\s\S]*?\}\)/);
+  assert.match(adapterSource, /createdProvider !== provider/);
+  assert.match(adapterSource, /session_provider_mismatch/);
+  assert.match(adapterSource, /window\.GuiTingSessionProvider = Object\.freeze/);
+
+  // Provider must never be inferred from user-facing labels or presentation pinning.
+  assert.doesNotMatch(adapterSource, /session\.title[^\n]*(?:codex|api)/i);
+  assert.doesNotMatch(adapterSource, /session\.pinned[^\n]*(?:codex|api)/i);
+});
+
+test("P3 Codex creation is advertised only by authenticated backend capabilities", () => {
+  assert.match(adapterSource, /appFetch\("\/app\/provider\/capabilities"\)/);
+  assert.match(adapterSource, /payload\?\.contract_version !== 1/);
+  assert.match(adapterSource, /webSessions\.default_provider !== API_PROVIDER/);
+  assert.match(adapterSource, /webSessions\.provider_immutable !== true/);
+  assert.match(adapterSource, /providers\.api\.create !== true/);
+  assert.match(adapterSource, /typeof providers\.codex\.create !== "boolean"/);
+  assert.match(adapterSource, /providers\.codex\.text_only !== true/);
+  assert.match(adapterSource, /codex: \{ create: false, text_only: true \}/);
+  assert.match(adapterSource, /resetProviderCapabilities\(\)/);
+  assert.match(adapterSource, /codexCreateButton\.hidden = unavailable/);
+  assert.match(adapterSource, /await refreshProviderCapabilities\(\)/);
+  assert.match(adapterSource, /if \(!providerCanCreate\(provider\)\)/);
+  assert.match(adapterSource, /apiCreateButton\.textContent = "\+ API"/);
+  assert.match(adapterSource, /codexCreateButton\.textContent = "\+ Codex"/);
+  assert.match(adapterSource, /stopImmediatePropagation\(\)/);
+});
+
+test("P3 Codex Web sessions are text-only before upload and at send boundary", () => {
+  assert.match(adapterSource, /const originalApiSend = apiSend/);
+  assert.match(adapterSource, /provider === CODEX_PROVIDER \? "codex_text_only"/);
+  assert.match(adapterSource, /const originalSendOneFile = sendOneFile/);
+  assert.match(adapterSource, /Codex 窗口当前仅支持文本/);
+
+  const fileWrapper = adapterSource.indexOf("sendOneFile = async function providerAwareSendOneFile");
+  const originalFileCall = adapterSource.indexOf("return originalSendOneFile(file)", fileWrapper);
+  const codexGuard = adapterSource.indexOf("if (provider === CODEX_PROVIDER)", fileWrapper);
+  assert.notEqual(fileWrapper, -1);
+  assert.notEqual(codexGuard, -1);
+  assert.ok(codexGuard < originalFileCall, "Codex attachment guard must run before original upload path");
+});
+
+test("provider adapter JavaScript parses without executing browser hooks", () => {
+  assert.doesNotThrow(() => new Function(adapterSource));
+});
+
+test("service worker and Android build inject the exact current provider adapter", () => {
+  assert.match(workerSource, /const CACHE = "companion-v7-p3-capability-provider-20260830";/);
+  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3c-1";/);
+  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3c-1/);
+  assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3c-1/);
+  assert.doesNotMatch(workerSource, /companion-v6-p3-session-provider-20260829/);
+
   const bypass = workerSource.indexOf('url.origin === "https://api.ouoalways.com"');
   const interception = workerSource.indexOf("e.respondWith");
   assert.notEqual(bypass, -1);
