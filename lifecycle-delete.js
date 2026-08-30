@@ -89,6 +89,8 @@
     if (!sid || !api || !secret || lifecycleInFlight.has(sid)) return false;
 
     let retiredConfirmed = false;
+    let deleteAttempted = false;
+    let deleteCommitted = false;
     let confirmed = false;
     try {
       await api.refreshDeleteState();
@@ -140,6 +142,10 @@
       }
 
       const previousActive = activeApiSession;
+      // From this point on, a transport or response-contract failure cannot prove
+      // whether the server committed the destructive operation. Never describe it
+      // as "not deleted" and never retry automatically.
+      deleteAttempted = true;
       const deleteResponse = await appFetch(
         `/app/sessions/${encodeURIComponent(sid)}`,
         { method: "DELETE" }
@@ -149,6 +155,7 @@
         throw new Error(errorCategory(deletePayload, `session_delete_${deleteResponse.status}`));
       }
       const deleted = validateDelete(deletePayload, sid);
+      deleteCommitted = true;
 
       // Re-read once more after hard-delete so later renders and quick-switch use
       // the server's surviving session set rather than any stale pre-delete row.
@@ -171,13 +178,17 @@
       const category = String(error?.message || error || "");
       console.error("Codex 生命周期删除失败：", error);
 
-      if (category.includes("web_session_delete_job_active")) {
+      if (deleteCommitted) {
+        showToast("Codex 对话已永久删除，但列表状态刷新失败；请刷新页面");
+      } else if (category.includes("web_session_delete_job_active")) {
         showToast("Codex 对话仍有任务在运行，稍后再删除");
       } else if (
         category.includes("web_session_deleted") ||
         category.includes("web_session_not_found")
       ) {
         showToast("这个 Codex 对话已经不存在");
+      } else if (deleteAttempted) {
+        showToast("Codex 已安全退役；删除结果不确定，请刷新确认，未自动重试");
       } else if (retiredConfirmed) {
         showToast("Codex 已安全退役，但未继续删除；可稍后重试");
       } else if (
