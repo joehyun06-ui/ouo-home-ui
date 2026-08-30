@@ -2,8 +2,8 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v8-p3-session-delete-20260830";
-const SYNC_SCRIPT = "./autonomous-sync.js?v=20260830-p3d-1";
+const CACHE = "companion-v9-p3-hard-delete-20260830";
+const SYNC_SCRIPT = "./autonomous-sync.js?v=20260830-p3e-1";
 const PRECACHE = [
   "./index.html",
   SYNC_SCRIPT,
@@ -25,11 +25,6 @@ self.addEventListener("activate", (e) => {
     const ks = await caches.keys();
     await Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
     await self.clients.claim();
-
-    // One controlled refresh after this SW version activates ensures Android
-    // WebView/PWA clients stop running the stale backfill patch without asking
-    // the user to close/open twice. Activation happens once per SW version, so
-    // this cannot form a reload loop.
     const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     await Promise.all(clients.map(async (client) => {
       try {
@@ -73,11 +68,8 @@ async function withAutonomousSync(response){
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (url.origin === "https://api.ouoalways.com" || url.pathname.startsWith("/relay/")) return; // never intercept relay/API/SSE traffic
+  if (url.origin === "https://api.ouoalways.com" || url.pathname.startsWith("/relay/")) return;
   if (e.request.mode === "navigate") {
-    // network-first for the page → an online reload always gets the latest index.html.
-    // Inject the tiny autonomous/provider adapter after the main shell has declared
-    // its existing hooks and timers.
     e.respondWith(
       fetch(e.request, { cache: "reload" })
         .then((res) => withAutonomousSync(res))
@@ -102,14 +94,11 @@ self.addEventListener("fetch", (e) => {
   }
 });
 
-// ── Web Push (VAPID) ──────────────────────────────
-// The relay sends a push when the AI replies and no PWA tab is holding the stream;
-// here we surface it on the lock screen.
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; }
   catch (_) { d = { body: (e.data && e.data.text && e.data.text()) || "" }; }
-  const title = d.title || AI_NAME;                        // backend sends RELAY_AI_NAME as title
+  const title = d.title || AI_NAME;
   const body  = d.body  || "你有一条新消息";
   const tag   = d.id ? ("companion-" + d.id) : "companion-msg";
   e.waitUntil(
@@ -129,7 +118,6 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const target = (e.notification.data && e.notification.data.url) || "./";
   e.waitUntil(
-    // matchAll only returns clients this SW controls (our own scope), so focus the first one.
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cls) => {
       for (const c of cls) {
         if ("focus" in c){ c.postMessage({ type: "backfill" }); return c.focus(); }
