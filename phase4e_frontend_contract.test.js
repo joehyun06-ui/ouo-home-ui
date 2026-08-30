@@ -166,7 +166,6 @@ test("P3 adapter treats backend provider as authority and creates explicitly", (
   assert.match(adapterSource, /session_provider_mismatch/);
   assert.match(adapterSource, /window\.GuiTingSessionProvider = Object\.freeze/);
 
-  // Provider must never be inferred from user-facing labels or presentation pinning.
   assert.doesNotMatch(adapterSource, /session\.title[^\n]*(?:codex|api)/i);
   assert.doesNotMatch(adapterSource, /session\.pinned[^\n]*(?:codex|api)/i);
 });
@@ -189,24 +188,29 @@ test("P3 Codex creation is advertised only by authenticated backend capabilities
   assert.match(adapterSource, /stopImmediatePropagation\(\)/);
 });
 
-test("P3 API window delete UI is provider-safe and non-destructive", () => {
-  assert.match(adapterSource, /if \(!row \|\| !session \|\| provider !== API_PROVIDER\) return;/);
+test("P3 hard-delete UI is server-authoritative across API, legacy, and retired Codex", () => {
+  assert.match(adapterSource, /let legacyAvailable = true/);
+  assert.match(adapterSource, /let legacyDeleteAllowed = false/);
+  assert.match(adapterSource, /target\.delete_allowed === true/);
+  assert.match(adapterSource, /legacyAvailable && legacyDeleteAllowed/);
   assert.match(adapterSource, /method: "DELETE"/);
-  assert.match(adapterSource, /`\/app\/sessions\/\$\{encodeURIComponent\(sessionId\)\}`/);
-  assert.match(adapterSource, /payload\?\.deleted\?\.provider !== API_PROVIDER/);
-  assert.match(adapterSource, /payload\?\.deleted\?\.messages_deleted !== false/);
-  assert.match(adapterSource, /聊天消息会继续保留在服务器，不会物理删除/);
-  assert.match(adapterSource, /移除窗口（保留服务器聊天消息）/);
-  assert.match(adapterSource, /web_session_delete_forbidden/);
-  assert.match(adapterSource, /deleteSession: deleteApiSession/);
+  assert.match(adapterSource, /deleted\?\.content_deleted !== true/);
+  assert.match(adapterSource, /deleted\?\.memory_deleted !== false/);
+  assert.match(adapterSource, /已形成的 Memory 不会自动删除。此操作不可恢复。/);
+  assert.match(adapterSource, /web_session_delete_requires_retirement/);
+  assert.match(adapterSource, /web_session_delete_job_active/);
+  assert.match(adapterSource, /聊天记录已删除，但有附件文件清理失败/);
+  assert.match(adapterSource, /已永久删除聊天记录/);
+  assert.match(adapterSource, /legacyRow\.remove\(\)/);
+  assert.match(adapterSource, /deleteSession: deleteConversation/);
 
   const installStart = adapterSource.indexOf("function installDeleteControl");
-  const providerGuard = adapterSource.indexOf("provider !== API_PROVIDER", installStart);
+  const allowGuard = adapterSource.indexOf("!targetDeleteAllowed(target)", installStart);
   const buttonCreate = adapterSource.indexOf('document.createElement("button")', installStart);
   assert.notEqual(installStart, -1);
-  assert.notEqual(providerGuard, -1);
+  assert.notEqual(allowGuard, -1);
   assert.notEqual(buttonCreate, -1);
-  assert.ok(providerGuard < buttonCreate, "non-API rows must be rejected before delete UI creation");
+  assert.ok(allowGuard < buttonCreate, "backend delete_allowed must gate delete UI creation");
 });
 
 test("P3 Codex Web sessions are text-only before upload and at send boundary", () => {
@@ -228,11 +232,11 @@ test("provider adapter JavaScript parses without executing browser hooks", () =>
 });
 
 test("service worker and Android build inject the exact current provider adapter", () => {
-  assert.match(workerSource, /const CACHE = "companion-v8-p3-session-delete-20260830";/);
-  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3d-1";/);
-  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3d-1/);
-  assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3d-1/);
-  assert.doesNotMatch(workerSource, /companion-v7-p3-capability-provider-20260830/);
+  assert.match(workerSource, /const CACHE = "companion-v9-p3-hard-delete-20260830";/);
+  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3e-1";/);
+  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3e-1/);
+  assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3e-1/);
+  assert.doesNotMatch(workerSource, /companion-v8-p3-session-delete-20260830/);
 
   const bypass = workerSource.indexOf('url.origin === "https://api.ouoalways.com"');
   const interception = workerSource.indexOf("e.respondWith");
