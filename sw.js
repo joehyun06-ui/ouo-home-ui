@@ -2,13 +2,15 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v10-p3-provider-switch-20260830";
+const CACHE = "companion-v11-p3-lifecycle-delete-20260830";
 const SYNC_SCRIPT = "./autonomous-sync.js?v=20260830-p3e-1";
 const PROVIDER_SWITCH_SCRIPT = "./provider-switch.js?v=20260830-p3f-1";
+const LIFECYCLE_DELETE_SCRIPT = "./lifecycle-delete.js?v=20260830-p3g-1";
 const PRECACHE = [
   "./index.html",
   SYNC_SCRIPT,
   PROVIDER_SWITCH_SCRIPT,
+  LIFECYCLE_DELETE_SCRIPT,
   "./chat-light.webp", "./chat-harbor.webp",
   "./menu-light.webp", "./menu-harbor.webp",
   "./avatar-sea.png",
@@ -56,6 +58,9 @@ async function withRuntimeAdapters(response){
   if (!html.includes("provider-switch.js")) {
     tags.push(`<script src="${PROVIDER_SWITCH_SCRIPT}"></script>`);
   }
+  if (!html.includes("lifecycle-delete.js")) {
+    tags.push(`<script src="${LIFECYCLE_DELETE_SCRIPT}"></script>`);
+  }
   if (!tags.length) {
     return new Response(html, {
       status: response.status,
@@ -84,7 +89,8 @@ self.addEventListener("fetch", (e) => {
   if (url.origin === "https://api.ouoalways.com" || url.pathname.startsWith("/relay/")) return; // never intercept relay/API/SSE traffic
   if (e.request.mode === "navigate") {
     // network-first for the page → an online reload always gets the latest index.html.
-    // Inject the provider/session adapters after the canonical shell declares its hooks.
+    // Inject provider authority, quick switch, then lifecycle controls after the
+    // canonical shell declares its hooks.
     e.respondWith(
       fetch(e.request, { cache: "reload" })
         .then((res) => withRuntimeAdapters(res))
@@ -110,13 +116,11 @@ self.addEventListener("fetch", (e) => {
 });
 
 // ── Web Push (VAPID) ──────────────────────────────
-// The relay sends a push when the AI replies and no PWA tab is holding the stream;
-// here we surface it on the lock screen.
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; }
   catch (_) { d = { body: (e.data && e.data.text && e.data.text()) || "" }; }
-  const title = d.title || AI_NAME;                        // backend sends RELAY_AI_NAME as title
+  const title = d.title || AI_NAME;
   const body  = d.body  || "你有一条新消息";
   const tag   = d.id ? ("companion-" + d.id) : "companion-msg";
   e.waitUntil(
@@ -136,7 +140,6 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const target = (e.notification.data && e.notification.data.url) || "./";
   e.waitUntil(
-    // matchAll only returns clients this SW controls (our own scope), so focus the first one.
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cls) => {
       for (const c of cls) {
         if ("focus" in c){ c.postMessage({ type: "backfill" }); return c.focus(); }
