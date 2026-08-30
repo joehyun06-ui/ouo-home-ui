@@ -9,6 +9,7 @@ const indexSource = readFileSync(join(__dirname, "index.html"), "utf8");
 const workerSource = readFileSync(join(__dirname, "sw.js"), "utf8");
 const adapterSource = readFileSync(join(__dirname, "autonomous-sync.js"), "utf8");
 const buildSource = readFileSync(join(__dirname, "scripts", "build-web.mjs"), "utf8");
+const auditSource = readFileSync(join(__dirname, "scripts", "audit-android-build.mjs"), "utf8");
 
 function extractFunction(name) {
   const functionStart = indexSource.indexOf(`function ${name}`);
@@ -171,19 +172,48 @@ test("P3 adapter treats backend provider as authority and creates explicitly", (
   assert.doesNotMatch(adapterSource, /session\.pinned[^\n]*(?:codex|api)/i);
 });
 
-test("P3 adapter exposes separate API and Codex creation controls", () => {
+test("P3 Codex creation is advertised only by authenticated backend capabilities", () => {
+  assert.match(adapterSource, /appFetch\("\/app\/provider\/capabilities"\)/);
+  assert.match(adapterSource, /payload\?\.contract_version !== 1/);
+  assert.match(adapterSource, /webSessions\.default_provider !== API_PROVIDER/);
+  assert.match(adapterSource, /webSessions\.provider_immutable !== true/);
+  assert.match(adapterSource, /providers\.api\.create !== true/);
+  assert.match(adapterSource, /typeof providers\.codex\.create !== "boolean"/);
+  assert.match(adapterSource, /providers\.codex\.text_only !== true/);
+  assert.match(adapterSource, /codex: \{ create: false, text_only: true \}/);
+  assert.match(adapterSource, /resetProviderCapabilities\(\)/);
+  assert.match(adapterSource, /codexCreateButton\.hidden = unavailable/);
+  assert.match(adapterSource, /await refreshProviderCapabilities\(\)/);
+  assert.match(adapterSource, /if \(!providerCanCreate\(provider\)\)/);
   assert.match(adapterSource, /apiCreateButton\.textContent = "\+ API"/);
   assert.match(adapterSource, /codexCreateButton\.textContent = "\+ Codex"/);
-  assert.match(adapterSource, /createProviderSession\(API_PROVIDER\)/);
-  assert.match(adapterSource, /createProviderSession\(CODEX_PROVIDER\)/);
   assert.match(adapterSource, /stopImmediatePropagation\(\)/);
 });
 
+test("P3 Codex Web sessions are text-only before upload and at send boundary", () => {
+  assert.match(adapterSource, /const originalApiSend = apiSend/);
+  assert.match(adapterSource, /provider === CODEX_PROVIDER \? "codex_text_only"/);
+  assert.match(adapterSource, /const originalSendOneFile = sendOneFile/);
+  assert.match(adapterSource, /Codex 窗口当前仅支持文本/);
+
+  const fileWrapper = adapterSource.indexOf("sendOneFile = async function providerAwareSendOneFile");
+  const originalFileCall = adapterSource.indexOf("return originalSendOneFile(file)", fileWrapper);
+  const codexGuard = adapterSource.indexOf("if (provider === CODEX_PROVIDER)", fileWrapper);
+  assert.notEqual(fileWrapper, -1);
+  assert.notEqual(codexGuard, -1);
+  assert.ok(codexGuard < originalFileCall, "Codex attachment guard must run before original upload path");
+});
+
+test("provider adapter JavaScript parses without executing browser hooks", () => {
+  assert.doesNotThrow(() => new Function(adapterSource));
+});
+
 test("service worker and Android build inject the exact current provider adapter", () => {
-  assert.match(workerSource, /const CACHE = "companion-v6-p3-session-provider-20260829";/);
-  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260829-p3a-1";/);
-  assert.match(buildSource, /autonomous-sync\.js\?v=20260829-p3a-1/);
-  assert.doesNotMatch(workerSource, /companion-v5-canonical-relay-20260818/);
+  assert.match(workerSource, /const CACHE = "companion-v7-p3-capability-provider-20260830";/);
+  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3c-1";/);
+  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3c-1/);
+  assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3c-1/);
+  assert.doesNotMatch(workerSource, /companion-v6-p3-session-provider-20260829/);
 
   const bypass = workerSource.indexOf('url.origin === "https://api.ouoalways.com"');
   const interception = workerSource.indexOf("e.respondWith");
