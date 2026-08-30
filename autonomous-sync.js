@@ -1,9 +1,8 @@
 /* OUO Home — autonomous backfill + P3 Web-session provider adapter.
 
    This file is deliberately injected after the canonical index.html by both the
-   website service worker and the Android build. Keep provider routing state out of
-   DOM labels: backend session.provider is authoritative, while this adapter only
-   displays it and sends an explicit provider when creating a new Web session.
+   website service worker and the Android build. Backend session/provider/delete
+   state is authoritative; UI labels never decide routing or deletion authority.
 */
 (() => {
   "use strict";
@@ -17,28 +16,17 @@
     backfill = async function autonomousMessageBackfill() {
       if (backfillInFlight || document.hidden || !secret) return;
       backfillInFlight = true;
-
       try {
         const stick = nearBottom();
-
-        // Ask for recent authenticated history, not only rows newer than lastId.
-        // This repairs autonomous rows inserted while the page stayed open and
-        // also rows that were missed during a suspended WebView interval.
-        const fetched = await apiHistory({
-          since: 0,
-          limit: HISTORY_FETCH_LIMIT,
-        });
+        const fetched = await apiHistory({ since: 0, limit: HISTORY_FETCH_LIMIT });
         const rows = sessionFiltered(Array.isArray(fetched) ? fetched : []);
         const unseen = rows.filter((m) => !seen.has(msgKey(m.id)));
         if (!unseen.length) return;
-
         const incoming = unseen.filter(
           (m) => m.from === "ai" && m.kind !== "thinking" && m.kind !== "act"
         );
-
         unseen.forEach((m) => freshKeys.add(msgKey(m.id)));
         mergeHistoryMessages(unseen, { stickToBottom: stick });
-
         if (incoming.length) {
           if (!stick) showNewMsgPill();
           try { playReceiveSound(); } catch (_) {}
@@ -51,11 +39,7 @@
         backfillInFlight = false;
       }
     };
-
-    // Do not wait for the first 20-second timer tick after an updated shell opens.
-    if (!document.hidden && secret) {
-      queueMicrotask(() => backfill());
-    }
+    if (!document.hidden && secret) queueMicrotask(() => backfill());
   } else {
     console.warn("[autonomous-sync] chat backfill hooks unavailable");
   }
@@ -78,6 +62,8 @@
   }
 
   let providerCapabilities = apiOnlyCapabilities();
+  let legacyAvailable = true;
+  let legacyDeleteAllowed = false;
 
   function resetProviderCapabilities() {
     providerCapabilities = apiOnlyCapabilities();
@@ -85,18 +71,12 @@
 
   function providerCanCreate(provider) {
     return !!(
-      providerCapabilities &&
-      providerCapabilities.providers &&
-      providerCapabilities.providers[provider] &&
-      providerCapabilities.providers[provider].create === true
+      providerCapabilities?.providers?.[provider]?.create === true
     );
   }
 
   function sessionProvider(session) {
     if (!session || session.virtual) return null;
-    // Compatibility with pre-P3 API rows: only an absent field defaults to API.
-    // Any present unknown value is invalid and must never be inferred from title,
-    // presentation pinning, current selection, or localStorage.
     if (!hasOwn(session, "provider")) return API_PROVIDER;
     return VALID_PROVIDERS.has(session.provider) ? session.provider : "invalid";
   }
@@ -109,9 +89,7 @@
 
   function activeSessionProvider() {
     if (!activeApiSession || activeApiSession === LEGACY_SESSION_ID) return API_PROVIDER;
-    const session = (apiSessions || []).find(
-      (item) => item && item.id === activeApiSession
-    );
+    const session = (apiSessions || []).find((item) => item && item.id === activeApiSession);
     return sessionProvider(session) || "invalid";
   }
 
@@ -138,6 +116,7 @@
   let codexCreateButton = null;
   let createInFlight = false;
   let capabilityRefreshInFlight = null;
+  let deleteStateRefreshInFlight = null;
   const deleteInFlight = new Set();
 
   function setCreateButtonsDisabled(disabled) {
@@ -160,7 +139,6 @@
       syncProviderCreateControls();
       return providerCapabilities;
     }
-
     try {
       const response = await appFetch("/app/provider/capabilities");
       if (!response.ok) throw new Error(`provider_capabilities_${response.status}`);
@@ -189,7 +167,6 @@
         console.warn("[p3-provider] capability refresh failed; API-only", error);
       }
     }
-
     syncProviderCreateControls();
     return providerCapabilities;
   }
@@ -199,26 +176,81 @@
       const refresh = loadProviderCapabilities();
       capabilityRefreshInFlight = refresh;
       void refresh.finally(() => {
-        if (capabilityRefreshInFlight === refresh) {
-          capabilityRefreshInFlight = null;
-        }
+        if (capabilityRefreshInFlight === refresh) capabilityRefreshInFlight = null;
       });
     }
     return capabilityRefreshInFlight;
+  }
+
+  function applyDeleteState(payload, { preserveActive = true } = {}) {
+    if (!payload || !Array.isArray(payload.sessions)) {
+      throw new Error("session_state_invalid");
+    }
+    apiSessions = payload.sessions;
+    legacyAvailable = payload.legacy_available !== false;
+    legacyDeleteAllowed = payload.legacy_delete_allowed === true;
+    if (!preserveActive && typeof payload.active_session === "string") {
+      activeApiSession = payload.active_session || LEGACY_SESSION_ID;
+    }
+  }
+
+  async function loadDeleteState() {
+    if (!secret) return null;
+    try {
+      const response = await appFetch("/app/sessions");
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.error || `sessions_${response.status}`);
+      if (
+        !Array.isArray(payload?.sessions) ||
+        typeof payload?.active_session !== "string" ||
+        typeof payload?.legacy_available !== "boolean" ||
+        typeof payload?.legacy_delete_allowed !== "boolean"
+      ) {
+        throw new Error("session_delete_state_invalid");
+      }
+      applyDeleteState(payload, { preserveActive: true });
+      return payload;
+    } catch (error) {
+      const category = String(error?.message || error || "");
+      if (category !== "401") {
+        console.warn("[p3-provider] delete-state refresh failed", error);
+      }
+      return null;
+    }
+  }
+
+  function refreshDeleteState() {
+    if (!deleteStateRefreshInFlight) {
+      const refresh = loadDeleteState();
+      deleteStateRefreshInFlight = refresh;
+      void refresh.finally(() => {
+        if (deleteStateRefreshInFlight === refresh) deleteStateRefreshInFlight = null;
+      });
+    }
+    return deleteStateRefreshInFlight;
   }
 
   function deleteButtonSvg() {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>';
   }
 
-  async function deleteApiSession(session) {
-    const sessionId = String(session?.id || "");
-    if (!sessionId || sessionProvider(session) !== API_PROVIDER) return;
+  function targetDeleteAllowed(target) {
+    if (!target) return false;
+    if (target.id === LEGACY_SESSION_ID) return legacyAvailable && legacyDeleteAllowed;
+    return target.delete_allowed === true && VALID_PROVIDERS.has(sessionProvider(target));
+  }
+
+  async function deleteConversation(target) {
+    const sessionId = String(target?.id || "");
+    if (!sessionId || !targetDeleteAllowed(target)) return;
     if (deleteInFlight.has(sessionId) || !secret) return;
 
-    const title = String(session?.title || "新的对话");
+    const provider = sessionId === LEGACY_SESSION_ID ? null : sessionProvider(target);
+    const title = String(
+      target?.title || (sessionId === LEGACY_SESSION_ID ? "旧主线 / Desktop 记录" : "新的对话")
+    );
     const confirmed = window.confirm(
-      `从窗口列表移除“${title}”？\n\n聊天消息会继续保留在服务器，不会物理删除。`
+      `将永久删除“${title}”的聊天记录和未共享附件。\n\n已形成的 Memory 不会自动删除。此操作不可恢复。`
     );
     if (!confirmed) return;
 
@@ -235,43 +267,66 @@
       if (!response.ok) {
         throw new Error(payload?.error || `session_delete_${response.status}`);
       }
+      const deleted = payload?.deleted;
+      const scopeMatches = sessionId === LEGACY_SESSION_ID
+        ? deleted?.scope === "legacy" && deleted?.provider == null
+        : deleted?.scope === "session" && deleted?.provider === provider;
       if (
-        payload?.deleted?.id !== sessionId ||
-        payload?.deleted?.provider !== API_PROVIDER ||
-        payload?.deleted?.messages_deleted !== false ||
+        deleted?.id !== sessionId ||
+        deleted?.content_deleted !== true ||
+        deleted?.memory_deleted !== false ||
+        !scopeMatches ||
         !Array.isArray(payload?.sessions) ||
-        typeof payload?.active_session !== "string"
+        typeof payload?.active_session !== "string" ||
+        typeof payload?.legacy_available !== "boolean" ||
+        typeof payload?.legacy_delete_allowed !== "boolean"
       ) {
         throw new Error("session_delete_contract_mismatch");
       }
 
-      apiSessions = payload.sessions;
-      if (previousActive === sessionId) {
+      applyDeleteState(payload, { preserveActive: true });
+      const deletedWasActive = previousActive === sessionId;
+      const activeStillExists = previousActive === LEGACY_SESSION_ID
+        ? legacyAvailable
+        : apiSessions.some((session) => session && session.id === previousActive);
+
+      if (deletedWasActive || !activeStillExists) {
         await activateSession(payload.active_session || LEGACY_SESSION_ID);
       } else {
         activeApiSession = previousActive;
-        try {
-          localStorage.setItem(SESSION_PICK_KEY, activeApiSession);
-        } catch (_) {}
+        try { localStorage.setItem(SESSION_PICK_KEY, activeApiSession); } catch (_) {}
+        resetServerHistoryCache();
         renderSessionList();
       }
-      showToast("已移除窗口，聊天消息仍保留");
+
+      if (Number(deleted?.attachment_cleanup_failed || 0) > 0) {
+        showToast("聊天记录已删除，但有附件文件清理失败");
+      } else {
+        showToast("已永久删除聊天记录");
+      }
     } catch (error) {
       const category = String(error?.message || error || "");
-      console.error("移除对话窗口失败：", error);
-      if (category.includes("web_session_delete_forbidden")) {
-        showToast("这个窗口暂不能删除");
+      console.error("永久删除对话失败：", error);
+      if (category.includes("web_session_delete_requires_retirement")) {
+        showToast("Codex 对话需先退役后才能删除");
+      } else if (category.includes("web_session_delete_job_active")) {
+        showToast("Codex 对话仍有任务在运行，暂不能删除");
+      } else if (category.includes("web_session_delete_forbidden")) {
+        showToast("这个对话暂不能删除");
+      } else if (category.includes("web_session_delete_storage_unavailable")) {
+        showToast("聊天存储暂不可用，未删除任何内容");
       } else if (category !== "401") {
-        showToast("移除窗口失败");
+        showToast("永久删除失败");
       }
+      await refreshDeleteState();
     } finally {
       deleteInFlight.delete(sessionId);
       renderSessionList();
     }
   }
 
-  function installDeleteControl(row, session, provider) {
-    if (!row || !session || provider !== API_PROVIDER) return;
+  function installDeleteControl(row, target) {
+    if (!row || !target || !targetDeleteAllowed(target)) return;
 
     const renameButton = row.querySelector("button.session-rename");
     let actions = row.querySelector(".p3-session-row-actions");
@@ -295,16 +350,16 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = "session-rename p3-session-delete";
-    button.dataset.deleteSession = session.id;
-    button.setAttribute("aria-label", "移除窗口");
-    button.title = "移除窗口（保留服务器聊天消息）";
+    button.dataset.deleteSession = target.id;
+    button.setAttribute("aria-label", "永久删除对话");
+    button.title = "永久删除聊天记录";
     button.style.marginLeft = "0";
     button.innerHTML = deleteButtonSvg();
-    button.disabled = deleteInFlight.has(session.id);
+    button.disabled = deleteInFlight.has(target.id);
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      void deleteApiSession(session);
+      void deleteConversation(target);
     }, true);
     actions.appendChild(button);
   }
@@ -313,6 +368,19 @@
   renderSessionList = function renderProviderAwareSessionList() {
     originalRenderSessionList();
     if (!sessionList) return;
+
+    const legacyRow = sessionList.querySelector(`[data-session="${LEGACY_SESSION_ID}"]`);
+    if (legacyRow) {
+      if (!legacyAvailable) {
+        legacyRow.remove();
+      } else {
+        installDeleteControl(legacyRow, {
+          id: LEGACY_SESSION_ID,
+          title: "旧主线 / Desktop 记录",
+          virtual: true,
+        });
+      }
+    }
 
     sessionList.querySelectorAll("[data-session]").forEach((row) => {
       const sid = row.dataset.session || "";
@@ -325,22 +393,16 @@
       if (meta) {
         meta.textContent = `${providerLabel(provider)} · since #${session.since_id || 0}`;
       }
-      installDeleteControl(row, session, provider);
+      installDeleteControl(row, session);
     });
     syncProviderCreateControls();
   };
 
   async function createProviderSession(provider) {
-    if (!VALID_PROVIDERS.has(provider)) {
-      throw new Error("invalid_session_provider");
-    }
+    if (!VALID_PROVIDERS.has(provider)) throw new Error("invalid_session_provider");
     if (createInFlight || !secret) return null;
 
-    // Re-read server capability immediately before a Codex creation. A stale UI
-    // must never turn a rejected Codex request into an API session.
-    if (provider === CODEX_PROVIDER) {
-      await refreshProviderCapabilities();
-    }
+    if (provider === CODEX_PROVIDER) await refreshProviderCapabilities();
     if (!providerCanCreate(provider)) {
       showToast(provider === CODEX_PROVIDER ? "Codex 尚未启用" : "API 对话创建失败");
       return null;
@@ -348,7 +410,6 @@
 
     createInFlight = true;
     setCreateButtonsDisabled(true);
-
     try {
       const response = await appFetch("/app/sessions", {
         method: "POST",
@@ -360,31 +421,22 @@
         }),
       });
       const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload?.error || `sessions ${response.status}`);
-      }
-
+      if (!response.ok) throw new Error(payload?.error || `sessions ${response.status}`);
       const created = payload?.created;
       if (!created?.id) throw new Error("session_create_missing_result");
-      const createdProvider = sessionProvider(created);
-      if (createdProvider !== provider) {
-        // A backend that ignores provider must not silently turn a requested
-        // Codex window into API. Treat the response as a contract failure.
-        throw new Error("session_provider_mismatch");
+      if (sessionProvider(created) !== provider) throw new Error("session_provider_mismatch");
+
+      if (Array.isArray(payload.sessions)) {
+        applyDeleteState(payload, { preserveActive: false });
+      } else {
+        created.delete_allowed = provider === API_PROVIDER;
+        apiSessions = [
+          created,
+          ...(apiSessions || []).filter((session) => session.id !== created.id),
+        ];
+        activeApiSession = created.id;
       }
-
-      apiSessions = Array.isArray(payload.sessions)
-        ? payload.sessions
-        : [
-            created,
-            ...(apiSessions || []).filter((session) => session.id !== created.id),
-          ];
-      activeApiSession = payload.active_session || created.id;
-
-      try {
-        localStorage.setItem(SESSION_PICK_KEY, activeApiSession);
-      } catch (_) {}
-
+      try { localStorage.setItem(SESSION_PICK_KEY, activeApiSession); } catch (_) {}
       resetServerHistoryCache();
       renderSessionList();
       setSessionPopover(false);
@@ -431,12 +483,8 @@
       actions.appendChild(codexCreateButton);
     }
 
-    // Default before the authenticated capability read is API-only.
     syncProviderCreateControls();
 
-    // The canonical shell registered its old no-provider listener before this
-    // injected adapter runs. Capture + stopImmediatePropagation makes the existing
-    // button explicitly API without editing index.html.
     apiCreateButton.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -485,30 +533,27 @@
   installProviderCreateControls();
   renderSessionList();
 
+  function refreshSessionSurface() {
+    return Promise.all([refreshProviderCapabilities(), refreshDeleteState()])
+      .then(() => renderSessionList());
+  }
+
   if (typeof sessionBtn !== "undefined" && sessionBtn) {
-    // Refresh capability whenever the user opens the session surface. The shell's
-    // existing click handler may render immediately; this refresh only tightens the
-    // controls when the authenticated server result arrives.
     sessionBtn.addEventListener("click", () => {
-      void refreshProviderCapabilities().then(() => renderSessionList());
+      void refreshSessionSurface();
     }, true);
   }
 
-  if (secret) {
-    queueMicrotask(() => {
-      void refreshProviderCapabilities().then(() => renderSessionList());
-    });
-  }
+  if (secret) queueMicrotask(() => void refreshSessionSurface());
 
-  // Stable logic-only adapter for a future UI rewrite. New visual components can
-  // call these functions without duplicating provider-routing rules.
   window.GuiTingSessionProvider = Object.freeze({
     API_PROVIDER,
     CODEX_PROVIDER,
     readProvider: sessionProvider,
     createSession: createProviderSession,
-    deleteSession: deleteApiSession,
+    deleteSession: deleteConversation,
     refreshCapabilities: refreshProviderCapabilities,
+    refreshDeleteState,
     canCreate: providerCanCreate,
     activeProvider: activeSessionProvider,
   });

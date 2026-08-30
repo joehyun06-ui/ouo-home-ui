@@ -6,7 +6,7 @@ const root = process.cwd();
 const dist = join(root, "dist");
 const native = join(root, "android", "app", "src", "main", "assets", "public");
 const auditNative = process.argv.includes("--native");
-const providerAdapterTag = '<script src="./autonomous-sync.js?v=20260830-p3d-1"></script>';
+const providerAdapterTag = '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>';
 
 const rootPackage = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 assert.equal(

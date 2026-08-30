@@ -69,7 +69,7 @@ let androidIndexHtml = indexHtml.replace(
 // The website worker injects autonomous-sync.js into navigations. Native
 // execution deliberately skips that worker, so load the same current adapter
 // directly after the canonical page has declared its hooks.
-const nativeSyncTag = '<script src="./autonomous-sync.js?v=20260830-p3d-1"></script>';
+const nativeSyncTag = '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>';
 if (!androidIndexHtml.includes(nativeSyncTag)) {
   if (!/<\/body>/i.test(androidIndexHtml)) {
     throw new Error("Cannot inject autonomous-sync.js: index.html has no closing body tag");
