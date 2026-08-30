@@ -75,7 +75,7 @@ let androidIndexHtml = indexHtml.replace(
 const nativeTags = [
   '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>',
   '<script src="./provider-switch.js?v=20260830-p3f-1"></script>',
-  '<script src="./lifecycle-delete.js?v=20260830-p3g-1"></script>',
+  '<script src="./lifecycle-delete.js?v=20260830-p3g-2"></script>',
 ];
 for (const tag of nativeTags) {
   if (androidIndexHtml.includes(tag)) continue;
