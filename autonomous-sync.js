@@ -195,8 +195,12 @@
 
   function refreshProviderCapabilities() {
     if (!capabilityRefreshInFlight) {
-      capabilityRefreshInFlight = loadProviderCapabilities().finally(() => {
-        capabilityRefreshInFlight = null;
+      const refresh = loadProviderCapabilities();
+      capabilityRefreshInFlight = refresh;
+      void refresh.finally(() => {
+        if (capabilityRefreshInFlight === refresh) {
+          capabilityRefreshInFlight = null;
+        }
       });
     }
     return capabilityRefreshInFlight;
