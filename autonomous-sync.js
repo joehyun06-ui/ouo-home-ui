@@ -138,6 +138,7 @@
   let codexCreateButton = null;
   let createInFlight = false;
   let capabilityRefreshInFlight = null;
+  const deleteInFlight = new Set();
 
   function setCreateButtonsDisabled(disabled) {
     if (apiCreateButton) apiCreateButton.disabled = !!disabled;
@@ -206,6 +207,108 @@
     return capabilityRefreshInFlight;
   }
 
+  function deleteButtonSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>';
+  }
+
+  async function deleteApiSession(session) {
+    const sessionId = String(session?.id || "");
+    if (!sessionId || sessionProvider(session) !== API_PROVIDER) return;
+    if (deleteInFlight.has(sessionId) || !secret) return;
+
+    const title = String(session?.title || "新的对话");
+    const confirmed = window.confirm(
+      `从窗口列表移除“${title}”？\n\n聊天消息会继续保留在服务器，不会物理删除。`
+    );
+    if (!confirmed) return;
+
+    deleteInFlight.add(sessionId);
+    renderSessionList();
+    const previousActive = activeApiSession;
+
+    try {
+      const response = await appFetch(
+        `/app/sessions/${encodeURIComponent(sessionId)}`,
+        { method: "DELETE" }
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || `session_delete_${response.status}`);
+      }
+      if (
+        payload?.deleted?.id !== sessionId ||
+        payload?.deleted?.provider !== API_PROVIDER ||
+        payload?.deleted?.messages_deleted !== false ||
+        !Array.isArray(payload?.sessions) ||
+        typeof payload?.active_session !== "string"
+      ) {
+        throw new Error("session_delete_contract_mismatch");
+      }
+
+      apiSessions = payload.sessions;
+      if (previousActive === sessionId) {
+        await activateSession(payload.active_session || LEGACY_SESSION_ID);
+      } else {
+        activeApiSession = previousActive;
+        try {
+          localStorage.setItem(SESSION_PICK_KEY, activeApiSession);
+        } catch (_) {}
+        renderSessionList();
+      }
+      showToast("已移除窗口，聊天消息仍保留");
+    } catch (error) {
+      const category = String(error?.message || error || "");
+      console.error("移除对话窗口失败：", error);
+      if (category.includes("web_session_delete_forbidden")) {
+        showToast("这个窗口暂不能删除");
+      } else if (category !== "401") {
+        showToast("移除窗口失败");
+      }
+    } finally {
+      deleteInFlight.delete(sessionId);
+      renderSessionList();
+    }
+  }
+
+  function installDeleteControl(row, session, provider) {
+    if (!row || !session || provider !== API_PROVIDER) return;
+
+    const renameButton = row.querySelector("button.session-rename");
+    let actions = row.querySelector(".p3-session-row-actions");
+    if (!actions) {
+      actions = document.createElement("span");
+      actions.className = "p3-session-row-actions";
+      actions.style.display = "inline-flex";
+      actions.style.alignItems = "center";
+      actions.style.gap = "5px";
+      actions.style.marginLeft = "auto";
+      actions.style.flexShrink = "0";
+      if (renameButton) {
+        row.insertBefore(actions, renameButton);
+        renameButton.style.marginLeft = "0";
+        actions.appendChild(renameButton);
+      } else {
+        row.appendChild(actions);
+      }
+    }
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "session-rename p3-session-delete";
+    button.dataset.deleteSession = session.id;
+    button.setAttribute("aria-label", "移除窗口");
+    button.title = "移除窗口（保留服务器聊天消息）";
+    button.style.marginLeft = "0";
+    button.innerHTML = deleteButtonSvg();
+    button.disabled = deleteInFlight.has(session.id);
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void deleteApiSession(session);
+    }, true);
+    actions.appendChild(button);
+  }
+
   const originalRenderSessionList = renderSessionList;
   renderSessionList = function renderProviderAwareSessionList() {
     originalRenderSessionList();
@@ -222,6 +325,7 @@
       if (meta) {
         meta.textContent = `${providerLabel(provider)} · since #${session.since_id || 0}`;
       }
+      installDeleteControl(row, session, provider);
     });
     syncProviderCreateControls();
   };
@@ -403,6 +507,7 @@
     CODEX_PROVIDER,
     readProvider: sessionProvider,
     createSession: createProviderSession,
+    deleteSession: deleteApiSession,
     refreshCapabilities: refreshProviderCapabilities,
     canCreate: providerCanCreate,
     activeProvider: activeSessionProvider,

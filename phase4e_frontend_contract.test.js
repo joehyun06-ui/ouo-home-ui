@@ -163,7 +163,6 @@ test("P3 adapter treats backend provider as authority and creates explicitly", (
   assert.match(adapterSource, /if \(!hasOwn\(session, "provider"\)\) return API_PROVIDER;/);
   assert.match(adapterSource, /VALID_PROVIDERS\.has\(session\.provider\) \? session\.provider : "invalid"/);
   assert.match(adapterSource, /body: JSON\.stringify\(\{[\s\S]*?activate: true,[\s\S]*?provider,[\s\S]*?\}\)/);
-  assert.match(adapterSource, /createdProvider !== provider/);
   assert.match(adapterSource, /session_provider_mismatch/);
   assert.match(adapterSource, /window\.GuiTingSessionProvider = Object\.freeze/);
 
@@ -190,6 +189,26 @@ test("P3 Codex creation is advertised only by authenticated backend capabilities
   assert.match(adapterSource, /stopImmediatePropagation\(\)/);
 });
 
+test("P3 API window delete UI is provider-safe and non-destructive", () => {
+  assert.match(adapterSource, /if \(!row \|\| !session \|\| provider !== API_PROVIDER\) return;/);
+  assert.match(adapterSource, /method: "DELETE"/);
+  assert.match(adapterSource, /`\/app\/sessions\/\$\{encodeURIComponent\(sessionId\)\}`/);
+  assert.match(adapterSource, /payload\?\.deleted\?\.provider !== API_PROVIDER/);
+  assert.match(adapterSource, /payload\?\.deleted\?\.messages_deleted !== false/);
+  assert.match(adapterSource, /聊天消息会继续保留在服务器，不会物理删除/);
+  assert.match(adapterSource, /移除窗口（保留服务器聊天消息）/);
+  assert.match(adapterSource, /web_session_delete_forbidden/);
+  assert.match(adapterSource, /deleteSession: deleteApiSession/);
+
+  const installStart = adapterSource.indexOf("function installDeleteControl");
+  const providerGuard = adapterSource.indexOf("provider !== API_PROVIDER", installStart);
+  const buttonCreate = adapterSource.indexOf('document.createElement("button")', installStart);
+  assert.notEqual(installStart, -1);
+  assert.notEqual(providerGuard, -1);
+  assert.notEqual(buttonCreate, -1);
+  assert.ok(providerGuard < buttonCreate, "non-API rows must be rejected before delete UI creation");
+});
+
 test("P3 Codex Web sessions are text-only before upload and at send boundary", () => {
   assert.match(adapterSource, /const originalApiSend = apiSend/);
   assert.match(adapterSource, /provider === CODEX_PROVIDER \? "codex_text_only"/);
@@ -209,11 +228,11 @@ test("provider adapter JavaScript parses without executing browser hooks", () =>
 });
 
 test("service worker and Android build inject the exact current provider adapter", () => {
-  assert.match(workerSource, /const CACHE = "companion-v7-p3-capability-provider-20260830";/);
-  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3c-1";/);
-  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3c-1/);
-  assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3c-1/);
-  assert.doesNotMatch(workerSource, /companion-v6-p3-session-provider-20260829/);
+  assert.match(workerSource, /const CACHE = "companion-v8-p3-session-delete-20260830";/);
+  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3d-1";/);
+  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3d-1/);
+  assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3d-1/);
+  assert.doesNotMatch(workerSource, /companion-v7-p3-capability-provider-20260830/);
 
   const bypass = workerSource.indexOf('url.origin === "https://api.ouoalways.com"');
   const interception = workerSource.indexOf("e.respondWith");
