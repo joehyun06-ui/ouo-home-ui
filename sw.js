@@ -2,11 +2,13 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v9-p3-hard-delete-20260830";
+const CACHE = "companion-v10-p3-provider-switch-20260830";
 const SYNC_SCRIPT = "./autonomous-sync.js?v=20260830-p3e-1";
+const PROVIDER_SWITCH_SCRIPT = "./provider-switch.js?v=20260830-p3f-1";
 const PRECACHE = [
   "./index.html",
   SYNC_SCRIPT,
+  PROVIDER_SWITCH_SCRIPT,
   "./chat-light.webp", "./chat-harbor.webp",
   "./menu-light.webp", "./menu-harbor.webp",
   "./avatar-sea.png",
@@ -27,9 +29,8 @@ self.addEventListener("activate", (e) => {
     await self.clients.claim();
 
     // One controlled refresh after this SW version activates ensures Android
-    // WebView/PWA clients stop running the stale backfill patch without asking
-    // the user to close/open twice. Activation happens once per SW version, so
-    // this cannot form a reload loop.
+    // WebView/PWA clients stop running stale adapters without asking the user to
+    // close/open twice. Activation happens once per SW version.
     const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     await Promise.all(clients.map(async (client) => {
       try {
@@ -42,13 +43,20 @@ self.addEventListener("activate", (e) => {
   })());
 });
 
-async function withAutonomousSync(response){
+async function withRuntimeAdapters(response){
   if (!response) return response;
   const type = response.headers.get("content-type") || "";
   if (!response.ok || !type.includes("text/html")) return response;
 
   const html = await response.text();
-  if (html.includes("autonomous-sync.js")) {
+  const tags = [];
+  if (!html.includes("autonomous-sync.js")) {
+    tags.push(`<script src="${SYNC_SCRIPT}"></script>`);
+  }
+  if (!html.includes("provider-switch.js")) {
+    tags.push(`<script src="${PROVIDER_SWITCH_SCRIPT}"></script>`);
+  }
+  if (!tags.length) {
     return new Response(html, {
       status: response.status,
       statusText: response.statusText,
@@ -56,10 +64,10 @@ async function withAutonomousSync(response){
     });
   }
 
-  const tag = `<script src="${SYNC_SCRIPT}"></script>`;
+  const injection = tags.join("\n");
   const patched = /<\/body>/i.test(html)
-    ? html.replace(/<\/body>/i, `${tag}\n</body>`)
-    : `${html}\n${tag}`;
+    ? html.replace(/<\/body>/i, `${injection}\n</body>`)
+    : `${html}\n${injection}`;
   const headers = new Headers(response.headers);
   headers.delete("content-length");
   headers.delete("content-encoding");
@@ -76,14 +84,13 @@ self.addEventListener("fetch", (e) => {
   if (url.origin === "https://api.ouoalways.com" || url.pathname.startsWith("/relay/")) return; // never intercept relay/API/SSE traffic
   if (e.request.mode === "navigate") {
     // network-first for the page → an online reload always gets the latest index.html.
-    // Inject the tiny autonomous/provider adapter after the main shell has declared
-    // its existing hooks and timers.
+    // Inject the provider/session adapters after the canonical shell declares its hooks.
     e.respondWith(
       fetch(e.request, { cache: "reload" })
-        .then((res) => withAutonomousSync(res))
+        .then((res) => withRuntimeAdapters(res))
         .catch(async () => {
           const cached = await caches.match("./index.html");
-          return cached ? withAutonomousSync(cached) : Response.error();
+          return cached ? withRuntimeAdapters(cached) : Response.error();
         })
     );
     return;
