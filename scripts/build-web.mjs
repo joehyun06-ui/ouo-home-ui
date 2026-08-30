@@ -11,6 +11,7 @@ const requiredRuntimeFiles = [
   "index.html",
   "album.html",
   "autonomous-sync.js",
+  "provider-switch.js",
   "sw.js",
   "manifest.webmanifest",
   "favicon.png",
@@ -66,15 +67,20 @@ let androidIndexHtml = indexHtml.replace(
   'if (!window.Capacitor?.isNativePlatform?.() && "serviceWorker" in navigator){',
 );
 
-// The website worker injects autonomous-sync.js into navigations. Native
-// execution deliberately skips that worker, so load the same current adapter
-// directly after the canonical page has declared its hooks.
-const nativeSyncTag = '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>';
-if (!androidIndexHtml.includes(nativeSyncTag)) {
+// The website worker injects these scripts into navigations. Native execution
+// deliberately skips that worker, so load the exact same adapters directly after
+// the canonical page has declared its hooks. Order matters: provider-switch uses
+// the stable GuiTingSessionProvider adapter exported by autonomous-sync.
+const nativeTags = [
+  '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>',
+  '<script src="./provider-switch.js?v=20260830-p3f-1"></script>',
+];
+for (const tag of nativeTags) {
+  if (androidIndexHtml.includes(tag)) continue;
   if (!/<\/body>/i.test(androidIndexHtml)) {
-    throw new Error("Cannot inject autonomous-sync.js: index.html has no closing body tag");
+    throw new Error("Cannot inject P3 runtime adapters: index.html has no closing body tag");
   }
-  androidIndexHtml = androidIndexHtml.replace(/<\/body>/i, `${nativeSyncTag}\n</body>`);
+  androidIndexHtml = androidIndexHtml.replace(/<\/body>/i, `${tag}\n</body>`);
 }
 
 await writeFile(indexPath, androidIndexHtml, "utf8");
