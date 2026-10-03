@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-theme="harbor">
 <head>
+<script src="./runtime-config.js"></script>
+<script src="./api-client.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>Tidal Echo</title>
@@ -2737,12 +2739,13 @@ const CONFIG = {
 };
 const AI_NAME = CONFIG.AI_NAME, HUMAN_NAME = CONFIG.HUMAN_NAME, APP_NAME = CONFIG.APP_NAME;
 
-const API_BASE = "https://api.ouoalways.com/relay";
 const USE_MOCK = false;
 const LS_KEY    = "companion_secret";
 
 /* ── 状态 ── */
 let secret = localStorage.getItem(LS_KEY) || "";
+const relayApi = GuiTingApi.create({apiBase:GUITING_CONFIG.apiBase, getToken:() => secret, onUnauthorized:handle401});
+const API_BASE = relayApi.baseUrl;
 let lastId  = 0;
 const seen  = new Set();
 let es      = null;     // EventSource(或 MockEventSource)
@@ -3982,7 +3985,7 @@ function setBrainUi(target){
 async function loadBrain(){
   if (USE_MOCK || !secret){ setBrainUi("desktop"); return; }
   try{
-    const r = await fetch(`${API_BASE}/app/brain`, { headers: authHeaders() });
+    const r = await appFetch(`/app/brain`, { headers: authHeaders() });
     if (!r.ok) throw new Error("brain " + r.status);
     const d = await r.json();
     setBrainUi(d.target || "desktop");
@@ -3993,7 +3996,7 @@ async function loadBrain(){
 async function saveBrain(target){
   if (USE_MOCK){ setBrainUi(target); return; }
   try{
-    const r = await fetch(`${API_BASE}/app/brain`, {
+    const r = await appFetch(`/app/brain`, {
       method:"POST",
       headers:{ ...authHeaders(), "Content-Type":"application/json" },
       body:JSON.stringify({ target })
@@ -4174,22 +4177,8 @@ class MockEventSource{
 }
 
 /* ════════════ API 层 ════════════ */
-function authHeaders(extra = {}){
-  return secret
-    ? { ...extra, "Authorization": "Bearer " + secret }
-    : { ...extra };
-}
-async function appFetch(path, options = {}){
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: authHeaders(options.headers || {}),
-  });
-  if (response.status === 401){
-    handle401();
-    throw new Error("401");
-  }
-  return response;
-}
+function authHeaders(extra = {}){ return relayApi.authHeaders(extra); }
+function appFetch(path, options = {}){ return relayApi.request(path, options); }
 
 function activeSessionObj(){
   return apiSessions.find((s) => s.id === activeApiSession) || null;
@@ -4587,12 +4576,11 @@ async function apiUpload(blob, name, mime){
   if (USE_MOCK){
     return { url: URL.createObjectURL(blob), name: name, size: blob.size, mime: mime, kind: /^image\//.test(mime || "") ? "image" : "file" };
   }
-  const r = await fetch(`${API_BASE}/app/upload?name=${encodeURIComponent(name || "file")}`, {
+  const r = await appFetch(`/app/upload?name=${encodeURIComponent(name || "file")}`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": mime || "application/octet-stream" },
     body: blob
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (r.status === 413) throw new Error("413");
   if (!r.ok) throw new Error("upload " + r.status);
   return await r.json();
@@ -4602,12 +4590,11 @@ async function apiVoiceText(text, meta = {}){
   const clean = String(text || "").trim();
   if (!clean) return null;
   if (USE_MOCK) return Mock.send(clean);
-  const r = await fetch(`${API_BASE}/app/voice`, {
+  const r = await appFetch(`/app/voice`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ text: clean, ...meta })
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (!r.ok) throw new Error("voice " + r.status);
   return await r.json();
 }
@@ -4617,12 +4604,11 @@ async function apiVoiceBlob(blob, mime, meta = {}){
   if (USE_MOCK) return Mock.send("[语音通话] " + fmtSize(blob.size));
   const qs = new URLSearchParams({ name: "voice.webm" });
   if (meta.call_id) qs.set("call_id", meta.call_id);
-  const r = await fetch(`${API_BASE}/app/voice?${qs.toString()}`, {
+  const r = await appFetch(`/app/voice?${qs.toString()}`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": mime || blob.type || "audio/webm" },
     body: blob
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (r.status === 413) throw new Error("413");
   if (!r.ok) throw new Error("voice " + r.status);
   return await r.json();
@@ -4630,24 +4616,22 @@ async function apiVoiceBlob(blob, mime, meta = {}){
 
 async function apiCallEvent(action, meta = {}){
   if (USE_MOCK) return { ok:true };
-  const r = await fetch(`${API_BASE}/app/call`, {
+  const r = await appFetch(`/app/call`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ action, ...meta })
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (!r.ok) throw new Error("call " + r.status);
   return await r.json();
 }
 
 async function apiTts(text){
   if (!text || USE_MOCK) return null;
-  const r = await fetch(`${API_BASE}/app/tts`, {
+  const r = await appFetch(`/app/tts`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ text })
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (!r.ok) throw new Error("tts " + r.status);
   return await r.blob();
 }
@@ -4655,8 +4639,7 @@ async function apiTts(text){
 async function apiHealth(){
   try{
     if (USE_MOCK) return !!Mock.health().ok;
-    const r = await fetch(`${API_BASE}/healthz`, { headers: authHeaders() });
-    if (r.status === 401){ handle401(); return false; }
+    const r = await appFetch(`/healthz`, { headers: authHeaders() });
     return r.ok;
   }catch(e){ return false; }
 }
@@ -4668,7 +4651,7 @@ function openStream(){
   if (USE_MOCK){
     es = new MockEventSource();
   } else {
-    es = new EventSource(`${API_BASE}/app/stream?token=${encodeURIComponent(secret)}`);
+    es = relayApi.openStream();
   }
   es.onopen = () => { connected = true; markStreamEvent(); setConn("online"); backfill(); };
   es.onmessage = (e) => {
@@ -4690,7 +4673,7 @@ function openStream(){
   async function ping(){
     if (document.hidden || USE_MOCK || !secret) return;
     try{
-      await fetch(`${API_BASE}/app/ping`, { method:"POST", headers: authHeaders(), keepalive:true });
+      await appFetch(`/app/ping`, { method:"POST", headers: authHeaders(), keepalive:true });
     }catch(e){ /* presence 失败静默,不影响聊天 */ }
   }
   function start(){ if (timer) return; ping(); timer = setInterval(ping, PING_MS); }
@@ -4727,7 +4710,7 @@ function openStream(){
   let vapidKey = null;
   async function getKey(){
     if (vapidKey) return vapidKey;
-    const r = await fetch(`${API_BASE}/app/vapid_public`, { headers: authHeaders() });
+    const r = await appFetch(`/app/vapid_public`, { headers: authHeaders() });
     if (!r.ok) throw new Error("vapid " + r.status);
     vapidKey = (await r.json()).key;
     if (!vapidKey) throw new Error("服务器没配公钥");
@@ -4739,7 +4722,7 @@ function openStream(){
   }
   async function reportSub(sub){
     const j = sub.toJSON();
-    const r = await fetch(`${API_BASE}/app/subscribe`, {
+    const r = await appFetch(`/app/subscribe`, {
       method: "POST",
       headers: { ...authHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ endpoint: sub.endpoint, keys: j.keys }),
@@ -4775,7 +4758,7 @@ function openStream(){
     try{
       const sub = await getSub();
       if (sub){
-        await fetch(`${API_BASE}/app/unsubscribe`, {
+        await appFetch(`/app/unsubscribe`, {
           method: "POST",
           headers: { ...authHeaders(), "Content-Type": "application/json" },
           body: JSON.stringify({ endpoint: sub.endpoint }),
@@ -4920,41 +4903,9 @@ function attImgError(img){
     if (row && row.dataset.messageKey) removeMessage(row.dataset.messageKey);  // 删失效消息 + 更新缓存
   }catch(_){}
 }
-function normalizeAttachmentUrl(u){
-  const raw = String(u || "");
-  if (!raw || /^blob:|^data:/i.test(raw)) return raw;
-  try{
-    const api = new URL(API_BASE);
-    const parsed = new URL(raw, api.origin);
-    if (/^\/?uploads\//i.test(raw) || (
-      parsed.origin === api.origin && parsed.pathname.startsWith("/uploads/")
-    )){
-      return API_BASE + parsed.pathname + parsed.search + parsed.hash;
-    }
-    if (parsed.origin === api.origin && parsed.pathname.startsWith("/relay/uploads/")){
-      return api.origin + parsed.pathname + parsed.search + parsed.hash;
-    }
-    return parsed.href;
-  }catch(_){
-    return raw;
-  }
-}
-function attUrl(u){
-  const normalized = normalizeAttachmentUrl(u);
-  if (!normalized) return "";
-  if (/^blob:|^data:/i.test(normalized)) return normalized;
-  try{
-    const target = new URL(normalized);
-    const api = new URL(API_BASE);
-    if (target.origin !== api.origin || !target.pathname.startsWith("/relay/uploads/")){
-      return target.href;
-    }
-    target.searchParams.set("token", secret || "");
-    return target.href;
-  }catch(_){
-    return normalized;
-  }
-}
+function normalizeAttachmentUrl(u){ return relayApi.normalizeAttachment(u); }
+function attUrl(u){ return relayApi.attachmentUrl(u); }
+
 function fmtSize(n){
   n = Number(n) || 0;
   if (n < 1024) return n + " B";

@@ -9,6 +9,8 @@ const output = join(root, "dist");
 // missing runtime asset fails the Android build instead of producing a partial APK.
 const requiredRuntimeFiles = [
   "index.html",
+  "runtime-config.js",
+  "api-client.js",
   "album.html",
   "autonomous-sync.js",
   "provider-switch.js",

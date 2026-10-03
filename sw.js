@@ -1,13 +1,17 @@
 /* Tidal Echo — service worker (offline shell + Web Push).
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
+importScripts("./runtime-config.js");
+const API_URL = new URL(self.GUITING_CONFIG.apiBase, self.location.href);
 const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v13-provider-settings-20261003";
+const CACHE = "companion-v14-api-client-20261003";
 const SYNC_SCRIPT = "./autonomous-sync.js?v=20260830-p3e-1";
 const PROVIDER_SWITCH_SCRIPT = "./provider-switch.js?v=20260830-p3f-1";
 const LIFECYCLE_DELETE_SCRIPT = "./lifecycle-delete.js?v=20260830-p3g-2";
 const PROVIDER_SETTINGS_SCRIPT = "./provider-settings.js?v=20261003-1";
 const PRECACHE = [
+  "./runtime-config.js",
+  "./api-client.js",
   PROVIDER_SETTINGS_SCRIPT,
   "./index.html",
   SYNC_SCRIPT,
@@ -52,7 +56,10 @@ async function withRuntimeAdapters(response){
   const type = response.headers.get("content-type") || "";
   if (!response.ok || !type.includes("text/html")) return response;
 
-  const html = await response.text();
+  let html = await response.text();
+  if (!html.includes("api-client.js")) {
+    html = html.replace(/<head>/i, '<head><script src="./runtime-config.js"></script><script src="./api-client.js"></script>');
+  }
   const tags = [];
   if (!html.includes("autonomous-sync.js")) {
     tags.push(`<script src="${SYNC_SCRIPT}"></script>`);
@@ -91,7 +98,7 @@ async function withRuntimeAdapters(response){
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (url.origin === "https://api.ouoalways.com" || url.pathname.startsWith("/relay/")) return; // never intercept relay/API/SSE traffic
+  if ((url.origin === API_URL.origin && url.pathname.startsWith(API_URL.pathname.replace(/\/+$/, "") + "/")) || e.request.headers.has("Authorization")) return; // never intercept relay/API/SSE traffic
   if (e.request.mode === "navigate") {
     // network-first for the page → an online reload always gets the latest index.html.
     // Inject provider authority, quick switch, then lifecycle controls after the

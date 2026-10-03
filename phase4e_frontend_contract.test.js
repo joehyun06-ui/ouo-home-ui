@@ -42,14 +42,14 @@ function extractFunction(name) {
 test("canonical transport source has no legacy writer or web Memory authority", () => {
   assert.match(
     indexSource,
-    /const API_BASE = "https:\/\/api\.ouoalways\.com\/relay";/
+    /apiBase:GUITING_CONFIG.apiBase/
   );
   assert.match(indexSource, /const USE_MOCK = false;/);
   assert.match(indexSource, /appFetch\("\/app\/send"/);
   assert.match(indexSource, /appFetch\(`\/app\/history\?/);
-  assert.match(indexSource, /EventSource\(`\$\{API_BASE\}\/app\/stream\?token=/);
+  assert.match(indexSource, /relayApi.openStream\(\)/);
   assert.match(indexSource, /appFetch\("\/app\/sessions"/);
-  assert.match(indexSource, /fetch\(`\$\{API_BASE\}\/healthz`/);
+  assert.match(indexSource, /appFetch\(`\/healthz`/);
 
   assert.doesNotMatch(indexSource, /APP_API_BASE/);
   assert.doesNotMatch(indexSource, /["'`]\/chat(?:[/?"'`]|$)/);
@@ -129,13 +129,14 @@ test("apiHistory preserves canonical message objects and session paging query", 
 test("attachment authentication is canonical, fragment-safe, and origin-bound", () => {
   const normalizeSource = extractFunction("normalizeAttachmentUrl");
   const attUrlSource = extractFunction("attUrl");
-  const harness = new Function(`
+  const harness = new Function("GuiTingApi", `
     const API_BASE = "https://api.ouoalways.com/relay";
     const secret = "relay secret&value";
+    const relayApi = GuiTingApi.create({apiBase:API_BASE,getToken:()=>secret});
     ${normalizeSource}
     ${attUrlSource}
     return { normalizeAttachmentUrl, attUrl };
-  `)();
+  `)(require("./api-client.js"));
 
   assert.equal(
     harness.normalizeAttachmentUrl("/uploads/photo.jpg"),
@@ -232,7 +233,7 @@ test("provider adapter JavaScript parses without executing browser hooks", () =>
 });
 
 test("service worker and Android build inject P3 runtimes in authority-first lifecycle order", () => {
-  assert.match(workerSource, /const CACHE = "companion-v13-provider-settings-20261003";/);
+  assert.match(workerSource, /const CACHE = "companion-v14-api-client-20261003";/);
   assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3e-1";/);
   assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1";/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2";/);
@@ -253,7 +254,7 @@ test("service worker and Android build inject P3 runtimes in authority-first lif
   assert.ok(authorityDecl < switchDecl, "provider authority must be declared before switch UI");
   assert.ok(switchDecl < lifecycleDecl, "switch UI must be declared before destructive lifecycle UI");
 
-  const bypass = workerSource.indexOf('url.origin === "https://api.ouoalways.com"');
+  const bypass = workerSource.indexOf('url.origin === API_URL.origin');
   const interception = workerSource.indexOf("e.respondWith");
   assert.notEqual(bypass, -1);
   assert.ok(bypass < interception, "API bypass must run before service-worker interception");

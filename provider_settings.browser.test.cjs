@@ -17,7 +17,7 @@ test("API and Codex login/model flows in the real page",async()=>{
     await page.waitForFunction(()=>window.__providerFixture.api.model==="api-model-b");
     const saved=await page.evaluate(()=>__providerFixture.requests.find(r=>r.path==="/app/provider/api/config" && r.method==="POST"));
     assert.equal(Object.hasOwn(saved.body,"key"),false,"model-only change must not round-trip a key");
-    assert.equal(saved.headers.Authorization,"Bearer fixture-relay-secret");
+    assert.equal(saved.headers.authorization,"Bearer fixture-relay-secret");
     await page.locator("#providerApiRefresh").click();await page.waitForFunction(()=>document.querySelectorAll("#providerApiModels option").length===2);
     await page.locator("#providerApiUrl").fill("https://new-api.example.test/v1");await page.locator("#providerApiSave").click();
     await page.waitForFunction(()=>document.querySelector("#providerApiStatus").textContent.includes("重新输入"));
@@ -58,6 +58,14 @@ test("API and Codex login/model flows in the real page",async()=>{
     await page.goto(base+"/?disabled=1");await page.locator("#moreBtn").click();await page.locator("#providerCodexTab").click();
     await page.waitForFunction(()=>document.querySelector("#providerModelStatus").textContent.includes("尚未开启"));
     assert.equal(await page.locator("#providerUseCodex").isDisabled(),true);
+    await page.goto(base+"/?fixtureBackend=local");await page.locator("#moreBtn").click();
+    await page.waitForFunction(()=>document.querySelector("#providerApiUrl")?.value==="https://api.example.test/v1");
+    const local=await page.evaluate(()=>({requests:__providerFixture.requests,streams:__providerFixture.streams}));
+    assert.ok(local.requests.length>0);
+    assert.ok(local.requests.every(r=>r.url.startsWith("http://127.0.0.1:3011/") && !r.url.includes("/relay/")));
+    assert.ok(local.requests.every(r=>r.headers.authorization==="Bearer fixture-relay-secret"));
+    assert.equal(new URL(local.streams[0]).pathname,"/app/stream");
+    assert.equal(new URL(local.streams[0]).searchParams.get("token"),"fixture-relay-secret");
     assert.deepEqual(errors,[]);
   }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

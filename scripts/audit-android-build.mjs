@@ -19,6 +19,8 @@ assert.equal(
 
 const requiredRuntimeFiles = [
   "index.html",
+  "runtime-config.js",
+  "api-client.js",
   "album.html",
   "autonomous-sync.js",
   "provider-switch.js",
@@ -47,11 +49,9 @@ async function assertFile(path, label) {
 
 function auditCanonicalIndex(indexSource, label) {
   assert.ok(indexSource.includes('<script src="./provider-settings.js?v=20261003-1"></script>'), `${label} must load provider settings`);
-  assert.match(
-    indexSource,
-    /const API_BASE = "https:\/\/api\.ouoalways\.com\/relay";/,
-    `${label} must retain the canonical relay API base`,
-  );
+  assert.ok(indexSource.includes('<script src="./runtime-config.js"></script>'), `${label} must load deployment configuration`);
+  assert.ok(indexSource.includes('<script src="./api-client.js"></script>'), `${label} must load the shared API client`);
+  assert.match(indexSource, /apiBase:GUITING_CONFIG.apiBase/, `${label} must use the configured relay`);
   assert.match(
     indexSource,
     /appFetch\("\/app\/send"/,

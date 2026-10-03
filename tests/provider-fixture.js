@@ -1,8 +1,11 @@
 /* Browser-only test fixture. Every provider request stays in this page. */
 (() => {
   const params = new URLSearchParams(location.search);
+  const apiBase = params.get("fixtureBackend") === "local" ? "http://127.0.0.1:3011" : "https://api.ouoalways.com/relay";
+  window.GUITING_CONFIG = {apiBase};
+  const apiUrl = new URL(apiBase);
   const fixture = window.__providerFixture = {
-    requests: [], connected:false, pending:false, busy:false,
+    requests: [], streams: [], connected:false, pending:false, busy:false,
     enabled:params.get("disabled")!=="1", modelsUnavailable:false,
     api:{url:"https://api.example.test/v1",model:"api-model-a",has_key:true,scope:"all_api_sessions"},
     selection:{session_id:"api-codex",model:"codex-model-a",reasoning_effort:"high",effective:"next_message"},
@@ -12,16 +15,16 @@
   localStorage.removeItem("companion_api_session_pick");
   // The fixture never registers a worker or opens a production event stream.
   delete Navigator.prototype.serviceWorker;
-  window.EventSource = class {close(){} addEventListener(){} removeEventListener(){}};
+  window.EventSource = class {constructor(url){fixture.streams.push(url);} close(){} addEventListener(){} removeEventListener(){}};
   const originalFetch=window.fetch.bind(window);
   window.fetch=async (input, init={})=>{
     const url=new URL(typeof input==="string" ? input : input.url,location.href);
     if(url.origin===location.origin)return originalFetch(input,init);
-    if(url.origin!=="https://api.ouoalways.com")throw new Error("Unexpected external fixture request");
-    const path=url.pathname.replace(/^\/relay/,"");
+    if(url.origin!==apiUrl.origin)throw new Error("Unexpected external fixture request");
+    const path=url.pathname.slice(apiUrl.pathname.replace(/\/$/, "").length);
     const body=init.body ? JSON.parse(init.body) : undefined;
     const method=init.method || "GET";
-    fixture.requests.push({path,method,body,headers:init.headers});
+    fixture.requests.push({path,method,body,url:url.href,headers:Object.fromEntries(new Headers(init.headers))});
     const ok=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json"}});
     if(path==="/app/provider/capabilities")return ok({ok:true,contract_version:1,web_sessions:{default_provider:"api",provider_immutable:true,providers:{api:{create:true},codex:{create:fixture.enabled,text_only:true}}}});
     if(path==="/app/sessions")return ok({active_session:fixture.active,legacy_available:false,legacy_delete_allowed:false,sessions:[{id:"api-one",title:"API 会话",provider:"api",delete_allowed:true},{id:"api-codex",title:"Codex 会话",provider:"codex",delete_allowed:false}]});
