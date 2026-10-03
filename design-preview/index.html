@@ -1,91 +1,74 @@
 <!doctype html>
-<html lang="zh-CN" data-palette="morning" data-bubbles="soft">
+<html lang="zh-CN" data-palette="pink" data-material="paper" data-pattern="dots">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#edf1eb">
+  <meta name="theme-color" content="#faf7f8">
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>归汀 · 聊天界面预览</title>
+  <title>归汀 · 奶油信纸</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="preview.css">
   <script src="preview.js" defer></script>
 </head>
 <body>
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 10c3-6 6 6 9 0s6 6 9 0M3 16c3-6 6 6 9 0s6 6 9 0"/></symbol>
-    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 1-8 8H5l-3 2 1.5-5A8 8 0 1 1 20 11.5Z"/><path d="M7 10h8M7 14h5"/></symbol>
+    <symbol id="i-bunny" viewBox="0 0 64 64"><path class="bunny-body" d="M18 29C15 22 10 7 17 5c7-3 12 13 13 19 0-9 1-21 9-20 9 1 6 17 4 24 9 3 13 10 12 18-1 11-11 15-23 14C20 60 9 56 9 46c0-8 3-14 9-17Z"/><path class="bunny-ear" d="M19 12c2 3 4 7 5 11m13-11c-1 3-2 7-2 11"/><ellipse class="bunny-eye" cx="24" cy="42" rx="1.7" ry="2"/><ellipse class="bunny-eye" cx="42" cy="42" rx="1.7" ry="2"/><path d="m30 46 3 2 3-2"/><ellipse class="bunny-cheek" cx="19" cy="47" rx="4.5" ry="2.5"/><ellipse class="bunny-cheek" cx="47" cy="47" rx="4.5" ry="2.5"/><path class="bunny-bow" d="M46 27c-9-7-9 4-2 3-2 8 8 6 4 0 7 1 7-7-2-3Z"/></symbol>
+    <symbol id="i-letter" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7M3 18l6-6m12 6-6-6"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
-    <symbol id="i-menu" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 4v16"/></symbol>
-    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 7 5 5-5 5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/><circle cx="19" cy="12" r="1.1"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20C5 15 2 12 3 7c1-5 7-5 9-1 2-4 8-4 9 1 1 5-2 8-9 13Z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c3 0 1-3 2-5s5 0 6-3c2-5-3-10-8-10Z"/><path d="M7 8h.1M12 6h.1M17 9h.1M6 13h.1" stroke-width="2.8"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
     <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14.5a5 5 0 0 0 8 0M8.5 8.5v1M15.5 8.5v1"/></symbol>
-    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 0 11Z"/></symbol>
   </svg>
 
-  <div class="ambient" aria-hidden="true"><div class="horizon"></div></div>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar" aria-label="对话导航">
-      <div class="brand"><span class="brand-mark"><svg><use href="#i-wave"/></svg></span><div><h1>归汀</h1><span>A LITTLE PLACE FOR US</span></div><button class="icon-button mobile-only" id="close-nav" aria-label="关闭对话导航"><svg><use href="#i-close"/></svg></button></div>
-      <button class="new-chat" id="new-chat"><svg><use href="#i-plus"/></svg> 开始一段新对话</button>
-      <div class="nav-caption">我们的日常 <span>示例</span></div>
-      <nav class="conversations" id="conversations" aria-label="示例对话"></nav>
-      <div class="sidebar-bottom">
-        <div class="small-landscape" aria-hidden="true"><span></span></div>
-        <p class="home-note">世界很大，<br>这里刚好放下我们。</p>
-        <div class="sidebar-tools"><button class="text-button" data-open-appearance><svg><use href="#i-sliders"/></svg> 外观与壁纸</button><span class="always">ALWAYS</span></div>
-      </div>
+  <div class="app-shell" id="app-shell" data-page="chat">
+    <aside class="desktop-sidebar" aria-label="归汀导航">
+      <button class="brand" data-page="list"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>归汀<small>our little home ♡</small></span></button>
+      <button class="new-chat" data-new-chat><svg><use href="#i-plus"/></svg> 写一封新的日常</button>
+      <p class="sidebar-caption">最近的对话 <span>示例</span></p>
+      <div id="sidebar-conversations" class="sidebar-conversations"></div>
+      <div class="sidebar-note"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><p>慢慢说，<br>每一句都想听。</p><span>always, with you.</span></div>
+      <nav class="desktop-nav" aria-label="页面"><button data-page="list"><svg><use href="#i-letter"/></svg>对话</button><button data-page="saved"><svg><use href="#i-heart"/></svg>收藏</button><button data-open-appearance><svg><use href="#i-palette"/></svg>外观</button><button data-page="profile"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg>我的</button></nav>
     </aside>
 
-    <section class="chat" aria-label="聊天界面预览">
-      <header class="chat-header">
-        <button class="icon-button mobile-only" id="open-nav" aria-label="打开对话导航" aria-controls="sidebar" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
-        <div class="identity"><div class="sea-avatar" aria-hidden="true"></div><div><h2>欧欧 <span class="presence" aria-hidden="true"></span></h2><p>在这里，慢慢聊</p></div></div>
-        <div class="header-end"><span class="preview-label">界面预览</span><button class="icon-button" data-open-appearance aria-label="调整外观与壁纸"><svg><use href="#i-sun"/></svg></button></div>
-      </header>
+    <div class="main-area">
+      <section class="page chat-page" id="page-chat" aria-label="聊天预览">
+        <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg><div><h1 id="chat-name">欧欧</h1><p>always with you</p></div><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg></div><button class="icon-button glass-control" id="chat-more" data-page="profile" aria-label="打开个人与设置"><svg><use href="#i-more"/></svg></button></header>
+        <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><p class="chat-endmark" aria-hidden="true">♡ &nbsp; the little things, with you.</p></main>
+        <div class="composer-area"><div class="emoji-tray" id="emoji-tray" hidden aria-label="选择表情"></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div><div class="composer-line"><button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><div class="input-shell"><label class="sr-only" for="message-input">写给欧欧</label><textarea id="message-input" rows="1" maxlength="12000" placeholder="写一点今天的小事…" enterkeyhint="send"></textarea><button type="button" class="icon-button" id="emoji-toggle" aria-label="选择表情" aria-expanded="false" aria-controls="emoji-tray"><svg><use href="#i-smile"/></svg></button></div><button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button></div><div class="composer-meta"><button type="button" class="model-button" id="model-button" data-open-connection aria-label="预览模型与连接入口"><span>✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button><span>外观预览 · 消息仅在本页显示</span><button type="button" class="tiny-theme" data-open-appearance aria-label="调整聊天外观"><svg><use href="#i-palette"/></svg></button></div><input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden></form></div>
+      </section>
 
-      <main class="message-scroll" id="message-scroll" tabindex="0" aria-label="示例消息">
-        <div class="conversation-heading"><span class="eyebrow">OUR LITTLE EVERYDAY</span><h3 id="conversation-title">把今天，慢慢说给你听。</h3><p>示例对话 · 看看新家的样子</p></div>
-        <div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div>
-      </main>
+      <section class="page paper overview-page" id="page-list" aria-labelledby="list-title" hidden>
+        <header class="tape-header"><div class="washi-tape"><svg class="bunny tape-bunny" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-bunny"/></svg><h1 id="list-title">我们的对话</h1><svg class="tape-letter" aria-hidden="true"><use href="#i-letter"/></svg></div><p>little letters, little days.</p></header>
+        <div class="page-content"><div class="list-tools"><label class="search-box"><svg><use href="#i-search"/></svg><input id="conversation-search" type="search" placeholder="找找聊过的小事" aria-label="搜索示例对话"></label><button class="icon-button glass-control" data-new-chat aria-label="新建示例对话"><svg><use href="#i-plus"/></svg></button></div><div class="letter-card"><span class="card-deco star-one" aria-hidden="true">✦</span><span class="card-deco star-two" aria-hidden="true">☆</span><div class="conversation-list" id="conversation-list"></div><p id="search-empty" class="empty-note" hidden>没有找到，换个词试试吧。</p><div class="card-signature" aria-hidden="true">sealed with a little love <svg><use href="#i-heart"/></svg></div></div><p class="page-note">示例列表 · 正式聊天记录未载入</p></div>
+      </section>
 
-      <div class="composer-area">
-        <div class="emoji-tray" id="emoji-tray" hidden aria-label="选择表情"></div>
-        <form class="composer" id="composer">
-          <div class="attachment-preview" id="attachment-preview" hidden></div>
-          <label class="sr-only" for="message-input">写给欧欧</label>
-          <textarea id="message-input" rows="1" maxlength="12000" placeholder="想说的话，都可以写在这里…" enterkeyhint="send"></textarea>
-          <div class="composer-toolbar">
-            <div class="composer-actions"><button type="button" class="icon-button" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><button type="button" class="icon-button" id="emoji-toggle" aria-label="选择表情" aria-expanded="false" aria-controls="emoji-tray"><svg><use href="#i-smile"/></svg></button><span class="toolbar-divider"></span><button type="button" class="model-button" id="model-button" aria-label="预览模型与连接入口"><span class="model-spark">✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button></div>
-            <button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button>
-          </div>
-          <input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
-        </form>
-        <p class="preview-note">外观预览 · 消息仅用于本页演示</p>
-      </div>
-    </section>
+      <section class="page paper overview-page" id="page-profile" aria-labelledby="profile-title" hidden>
+        <header class="tape-header"><div class="washi-tape"><svg class="bunny tape-bunny" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-bunny"/></svg><h1 id="profile-title">我的小窝</h1><svg class="tape-letter" aria-hidden="true"><use href="#i-letter"/></svg></div><p>a soft place to land.</p></header>
+        <div class="page-content profile-content"><div class="profile-card letter-card"><div class="profile-avatar" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><h2>归汀</h2><p class="profile-motto">把喜欢的日常，装进口袋里。</p><span class="status-chip"><svg><use href="#i-star"/></svg> always, together</span><div class="profile-menu"><button data-page="saved"><svg><use href="#i-heart"/></svg><span>我的收藏<small>想再读一遍的话</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-appearance><svg><use href="#i-palette"/></svg><span>外观与壁纸<small>换成喜欢的颜色</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-connection><svg><use href="#i-cloud"/></svg><span>模型与连接<small>API / Codex CLI</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-page="list"><svg><use href="#i-letter"/></svg><span>我们的对话<small>回到日常的小信箱</small></span><svg class="chevron"><use href="#i-next"/></svg></button></div><div class="profile-doodles" aria-hidden="true"><span>✦</span><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>♡</span></div><p class="profile-footer">YOU + ME + ALL THE LITTLE THINGS</p></div><p class="page-note">界面预览 · 设置入口展示</p></div>
+      </section>
+
+      <section class="page paper overview-page" id="page-saved" aria-labelledby="saved-title" hidden>
+        <header class="tape-header"><div class="washi-tape"><svg class="bunny tape-bunny" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-bunny"/></svg><h1 id="saved-title">小小收藏夹</h1><svg class="tape-letter" aria-hidden="true"><use href="#i-heart"/></svg></div><p>keep the lovely little things.</p></header>
+        <div class="page-content saved-content"><article class="saved-note"><span class="note-date">日常碎片 · 示例</span><p>像一封每天都能打开的信。</p><button data-open-first><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><article class="saved-note"><span class="note-date">周末清单 · 示例</span><p>散步，翻几页书。<br>剩下的时间，留给临时的小心情。</p><button data-open-weekend><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><p class="page-note">示例收藏 · 未连接真实记忆库</p></div>
+      </section>
+
+      <nav class="bottom-nav" id="bottom-nav" aria-label="底部导航" hidden><button data-page="list" aria-label="对话列表"><svg><use href="#i-letter"/></svg><span>对话</span></button><button data-page="saved" aria-label="收藏"><svg><use href="#i-heart"/></svg><span>收藏</span></button><button data-open-appearance aria-label="外观设置"><svg><use href="#i-palette"/></svg><span>外观</span></button><button data-page="profile" aria-label="我的小窝"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>我的</span></button></nav>
+    </div>
   </div>
-  <button class="nav-scrim" id="nav-scrim" aria-label="关闭对话导航" hidden></button>
 
-  <dialog class="appearance-panel" id="appearance-dialog" aria-labelledby="appearance-title">
-    <div class="sheet-header"><div><span class="eyebrow">MAKE IT YOURS</span><h2 id="appearance-title">喜欢的样子</h2></div><button class="icon-button" data-close-dialog aria-label="关闭外观设置"><svg><use href="#i-close"/></svg></button></div>
-    <p class="sheet-intro">一点光，一点颜色，<br>把日常放进舒服的角落。</p>
-    <fieldset><legend>今天的光线</legend><div class="palette-options"><button type="button" class="palette-option" data-palette="morning" aria-pressed="true"><span class="palette-swatch morning-swatch"><svg><use href="#i-check"/></svg></span><strong>晨雾</strong><small>奶白 · 鼠尾草绿</small></button><button type="button" class="palette-option" data-palette="evening" aria-pressed="false"><span class="palette-swatch evening-swatch"><svg><use href="#i-check"/></svg></span><strong>晚潮</strong><small>深海 · 月光蓝</small></button></div></fieldset>
-    <fieldset><legend>消息气泡</legend><div class="segmented"><button type="button" data-bubbles="soft" aria-pressed="true">柔软圆角</button><button type="button" data-bubbles="simple" aria-pressed="false">简洁留白</button></div></fieldset>
-    <label class="range-label" for="text-size"><span>文字大小</span><output id="text-size-label" for="text-size">16 px</output></label><input id="text-size" type="range" min="14" max="20" step="1" value="16">
-    <div class="setting-row"><div><strong>清透玻璃</strong><p>工具栏和输入框的柔和透光</p></div><button type="button" class="switch" id="glass-switch" role="switch" aria-checked="true" aria-label="清透玻璃"><span></span></button></div>
-    <button type="button" class="reset-button" id="reset-appearance">恢复默认外观</button>
-    <p class="sheet-footnote">外观偏好会保存在这台设备上。</p>
-  </dialog>
-
-  <dialog class="connection-panel" id="connection-dialog" aria-labelledby="connection-title">
-    <div class="sheet-header"><h2 id="connection-title">模型与连接</h2><button class="icon-button" data-close-dialog aria-label="关闭模型与连接"><svg><use href="#i-close"/></svg></button></div>
-    <p class="sheet-intro">先看看入口放在这里是否顺手。<br>预览不会连接账户或调用模型。</p>
-    <div class="connection-options"><button type="button" data-provider="API" aria-pressed="true"><strong>API</strong><span>使用配置好的服务与模型</span><svg><use href="#i-check"/></svg></button><button type="button" data-provider="Codex CLI" aria-pressed="false"><strong>Codex CLI</strong><span>账户登录与模型切换</span><svg><use href="#i-check"/></svg></button></div>
-  </dialog>
+  <dialog class="appearance-panel" id="appearance-dialog" aria-labelledby="appearance-title"><div class="sheet-header"><div><span class="eyebrow">made for your little world</span><h2 id="appearance-title">喜欢的样子 ♡</h2></div><button class="icon-button" data-close-dialog aria-label="关闭外观设置"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">给聊天换一张软软的信纸。</p><fieldset><legend>配色</legend><div class="palette-options"><button type="button" class="palette-option" data-palette="pink" aria-pressed="true"><span class="palette-swatch pink-swatch"><svg><use href="#i-check"/></svg></span><strong>奶油粉</strong><small>奶白 · 浅粉 · 雾灰</small></button><button type="button" class="palette-option" data-palette="milk" aria-pressed="false"><span class="palette-swatch milk-swatch"><svg><use href="#i-check"/></svg></span><strong>牛奶灰</strong><small>奶白 · 银灰 · 淡粉</small></button></div></fieldset><fieldset><legend>气泡质感</legend><div class="segmented"><button type="button" data-material="paper" aria-pressed="true">软糯纸感</button><button type="button" data-material="glass" aria-pressed="false">清透玻璃</button></div><p class="field-note">玻璃模式增加透光、柔化和亮边。</p></fieldset><fieldset><legend>背景信纸</legend><div class="segmented"><button type="button" data-pattern="dots" aria-pressed="true">小波点</button><button type="button" data-pattern="plain" aria-pressed="false">素色留白</button></div></fieldset><label class="range-label" for="text-size"><span>文字大小</span><output id="text-size-label" for="text-size">15 px</output></label><input id="text-size" type="range" min="14" max="20" step="1" value="15"><div class="setting-row"><div><strong>聊天头像</strong><p>小兔子陪在消息旁边</p></div><button type="button" class="switch" id="avatar-switch" role="switch" aria-checked="true" aria-label="显示聊天头像"><span></span></button></div><button type="button" class="reset-button" id="reset-appearance">恢复默认外观</button><p class="sheet-footnote">外观偏好仅保存在这台设备上。</p></dialog>
+  <dialog class="connection-panel" id="connection-dialog" aria-labelledby="connection-title"><div class="sheet-header"><h2 id="connection-title">模型与连接</h2><button class="icon-button" data-close-dialog aria-label="关闭模型与连接"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">这里先预览入口位置。<br>不会连接账户或调用模型。</p><div class="connection-options"><button type="button" data-provider="API" aria-pressed="true"><strong>API</strong><span>使用配置好的服务与模型</span><svg><use href="#i-check"/></svg></button><button type="button" data-provider="Codex CLI" aria-pressed="false"><strong>Codex CLI</strong><span>账户登录与模型切换</span><svg><use href="#i-check"/></svg></button></div></dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>
