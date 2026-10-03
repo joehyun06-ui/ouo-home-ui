@@ -3,7 +3,7 @@ const http=require("node:http");
 const fs=require("node:fs");
 const path=require("node:path");
 const root=path.resolve(__dirname,"..");
-function createPreview({transform=(_pathname,content)=>content,failPaths=new Set()}={}){
+function createPreview({transform=(_pathname,content)=>content,failPaths=new Set(),fixture=true}={}){
   return http.createServer((req,res)=>{
     const pathname=new URL(req.url,"http://localhost").pathname;
     if(failPaths.has(pathname)){res.writeHead(503).end();return;}
@@ -11,7 +11,7 @@ function createPreview({transform=(_pathname,content)=>content,failPaths=new Set
     if(!target.startsWith(root+path.sep)){res.writeHead(403).end();return;}
     try{
       let content=fs.readFileSync(target);
-      if(path.extname(target)===".html")content=content.toString().replace("<head>","<head><script>"+fs.readFileSync(path.join(root,"tests/provider-fixture.js"),"utf8")+"</script>");
+      if(fixture && path.extname(target)===".html")content=content.toString().replace("<head>","<head><script>"+fs.readFileSync(path.join(root,"tests/provider-fixture.js"),"utf8")+"</script>");
       content=transform(pathname,content);
       const types={".html":"text/html",".js":"text/javascript",".webp":"image/webp",".png":"image/png",".mp3":"audio/mpeg",".webmanifest":"application/manifest+json"};
       res.writeHead(200,{"Content-Type":types[path.extname(target)]||"application/octet-stream","Cache-Control":"no-store"});res.end(content);

@@ -27,3 +27,22 @@ jobs:
         run: npm run test:browser
       - name: PWA install, offline, update and resume
         run: npm run test:pwa
+      - name: Checkout the reviewed backend contract
+        uses: actions/checkout@v4
+        with:
+          repository: joehyun06-ui/Tidal_Echo
+          ref: 34c2710c176b7ef52647fe00c0b6c4a1d80f834a
+          path: .integration/backend
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .integration/backend/backend/requirements.txt
+      - name: Install backend runtime and pinned Codex CLI
+        run: python -m pip install -r .integration/backend/backend/requirements.txt
+      - name: Real P3 relay, CORS, SQLite and SSE
+        env:
+          GUITING_BACKEND_ROOT: ${{ github.workspace }}/.integration/backend
+          TEST_PYTHON: python
+        run: npm run test:integration
