@@ -2,6 +2,17 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {create}=require("./api-client.js");
 
+test("worker never intercepts token-bearing streams or attachments with a page-injected base",()=>{
+  const handlers={};
+  const self={GUITING_CONFIG:{apiBase:"https://production.test/relay"},location:{href:"https://preview.test/sw.js"},addEventListener:(name,fn)=>{handlers[name]=fn;}};
+  require("node:vm").runInNewContext(require("node:fs").readFileSync(require("node:path").join(__dirname,"sw.js"),"utf8"),{self,URL,location:{origin:"https://preview.test"},importScripts:()=>{}});
+  for(const url of ["https://preview.test/custom/app/stream?token=test", "https://preview.test/custom/uploads/x?token=test"]){
+    let intercepted=false;
+    handlers.fetch({request:{url,method:"GET",headers:new Headers()},respondWith:()=>{intercepted=true;}});
+    assert.equal(intercepted,false);
+  }
+});
+
 test("HTTP shares base, fresh bearer token, upload body and abort signal",async()=>{
   const calls=[];let token="first";
   const client=create({apiBase:"http://localhost:3011",getToken:()=>token,fetchImpl:async(...args)=>{calls.push(args);return {status:200};}});

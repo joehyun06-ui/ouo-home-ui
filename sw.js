@@ -98,7 +98,7 @@ async function withRuntimeAdapters(response){
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if ((url.origin === API_URL.origin && url.pathname.startsWith(API_URL.pathname.replace(/\/+$/, "") + "/")) || e.request.headers.has("Authorization")) return; // never intercept relay/API/SSE traffic
+  if ((url.origin === API_URL.origin && url.pathname.startsWith(API_URL.pathname.replace(/\/+$/, "") + "/")) || e.request.headers.has("Authorization") || url.searchParams.has("token")) return; // never intercept relay/API/SSE traffic, including a page-injected development base
   if (e.request.mode === "navigate") {
     // network-first for the page → an online reload always gets the latest index.html.
     // Inject provider authority, quick switch, then lifecycle controls after the
