@@ -2392,38 +2392,7 @@ html[data-theme="harbor"]
         <div class="push-hint" id="pushHint"></div>
       </section>
 
-      <!-- AI body routing -->
-      <section class="settings-card">
-        <div class="settings-label">联系 Claude <i class="info-i" title="Desktop＝Claude Code channel；API＝服务器上的 OpenAI-compatible loop。同一时刻只让一个身体接消息，避免双答。">i</i></div>
-        <div class="segmented" id="brainSeg" role="group" aria-label="联系方式">
-          <button type="button" data-val="desktop">Desktop</button>
-          <button type="button" data-val="loop">API</button>
-        </div>
-        <div class="push-hint" id="brainHint"></div>
-      </section>
-
-      <!-- 模型选择（占位 · 假按键，以后接真切换）-->
-      <section class="settings-card">
-        <div class="settings-label">模型选择</div>
-        <div class="segmented" id="modelSeg" role="group" aria-label="模型选择">
-          <button type="button" data-val="Opus 4.6">Opus 4.6</button>
-          <button type="button" data-val="Opus 4.7" class="active">Opus 4.7</button>
-          <button type="button" data-val="Opus 4.8">Opus 4.8</button>
-          <button type="button" data-val="Fable 5">Fable 5</button>
-        </div>
-      </section>
-
-      <!-- effort（占位 · 假按键）-->
-      <section class="settings-card">
-        <div class="settings-label">effort <i class="info-i" title="推理强度：越高越细，耗时越长">i</i></div>
-        <div class="segmented" id="effortSeg" role="group" aria-label="effort">
-          <button type="button" data-val="low">low</button>
-          <button type="button" data-val="medium">medium</button>
-          <button type="button" data-val="high">high</button>
-          <button type="button" data-val="xhigh" class="active">xhigh</button>
-          <button type="button" data-val="max">max</button>
-        </div>
-      </section>
+      <section class="settings-card" id="providerSettings" aria-label="连接与模型"></section>
 
       <!-- 上下文阈值（占位 · 假按键）-->
       <section class="settings-card">
@@ -2924,8 +2893,10 @@ function openProfile(){
   // double rAF so the slide-in runs from the off-screen state
   requestAnimationFrame(() => requestAnimationFrame(() => profilePanel.classList.add("open")));
   refreshContextStatus();
+  window.dispatchEvent(new CustomEvent("guiting:profile-open"));
 }
 function closeProfile(){
+  window.dispatchEvent(new CustomEvent("guiting:profile-close"));
   if (!profilePanel) return;
   commitNameEdit();
   profilePanel.classList.remove("open");
@@ -3994,8 +3965,6 @@ function wireSegmented(seg, storeKey){
     try{ localStorage.setItem(storeKey, b.dataset.val); }catch(_){}
   });
 }
-wireSegmented(modelSeg, "companion_pick_model");
-wireSegmented(effortSeg, "companion_pick_effort");
 
 if (contextSlider){
   const savedContext = localStorage.getItem("companion_pick_context");
@@ -6758,5 +6727,9 @@ if ("serviceWorker" in navigator){
 init();
 </script>
 
+<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>
+<script src="./provider-switch.js?v=20260830-p3f-1"></script>
+<script src="./lifecycle-delete.js?v=20260830-p3g-2"></script>
+<script src="./provider-settings.js?v=20261003-1"></script>
 </body>
 </html>

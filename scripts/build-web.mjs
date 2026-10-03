@@ -13,6 +13,7 @@ const requiredRuntimeFiles = [
   "autonomous-sync.js",
   "provider-switch.js",
   "lifecycle-delete.js",
+  "provider-settings.js",
   "sw.js",
   "manifest.webmanifest",
   "favicon.png",
@@ -76,6 +77,7 @@ const nativeTags = [
   '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>',
   '<script src="./provider-switch.js?v=20260830-p3f-1"></script>',
   '<script src="./lifecycle-delete.js?v=20260830-p3g-2"></script>',
+  '<script src="./provider-settings.js?v=20261003-1"></script>',
 ];
 for (const tag of nativeTags) {
   if (androidIndexHtml.includes(tag)) continue;

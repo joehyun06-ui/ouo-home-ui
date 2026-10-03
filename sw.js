@@ -2,11 +2,13 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v12-p3-lifecycle-delete-ux-20260830";
+const CACHE = "companion-v13-provider-settings-20261003";
 const SYNC_SCRIPT = "./autonomous-sync.js?v=20260830-p3e-1";
 const PROVIDER_SWITCH_SCRIPT = "./provider-switch.js?v=20260830-p3f-1";
 const LIFECYCLE_DELETE_SCRIPT = "./lifecycle-delete.js?v=20260830-p3g-2";
+const PROVIDER_SETTINGS_SCRIPT = "./provider-settings.js?v=20261003-1";
 const PRECACHE = [
+  PROVIDER_SETTINGS_SCRIPT,
   "./index.html",
   SYNC_SCRIPT,
   PROVIDER_SWITCH_SCRIPT,
@@ -60,6 +62,9 @@ async function withRuntimeAdapters(response){
   }
   if (!html.includes("lifecycle-delete.js")) {
     tags.push(`<script src="${LIFECYCLE_DELETE_SCRIPT}"></script>`);
+  }
+  if (!html.includes("provider-settings.js")) {
+    tags.push(`<script src="${PROVIDER_SETTINGS_SCRIPT}"></script>`);
   }
   if (!tags.length) {
     return new Response(html, {

@@ -9,13 +9,15 @@
     "android:audit": "node scripts/audit-android-build.mjs --native",
     "android:sync": "npm run android:web && npx cap sync android && npm run android:audit",
     "android:open": "npm run android:sync && npx cap open android",
-    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "test:browser": "node --test provider_settings.browser.test.cjs"
   },
   "dependencies": {
     "@capacitor/core": "8.5.0"
   },
   "devDependencies": {
     "@capacitor/android": "8.5.0",
-    "@capacitor/cli": "8.5.0"
+    "@capacitor/cli": "8.5.0",
+    "playwright": "1.62.1"
   }
 }

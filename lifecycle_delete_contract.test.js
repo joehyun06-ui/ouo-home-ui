@@ -141,7 +141,7 @@ test("lifecycle delete augments only active Codex rows without duplicating exist
 });
 
 test("runtime injection order is authority, switch, then destructive lifecycle", () => {
-  assert.match(workerSource, /const CACHE = "companion-v12-p3-lifecycle-delete-ux-20260830";/);
+  assert.match(workerSource, /const CACHE = "companion-v13-provider-settings-20261003";/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2";/);
   assert.match(buildSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);
   assert.match(auditSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);

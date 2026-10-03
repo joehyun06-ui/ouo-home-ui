@@ -23,6 +23,7 @@ const requiredRuntimeFiles = [
   "autonomous-sync.js",
   "provider-switch.js",
   "lifecycle-delete.js",
+  "provider-settings.js",
   "sw.js",
   "manifest.webmanifest",
   "favicon.png",
@@ -45,6 +46,7 @@ async function assertFile(path, label) {
 }
 
 function auditCanonicalIndex(indexSource, label) {
+  assert.ok(indexSource.includes('<script src="./provider-settings.js?v=20261003-1"></script>'), `${label} must load provider settings`);
   assert.match(
     indexSource,
     /const API_BASE = "https:\/\/api\.ouoalways\.com\/relay";/,
