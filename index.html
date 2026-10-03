@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-theme="harbor">
 <head>
+<script src="./runtime-config.js"></script>
+<script src="./api-client.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-<title>Tidal Echo</title>
+<title>归汀</title>
 
 <!-- PWA / iOS -->
 <link rel="manifest" href="manifest.webmanifest">
@@ -18,7 +20,7 @@
 <meta name="theme-color" content="#F4F4F5">
 <!-- iOS launch mode is manifest-only; legacy Apple fullscreen meta breaks bottom viewport. -->
 
-<meta name="apple-mobile-web-app-title" content="Tidal Echo">
+<meta name="apple-mobile-web-app-title" content="归汀">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
 
@@ -2392,38 +2394,7 @@ html[data-theme="harbor"]
         <div class="push-hint" id="pushHint"></div>
       </section>
 
-      <!-- AI body routing -->
-      <section class="settings-card">
-        <div class="settings-label">联系 Claude <i class="info-i" title="Desktop＝Claude Code channel；API＝服务器上的 OpenAI-compatible loop。同一时刻只让一个身体接消息，避免双答。">i</i></div>
-        <div class="segmented" id="brainSeg" role="group" aria-label="联系方式">
-          <button type="button" data-val="desktop">Desktop</button>
-          <button type="button" data-val="loop">API</button>
-        </div>
-        <div class="push-hint" id="brainHint"></div>
-      </section>
-
-      <!-- 模型选择（占位 · 假按键，以后接真切换）-->
-      <section class="settings-card">
-        <div class="settings-label">模型选择</div>
-        <div class="segmented" id="modelSeg" role="group" aria-label="模型选择">
-          <button type="button" data-val="Opus 4.6">Opus 4.6</button>
-          <button type="button" data-val="Opus 4.7" class="active">Opus 4.7</button>
-          <button type="button" data-val="Opus 4.8">Opus 4.8</button>
-          <button type="button" data-val="Fable 5">Fable 5</button>
-        </div>
-      </section>
-
-      <!-- effort（占位 · 假按键）-->
-      <section class="settings-card">
-        <div class="settings-label">effort <i class="info-i" title="推理强度：越高越细，耗时越长">i</i></div>
-        <div class="segmented" id="effortSeg" role="group" aria-label="effort">
-          <button type="button" data-val="low">low</button>
-          <button type="button" data-val="medium">medium</button>
-          <button type="button" data-val="high">high</button>
-          <button type="button" data-val="xhigh" class="active">xhigh</button>
-          <button type="button" data-val="max">max</button>
-        </div>
-      </section>
+      <section class="settings-card" id="providerSettings" aria-label="连接与模型"></section>
 
       <!-- 上下文阈值（占位 · 假按键）-->
       <section class="settings-card">
@@ -2761,19 +2732,20 @@ html[data-theme="harbor"]
 
 /* ── identity / branding — the ONE place to set names + app title ── */
 const CONFIG = {
-  APP_NAME:   "欧欧之家",  // app + menu title (and manifest, set there too)
+  APP_NAME:   "归汀",  // app + menu title (and manifest, set there too)
   AI_NAME:    "欧欧",       // your AI companion's display name (header / call / push / narration)
   HUMAN_NAME: "童童",           // how you're referred to in narration (rarely shown)
   SINCE:      "2026/01/01",   // "together since" date YYYY/MM/DD for the menu counter ("" hides it)
 };
 const AI_NAME = CONFIG.AI_NAME, HUMAN_NAME = CONFIG.HUMAN_NAME, APP_NAME = CONFIG.APP_NAME;
 
-const API_BASE = "https://api.ouoalways.com/relay";
 const USE_MOCK = false;
 const LS_KEY    = "companion_secret";
 
 /* ── 状态 ── */
 let secret = localStorage.getItem(LS_KEY) || "";
+const relayApi = GuiTingApi.create({apiBase:GUITING_CONFIG.apiBase, getToken:() => secret, onUnauthorized:handle401});
+const API_BASE = relayApi.baseUrl;
 let lastId  = 0;
 const seen  = new Set();
 let es      = null;     // EventSource(或 MockEventSource)
@@ -2924,8 +2896,10 @@ function openProfile(){
   // double rAF so the slide-in runs from the off-screen state
   requestAnimationFrame(() => requestAnimationFrame(() => profilePanel.classList.add("open")));
   refreshContextStatus();
+  window.dispatchEvent(new CustomEvent("guiting:profile-open"));
 }
 function closeProfile(){
+  window.dispatchEvent(new CustomEvent("guiting:profile-close"));
   if (!profilePanel) return;
   commitNameEdit();
   profilePanel.classList.remove("open");
@@ -3994,8 +3968,6 @@ function wireSegmented(seg, storeKey){
     try{ localStorage.setItem(storeKey, b.dataset.val); }catch(_){}
   });
 }
-wireSegmented(modelSeg, "companion_pick_model");
-wireSegmented(effortSeg, "companion_pick_effort");
 
 if (contextSlider){
   const savedContext = localStorage.getItem("companion_pick_context");
@@ -4013,7 +3985,7 @@ function setBrainUi(target){
 async function loadBrain(){
   if (USE_MOCK || !secret){ setBrainUi("desktop"); return; }
   try{
-    const r = await fetch(`${API_BASE}/app/brain`, { headers: authHeaders() });
+    const r = await appFetch(`/app/brain`, { headers: authHeaders() });
     if (!r.ok) throw new Error("brain " + r.status);
     const d = await r.json();
     setBrainUi(d.target || "desktop");
@@ -4024,7 +3996,7 @@ async function loadBrain(){
 async function saveBrain(target){
   if (USE_MOCK){ setBrainUi(target); return; }
   try{
-    const r = await fetch(`${API_BASE}/app/brain`, {
+    const r = await appFetch(`/app/brain`, {
       method:"POST",
       headers:{ ...authHeaders(), "Content-Type":"application/json" },
       body:JSON.stringify({ target })
@@ -4205,22 +4177,8 @@ class MockEventSource{
 }
 
 /* ════════════ API 层 ════════════ */
-function authHeaders(extra = {}){
-  return secret
-    ? { ...extra, "Authorization": "Bearer " + secret }
-    : { ...extra };
-}
-async function appFetch(path, options = {}){
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: authHeaders(options.headers || {}),
-  });
-  if (response.status === 401){
-    handle401();
-    throw new Error("401");
-  }
-  return response;
-}
+function authHeaders(extra = {}){ return relayApi.authHeaders(extra); }
+function appFetch(path, options = {}){ return relayApi.request(path, options); }
 
 function activeSessionObj(){
   return apiSessions.find((s) => s.id === activeApiSession) || null;
@@ -4303,8 +4261,13 @@ async function loadSessions() {
     if (String(error?.message) === "401") throw error;
     console.error("加载会话失败：", error);
     apiSessions = [];
-    activeApiSession =
-      LEGACY_SESSION_ID;
+    // Offline startup must keep the last conversation so its IndexedDB
+    // messages remain visible. Provider/deletion authority still needs a server.
+    try {
+      activeApiSession = localStorage.getItem(SESSION_PICK_KEY) || LEGACY_SESSION_ID;
+    } catch (_) {
+      activeApiSession = LEGACY_SESSION_ID;
+    }
   }
 
   renderSessionList();
@@ -4618,12 +4581,11 @@ async function apiUpload(blob, name, mime){
   if (USE_MOCK){
     return { url: URL.createObjectURL(blob), name: name, size: blob.size, mime: mime, kind: /^image\//.test(mime || "") ? "image" : "file" };
   }
-  const r = await fetch(`${API_BASE}/app/upload?name=${encodeURIComponent(name || "file")}`, {
+  const r = await appFetch(`/app/upload?name=${encodeURIComponent(name || "file")}`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": mime || "application/octet-stream" },
     body: blob
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (r.status === 413) throw new Error("413");
   if (!r.ok) throw new Error("upload " + r.status);
   return await r.json();
@@ -4633,12 +4595,11 @@ async function apiVoiceText(text, meta = {}){
   const clean = String(text || "").trim();
   if (!clean) return null;
   if (USE_MOCK) return Mock.send(clean);
-  const r = await fetch(`${API_BASE}/app/voice`, {
+  const r = await appFetch(`/app/voice`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ text: clean, ...meta })
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (!r.ok) throw new Error("voice " + r.status);
   return await r.json();
 }
@@ -4648,12 +4609,11 @@ async function apiVoiceBlob(blob, mime, meta = {}){
   if (USE_MOCK) return Mock.send("[语音通话] " + fmtSize(blob.size));
   const qs = new URLSearchParams({ name: "voice.webm" });
   if (meta.call_id) qs.set("call_id", meta.call_id);
-  const r = await fetch(`${API_BASE}/app/voice?${qs.toString()}`, {
+  const r = await appFetch(`/app/voice?${qs.toString()}`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": mime || blob.type || "audio/webm" },
     body: blob
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (r.status === 413) throw new Error("413");
   if (!r.ok) throw new Error("voice " + r.status);
   return await r.json();
@@ -4661,24 +4621,22 @@ async function apiVoiceBlob(blob, mime, meta = {}){
 
 async function apiCallEvent(action, meta = {}){
   if (USE_MOCK) return { ok:true };
-  const r = await fetch(`${API_BASE}/app/call`, {
+  const r = await appFetch(`/app/call`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ action, ...meta })
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (!r.ok) throw new Error("call " + r.status);
   return await r.json();
 }
 
 async function apiTts(text){
   if (!text || USE_MOCK) return null;
-  const r = await fetch(`${API_BASE}/app/tts`, {
+  const r = await appFetch(`/app/tts`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ text })
   });
-  if (r.status === 401){ handle401(); throw new Error("401"); }
   if (!r.ok) throw new Error("tts " + r.status);
   return await r.blob();
 }
@@ -4686,8 +4644,7 @@ async function apiTts(text){
 async function apiHealth(){
   try{
     if (USE_MOCK) return !!Mock.health().ok;
-    const r = await fetch(`${API_BASE}/healthz`, { headers: authHeaders() });
-    if (r.status === 401){ handle401(); return false; }
+    const r = await appFetch(`/healthz`, { headers: authHeaders() });
     return r.ok;
   }catch(e){ return false; }
 }
@@ -4699,7 +4656,7 @@ function openStream(){
   if (USE_MOCK){
     es = new MockEventSource();
   } else {
-    es = new EventSource(`${API_BASE}/app/stream?token=${encodeURIComponent(secret)}`);
+    es = relayApi.openStream();
   }
   es.onopen = () => { connected = true; markStreamEvent(); setConn("online"); backfill(); };
   es.onmessage = (e) => {
@@ -4721,7 +4678,7 @@ function openStream(){
   async function ping(){
     if (document.hidden || USE_MOCK || !secret) return;
     try{
-      await fetch(`${API_BASE}/app/ping`, { method:"POST", headers: authHeaders(), keepalive:true });
+      await appFetch(`/app/ping`, { method:"POST", headers: authHeaders(), keepalive:true });
     }catch(e){ /* presence 失败静默,不影响聊天 */ }
   }
   function start(){ if (timer) return; ping(); timer = setInterval(ping, PING_MS); }
@@ -4758,7 +4715,7 @@ function openStream(){
   let vapidKey = null;
   async function getKey(){
     if (vapidKey) return vapidKey;
-    const r = await fetch(`${API_BASE}/app/vapid_public`, { headers: authHeaders() });
+    const r = await appFetch(`/app/vapid_public`, { headers: authHeaders() });
     if (!r.ok) throw new Error("vapid " + r.status);
     vapidKey = (await r.json()).key;
     if (!vapidKey) throw new Error("服务器没配公钥");
@@ -4770,7 +4727,7 @@ function openStream(){
   }
   async function reportSub(sub){
     const j = sub.toJSON();
-    const r = await fetch(`${API_BASE}/app/subscribe`, {
+    const r = await appFetch(`/app/subscribe`, {
       method: "POST",
       headers: { ...authHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ endpoint: sub.endpoint, keys: j.keys }),
@@ -4806,7 +4763,7 @@ function openStream(){
     try{
       const sub = await getSub();
       if (sub){
-        await fetch(`${API_BASE}/app/unsubscribe`, {
+        await appFetch(`/app/unsubscribe`, {
           method: "POST",
           headers: { ...authHeaders(), "Content-Type": "application/json" },
           body: JSON.stringify({ endpoint: sub.endpoint }),
@@ -4951,41 +4908,9 @@ function attImgError(img){
     if (row && row.dataset.messageKey) removeMessage(row.dataset.messageKey);  // 删失效消息 + 更新缓存
   }catch(_){}
 }
-function normalizeAttachmentUrl(u){
-  const raw = String(u || "");
-  if (!raw || /^blob:|^data:/i.test(raw)) return raw;
-  try{
-    const api = new URL(API_BASE);
-    const parsed = new URL(raw, api.origin);
-    if (/^\/?uploads\//i.test(raw) || (
-      parsed.origin === api.origin && parsed.pathname.startsWith("/uploads/")
-    )){
-      return API_BASE + parsed.pathname + parsed.search + parsed.hash;
-    }
-    if (parsed.origin === api.origin && parsed.pathname.startsWith("/relay/uploads/")){
-      return api.origin + parsed.pathname + parsed.search + parsed.hash;
-    }
-    return parsed.href;
-  }catch(_){
-    return raw;
-  }
-}
-function attUrl(u){
-  const normalized = normalizeAttachmentUrl(u);
-  if (!normalized) return "";
-  if (/^blob:|^data:/i.test(normalized)) return normalized;
-  try{
-    const target = new URL(normalized);
-    const api = new URL(API_BASE);
-    if (target.origin !== api.origin || !target.pathname.startsWith("/relay/uploads/")){
-      return target.href;
-    }
-    target.searchParams.set("token", secret || "");
-    return target.href;
-  }catch(_){
-    return normalized;
-  }
-}
+function normalizeAttachmentUrl(u){ return relayApi.normalizeAttachment(u); }
+function attUrl(u){ return relayApi.attachmentUrl(u); }
+
 function fmtSize(n){
   n = Number(n) || 0;
   if (n < 1024) return n + " B";
@@ -6688,6 +6613,15 @@ document.addEventListener("visibilitychange", () => {
   refreshContextStatus();
   if (!es || es.readyState !== 1 || Date.now() - lastStreamEventAt > STREAM_STALE_MS) openStream();
 });
+window.addEventListener("online", async () => {
+  if (!secret || document.hidden) return;
+  try {
+    await loadSessions();
+    await backfill();
+    refreshContextStatus();
+    openStream();
+  } catch (_) {} // Shared API client handles authentication failures.
+});
 
 navigator.serviceWorker&&navigator.serviceWorker.addEventListener("message",(e)=>{
   if(e.data&&e.data.type==="backfill"&&secret){ backfill(); if(!es||es.readyState!==1) openStream(); }
@@ -6752,11 +6686,67 @@ if (window.visualViewport){
 
 /* Service Worker */
 if ("serviceWorker" in navigator){
-  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  window.addEventListener("load", async () => {
+    let updateRequested = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (updateRequested) location.reload();
+    });
+    try {
+      const registration = await navigator.serviceWorker.register("sw.js", { updateViaCache:"none" });
+      const offerUpdate = () => {
+        if (!registration.waiting || !navigator.serviceWorker.controller || document.getElementById("pwaUpdate")) return;
+        const notice = document.createElement("div");
+        notice.id = "pwaUpdate";
+        notice.setAttribute("role", "status");
+        notice.style.cssText = "position:fixed;z-index:10000;top:calc(env(safe-area-inset-top, 0px) + 12px);left:16px;right:16px;margin:auto;max-width:420px;padding:14px;border-radius:16px;background:var(--bg, #f1ece4);color:var(--text, #253447);box-shadow:0 4px 24px #0003;display:flex;flex-wrap:wrap;gap:10px;align-items:center";
+        const label = document.createElement("span");
+        label.textContent = "归汀有新版本，方便时再更新。";
+        label.style.flexBasis = "100%";
+        const apply = document.createElement("button");
+        apply.type = "button";
+        apply.textContent = "更新并重新打开";
+        apply.addEventListener("click", () => {
+          if (inputEl.value.trim() || terminalInput?.value.trim() || isSending || pendingOutgoing.some(p => !p.claimed) || typingActive) {
+            label.textContent = "请先发送或复制输入框内容，等回复结束后再更新。";
+            return;
+          }
+          if (!registration.waiting) { notice.remove(); return; }
+          updateRequested = true;
+          apply.disabled = true;
+          registration.waiting.postMessage({ type:"SKIP_WAITING" });
+        });
+        const later = document.createElement("button");
+        later.type = "button";
+        later.textContent = "稍后";
+        later.addEventListener("click", () => notice.remove());
+        notice.append(label, apply, later);
+        document.body.appendChild(notice);
+      };
+      const watchInstalling = () => {
+        const worker = registration.installing;
+        worker?.addEventListener("statechange", () => {
+          if (worker.state === "installed") offerUpdate();
+        });
+      };
+      registration.addEventListener("updatefound", watchInstalling);
+      watchInstalling();
+      offerUpdate();
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          offerUpdate();
+          registration.update().catch(() => {});
+        }
+      });
+    } catch (error) { console.warn("归汀离线资源暂未准备好", error); }
+  });
 }
 
 init();
 </script>
 
+<script src="./autonomous-sync.js?v=20261003-pwa-1"></script>
+<script src="./provider-switch.js?v=20260830-p3f-1"></script>
+<script src="./lifecycle-delete.js?v=20260830-p3g-2"></script>
+<script src="./provider-settings.js?v=20261003-1"></script>
 </body>
 </html>

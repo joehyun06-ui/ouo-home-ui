@@ -1,20 +1,6 @@
-name: Android
+name: Android (manual legacy build)
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/android.yml"
-      - "android/**"
-      - "scripts/**"
-      - "capacitor.config.json"
-      - "package.json"
-      - "package-lock.json"
-      - "*.html"
-      - "*.webmanifest"
-      - "*.js"
-      - "*.png"
-      - "*.webp"
-      - "*.mp3"
   workflow_dispatch:
 
 jobs:
@@ -40,6 +26,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The legacy SDK 'tools' package is no longer published.
+          packages: platform-tools
 
       - name: Install Android SDK 36
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"

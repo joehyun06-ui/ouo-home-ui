@@ -1,47 +1,46 @@
-/* Tidal Echo — service worker (offline shell + Web Push).
+/* 归汀 — service worker (offline shell + Web Push).
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
-const AI_NAME = "Claude";          // push-title fallback; keep in sync with index.html CONFIG.AI_NAME
-const CACHE = "companion-v12-p3-lifecycle-delete-ux-20260830";
-const SYNC_SCRIPT = "./autonomous-sync.js?v=20260830-p3e-1";
+importScripts("./runtime-config.js");
+const API_URL = new URL(self.GUITING_CONFIG.apiBase, self.location.href);
+const AI_NAME = "欧欧"; // Keep in sync with index.html CONFIG.AI_NAME.
+const CACHE = "companion-v15-pwa-20261003";
+const SYNC_SCRIPT = "./autonomous-sync.js?v=20261003-pwa-1";
 const PROVIDER_SWITCH_SCRIPT = "./provider-switch.js?v=20260830-p3f-1";
 const LIFECYCLE_DELETE_SCRIPT = "./lifecycle-delete.js?v=20260830-p3g-2";
+const PROVIDER_SETTINGS_SCRIPT = "./provider-settings.js?v=20261003-1";
 const PRECACHE = [
+  "./runtime-config.js",
+  "./api-client.js",
+  PROVIDER_SETTINGS_SCRIPT,
   "./index.html",
+  "./album.html",
+  "./manifest.webmanifest",
+  "./icon-192.png", "./icon-512.png",
+  "./apple-touch-icon.png", "./favicon.png",
   SYNC_SCRIPT,
   PROVIDER_SWITCH_SCRIPT,
   LIFECYCLE_DELETE_SCRIPT,
   "./chat-light.webp", "./chat-harbor.webp",
   "./menu-light.webp", "./menu-harbor.webp",
-  "./avatar-sea.png",
+  "./avatar-sea.png", "./avatar-sea.png.png", "./al-board.png",
+  "./send.mp3",
 ];
+const STATIC_URLS = new Set(PRECACHE.map((path) => new URL(path, self.location.href).href));
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(
-    caches.open(CACHE)
-      .then((c) => c.addAll(PRECACHE))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting())
-  );
+  // A missing shell asset must fail installation, leaving the current worker
+  // usable. Updates wait until the user accepts or closes all open app windows.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)));
+});
+self.addEventListener("message", (e) => {
+  if (e.data?.type === "SKIP_WAITING") e.waitUntil(self.skipWaiting());
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
     const ks = await caches.keys();
-    await Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+    await Promise.all(ks.filter((k) => k.startsWith("companion-v") && k !== CACHE).map((k) => caches.delete(k)));
     await self.clients.claim();
-
-    // One controlled refresh after this SW version activates ensures Android
-    // WebView/PWA clients stop running stale adapters without asking the user to
-    // close/open twice. Activation happens once per SW version.
-    const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    await Promise.all(clients.map(async (client) => {
-      try {
-        const url = new URL(client.url);
-        if (url.origin === self.location.origin && "navigate" in client) {
-          await client.navigate(client.url);
-        }
-      } catch (_) {}
-    }));
   })());
 });
 
@@ -50,7 +49,10 @@ async function withRuntimeAdapters(response){
   const type = response.headers.get("content-type") || "";
   if (!response.ok || !type.includes("text/html")) return response;
 
-  const html = await response.text();
+  let html = await response.text();
+  if (!html.includes("api-client.js")) {
+    html = html.replace(/<head>/i, '<head><script src="./runtime-config.js"></script><script src="./api-client.js"></script>');
+  }
   const tags = [];
   if (!html.includes("autonomous-sync.js")) {
     tags.push(`<script src="${SYNC_SCRIPT}"></script>`);
@@ -61,16 +63,11 @@ async function withRuntimeAdapters(response){
   if (!html.includes("lifecycle-delete.js")) {
     tags.push(`<script src="${LIFECYCLE_DELETE_SCRIPT}"></script>`);
   }
-  if (!tags.length) {
-    return new Response(html, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers,
-    });
+  if (!html.includes("provider-settings.js")) {
+    tags.push(`<script src="${PROVIDER_SETTINGS_SCRIPT}"></script>`);
   }
-
   const injection = tags.join("\n");
-  const patched = /<\/body>/i.test(html)
+  const patched = !tags.length ? html : /<\/body>/i.test(html)
     ? html.replace(/<\/body>/i, `${injection}\n</body>`)
     : `${html}\n${injection}`;
   const headers = new Headers(response.headers);
@@ -86,31 +83,31 @@ async function withRuntimeAdapters(response){
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (url.origin === "https://api.ouoalways.com" || url.pathname.startsWith("/relay/")) return; // never intercept relay/API/SSE traffic
-  if (e.request.mode === "navigate") {
+  if ((url.origin === API_URL.origin && url.pathname.startsWith(API_URL.pathname.replace(/\/+$/, "") + "/")) || e.request.headers.has("Authorization") || url.searchParams.has("token")) return; // never intercept relay/API/SSE traffic, including a page-injected development base
+  if (e.request.mode === "navigate" && url.origin === self.location.origin) {
+    const root = new URL("./", self.location.href);
+    const isChat = url.pathname === root.pathname || url.pathname === new URL("./index.html", root).pathname;
+    const isAlbum = url.pathname === new URL("./album.html", root).pathname;
+    if (!isChat && !isAlbum) return;
     // network-first for the page → an online reload always gets the latest index.html.
     // Inject provider authority, quick switch, then lifecycle controls after the
     // canonical shell declares its hooks.
     e.respondWith(
       fetch(e.request, { cache: "reload" })
-        .then((res) => withRuntimeAdapters(res))
+        .then((res) => isChat ? withRuntimeAdapters(res) : res)
         .catch(async () => {
-          const cached = await caches.match("./index.html");
-          return cached ? withRuntimeAdapters(cached) : Response.error();
+          const cache = await caches.open(CACHE);
+          const cached = await cache.match(isChat ? "./index.html" : "./album.html");
+          return cached ? (isChat ? withRuntimeAdapters(cached) : cached) : Response.error();
         })
     );
     return;
   }
-  if (e.request.method === "GET" && url.origin === location.origin) {
+  // Only known public shell files belong in Cache Storage. API responses,
+  // unknown same-origin routes and token-bearing attachments never enter it.
+  if (e.request.method === "GET" && STATIC_URLS.has(url.href)) {
     e.respondWith(
-      caches.match(e.request).then((r) => {
-        if (r) return r;
-        return fetch(e.request).then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-          return res;
-        });
-      })
+      caches.open(CACHE).then((c) => c.match(e.request)).then((r) => r || fetch(e.request))
     );
   }
 });

@@ -6,7 +6,7 @@ const root = process.cwd();
 const dist = join(root, "dist");
 const native = join(root, "android", "app", "src", "main", "assets", "public");
 const auditNative = process.argv.includes("--native");
-const providerAdapterTag = '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>';
+const providerAdapterTag = '<script src="./autonomous-sync.js?v=20261003-pwa-1"></script>';
 const providerSwitchTag = '<script src="./provider-switch.js?v=20260830-p3f-1"></script>';
 const lifecycleDeleteTag = '<script src="./lifecycle-delete.js?v=20260830-p3g-2"></script>';
 
@@ -19,10 +19,13 @@ assert.equal(
 
 const requiredRuntimeFiles = [
   "index.html",
+  "runtime-config.js",
+  "api-client.js",
   "album.html",
   "autonomous-sync.js",
   "provider-switch.js",
   "lifecycle-delete.js",
+  "provider-settings.js",
   "sw.js",
   "manifest.webmanifest",
   "favicon.png",
@@ -45,11 +48,10 @@ async function assertFile(path, label) {
 }
 
 function auditCanonicalIndex(indexSource, label) {
-  assert.match(
-    indexSource,
-    /const API_BASE = "https:\/\/api\.ouoalways\.com\/relay";/,
-    `${label} must retain the canonical relay API base`,
-  );
+  assert.ok(indexSource.includes('<script src="./provider-settings.js?v=20261003-1"></script>'), `${label} must load provider settings`);
+  assert.ok(indexSource.includes('<script src="./runtime-config.js"></script>'), `${label} must load deployment configuration`);
+  assert.ok(indexSource.includes('<script src="./api-client.js"></script>'), `${label} must load the shared API client`);
+  assert.match(indexSource, /apiBase:GUITING_CONFIG.apiBase/, `${label} must use the configured relay`);
   assert.match(
     indexSource,
     /appFetch\("\/app\/send"/,
