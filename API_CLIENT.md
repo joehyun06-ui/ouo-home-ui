@@ -1,6 +1,6 @@
 # 归汀统一 API 客户端
 
-`runtime-config.js` 是网页、PWA、Android 和相册共享的后端地址配置。默认仍为 `https://api.ouoalways.com/relay`。
+归汀以 PWA 为主。`runtime-config.js` 是 PWA、网页和相册共享的后端地址配置。默认仍为 `https://api.ouoalways.com/relay`。
 
 本地开发只改这一处：
 
@@ -19,12 +19,12 @@ globalThis.GUITING_CONFIG = {apiBase: "http://127.0.0.1:3011"};
 | 附件 | `attachmentUrl()`，兼容 `/uploads`、历史 `/relay/uploads` 及自定义前缀；仅给本后端上传路径加 token |
 | 请求取消/二进制 | 保留 AbortSignal、Blob、原 Content-Type，不强制转换 JSON |
 | 重试/重定向 | 无隐式重试；401 退出当前登录，其他状态由业务处理；拒绝跟随重定向，避免重复发送和凭据转发 |
-| Service Worker | 使用同一配置绕过 API 路径和带 Authorization 的请求，不缓存业务请求或 SSE |
+| Service Worker | 使用同一配置绕过 API 路径、Authorization 和 token 请求；只缓存明确列出的公开静态资源，不缓存业务请求或 SSE |
 
 开发后端需要 `RELAY_CORS_DEV_ENABLED=true`。默认允许 localhost/127.0.0.1 的 3000、4173、5173、8080 端口。具体预览站点通过后端 `RELAY_DEV_ALLOW_ORIGINS` 显式配置，不能使用 `*.vercel.app`。
 
 P3 `contract_version=1`、provider 不可在既有 session 中隐式覆盖、Codex 文字限制、退役/删除权限继续由后端能力接口决定。CLI 登录使用 `/provider/status`；P3 provider 状态使用 `/app/provider/status`，不要混用。
 
-验证：`npm test`、`npm run android:web`、`npm run test:browser`。浏览器测试使用实际页面和隔离夹具，覆盖生产默认地址和不带 `/relay` 的本地地址，不访问真实账号或线上服务。Android 构建必须包含新增的两个脚本；缓存版本已更新。
+验证：`npm test`、`npm run test:browser`、`npm run test:pwa`。浏览器测试使用实际页面和隔离夹具，覆盖生产默认地址和不带 `/relay` 的本地地址，不访问真实账号或线上服务。PWA 自动验收使用真实 Service Worker，安装、离线、更新和恢复说明见 `PWA.md`。APK 构建仅保留手动入口。
 
 完整 P3 入口与 CLI 差异见配套后端 `docs/frontend-foundation-p3-codex-0160.md`。后端先部署，Codex 聊天需要 P3 supervisor 和三项启用开关。

@@ -76,7 +76,7 @@ let androidIndexHtml = indexHtml.replace(
 // the canonical page has declared its hooks. Order is authority-first: provider
 // state, quick switch, then the destructive lifecycle controller.
 const nativeTags = [
-  '<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>',
+  '<script src="./autonomous-sync.js?v=20261003-pwa-1"></script>',
   '<script src="./provider-switch.js?v=20260830-p3f-1"></script>',
   '<script src="./lifecycle-delete.js?v=20260830-p3g-2"></script>',
   '<script src="./provider-settings.js?v=20261003-1"></script>',

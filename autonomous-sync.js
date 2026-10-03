@@ -10,7 +10,7 @@
   /* ── Autonomous backfill ─────────────────────────────────────────────── */
   if (
     typeof backfill === "function" &&
-    typeof apiHistory === "function" &&
+    typeof apiNewerHistory === "function" &&
     typeof mergeHistoryMessages === "function"
   ) {
     backfill = async function autonomousMessageBackfill() {
@@ -18,7 +18,9 @@
       backfillInFlight = true;
       try {
         const stick = nearBottom();
-        const fetched = await apiHistory({ since: 0, limit: HISTORY_FETCH_LIMIT });
+        // Resume from the newest displayed ID and page through every missing
+        // batch. Reading only the first 500 rows can never recover later replies.
+        const fetched = await apiNewerHistory(lastId);
         const rows = sessionFiltered(Array.isArray(fetched) ? fetched : []);
         const unseen = rows.filter((m) => !seen.has(msgKey(m.id)));
         if (!unseen.length) return;

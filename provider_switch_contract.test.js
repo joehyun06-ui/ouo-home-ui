@@ -45,14 +45,14 @@ test("provider quick switch JavaScript parses", () => {
 });
 
 test("web worker and Android package provider switch between authority and lifecycle delete", () => {
-  assert.match(workerSource, /companion-v14-api-client-20261003/);
-  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3e-1"/);
+  assert.match(workerSource, /companion-v15-pwa-20261003/);
+  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20261003-pwa-1"/);
   assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1"/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2"/);
   assert.match(workerSource, /tags\.push\(`<script src="\$\{SYNC_SCRIPT\}"><\/script>`\)/);
   assert.match(workerSource, /tags\.push\(`<script src="\$\{PROVIDER_SWITCH_SCRIPT\}"><\/script>`\)/);
   assert.match(workerSource, /tags\.push\(`<script src="\$\{LIFECYCLE_DELETE_SCRIPT\}"><\/script>`\)/);
-  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3e-1/);
+  assert.match(buildSource, /autonomous-sync\.js\?v=20261003-pwa-1/);
   assert.match(buildSource, /provider-switch\.js\?v=20260830-p3f-1/);
   assert.match(buildSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);
   assert.match(auditSource, /provider-switch\.js\?v=20260830-p3f-1/);

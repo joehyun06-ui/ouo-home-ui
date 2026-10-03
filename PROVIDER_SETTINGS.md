@@ -7,7 +7,7 @@
 
 继续使用现有 `appFetch`、relay Bearer 登录、不可变的会话 provider 和 HTTP/SSE 聊天协议。API Key 与 Codex 凭据不保存在 localStorage。旧的本机模型/effort 占位按钮已移除。
 
-网页直接依次加载 provider authority、quick switch、lifecycle、provider settings；Service Worker 也保留补注入和新版缓存。Android 构建复制并加载同一份面板。
+PWA 直接依次加载 provider authority、quick switch、lifecycle、provider settings；Service Worker 为聊天页保留补注入和新版缓存。API、Codex 登录和模型切换共用这一份面板。
 
 ## 后端发布前置
 
@@ -20,11 +20,11 @@
 ```sh
 npm ci
 npm test
-npm run android:web
 npx playwright install chromium
 npm run test:browser
+npm run test:pwa
 ```
 
 如已有 Chromium，可设置 `TEST_CHROME=/absolute/path/to/chrome`。浏览器测试使用实际 `index.html` 和三个既有适配器，API/SSE 全部在页面测试环境中拦截，覆盖密钥留空、更换地址、设备授权状态/取消/退出、模型切换、忙碌拒绝、能力关闭与手机宽度。
 
-手动预览：`node scripts/provider-settings-preview.cjs`，访问 `http://127.0.0.1:4173`。此预览只使用明确的假数据，不会连接线上账号。测试 fixture 不包含在 Android 发布资源中。
+手动预览：`node scripts/provider-settings-preview.cjs`，访问 `http://127.0.0.1:4173`；加 `/?pwa=1` 可同时体验真实 Service Worker。此预览只使用明确的假数据，不会连接线上账号。不要将该测试服务器用作正式站点。

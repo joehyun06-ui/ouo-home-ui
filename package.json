@@ -2,7 +2,7 @@
   "name": "ouo-home-ui",
   "version": "1.0.0",
   "private": true,
-  "description": "归汀 Android 应用与 canonical 网页端",
+  "description": "归汀 PWA 与网页端",
   "scripts": {
     "test": "node --test phase4e_frontend_contract.test.js provider_switch_contract.test.js lifecycle_delete_contract.test.js api-client.test.cjs",
     "android:web": "node scripts/build-web.mjs && node scripts/audit-android-build.mjs",
@@ -10,7 +10,8 @@
     "android:sync": "npm run android:web && npx cap sync android && npm run android:audit",
     "android:open": "npm run android:sync && npx cap open android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
-    "test:browser": "node --test provider_settings.browser.test.cjs"
+    "test:browser": "node --test provider_settings.browser.test.cjs",
+    "test:pwa": "node --test pwa.browser.test.cjs"
   },
   "dependencies": {
     "@capacitor/core": "8.5.0"

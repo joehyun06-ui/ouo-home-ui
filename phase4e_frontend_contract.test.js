@@ -233,14 +233,14 @@ test("provider adapter JavaScript parses without executing browser hooks", () =>
 });
 
 test("service worker and Android build inject P3 runtimes in authority-first lifecycle order", () => {
-  assert.match(workerSource, /const CACHE = "companion-v14-api-client-20261003";/);
-  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20260830-p3e-1";/);
+  assert.match(workerSource, /const CACHE = "companion-v15-pwa-20261003";/);
+  assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20261003-pwa-1";/);
   assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1";/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2";/);
-  assert.match(buildSource, /autonomous-sync\.js\?v=20260830-p3e-1/);
+  assert.match(buildSource, /autonomous-sync\.js\?v=20261003-pwa-1/);
   assert.match(buildSource, /provider-switch\.js\?v=20260830-p3f-1/);
   assert.match(buildSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);
-  assert.match(auditSource, /autonomous-sync\.js\?v=20260830-p3e-1/);
+  assert.match(auditSource, /autonomous-sync\.js\?v=20261003-pwa-1/);
   assert.match(auditSource, /provider-switch\.js\?v=20260830-p3f-1/);
   assert.match(auditSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);
   assert.doesNotMatch(workerSource, /companion-v11-p3-lifecycle-delete-20260830/);

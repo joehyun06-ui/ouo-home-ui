@@ -141,7 +141,7 @@ test("lifecycle delete augments only active Codex rows without duplicating exist
 });
 
 test("runtime injection order is authority, switch, then destructive lifecycle", () => {
-  assert.match(workerSource, /const CACHE = "companion-v14-api-client-20261003";/);
+  assert.match(workerSource, /const CACHE = "companion-v15-pwa-20261003";/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2";/);
   assert.match(buildSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);
   assert.match(auditSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);
@@ -151,7 +151,7 @@ test("runtime injection order is authority, switch, then destructive lifecycle",
   const lifecycle = workerSource.indexOf("const LIFECYCLE_DELETE_SCRIPT");
   assert.ok(authority < providerSwitch && providerSwitch < lifecycle);
 
-  const buildAuthority = buildSource.indexOf("autonomous-sync.js?v=20260830-p3e-1");
+  const buildAuthority = buildSource.indexOf("autonomous-sync.js?v=20261003-pwa-1");
   const buildSwitch = buildSource.indexOf("provider-switch.js?v=20260830-p3f-1");
   const buildLifecycle = buildSource.indexOf("lifecycle-delete.js?v=20260830-p3g-2");
   assert.ok(buildAuthority < buildSwitch && buildSwitch < buildLifecycle);

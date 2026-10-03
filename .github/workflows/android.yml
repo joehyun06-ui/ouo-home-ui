@@ -1,20 +1,6 @@
-name: Android
+name: Android (manual legacy build)
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/android.yml"
-      - "android/**"
-      - "scripts/**"
-      - "capacitor.config.json"
-      - "package.json"
-      - "package-lock.json"
-      - "*.html"
-      - "*.webmanifest"
-      - "*.js"
-      - "*.png"
-      - "*.webp"
-      - "*.mp3"
   workflow_dispatch:
 
 jobs:

@@ -5,7 +5,7 @@
 <script src="./api-client.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-<title>Tidal Echo</title>
+<title>归汀</title>
 
 <!-- PWA / iOS -->
 <link rel="manifest" href="manifest.webmanifest">
@@ -20,7 +20,7 @@
 <meta name="theme-color" content="#F4F4F5">
 <!-- iOS launch mode is manifest-only; legacy Apple fullscreen meta breaks bottom viewport. -->
 
-<meta name="apple-mobile-web-app-title" content="Tidal Echo">
+<meta name="apple-mobile-web-app-title" content="归汀">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
 
@@ -2732,7 +2732,7 @@ html[data-theme="harbor"]
 
 /* ── identity / branding — the ONE place to set names + app title ── */
 const CONFIG = {
-  APP_NAME:   "欧欧之家",  // app + menu title (and manifest, set there too)
+  APP_NAME:   "归汀",  // app + menu title (and manifest, set there too)
   AI_NAME:    "欧欧",       // your AI companion's display name (header / call / push / narration)
   HUMAN_NAME: "童童",           // how you're referred to in narration (rarely shown)
   SINCE:      "2026/01/01",   // "together since" date YYYY/MM/DD for the menu counter ("" hides it)
@@ -4261,8 +4261,13 @@ async function loadSessions() {
     if (String(error?.message) === "401") throw error;
     console.error("加载会话失败：", error);
     apiSessions = [];
-    activeApiSession =
-      LEGACY_SESSION_ID;
+    // Offline startup must keep the last conversation so its IndexedDB
+    // messages remain visible. Provider/deletion authority still needs a server.
+    try {
+      activeApiSession = localStorage.getItem(SESSION_PICK_KEY) || LEGACY_SESSION_ID;
+    } catch (_) {
+      activeApiSession = LEGACY_SESSION_ID;
+    }
   }
 
   renderSessionList();
@@ -6608,6 +6613,15 @@ document.addEventListener("visibilitychange", () => {
   refreshContextStatus();
   if (!es || es.readyState !== 1 || Date.now() - lastStreamEventAt > STREAM_STALE_MS) openStream();
 });
+window.addEventListener("online", async () => {
+  if (!secret || document.hidden) return;
+  try {
+    await loadSessions();
+    await backfill();
+    refreshContextStatus();
+    openStream();
+  } catch (_) {} // Shared API client handles authentication failures.
+});
 
 navigator.serviceWorker&&navigator.serviceWorker.addEventListener("message",(e)=>{
   if(e.data&&e.data.type==="backfill"&&secret){ backfill(); if(!es||es.readyState!==1) openStream(); }
@@ -6672,13 +6686,65 @@ if (window.visualViewport){
 
 /* Service Worker */
 if ("serviceWorker" in navigator){
-  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  window.addEventListener("load", async () => {
+    let updateRequested = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (updateRequested) location.reload();
+    });
+    try {
+      const registration = await navigator.serviceWorker.register("sw.js", { updateViaCache:"none" });
+      const offerUpdate = () => {
+        if (!registration.waiting || !navigator.serviceWorker.controller || document.getElementById("pwaUpdate")) return;
+        const notice = document.createElement("div");
+        notice.id = "pwaUpdate";
+        notice.setAttribute("role", "status");
+        notice.style.cssText = "position:fixed;z-index:10000;top:calc(env(safe-area-inset-top, 0px) + 12px);left:16px;right:16px;margin:auto;max-width:420px;padding:14px;border-radius:16px;background:var(--bg, #f1ece4);color:var(--text, #253447);box-shadow:0 4px 24px #0003;display:flex;flex-wrap:wrap;gap:10px;align-items:center";
+        const label = document.createElement("span");
+        label.textContent = "归汀有新版本，方便时再更新。";
+        label.style.flexBasis = "100%";
+        const apply = document.createElement("button");
+        apply.type = "button";
+        apply.textContent = "更新并重新打开";
+        apply.addEventListener("click", () => {
+          if (inputEl.value.trim() || terminalInput?.value.trim() || isSending || pendingOutgoing.some(p => !p.claimed) || typingActive) {
+            label.textContent = "请先发送或复制输入框内容，等回复结束后再更新。";
+            return;
+          }
+          if (!registration.waiting) { notice.remove(); return; }
+          updateRequested = true;
+          apply.disabled = true;
+          registration.waiting.postMessage({ type:"SKIP_WAITING" });
+        });
+        const later = document.createElement("button");
+        later.type = "button";
+        later.textContent = "稍后";
+        later.addEventListener("click", () => notice.remove());
+        notice.append(label, apply, later);
+        document.body.appendChild(notice);
+      };
+      const watchInstalling = () => {
+        const worker = registration.installing;
+        worker?.addEventListener("statechange", () => {
+          if (worker.state === "installed") offerUpdate();
+        });
+      };
+      registration.addEventListener("updatefound", watchInstalling);
+      watchInstalling();
+      offerUpdate();
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          offerUpdate();
+          registration.update().catch(() => {});
+        }
+      });
+    } catch (error) { console.warn("归汀离线资源暂未准备好", error); }
+  });
 }
 
 init();
 </script>
 
-<script src="./autonomous-sync.js?v=20260830-p3e-1"></script>
+<script src="./autonomous-sync.js?v=20261003-pwa-1"></script>
 <script src="./provider-switch.js?v=20260830-p3f-1"></script>
 <script src="./lifecycle-delete.js?v=20260830-p3g-2"></script>
 <script src="./provider-settings.js?v=20261003-1"></script>
