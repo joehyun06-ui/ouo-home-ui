@@ -83,6 +83,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#message-input').fill('Codex 的消息');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
     await page.locator('#messages').getByText('哈哈，完整回复：Codex 的消息',{exact:true}).waitFor();assert.equal(posts.at(-1).session_id,'b');assert.equal(await page.locator('#add-image').isDisabled(),true);
     await page.locator('#model-button').click();await page.waitForFunction(()=>document.querySelector('#providerAccountStatus').textContent.includes('已登录'));
+    await page.waitForFunction(()=>document.querySelector('#providerCodexModel').value==='fixture-codex' && !document.querySelector('#providerCodexModel').disabled);
     assert.equal(await page.locator('#providerCodexModel').inputValue(),'fixture-codex');
     await page.locator('#providerApiTab').click();await page.locator('#providerUseApi').click();await page.waitForFunction(()=>document.querySelector('#chat-name').textContent==='日常 A');
     await page.getByRole('button',{name:'关闭模型与连接'}).click();assert.equal(await page.locator('#message-input').inputValue(),'A 的草稿');
