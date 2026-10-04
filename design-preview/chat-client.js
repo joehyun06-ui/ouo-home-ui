@@ -30,7 +30,7 @@
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
-      try {storage?.journal?.({version:1,active:state.active,rooms:[...rooms].map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
+      try {storage?.journal?.({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
         outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
@@ -177,6 +177,9 @@
       try {
         const journal=storage?.readJournal?.();
         if(journal?.version===1 && Array.isArray(journal.rooms)) {
+          for(const id of journal.deletedIds || []){deletedIds.add(id);rooms.delete(id);}
+          state.sessions=state.sessions.filter(s=>!deletedIds.has(s.id));
+          if(deletedIds.has(LEGACY))state.legacyAvailable=false;
           state.active=String(journal.active || state.active);
           for(const [id,value] of journal.rooms) {
             if(deletedIds.has(id))continue;
@@ -188,6 +191,7 @@
               file:pending.fileTag && fileTag(binary)===pending.fileTag ? binary : null,
               fileMissing:!!pending.fileMissing || (!!pending.fileTag && fileTag(binary)!==pending.fileTag)} : null;
           }
+          if(journal.deletedIds?.length)persist(true);
           notify();
         }
       } catch {state.storageError=true;notify();}

@@ -162,3 +162,15 @@ test('deletion prevents an already-running history or session read from resurrec
     assert.ok(!f.client.state.sessions.some(s=>s.id==='a'));assert.ok(!f.storage.value.rooms.some(([id])=>id==='a'));
   }finally{await f.client.close();}
 });
+
+test('immediate offline reload honors the deletion journal over stale IndexedDB',async()=>{
+  const f=deleteFixture();let journal;
+  f.storage.journal=value=>{journal=structuredClone(value);};
+  try{
+    await f.client.start();f.streams.at(-1).onopen();await f.client.select('a');f.client.draft('must not restore');await f.client.flush();const stale=structuredClone(f.storage.value);
+    await f.client.deleteSession('a');const deletedJournal=structuredClone(journal);
+    const next=fixture(path=>{if(path==='/app/sessions')throw Error('offline');},stale);next.storage.readJournal=()=>deletedJournal;
+    try{await assert.rejects(next.client.start(),/offline/);await next.client.flush();assert.ok(!next.client.state.sessions.some(s=>s.id==='a'));assert.ok(!next.storage.value.rooms.some(([id])=>id==='a'));}
+    finally{await next.client.close();}
+  }finally{await f.client.close();}
+});
