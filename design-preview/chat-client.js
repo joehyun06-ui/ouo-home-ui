@@ -17,7 +17,7 @@
     let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null;
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0;
-    const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false};
+    const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
       if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,loaded:false,error:'',loading:false});
@@ -214,7 +214,7 @@
       };
       watchdog=setInterval(()=>{if(now()-seenAt>45000){markInterrupted();setStatus('reconnecting');reopen();}},10000);
     }
-    async function start() {
+    async function start({offline=false}={}) {
       try {
         const cached=await storage?.load();
         if(closed)return;
@@ -254,8 +254,10 @@
         }
       } catch {state.storageError=true;notify();}
       if(closed)return;
+      state.cacheRestored=state.sessions.some(s=>rooms.get(s.id)?.loaded) || !!rooms.get(LEGACY)?.loaded;
+      if(offline){paused=true;setStatus('offline');if(!state.cacheRestored)throw new Error('offline_cache_missing');return;}
       try {await refreshCapabilities();await refreshSessions();state.active=selectedVersion(conversationOf());}
-      catch(error){if(!closed)setStatus('offline',error.message);throw error;}
+      catch(error){if(!closed){paused=true;setStatus('offline',error.message);}if(state.cacheRestored && error.status!==401 && !closed)return;throw error;}
       if(closed)return;
       reopen();await sync();
     }
@@ -413,7 +415,17 @@
     async function resume() {
       if(closed)return;paused=false;setStatus('connecting');
       try {await Promise.all([refreshSessions(),refreshCapabilities()]);if(!closed){reopen();await sync();}}
-      catch(error){if(!closed)setStatus('offline',error.message);}
+      catch(error){if(!closed){paused=true;setStatus('offline',error.message);}}
+    }
+    function busyForUpdate(){
+      return creating || deleting.size>0 || renaming.size>0 || [...rooms.values()].some(r=>r.outbox?.phase==='posting'||r.streams.size>0) ||
+        (state.status==='online' && view().messages.filter(m=>m.kind!=='thinking').at(-1)?.from==='human' && !room(state.active).outbox);
+    }
+    async function prepareUpdate(){
+      if(closed || busyForUpdate())throw new Error('update_busy');
+      await persist(true);
+      if(state.storageError)throw new Error('update_storage');
+      if(closed || busyForUpdate())throw new Error('update_busy');
     }
     function pause(){paused=true;markInterrupted();stopStream();setStatus('offline');persist(true);}
     async function close({clear=false}={}) {
@@ -423,7 +435,7 @@
       await persist(true);if(clear)await storage?.clear();
     }
     return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,
-      receive,resume,pause,close,request,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
+      receive,resume,pause,close,request,prepareUpdate,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};
 });

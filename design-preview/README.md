@@ -35,7 +35,7 @@
 
 预览页的 CSP 仅允许同源、正式 API origin 与 localhost 开发地址。Vercel 分支预览通过 `/design-preview/relay/*` 固定转发到原后端，不需要增加后端 CORS 通配符或重启后端。转发路径不存 CDN / 浏览器缓存，原 Bearer / SSE token 鉴权不变；同域请求携带预览站的访问保护 cookie，跨域请求仍不带 cookie。后端已有附件 URL 会由共享 API 客户端映射到同域路径。正式域名和本地开发继续使用直接 API 地址；可用 `GUITING_CONFIG.previewApiBase` 显式覆盖预览地址。
 
-此目录尚未注册独立 Service Worker，联网打开后支持断线缓存阅读及补回消息，安装和离线冷启动继续沿用旧正式首页，待新界面正式发布时一起迁移。正式首页尚未替换。共享模块变化已提高旧首页 Service Worker 缓存版本，实际更新只在 PR 合并后生效。
+此目录现在拥有独立的 manifest、桌面安装入口和 Service Worker，作用域仅为 `/design-preview/`。安装后打开新界面；正式首页尚未替换，旧首页的安装与缓存不受影响。
 
 ## 验证
 
@@ -57,7 +57,7 @@
 
 ## 后续功能
 
-后续补 Codex 完整流式和停止、Markdown / 代码等富文本、真实 Token / 额度、上下文管理、记忆管理与实际召回记录、工具调用、新界面 PWA 安装与离线冷启动。旧首页写死的上下文演示数字不得作为真实数据迁入。
+后续补 Codex 完整流式和停止、Markdown / 代码等富文本、上下文管理、记忆管理与实际召回记录、工具调用。真实 Token / 额度和同会话消息版本已接入，见 `../docs/settings-and-message-actions.md`。旧首页写死的上下文演示数字不得作为真实数据迁入。
 
 ## 会话删除、MCP 配置与通话入口（2026-10-04）
 
@@ -67,3 +67,24 @@
 - “我的 → MCP 插件设置”支持插件名称、服务地址、Streamable HTTP/SSE、接入后的启用意向，以及添加、编辑、移除。`guiting_mcp_drafts_v1` 仅在本机保存配置草稿。后端尚无 MCP 管理/执行接口，页面标为待接入，不声称已连接或可调用；不收集认证密钥、不探测外部服务器。地址必须为 HTTPS（本机允许 HTTP），不接受 URL 用户凭证、查询参数和片段。
 - 通话按钮在发送键右侧，打开 ElevenLabs 待接入说明；不请求麦克风权限、不模拟通话、不调用 ElevenLabs。后续真实语音会在此入口接入。
 - 登录密钥只在 Render 环境变量中轮换，不进入仓库或上述 MCP 配置。
+
+
+## 新界面 PWA（2026-10-04）
+
+「我的 → 安装到桌面」提供安装按钮、浏览器安装说明、离线准备状态和检查更新。支持 `beforeinstallprompt` 的浏览器在用户点击后打开系统安装提示；其他浏览器显示对应说明。iPhone 使用 Safari 分享菜单添加到主屏幕；窗口首次打开可能仍需重新输入归汀密钥。
+
+- Service Worker 只控制 `/design-preview/`。manifest 的 id、start_url、scope 固定到这里，不接管正式首页，不删除旧版或其他应用的缓存。沿用归汀现有的 192/512 PNG 与 Apple 图标。
+- 仅预缓存明确列出的 HTML、JS、CSS、manifest 和图标。HTTP Bearer 请求、带 token 或未知查询参数的地址、API/SSE、附件、上传及其他来源不被拦截或缓存。登录重定向、错误页面、类型不符的下载不能成为离线资源。所有资源校验成功才完成安装；失败保留旧版。
+- 页面与脚本使用同一个已安装版本。新版本准备后只提示，不自动刷新。点击「保存草稿并更新」后先保存所有聊天草稿及附件；发送/回复仍在进行、保存失败或编辑设置未完成时阻止刷新。示例模式的临时草稿需先复制或清空。更新另一窗口不会强制刷新这个窗口。
+- 离线重新打开同一窗口可恢复其已有登录和缓存。关闭窗口后若浏览器清除了 sessionStorage，需要输入同一密钥才能定位对应 IndexedDB 缓存。没有匹配缓存时显示「还没有离线记录」。联网返回 401 时仍按登录失效处理，不伪装成离线登录。
+- 离线可看已保存的文字、切换已缓存会话并写草稿。图片附件不加入离线界面缓存。恢复网络和前台时补拉历史，草稿从不自动发送。浏览器与安装应用可能使用分开的存储，应在应用里联网同步一次。缓存哈希仅用于账号隔离，不是内容加密。
+- 更新只处理界面资源，不清除外观、自定义字体、头像、壁纸、聊天缓存或 MCP/记忆草稿。退出仍清除当前连接的聊天缓存和登录，保留外观。
+
+维护：修改任一 `design-preview/sw.js` 的 ASSETS 成员时，必须提高该文件的 `CACHE` 值；增加运行依赖时也同步加入 ASSETS 和浏览器测试。不要使用 `skipWaiting` 自动抢占更新，不要扩大作用域，不要给 API/聊天数据加 Cache Storage 缓存。
+
+`npm run test:pwa` 同时验证原版 PWA 与新版真实 Service Worker：独立作用域、manifest/图标、离线刷新、新窗口输入密钥恢复、账号缓存隔离、离线草稿、网络恢复不重发、更新等待、草稿保存、错误/登录页下载失败恢复、访问保护和缓存边界。测试使用本地虚拟服务与 Chromium，不调用真实账号。不代表已经完成手机安装或 iPhone/Safari 真机验收。
+
+实现依据：
+- https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers
+- https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/How_to/Trigger_install_prompt
+- https://webkit.org/blog/17333/webkit-features-in-safari-26-0/

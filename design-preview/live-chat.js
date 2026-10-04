@@ -12,6 +12,7 @@
     if(message==='401')return '通行密钥无效或已过期，请重新登录。';
     if(message==='text_only')return '当前 Codex 会话支持文字消息，请先移除图片。';
     if(message==='provider_unavailable')return '服务器尚未启用这个连接，请先检查登录与配置。';
+    if(message==='offline_cache_missing')return '此密钥下还没有离线记录，请联网后连接并同步一次。';
     return '暂时未能连接，请检查网络或稍后重新同步。';
   };
   function feedback(text,error=false){$('#connection-feedback').textContent=text;$('#connection-feedback').dataset.error=String(error);}
@@ -230,11 +231,11 @@
       relay=window.GuiTingApi.create({apiBase:chatApiBase(),attachmentBase:window.GUITING_CONFIG.apiBase,getToken:()=>token,onUnauthorized:unauthorized});
       const storage=await window.GuitingChatStore(relay.baseUrl,token);
       client=window.GuitingChat.create({api:relay,storage,onChange:()=>{scheduleRender();}});enterLiveUI();
-      await client.start();if(!client || !token)return;
+      await client.start({offline:!navigator.onLine});if(!client || !token)return;
       try{sessionStorage.setItem(LOGIN,JSON.stringify({base:relay.baseUrl,token}));}catch{feedback('已连接；此浏览器无法保存登录，刷新后需重新输入密钥。');}
       window.dispatchEvent(new Event('guiting:auth-change'));
       $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
-      feedback('已连接归汀。这里的消息会写入真实聊天记录。');
+      feedback(client.state.status==='offline'?'已打开本机记录。可以继续写草稿，联网后再发送。':'已连接归汀。这里的消息会写入真实聊天记录。');
       if(!automatic) {$('#connection-dialog').close();ui.showPage('chat');}
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();}
@@ -242,7 +243,8 @@
   async function send(){if(!client || shownSession!==client.state.active)return;rememberDraft();try{await client.send();$('#emoji-tray').hidden=true;$('#emoji-toggle').setAttribute('aria-expanded','false');}catch(error){ui.toast(errorText(error));}}
   function attach(next){if(!next || !client)return;if(client.activeProvider()!=='api'){ui.toast('当前 Codex 会话支持文字消息');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
-  window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions};
+  window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
+    prepareUpdate:async()=>{if(connecting)throw new Error('update_busy');rememberDraft();await client?.prepareUpdate();}};
   window.GuiTingProviderHost={request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};
   window.GuiTingProviderSwitch={switchProvider:async p=>{rememberDraft();return client?.switchProvider(p);}};

@@ -4,13 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#faf7f8">
+  <meta name="guiting-shell" content="paper-pwa">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="归汀">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; font-src 'self' blob:; connect-src 'self' https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; font-src 'self' blob:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>归汀 · 奶油信纸</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="preview.css">
   <link rel="stylesheet" href="appearance.css">
   <link rel="stylesheet" href="live-chat.css">
+  <link rel="stylesheet" href="pwa.css">
   <script src="../runtime-config.js" defer></script>
   <script src="../api-client.js" defer></script>
   <script src="appearance.js" defer></script>
@@ -23,6 +31,7 @@
   <script src="live-chat.js" defer></script>
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
+  <script src="pwa.js" defer></script>
 </head>
 <body>
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -78,7 +87,7 @@
 
       <section class="page paper overview-page" id="page-profile" aria-labelledby="profile-title" hidden>
         <header class="tape-header"><div class="washi-tape"><svg class="bunny tape-bunny" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-bunny"/></svg><h1 id="profile-title">我的小窝</h1><svg class="tape-letter" aria-hidden="true"><use href="#i-letter"/></svg></div><p>a soft place to land.</p></header>
-        <div class="page-content profile-content"><div class="profile-card letter-card"><div class="profile-avatar" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><h2>归汀</h2><p class="profile-motto">把喜欢的日常，装进口袋里。</p><span class="status-chip"><svg><use href="#i-star"/></svg> always, together</span><div class="profile-menu"><button data-page="saved"><svg><use href="#i-heart"/></svg><span>我的收藏<small>想再读一遍的话</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-appearance><svg><use href="#i-palette"/></svg><span>外观与壁纸<small>字体、头像和喜欢的壁纸</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-connection><svg><use href="#i-cloud"/></svg><span>模型与连接<small>API / Codex CLI</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button type="button" data-open-memory><svg><use href="#i-cloud"/></svg><span>记忆库连接<small>为完成后的记忆库留好位置</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button type="button" data-open-mcp><svg><use href="#i-plug"/></svg><span>MCP 插件设置<small>管理插件与连接地址</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-page="list"><svg><use href="#i-letter"/></svg><span>我们的对话<small>回到日常的小信箱</small></span><svg class="chevron"><use href="#i-next"/></svg></button></div><section class="quota-card" aria-labelledby="quota-title"><div class="quota-heading"><h3 id="quota-title">Codex 额度与用量</h3><button type="button" id="quota-refresh">刷新</button></div><p id="quota-status" role="status">连接归汀后同步</p><div id="quota-windows"></div><p id="quota-weekly">每周额度 · 尚未提供</p><dl id="quota-tokens"></dl><p id="quota-updated"></p><small>在「我的」中每 30 秒同步，回到前台立即刷新。以官方最新返回为准。</small></section><div class="profile-doodles" aria-hidden="true"><span>✦</span><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>♡</span></div><p class="profile-footer">YOU + ME + ALL THE LITTLE THINGS</p></div><p class="page-note">界面预览 · 设置入口展示</p></div>
+        <div class="page-content profile-content"><div class="profile-card letter-card"><div class="profile-avatar" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><h2>归汀</h2><p class="profile-motto">把喜欢的日常，装进口袋里。</p><span class="status-chip"><svg><use href="#i-star"/></svg> always, together</span><div class="profile-menu"><button data-page="saved"><svg><use href="#i-heart"/></svg><span>我的收藏<small>想再读一遍的话</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-appearance><svg><use href="#i-palette"/></svg><span>外观与壁纸<small>字体、头像和喜欢的壁纸</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-connection><svg><use href="#i-cloud"/></svg><span>模型与连接<small>API / Codex CLI</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button type="button" data-open-memory><svg><use href="#i-cloud"/></svg><span>记忆库连接<small>为完成后的记忆库留好位置</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button type="button" data-open-mcp><svg><use href="#i-plug"/></svg><span>MCP 插件设置<small>管理插件与连接地址</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button type="button" data-open-pwa><svg><use href="#i-down"/></svg><span>安装到桌面<small id="pwa-menu-status">安装与离线使用</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-page="list"><svg><use href="#i-letter"/></svg><span>我们的对话<small>回到日常的小信箱</small></span><svg class="chevron"><use href="#i-next"/></svg></button></div><section class="quota-card" aria-labelledby="quota-title"><div class="quota-heading"><h3 id="quota-title">Codex 额度与用量</h3><button type="button" id="quota-refresh">刷新</button></div><p id="quota-status" role="status">连接归汀后同步</p><div id="quota-windows"></div><p id="quota-weekly">每周额度 · 尚未提供</p><dl id="quota-tokens"></dl><p id="quota-updated"></p><small>在「我的」中每 30 秒同步，回到前台立即刷新。以官方最新返回为准。</small></section><div class="profile-doodles" aria-hidden="true"><span>✦</span><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>♡</span></div><p class="profile-footer">YOU + ME + ALL THE LITTLE THINGS</p></div><p class="page-note">界面预览 · 设置入口展示</p></div>
       </section>
 
       <section class="page paper overview-page" id="page-saved" aria-labelledby="saved-title" hidden>
@@ -150,7 +159,7 @@
     <form id="live-login" class="live-login" autocomplete="off">
       <label for="relay-secret">归汀通行密钥</label><input id="relay-secret" type="password" required maxlength="8192" autocomplete="current-password" spellcheck="false" autocapitalize="none" placeholder="与原版归汀使用同一密钥">
       <button type="submit" id="live-connect" class="upload-button">连接真实聊天</button>
-      <p class="field-note">登录保留在当前标签页。聊天缓存、草稿和外观保存在此浏览器。</p>
+      <p class="field-note">登录保留在当前窗口。重新打开应用时可能需要再次输入密钥；离线时可用同一密钥打开此浏览器已保存的记录。</p>
     </form>
     <p id="connection-feedback" class="connection-feedback" role="status" aria-live="polite"></p>
     <div id="live-settings" hidden><div id="providerSettings"></div><button type="button" id="live-logout" class="reset-button">退出并清除聊天缓存</button></div>
@@ -193,5 +202,14 @@
     <button type="button" class="upload-button" data-close-dialog>知道了</button>
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
+  <aside class="pwa-update" id="pwa-update" role="status" aria-live="polite" hidden><p id="pwa-update-text">新版本已准备好。</p><div><button type="button" id="pwa-apply">保存草稿并更新</button><button type="button" id="pwa-later">稍后</button></div></aside>
+  <dialog class="pwa-panel" id="pwa-dialog" aria-labelledby="pwa-title">
+    <div class="sheet-header"><h2 id="pwa-title">把归汀放到桌面</h2><button type="button" class="icon-button" id="pwa-close" aria-label="关闭安装设置"><svg><use href="#i-close"/></svg></button></div>
+    <p id="pwa-installed"></p><p id="pwa-instructions"></p>
+    <div class="pwa-actions"><button type="button" id="pwa-install" hidden>安装归汀</button><button type="button" id="pwa-dialog-update" hidden>保存草稿并更新</button><button type="button" id="pwa-check">检查更新</button></div>
+    <div class="pwa-status-box"><p id="pwa-offline-status" role="status">正在准备离线界面…</p><small id="pwa-version"></small></div>
+    <p class="pwa-feedback" id="pwa-feedback" role="status"></p>
+    <small>离线可查看已保存的文字和编辑草稿，发送与同步需联网。首次从桌面打开时，可能需要重新输入通行密钥。网页与安装后的应用可能各自保存缓存；请先在应用里联网同步一次。清除网站数据会移除本机记录和外观设置。</small>
+  </dialog>
 </body>
 </html>

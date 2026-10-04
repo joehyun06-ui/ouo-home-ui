@@ -11,7 +11,7 @@
     "android:open": "npm run android:sync && npx cap open android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "test:browser": "node --test provider_settings.browser.test.cjs design-preview/appearance.browser.test.cjs design-preview/live-chat.browser.test.cjs design-preview/workspace-settings.browser.test.cjs",
-    "test:pwa": "node --test pwa.browser.test.cjs",
+    "test:pwa": "node --test pwa.browser.test.cjs design-preview/pwa.browser.test.cjs",
     "test:integration": "node --test pwa.integration.test.cjs design-preview/live-chat.integration.test.cjs"
   },
   "dependencies": {

@@ -131,5 +131,5 @@
   if (window.visualViewport) { window.visualViewport.addEventListener('resize',updateViewport); updateViewport(); }
   window.addEventListener('pagehide',e => { if (!e.persisted) urls.forEach(url => URL.revokeObjectURL(url)); });
   const requestedPage = new URL(location.href).searchParams.get('page'); renderConversation(); showPage(['list','profile','saved'].includes(requestedPage) ? requestedPage : 'chat',{focus:false});
-  window.GuitingPreview=Object.freeze({showPage,icon,toast});
+  window.GuitingPreview=Object.freeze({showPage,icon,toast,prepareUpdate:()=>{rememberDraft();if(conversations.some(c=>c.draft||c.attachment))throw new Error('sample_draft');}});
 })();

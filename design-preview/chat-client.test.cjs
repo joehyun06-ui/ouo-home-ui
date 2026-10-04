@@ -199,7 +199,7 @@ test('immediate offline reload honors the deletion journal over stale IndexedDB'
     await f.client.start();f.streams.at(-1).onopen();await f.client.select('a');f.client.draft('must not restore');await f.client.flush();const stale=structuredClone(f.storage.value);
     await f.client.deleteSession('a');const deletedJournal=structuredClone(journal);
     const next=fixture(path=>{if(path==='/app/sessions')throw Error('offline');},stale);next.storage.readJournal=()=>deletedJournal;
-    try{await assert.rejects(next.client.start(),/offline/);await next.client.flush();assert.ok(!next.client.state.sessions.some(s=>s.id==='a'));assert.ok(!next.storage.value.rooms.some(([id])=>id==='a'));}
+    try{await next.client.start();assert.equal(next.client.state.status,'offline');await next.client.flush();assert.ok(!next.client.state.sessions.some(s=>s.id==='a'));assert.ok(!next.storage.value.rooms.some(([id])=>id==='a'));}
     finally{await next.client.close();}
   }finally{await f.client.close();}
 });
@@ -253,4 +253,27 @@ test('a lost version creation response never sends or invents another visible co
     if(path==='/app/conversation-versions')return {ok:true,versions:[],selections:[]};
     if(path.endsWith('/versions'))throw new TypeError('network');
   });try{await f.client.start();f.streams.at(-1).onopen();await assert.rejects(f.client.forkSession(2,'regenerate','uuid',{version:true}));assert.equal(f.client.state.active,'a');assert.equal(f.calls.filter(c=>c.path.endsWith('/versions')).length,1);assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);}finally{await f.client.close();}
+});
+
+function offlineSnapshot(){return {version:1,active:'a',sessions:[{id:'a',title:'缓存会话',provider:'api'},{id:'b',title:'缓存 Codex',provider:'codex'}],rooms:[['a',{messages:[human(1),reply(2,'已保存的回复')],cursor:2,draft:'保留草稿',loaded:true}],['b',{messages:[reply(3,'第二个会话','b')],cursor:3,loaded:true}]]};}
+test('offline cold boot restores only the supplied account cache and switches cached rooms without HTTP',async()=>{
+  const f=fixture(()=>undefined,offlineSnapshot());try{
+    await f.client.start({offline:true});assert.equal(f.client.state.status,'offline');assert.equal(f.client.state.cacheRestored,true);assert.equal(f.client.view().canSend,false);assert.equal(f.client.view().draft,'保留草稿');
+    await f.client.select('b');assert.equal(f.client.view().messages[0].text,'第二个会话');assert.equal(f.calls.length,0);assert.equal(f.streams.length,0);
+    f.client.draft('离线草稿');await f.client.prepareUpdate();assert.equal(f.storage.value.rooms.find(([id])=>id==='b')[1].draft,'离线草稿');
+    await f.client.resume();f.streams.at(-1).onopen();assert.equal(f.client.state.status,'online');assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);
+  }finally{await f.client.close();}
+});
+test('offline boot with no matching saved account cannot invent cached history',async()=>{
+  const f=fixture();try{await assert.rejects(f.client.start({offline:true}),/offline_cache_missing/);assert.equal(f.client.state.cacheRestored,false);assert.equal(f.calls.length,0);}finally{await f.client.close();}
+});
+test('network outage opens a saved account offline but a revoked credential still fails',async()=>{
+  const f=fixture(()=>{throw new TypeError('network');},offlineSnapshot());try{await f.client.start();assert.equal(f.client.state.status,'offline');assert.equal(f.client.view().messages[1].text,'已保存的回复');}finally{await f.client.close();}
+  const denied=fixture(()=>{const error=new Error('401');error.status=401;throw error;},offlineSnapshot());try{await assert.rejects(denied.client.start(),/401/);assert.equal(denied.client.view().canSend,false);}finally{await denied.client.close();}
+});
+test('app update waits for a reply and refuses to discard a draft after a storage failure',async()=>{
+  const f=fixture();try{await f.client.start();f.streams.at(-1).onopen();f.client.receive({type:'reply_delta',api_session:'a',stream_id:'in-progress',text:'正在回复'});await assert.rejects(f.client.prepareUpdate(),/update_busy/);
+    f.client.receive(reply(2,'完成','a','in-progress'));f.client.draft('更新前的草稿');await f.client.prepareUpdate();assert.equal(f.storage.value.rooms.find(([id])=>id==='a')[1].draft,'更新前的草稿');
+    f.storage.save=async()=>{throw new Error('quota');};f.client.draft('保存失败仍保留');await assert.rejects(f.client.prepareUpdate(),/update_storage/);assert.equal(f.client.view().draft,'保存失败仍保留');
+  }finally{await f.client.close();}
 });

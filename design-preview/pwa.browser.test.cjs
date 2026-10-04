@@ -1,0 +1,106 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const {chromium}=require('playwright');
+const {createPreview}=require('../scripts/provider-settings-preview.cjs');
+
+test('paper PWA: scoped install, offline cold boot, private-cache boundaries and deliberate updates',{timeout:120000},async()=>{
+  let version='one',assetLoginWall=false,loginWall=false,browser;
+  const streams=new Set(),requests=[],posts=[],errors=[];
+  const secret='isolated-paper-pwa-secret';
+  const message=(id,text,from='ai',meta={})=>({id,text,from,kind:from==='human'?'user':'reply',ts:'2026-10-04T09:00:00Z',meta:{api_session:'a',...meta}});
+  const messages=[message(1,'只在本机缓存中保存的问题','human'),message(2,'离线保存的回答')];
+  const staticServer=createPreview({fixture:false,transform:(pathname,content)=>{
+    if(pathname==='/design-preview/sw.js')return content.toString().replace(/const CACHE = '[^']+';/,`const CACHE = 'guiting-preview-shell-test-${version}';`);
+    if(pathname==='/runtime-config.js')return "globalThis.GUITING_CONFIG={apiBase:location.origin+'/relay',previewApiBase:''};\n"+content.toString();
+    return content;
+  }});
+  const server=http.createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://test');requests.push({method:req.method,url:req.url});
+    const json=(body,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(body));
+    if(url.pathname.startsWith('/relay/')){
+      if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!==`Bearer ${secret}`){json({error:'unauthorized'},401);return;}
+      const path=url.pathname.slice(6);
+      if(path==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:false,text_only:true}}}});return;}
+      if(path==='/app/sessions'){json({sessions:[{id:'a',title:'离线小窝',provider:'api',delete_allowed:true}],active_session:'a',legacy_available:false,legacy_delete_allowed:false});return;}
+      if(path==='/app/history'){json({messages:messages.filter(m=>m.id>Number(url.searchParams.get('since')))});return;}
+      if(path==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write(': ready\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
+      if(path==='/app/send'){posts.push(req.url);json({id:99,ok:true});return;}
+      json({private:true});return;
+    }
+    if(loginWall&&['/design-preview/','/design-preview/index.html'].includes(url.pathname)){res.writeHead(401,{'Content-Type':'text/html'}).end('<h1>Preview login required</h1>');return;}
+    if(assetLoginWall&&url.pathname==='/design-preview/appearance.css'){res.writeHead(200,{'Content-Type':'text/html'}).end('<h1>Sign in to preview</h1>');return;}
+    if(url.pathname==='/private-resource'){json({private:true});return;}
+    staticServer.emit('request',req,res);
+  });
+  const emit=value=>{for(const stream of streams)stream.write(`data: ${JSON.stringify(value)}\n\n`);};
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{}),args:['--no-sandbox']});
+    const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    let page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(origin+'/design-preview/');
+    await page.waitForFunction(()=>navigator.serviceWorker.controller && document.querySelector('#pwa-offline-status').textContent==='离线界面已准备好');
+    const manifest=await page.evaluate(async()=>fetch(document.querySelector('link[rel="manifest"]').href).then(r=>r.json()));
+    assert.equal(manifest.name,'归汀');assert.equal(manifest.display,'standalone');assert.equal(new URL(manifest.scope,origin+'/design-preview/').pathname,'/design-preview/');
+    assert.equal(new URL(manifest.start_url,origin+'/design-preview/').pathname,'/design-preview/');
+    for(const size of [192,512]){
+      assert.deepEqual(await page.evaluate(size=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve([image.naturalWidth,image.naturalHeight]);image.onerror=reject;image.src=`../icon-${size}.png`;}),size),[size,size]);
+    }
+    assert.equal(await page.evaluate(async()=>!!await navigator.serviceWorker.getRegistration(location.origin+'/')) ,false,'child worker must not control the old homepage');
+    await page.locator('#model-button').click();await page.locator('#relay-secret').fill(secret);await page.locator('#live-connect').click();
+    await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&!document.querySelector('#connection-dialog').open);
+    await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();await page.locator('#message-input').fill('离线冷启动前的草稿');
+    await page.evaluate(async()=>{
+      await window.GuitingLive.prepareUpdate();await caches.open('companion-v-existing-home');await caches.open('unrelated-app-cache');
+      await fetch('/private-resource?token=isolated-paper-pwa-secret');await fetch('/private-resource',{headers:{Authorization:'Bearer isolated-paper-pwa-secret'}});
+      await fetch('/design-preview/index.html?token=isolated-paper-pwa-secret');await fetch('/design-preview/preview.css',{headers:{Authorization:'Bearer isolated-paper-pwa-secret'}});
+    });
+    const cached=await page.evaluate(async()=>{
+      const cache=await caches.open('guiting-preview-shell-test-one'),keys=await cache.keys();
+      return {urls:keys.map(r=>r.url),text:(await Promise.all(keys.filter(r=>/\.(js|html|webmanifest|css)$/.test(r.url)).map(async r=>(await cache.match(r)).text()))).join('\n')};
+    });
+    assert.ok(cached.urls.every(url=>!url.includes('/relay/')&&!url.includes('token=')&&!url.includes('private-resource')));
+    assert.equal(cached.text.includes(secret),false);assert.equal(cached.text.includes('离线保存的回答'),false);
+    await context.setOffline(true);await page.reload();await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'离线冷启动前的草稿');assert.equal(await page.locator('#send-button').isDisabled(),true);
+    // Closing every window loses sessionStorage but keeps this device's IDB.
+    // A fresh offline window requires the same key to find its scoped cache.
+    await page.close();page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/design-preview/?source=homescreen');
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
+    await page.locator('#model-button').click();await page.locator('#relay-secret').fill('different-key');await page.locator('#live-connect').click();
+    await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('还没有离线记录'));assert.equal(await page.locator('#messages').getByText('离线保存的回答',{exact:true}).count(),0);
+    await page.locator('#relay-secret').fill(secret);await page.locator('#live-connect').click();await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open);
+    await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();await page.locator('#message-input').fill('离线写下的新草稿');assert.equal(await page.locator('#send-button').isDisabled(),true);
+    messages.push(message(3,'断网期间保存的消息'));await context.setOffline(false);await page.locator('#messages').getByText('断网期间保存的消息',{exact:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'离线写下的新草稿');assert.equal(posts.length,0,'resume never submits a draft');
+
+    // Install prompt is invoked only from a user click, never at page load.
+    await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="profile"]').click();await page.locator('[data-open-pwa]').click();
+    await page.evaluate(()=>{window.__installCalls=0;const event=new Event('beforeinstallprompt',{cancelable:true});event.prompt=async()=>{window.__installCalls++;};event.userChoice=Promise.resolve({outcome:'dismissed'});window.dispatchEvent(event);});
+    assert.equal(await page.evaluate(()=>window.__installCalls),0);await page.locator('#pwa-install').click();assert.equal(await page.evaluate(()=>window.__installCalls),1);
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:900});assert.equal(await page.locator('#pwa-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);}
+    await page.locator('#pwa-close').click();await page.setViewportSize({width:390,height:844});await page.locator('#bottom-nav [data-page="list"]').click();await page.locator('#conversation-list [data-session-id="a"]').click();
+
+    emit({type:'reply_delta',api_session:'a',stream_id:'pwa-stream',text:'正在写的新回答'});await page.locator('#messages .live-message-state').waitFor();
+    await page.evaluate(()=>{window.__sameDocument=true;});version='two';await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
+    await page.locator('#pwa-update').waitFor({state:'visible'});assert.equal(await page.evaluate(()=>window.__sameDocument),true);
+    await page.locator('#pwa-apply').click();await page.waitForFunction(()=>document.querySelector('#pwa-update-text').textContent.includes('正在发送或回复'));assert.equal(await page.evaluate(()=>window.__sameDocument),true);
+    const final=message(4,'新回答已经完成','ai',{stream_id:'pwa-stream'});messages.push(final);emit(final);await page.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();
+    await Promise.all([page.waitForEvent('load'),page.locator('#pwa-apply').click()]);
+    await page.waitForFunction(()=>navigator.serviceWorker.controller&&document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#message-input').inputValue(),'离线写下的新草稿');
+    const afterUpdate=await page.evaluate(()=>caches.keys());assert.ok(afterUpdate.includes('guiting-preview-shell-test-two'));assert.ok(!afterUpdate.includes('guiting-preview-shell-test-one'));assert.ok(afterUpdate.includes('companion-v-existing-home'));assert.ok(afterUpdate.includes('unrelated-app-cache'));
+
+    version='bad';assetLoginWall=true;
+    const failed=await page.evaluate(async()=>{
+      const reg=await navigator.serviceWorker.ready,old=reg.active;
+      const failure=new Promise(resolve=>reg.addEventListener('updatefound',()=>{const worker=reg.installing;worker.addEventListener('statechange',()=>{if(worker.state==='redundant')resolve();});},{once:true}));
+      await reg.update();await failure;return {same:reg.active===old,waiting:!!reg.waiting};
+    });
+    assert.deepEqual(failed,{same:true,waiting:false});assert.equal((await page.evaluate(()=>caches.keys())).includes('guiting-preview-shell-test-bad'),false);assetLoginWall=false;
+    loginWall=true;const blocked=await page.goto(origin+'/design-preview/?page=profile');assert.equal(blocked.status(),401);assert.equal(await page.locator('h1').textContent(),'Preview login required');loginWall=false;
+    await context.setOffline(true);await page.goto(origin+'/design-preview/');await page.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'离线写下的新草稿');
+    assert.equal(posts.length,0);assert.deepEqual(errors,[]);await context.close();
+  }finally{await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

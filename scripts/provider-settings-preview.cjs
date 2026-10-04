@@ -7,7 +7,7 @@ function createPreview({transform=(_pathname,content)=>content,failPaths=new Set
   return http.createServer((req,res)=>{
     const pathname=new URL(req.url,"http://localhost").pathname;
     if(failPaths.has(pathname)){res.writeHead(503).end();return;}
-    const target=path.resolve(root,"."+(pathname==="/"?"/index.html":pathname));
+    const target=path.resolve(root,"."+(pathname.endsWith("/")?pathname+"index.html":pathname));
     if(!target.startsWith(root+path.sep)){res.writeHead(403).end();return;}
     try{
       let content=fs.readFileSync(target);
@@ -20,4 +20,3 @@ function createPreview({transform=(_pathname,content)=>content,failPaths=new Set
 }
 module.exports={createPreview};
 if(require.main===module)createPreview().listen(4173,"127.0.0.1",()=>console.log("Provider fixture: http://127.0.0.1:4173 (no live APIs)"));
-
