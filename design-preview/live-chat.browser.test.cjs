@@ -89,7 +89,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.goto(origin+'/design-preview/');await page.evaluate(()=>window.GuitingAppearance.ready);
     assert.equal(await page.locator('#messages .message').count(),7);assert.equal(requests.filter(p=>p.startsWith('/relay')).length,0);
     await page.locator('#model-button').click();await page.locator('#relay-secret').fill('wrong');await page.locator('#live-connect').click();
-    await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
+    await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     await page.locator('#relay-secret').fill('browser-fixture-secret');await page.locator('#live-connect').click();
     await page.locator('#messages').getByText('来自服务器的日常',{exact:true}).waitFor();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
@@ -154,7 +154,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     assert.equal(await page.locator('#message-input').inputValue(),'Codex 改好的问题');assert.equal(posts.length,beforeForkPosts+2);assert.deepEqual(forks.map(f=>f.mode),['branch','edit','regenerate','branch']);
     assert.equal(messages.filter(m=>m.meta.api_session==='codex-actions').length,2);
     rejectAuth=true;await page.locator('#live-refresh').click();await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
-    assert.equal(await page.locator('#messages .message').count(),0);assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
+    assert.equal(await page.locator('#messages .message').count(),0);assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     assert.deepEqual(errors,[]);
     await context.close();
   } finally {await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

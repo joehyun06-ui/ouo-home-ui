@@ -53,8 +53,10 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
       assert.deepEqual(await page.evaluate(src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve([image.naturalWidth,image.naturalHeight]);image.onerror=reject;image.src=src;}),icon.src),[size,size]);
     }
     assert.equal(await page.evaluate(async()=>!!await navigator.serviceWorker.getRegistration(location.origin+'/')) ,false,'child worker must not control the old homepage');
-    await page.locator('#model-button').click();await page.locator('#relay-secret').fill(secret);await page.locator('#live-connect').click();
+    // An already authenticated pre-upgrade window migrates without typing.
+    await page.evaluate(({base,token})=>sessionStorage.setItem('guiting_preview_login_v1',JSON.stringify({base,token})),{base:origin+'/relay',token:secret});await page.reload();
     await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&!document.querySelector('#connection-dialog').open);
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('guiting_preview_device_login_v1')).token),secret);
     await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();await page.locator('#message-input').fill('离线冷启动前的草稿');
     await page.evaluate(async()=>{
       await window.GuitingLive.prepareUpdate();await caches.open('companion-v-existing-home');await caches.open('unrelated-app-cache');
@@ -70,12 +72,18 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     await context.setOffline(true);await page.reload();await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
     assert.equal(await page.locator('[data-message-id="2"] strong').textContent(),'离线保存的回答');assert.equal(await page.locator('[data-message-id="2"] pre code').textContent(),'const offline = true;\n');
     assert.equal(await page.locator('#message-input').inputValue(),'离线冷启动前的草稿');assert.equal(await page.locator('#send-button').isDisabled(),true);
-    // Closing every window loses sessionStorage but keeps this device's IDB.
-    // A fresh offline window requires the same key to find its scoped cache.
-    await page.close();page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/design-preview/?source=homescreen');
-    assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
+    // Closing every window loses sessionStorage. The trusted device still opens
+    // its own offline account and draft automatically, without a login form.
+    await page.close();page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(origin+'/design-preview/?source=homescreen');await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'离线冷启动前的草稿');assert.equal(await page.locator('#live-login').isHidden(),true);
+    assert.equal(await page.locator('#connection-dialog').evaluate(el=>el.open),false);
+    // Retain the account-isolation check: a different supplied credential may
+    // never select this account's IDB, even when this device once remembered it.
+    await page.evaluate(()=>{const saved=JSON.parse(localStorage.getItem('guiting_preview_device_login_v1'));window.GuitingLogin.forget(saved.base,saved.token);});await page.reload();
     await page.locator('#model-button').click();await page.locator('#relay-secret').fill('different-key');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('还没有离线记录'));assert.equal(await page.locator('#messages').getByText('离线保存的回答',{exact:true}).count(),0);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     await page.locator('#relay-secret').fill(secret);await page.locator('#live-connect').click();await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open);
     await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();await page.locator('#message-input').fill('离线写下的新草稿');assert.equal(await page.locator('#send-button').isDisabled(),true);
     messages.push(message(3,'断网期间保存的消息'));await context.setOffline(false);await page.locator('#messages').getByText('断网期间保存的消息',{exact:true}).waitFor();
@@ -106,6 +114,17 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     assert.deepEqual(failed,{same:true,waiting:false});assert.equal((await page.evaluate(()=>caches.keys())).includes('guiting-preview-shell-test-bad'),false);assetLoginWall=false;
     loginWall=true;const blocked=await page.goto(origin+'/design-preview/?page=profile');assert.equal(blocked.status(),401);assert.equal(await page.locator('h1').textContent(),'Preview login required');loginWall=false;
     await context.setOffline(true);await page.goto(origin+'/design-preview/');await page.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'离线写下的新草稿');
+    // Logging out clears both login stores and stops another open window from
+    // restoring a pre-upgrade session or repopulating the cleared chat cache.
+    const sibling=await context.newPage();sibling.on('pageerror',error=>errors.push(error.message));await sibling.goto(origin+'/design-preview/');await sibling.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();
+    await page.locator('#model-button').click();page.once('dialog',dialog=>dialog.accept());
+    await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);
+    await sibling.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('此设备的登录已退出'));
+    assert.equal(await sibling.locator('#messages .message').count(),0);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
+    assert.equal(await sibling.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
+    await page.reload();assert.equal(await page.locator('#messages').getByText('新回答已经完成',{exact:true}).count(),0);
     assert.equal(posts.length,0);assert.deepEqual(errors,[]);await context.close();
   }catch(error){
     const diagnostic=page&&!page.isClosed()?await page.evaluate(()=>({online:navigator.onLine,feedback:document.querySelector('#connection-feedback')?.textContent,connectionOpen:document.querySelector('#connection-dialog')?.open,liveStatus:document.querySelector('#live-toolbar')?.dataset.status,pwaStatus:document.querySelector('#pwa-offline-status')?.textContent,updateText:document.querySelector('#pwa-update-text')?.textContent})).catch(()=>null):null;

@@ -3,9 +3,9 @@
   'use strict';
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
   const ui=window.GuitingPreview, input=$('#message-input'), scroll=$('#message-scroll');
-  const LOGIN='guiting_preview_login_v1';
+  const login=window.GuitingLogin;
   const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
-  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', shownSession='', displayCount=100, frame=0,offlineRetry=null;
+  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
   const nodes=new Map();let lastReplyId=0;
   const errorText=error=>{
     const message=String(error?.message || error || '');
@@ -209,7 +209,7 @@
     const latest=view.messages.filter(m=>m.from==='ai'&&!m.streaming).at(-1);if(latest&&Number(latest.id)>lastReplyId){lastReplyId=Number(latest.id);window.dispatchEvent(new Event('guiting:reply-complete'));}
     if(token && client.state.status==='online') {
       $('#live-login').hidden=true;$('#live-settings').hidden=false;
-      if(!loginSaved){try{sessionStorage.setItem(LOGIN,JSON.stringify({base:relay.baseUrl,token}));loginSaved=true;}catch{}}
+      if(!loginSaved)rememberLogin();
     }
     if(changedSession){shownSession=client.state.active;displayCount=100;nodes.clear();$('#messages').replaceChildren();}
     const labels={connecting:'正在连接…',online:'已连接',reconnecting:'连接中断，正在恢复…',offline:'离线 · 已保留草稿'};
@@ -241,28 +241,34 @@
     $$('[data-new-chat]').forEach(b=>b.setAttribute('aria-label','新建对话'));
     shownSession='';render();
   }
-  async function unauthorized() {
+  function rememberLogin(){
+    if(!token||!relay)return;
+    const saved=login.remember(relay.baseUrl,token);loginSaved=true;loginOnDevice=saved.device;
+    $('#device-login-status').textContent=saved.device?'此设备已记住登录，下次打开会自动进入。':saved.window?'当前窗口已连接，但浏览器未能保存自动登录；关闭后需要重新验证。':'已连接，但浏览器无法保存登录；刷新前请保留当前页面。';
+  }
+  async function unauthorized(reason='401') {
     cancelOfflineRetry();
-    token='';window.dispatchEvent(new Event('guiting:auth-change'));try{sessionStorage.removeItem(LOGIN);}catch{}
+    const previous=token;if(previous&&relay)login.forget(relay.baseUrl,previous);token='';loginOnDevice=false;loginSaved=false;window.dispatchEvent(new Event('guiting:auth-change'));
     if(client)void client.close();client=null;
     nodes.clear();$('#messages').replaceChildren();$('#conversation-list').replaceChildren();$('#sidebar-conversations').replaceChildren();input.value='';renderAttachment(null);
     $('#send-button').disabled=true;$('#live-settings').hidden=true;$('#live-login').hidden=false;$('#live-connect').disabled=false;
-    $('#live-status').textContent='登录已过期，请重新连接';feedback(errorText('401'),true);
+    $('#live-status').textContent='请重新连接';feedback(reason==='device_changed'?'此设备的登录已退出或发生变化，请重新连接。':errorText('401'),true);
     window.dispatchEvent(new Event('guiting:profile-close'));if(!$('#connection-dialog').open)$('#connection-dialog').showModal();
   }
   async function connect(value,{automatic=false}={}) {
     if(connecting)return;cancelOfflineRetry();connecting=true;$('#live-connect').disabled=true;feedback('正在连接归汀…');
     try {
-      if(client)await client.close();token=value;loginSaved=false;
-      relay=window.GuiTingApi.create({apiBase:chatApiBase(),attachmentBase:window.GUITING_CONFIG.apiBase,getToken:()=>token,onUnauthorized:unauthorized});
+      if(client)await client.close();token=value;loginSaved=false;loginOnDevice=false;
+      const nextRelay=window.GuiTingApi.create({apiBase:chatApiBase(),attachmentBase:window.GUITING_CONFIG.apiBase,getToken:()=>token,onUnauthorized:()=>{if(relay===nextRelay)void unauthorized();}});relay=nextRelay;
       const storage=await window.GuitingChatStore(relay.baseUrl,token);
       client=window.GuitingChat.create({api:relay,storage,onChange:()=>{scheduleRender();}});enterLiveUI();
       await client.start({offline:!navigator.onLine});if(!client || !token)return;
-      try{sessionStorage.setItem(LOGIN,JSON.stringify({base:relay.baseUrl,token}));}catch{feedback('已连接；此浏览器无法保存登录，刷新后需重新输入密钥。');}
+      if(!loginSaved)rememberLogin();
       window.dispatchEvent(new Event('guiting:auth-change'));
       $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
       feedback(client.state.status==='offline'?'已打开本机记录。可以继续写草稿，联网后再发送。':'已连接归汀。这里的消息会写入真实聊天记录。');
-      if(!automatic) {$('#connection-dialog').close();ui.showPage('chat');}
+      if(!automatic)$('#connection-dialog').close();
+      if(!automatic||!new URLSearchParams(location.search).has('page'))ui.showPage('chat');
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
   }
@@ -280,14 +286,18 @@
   $('#live-refresh').onclick=()=>void client?.resume();$('#recovery-check').onclick=()=>void client?.resume();
   $('#recovery-restore').onclick=()=>{if(client?.view().outbox?.phase==='unknown'&&!confirm('原消息可能已经送达。恢复草稿后，请先核对记录再决定是否发送。'))return;client?.dismissUncertain({restore:true});};
   $('#recovery-dismiss').onclick=()=>{if(confirm('确认已经核对聊天记录？这会移除待确认提示和这条发送草稿。'))client?.dismissUncertain();};
-  $('#live-logout').onclick=async()=>{if(!confirm('退出并清除当前连接在此浏览器的聊天缓存和草稿？外观设置会保留。'))return;cancelOfflineRetry();token='';try{sessionStorage.removeItem(LOGIN);}catch{}await client?.close({clear:true});location.reload();};
+  $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存和草稿？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;await client?.close({clear:true});location.reload();};
   $('#load-earlier').onclick=()=>{const oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop;displayCount+=100;render();scroll.scrollTop=oldTop+scroll.scrollHeight-oldHeight;};
   $('#jump-latest').onclick=()=>{scroll.scrollTop=scroll.scrollHeight;$('#jump-latest').hidden=true;};
   scroll.addEventListener('scroll',()=>{if(scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100)$('#jump-latest').hidden=true;},{passive:true});
-  window.addEventListener('offline',()=>{cancelOfflineRetry();client?.pause();});window.addEventListener('online',()=>void client?.resume());
-  document.addEventListener('visibilitychange',()=>{cancelOfflineRetry();if(!client)return;rememberDraft();if(document.hidden)client.pause();else void client.resume();});
+  window.addEventListener('offline',()=>{cancelOfflineRetry();client?.pause();});window.addEventListener('online',()=>{if(checkDeviceLogin())void client?.resume();});
+  document.addEventListener('visibilitychange',()=>{cancelOfflineRetry();if(!checkDeviceLogin()||!client)return;rememberDraft();if(document.hidden)client.pause();else void client.resume();});
   window.addEventListener('pagehide',()=>{cancelOfflineRetry();rememberDraft();client?.pause();});
-  window.addEventListener('pageshow',event=>{if(event.persisted)void client?.resume();});
+  window.addEventListener('pageshow',event=>{if(checkDeviceLogin()&&event.persisted)void client?.resume();});
+  function checkDeviceLogin(){if(loginOnDevice&&token&&relay&&login.changed(relay.baseUrl,token)){void unauthorized('device_changed');return false;}return true;}
+  window.addEventListener('storage',event=>{if(!event.key||Object.values(login.keys).includes(event.key))checkDeviceLogin();});
+  window.addEventListener('pageshow',checkDeviceLogin);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkDeviceLogin();});
   // The three-page design board embeds this page; its iframes always stay sample-only.
-  if(window.top===window)try{const saved=JSON.parse(sessionStorage.getItem(LOGIN) || 'null');if(saved?.token && saved.base===window.GuiTingApi.create({apiBase:chatApiBase(),getToken:()=>''}).baseUrl)void connect(saved.token,{automatic:true});}catch{}
+  if(window.top===window)try{const base=window.GuiTingApi.create({apiBase:chatApiBase(),getToken:()=>''}).baseUrl,saved=login.saved(base);if(saved)void connect(saved.token,{automatic:true});}catch{}
 })();

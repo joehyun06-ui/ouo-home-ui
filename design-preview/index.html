@@ -31,6 +31,7 @@
   <script src="usage-data.js" defer></script>
   <script src="chat-store.js" defer></script>
   <script src="chat-client.js" defer></script>
+  <script src="login-store.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
@@ -160,12 +161,12 @@
     <div class="sheet-header"><h2 id="connection-title">模型与连接</h2><button class="icon-button" data-close-dialog aria-label="关闭模型与连接"><svg><use href="#i-close"/></svg></button></div>
     <div id="sample-connection"><p class="sheet-intro">当前是外观示例。连接归汀后，可以继续真实对话。</p><div class="connection-options"><button type="button" data-provider="API" aria-pressed="true"><strong>API</strong><span>使用配置好的服务与模型</span><svg><use href="#i-check"/></svg></button><button type="button" data-provider="Codex CLI" aria-pressed="false"><strong>Codex CLI</strong><span>账户登录与模型切换</span><svg><use href="#i-check"/></svg></button></div></div>
     <form id="live-login" class="live-login" autocomplete="off">
-      <label for="relay-secret">归汀通行密钥</label><input id="relay-secret" type="password" required maxlength="8192" autocomplete="current-password" spellcheck="false" autocapitalize="none" placeholder="与原版归汀使用同一密钥">
-      <button type="submit" id="live-connect" class="upload-button">连接真实聊天</button>
-      <p class="field-note">登录保留在当前窗口。重新打开应用时可能需要再次输入密钥；离线时可用同一密钥打开此浏览器已保存的记录。</p>
+      <label for="relay-secret">首次连接验证</label><input id="relay-secret" type="password" required maxlength="8192" autocomplete="current-password" spellcheck="false" autocapitalize="none" placeholder="输入现有密钥，只需验证一次">
+      <button type="submit" id="live-connect" class="upload-button">验证并记住此设备</button>
+      <p class="field-note">验证后此设备会自动连接，关闭应用再打开也无需重复输入。换设备、主动退出或清除网站数据后需要重新验证。</p>
     </form>
     <p id="connection-feedback" class="connection-feedback" role="status" aria-live="polite"></p>
-    <div id="live-settings" hidden><div id="providerSettings"></div><button type="button" id="live-logout" class="reset-button">退出并清除聊天缓存</button></div>
+    <div id="live-settings" hidden><p id="device-login-status" class="field-note" role="status"></p><div id="providerSettings"></div><button type="button" id="live-logout" class="reset-button">退出此设备并清除聊天缓存</button></div>
   </dialog>
   <dialog id="delete-dialog" class="confirm-panel" aria-labelledby="delete-title" aria-describedby="delete-description">
     <h2 id="delete-title">删除会话？</h2>
@@ -212,7 +213,7 @@
     <div class="pwa-actions"><button type="button" id="pwa-install" hidden>安装归汀</button><button type="button" id="pwa-dialog-update" hidden>保存草稿并更新</button><button type="button" id="pwa-check">检查更新</button></div>
     <div class="pwa-status-box"><p id="pwa-offline-status" role="status">正在准备离线界面…</p><small id="pwa-version"></small></div>
     <p class="pwa-feedback" id="pwa-feedback" role="status"></p>
-    <small>离线可查看已保存的文字和编辑草稿，发送与同步需联网。首次从桌面打开时，可能需要重新输入通行密钥。网页与安装后的应用可能各自保存缓存；请先在应用里联网同步一次。清除网站数据会移除本机记录和外观设置。</small>
+    <small>离线可查看已保存的文字和编辑草稿，发送与同步需联网。已验证的设备会自动连接；网页与安装后的应用可能使用独立存储，首次使用独立存储时需验证一次。请先在应用里联网同步一次。清除网站数据会移除本机记录和外观设置。</small>
   </dialog>
 </body>
 </html>
