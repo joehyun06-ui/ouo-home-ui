@@ -19,17 +19,31 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     for(const content of ['哈','哈','，新界面真实联调完成。']){res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\n');await new Promise(resolve=>setTimeout(resolve,40));}
     res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
   });
-  const server=createPreview({fixture:false});let browser,python,lines,stderr='';
+  const staticServer=createPreview({fixture:false});let backendUrl='';const proxyRequests=[];
+  // Same-origin deployment transport, with a synthetic protection cookie. The
+  // upstream is still the real P3 service, including its SSE and SQLite store.
+  const server=http.createServer((req,res)=>{
+    if(!req.url.startsWith('/design-preview/relay/')){staticServer.emit('request',req,res);return;}
+    if(!req.headers.cookie?.includes('preview_test_session=yes')){res.writeHead(401).end();return;}
+    const target=new URL(req.url.slice('/design-preview/relay'.length),backendUrl);
+    proxyRequests.push({method:req.method,path:target.pathname});
+    const upstreamRequest=http.request(target,{method:req.method,headers:{...req.headers,host:target.host}},response=>{
+      res.writeHead(response.statusCode,{...response.headers,'Cache-Control':'private, no-store, no-transform'});response.pipe(res);
+    });
+    upstreamRequest.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});res.on('close',()=>upstreamRequest.destroy());req.pipe(upstreamRequest);
+  });let browser,python,lines,stderr='';
   try {
     await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const origin=`http://127.0.0.1:${server.address().port}`;
     python=spawn(process.env.TEST_PYTHON||'python3',[path.join(__dirname,'../tests/real-backend-preview.py'),backendRoot,origin,`http://127.0.0.1:${upstream.address().port}/v1`],{stdio:['ignore','pipe','pipe']});
     python.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-14000);});lines=readline.createInterface({input:python.stdout});
     const ready=await Promise.race([once(lines,'line').then(([line])=>JSON.parse(line)),once(python,'exit').then(([code])=>{throw Error(`backend exited ${code}: ${stderr}`);}),once(python,'error').then(([error])=>{throw error;})]);
+    backendUrl=ready.relay;
     browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{}),args:['--no-sandbox']});
     const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     await context.route('**/*',route=>[origin,ready.relay].includes(new URL(route.request().url()).origin)?route.continue():route.abort());
-    await context.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},ready.relay);
+    await context.addCookies([{name:'preview_test_session',value:'yes',url:origin}]);
+    await context.addInitScript(config=>{window.GUITING_CONFIG=config;},{apiBase:ready.relay,previewApiBase:origin+'/design-preview/relay'});
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     const cdp=await context.newCDPSession(page);await cdp.send('Network.enable');cdp.on('Network.eventSourceMessageReceived',event=>{try{frames.push(JSON.parse(event.data));}catch{}});
     await page.goto(origin+'/design-preview/index.html');await page.locator('#model-button').click();
@@ -52,6 +66,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#live-refresh').click();assert.equal(await page.locator('#messages').getByText('离线期间服务端保存的消息',{exact:true}).count(),1);
     const history=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());
     assert.ok(history.messages.some(m=>m.text==='哈哈，新界面真实联调完成。'));assert.equal(calls.length,1,'resume never repeats inference');
+    assert.ok(proxyRequests.some(r=>r.path==='/app/send'&&r.method==='POST'));assert.ok(proxyRequests.some(r=>r.path==='/app/stream'));
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
 });

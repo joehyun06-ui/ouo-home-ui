@@ -82,3 +82,16 @@ test('a stalled POST times out to uncertain without resubmission',async()=>{
   const f=fixture((path,options)=>path==='/app/send'?new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(new DOMException('timeout','AbortError')))):undefined,undefined,{writeTimeout:10});
   try{await f.client.start();f.streams.at(-1).onopen();f.client.draft('保留超时消息');await assert.rejects(f.client.send(),{name:'AbortError'});assert.equal(f.client.view().outbox.phase,'unknown');assert.equal(f.calls.filter(c=>c.path==='/app/send').length,1);assert.equal(f.client.view().draft,'保留超时消息');}finally{await f.client.close();}
 });
+
+test('immediate reload restores latest text journal over stale IndexedDB and reports a lost attachment',async()=>{
+  const f=fixture();let journal;
+  f.storage.journal=value=>{journal=structuredClone(value);};
+  try {
+    await f.client.start();f.client.draft('旧草稿');await f.client.flush();const disk=structuredClone(f.storage.value);
+    f.client.draft('刷新前最后一句',new File(['file'],'draft.png',{type:'image/png'}));
+    const latest=structuredClone(journal), next=fixture(()=>undefined,disk);next.storage.readJournal=()=>latest;
+    try{await next.client.start();next.streams.at(-1).onopen();assert.equal(next.client.view().draft,'刷新前最后一句');assert.equal(next.client.view().fileMissing,true);assert.equal(next.client.view().canSend,false);
+      next.client.draft(next.client.view().draft,null,'a',true);assert.equal(next.client.view().canSend,true);
+    }finally{await next.client.close();}
+  }finally{await f.client.close();}
+});

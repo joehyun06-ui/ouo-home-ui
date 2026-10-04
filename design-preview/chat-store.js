@@ -4,6 +4,7 @@
   window.GuitingChatStore = async (base, token) => {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${base}\n${token}`));
     const scope = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
+    const journalKey='guiting_chat_drafts:'+scope;
     let database;
     function open() {
       if (database) return database;
@@ -27,7 +28,9 @@
     return {
       load:()=>operation('readonly',store=>store.get(scope)),
       save:value=>operation('readwrite',store=>store.put(value,scope)),
-      clear:()=>operation('readwrite',store=>store.delete(scope)),
+      readJournal:()=>JSON.parse(localStorage.getItem(journalKey) || 'null'),
+      journal:value=>localStorage.setItem(journalKey,JSON.stringify(value)),
+      clear:()=>{localStorage.removeItem(journalKey);return operation('readwrite',store=>store.delete(scope));},
     };
   };
 })();

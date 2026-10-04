@@ -5,7 +5,7 @@
   const ui=window.GuitingPreview, input=$('#message-input'), scroll=$('#message-scroll');
   const LOGIN='guiting_preview_login_v1';
   const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
-  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileUrl='', shownSession='', displayCount=100, frame=0;
+  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', shownSession='', displayCount=100, frame=0;
   const nodes=new Map();
   const errorText=error=>{
     const message=String(error?.message || error || '');
@@ -64,13 +64,14 @@
     if(changedSession || stick){scroll.scrollTop=scroll.scrollHeight;$('#jump-latest').hidden=true;}
     else {scroll.scrollTop=previousTop;if(scroll.scrollHeight!==previousHeight)$('#jump-latest').hidden=false;}
   }
-  function renderAttachment(next) {
-    if(next===file && ($('#attachment-preview').hidden===!file))return;
-    if(fileUrl)URL.revokeObjectURL(fileUrl);fileUrl='';file=next;
-    const preview=$('#attachment-preview');preview.replaceChildren();preview.hidden=!file;if(!file)return;
-    fileUrl=URL.createObjectURL(file);const image=document.createElement('img');image.src=fileUrl;image.alt='待发送的图片';const name=document.createElement('span');name.textContent=file.name;
+  function renderAttachment(next,missing=false) {
+    if(next===file && missing===fileMissing && ($('#attachment-preview').hidden===!(file||missing)))return;
+    if(fileUrl)URL.revokeObjectURL(fileUrl);fileUrl='';file=next;fileMissing=missing;
+    const preview=$('#attachment-preview');preview.replaceChildren();preview.hidden=!(file||missing);if(preview.hidden)return;
+    if(file){fileUrl=URL.createObjectURL(file);const image=document.createElement('img');image.src=fileUrl;image.alt='待发送的图片';preview.append(image);}
+    const name=document.createElement('span');name.textContent=file ? file.name : '图片尚未保存完整，请重新添加或移除';
     const remove=document.createElement('button');remove.type='button';remove.className='icon-button';remove.setAttribute('aria-label','移除图片');remove.append(ui.icon('close'));
-    remove.onclick=()=>{renderAttachment(null);rememberDraft();resize();};preview.append(image,name,remove);
+    remove.onclick=()=>{renderAttachment(null);client?.draft(input.value,null,shownSession,true);resize();};preview.append(name,remove);
   }
   function renderNavigation() {
     if(!client)return;
@@ -110,7 +111,7 @@
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
     $('#chat-name').textContent=view.session.title || '欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
     $('#message-input').readOnly=view.sending;
-    input.value=view.draft;renderAttachment(view.file);resize();renderMessages(view,changedSession);renderNavigation();
+    input.value=view.draft;renderAttachment(view.file,view.fileMissing);resize();renderMessages(view,changedSession);renderNavigation();
     $('#add-image').disabled=view.sending || client.activeProvider()!=='api';$('#add-image').title=client.activeProvider()==='codex'?'Codex 当前支持文字消息':'';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
     if(uncertain)$('#send-recovery-text').textContent=view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，请先核对记录；不会自动重发。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';

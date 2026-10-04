@@ -11,21 +11,27 @@
   const providerOf=s=>s && ['api','codex'].includes(s.provider) ? s.provider : 'invalid';
   const streamKey=m=>`${m.meta?.stream_id || ''}:${m.kind}`;
   const validMessage=m=>m && Number.isSafeInteger(Number(m.id)) && Number(m.id)>0 && ['human','ai'].includes(m.from) && typeof m.text==='string';
-    function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
+  const fileTag=file=>file ? JSON.stringify([file.name || '',file.type,file.size,file.lastModified || 0]) : '';
+  function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null;
     const syncing=new Map(), rooms=new Map(), requests=new Set();
     const state={active:'',sessions:[],capabilities:null,status:'connecting',error:'',storageError:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,outbox:null,loaded:false,error:'',loading:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,loaded:false,error:'',loading:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,rooms:[...rooms].map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,outbox:r.outbox,loaded:r.loaded}])};
+      return {version:1,active:state.active,sessions:state.sessions,rooms:[...rooms].map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,loaded:r.loaded}])};
     }
     function persist(immediate=false) {
       revision++;
+      // A refresh can cancel an IndexedDB transaction. Journal small draft text
+      // synchronously; keep binary files and history out of localStorage.
+      try {storage?.journal?.({version:1,active:state.active,rooms:[...rooms].map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
+        outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});}
+      catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
       const current=revision, value=snapshot();
@@ -150,7 +156,7 @@
         if(cached?.version===1) {
           state.active=String(cached.active || '');state.sessions=Array.isArray(cached.sessions)?cached.sessions:[];
           for(const [id,value] of cached.rooms || []) {
-            const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;
+            const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;r.fileMissing=!!value.fileMissing;
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
@@ -158,6 +164,22 @@
           notify();
         }
       }catch {state.storageError=true;notify();}
+      try {
+        const journal=storage?.readJournal?.();
+        if(journal?.version===1 && Array.isArray(journal.rooms)) {
+          state.active=String(journal.active || state.active);
+          for(const [id,value] of journal.rooms) {
+            const r=room(id);r.draft=String(value.draft || '');
+            r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
+            if(!value.fileTag || r.fileMissing)r.file=null;
+            const pending=value.outbox, binary=r.outbox?.file;
+            r.outbox=pending ? {...pending,phase:pending.phase==='posting'?'unknown':pending.phase,
+              file:pending.fileTag && fileTag(binary)===pending.fileTag ? binary : null,
+              fileMissing:!!pending.fileMissing || (!!pending.fileTag && fileTag(binary)!==pending.fileTag)} : null;
+          }
+          notify();
+        }
+      } catch {state.storageError=true;notify();}
       if(closed)return;
       try {await Promise.all([refreshSessions(),refreshCapabilities()]);}
       catch(error){if(!closed)setStatus('offline',error.message);throw error;}
@@ -194,9 +216,9 @@
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
       return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
         session,
-        sending:r.outbox?.phase==='posting',canSend:!closed && state.status==='online' && r.loaded && !r.error && !r.outbox && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)};
+        sending:r.outbox?.phase==='posting',canSend:!closed && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)};
     }
-    function draft(text,file=null,id=state.active){const r=room(id);r.draft=text;r.file=file;persist();}
+    function draft(text,file=null,id=state.active,clearMissing=false){const r=room(id);r.draft=text;r.file=file;if(file || clearMissing)r.fileMissing=false;persist();}
     async function send() {
       const id=state.active,r=room(id), text=r.draft.trim(), file=r.file;
       if(!view().canSend || (!text&&!file))throw new Error('send_unavailable');
@@ -232,8 +254,8 @@
     }
     function dismissUncertain({restore=false}={}) {
       const r=room(state.active), item=r.outbox;if(!item || item.phase==='posting')return;
-      if(restore){r.draft=item.text;r.file=item.file || null;}
-      else if(r.draft.trim()===item.text && r.file===item.file){r.draft='';r.file=null;}
+      if(restore){r.draft=item.text;r.file=item.file || null;r.fileMissing=!!item.fileMissing;}
+      else if(r.draft.trim()===item.text && r.file===item.file){r.draft='';r.file=null;r.fileMissing=false;}
       r.outbox=null;persist(true);notify();
     }
     async function resume() {
