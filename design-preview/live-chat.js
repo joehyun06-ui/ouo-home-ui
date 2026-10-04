@@ -4,6 +4,7 @@
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
   const ui=window.GuitingPreview, input=$('#message-input'), scroll=$('#message-scroll');
   const LOGIN='guiting_preview_login_v1';
+  const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
   let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileUrl='', shownSession='', displayCount=100, frame=0;
   const nodes=new Map();
   const errorText=error=>{
@@ -135,7 +136,7 @@
     if(connecting)return;connecting=true;$('#live-connect').disabled=true;feedback('正在连接归汀…');
     try {
       if(client)await client.close();token=value;loginSaved=false;
-      relay=window.GuiTingApi.create({apiBase:window.GUITING_CONFIG.apiBase,getToken:()=>token,onUnauthorized:unauthorized});
+      relay=window.GuiTingApi.create({apiBase:chatApiBase(),attachmentBase:window.GUITING_CONFIG.apiBase,getToken:()=>token,onUnauthorized:unauthorized});
       const storage=await window.GuitingChatStore(relay.baseUrl,token);
       client=window.GuitingChat.create({api:relay,storage,onChange:scheduleRender});enterLiveUI();
       await client.start();if(!client || !token)return;
@@ -167,5 +168,6 @@
   document.addEventListener('visibilitychange',()=>{if(!client)return;rememberDraft();if(document.hidden)client.pause();else void client.resume();});
   window.addEventListener('pagehide',()=>{rememberDraft();client?.pause();});
   window.addEventListener('pageshow',event=>{if(event.persisted)void client?.resume();});
-  try{const saved=JSON.parse(sessionStorage.getItem(LOGIN) || 'null');if(saved?.token && saved.base===window.GuiTingApi.create({apiBase:window.GUITING_CONFIG.apiBase,getToken:()=>''}).baseUrl)void connect(saved.token,{automatic:true});}catch{}
+  // The three-page design board embeds this page; its iframes always stay sample-only.
+  if(window.top===window)try{const saved=JSON.parse(sessionStorage.getItem(LOGIN) || 'null');if(saved?.token && saved.base===window.GuiTingApi.create({apiBase:chatApiBase(),getToken:()=>''}).baseUrl)void connect(saved.token,{automatic:true});}catch{}
 })();

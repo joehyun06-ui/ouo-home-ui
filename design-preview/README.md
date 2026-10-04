@@ -31,7 +31,9 @@
 - 会话草稿、附件 Blob、已保存消息与历史游标存入 `guiting_chat_v1` IndexedDB，按后端地址 + 通行密钥的 SHA-256 作用域区分。此哈希用于隔离缓存，不是聊天内容加密。密钥只放在当前标签页 sessionStorage，API Key 仍只由服务端保存。
 - 当前不支持多个标签页同时编辑同一会话草稿，外观的跨页面同步继续保留。退出可清除当前连接缓存与草稿，保留外观。
 
-预览页的 CSP 仅允许配置的正式 API origin 与 localhost 开发地址。Vercel 分支预览 origin 还须进入后端精确 CORS 白名单；不启用通配符。此目录尚未注册独立 Service Worker，联网打开后支持断线缓存阅读及补回消息，安装和离线冷启动继续沿用旧正式首页，待新界面正式发布时一起迁移。正式首页尚未替换。
+预览页的 CSP 仅允许同源、正式 API origin 与 localhost 开发地址。Vercel 分支预览通过 `/design-preview/relay/*` 固定转发到原后端，不需要增加后端 CORS 通配符或重启后端。转发路径不存 CDN / 浏览器缓存，原 Bearer / SSE token 鉴权不变；同域请求携带预览站的访问保护 cookie，跨域请求仍不带 cookie。后端已有附件 URL 会由共享 API 客户端映射到同域路径。正式域名和本地开发继续使用直接 API 地址；可用 `GUITING_CONFIG.previewApiBase` 显式覆盖预览地址。
+
+此目录尚未注册独立 Service Worker，联网打开后支持断线缓存阅读及补回消息，安装和离线冷启动继续沿用旧正式首页，待新界面正式发布时一起迁移。正式首页尚未替换。共享模块变化已提高旧首页 Service Worker 缓存版本，实际更新只在 PR 合并后生效。
 
 ## 验证
 

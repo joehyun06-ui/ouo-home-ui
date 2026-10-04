@@ -5,7 +5,7 @@
   else root.GuiTingApi = api;
 })(globalThis, () => {
   "use strict";
-  function create({apiBase, getToken, onUnauthorized = () => {}, fetchImpl = (...args) => fetch(...args), eventSourceFactory = url => new EventSource(url)}) {
+  function create({apiBase, attachmentBase, getToken, onUnauthorized = () => {}, fetchImpl = (...args) => fetch(...args), eventSourceFactory = url => new EventSource(url)}) {
     const base = new URL(apiBase, globalThis.location?.href);
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
     if ((base.protocol !== "https:" && !(base.protocol === "http:" && local)) || base.username || base.password || base.search || base.hash) {
@@ -14,6 +14,9 @@
     base.pathname = base.pathname.replace(/\/+$/, "");
     const prefix = base.pathname === "/" ? "" : base.pathname;
     const baseUrl = base.origin + prefix;
+    // Known upstream attachment URLs may be mapped through a same-origin proxy.
+    const attachmentSource = attachmentBase ? new URL(attachmentBase, globalThis.location?.href) : base;
+    const sourcePrefix = attachmentSource.pathname.replace(/\/+$/, "");
     function url(path) {
       if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) throw new Error("invalid_api_path");
       const target = new URL(baseUrl + path);
@@ -30,7 +33,7 @@
     async function request(path, options = {}) {
       // No implicit retries: a failed POST may already have been accepted.
       const response = await fetchImpl(url(path), {
-        ...options, headers: authHeaders(options.headers), credentials: "omit", redirect: "error",
+        ...options, headers: authHeaders(options.headers), credentials: base.origin === globalThis.location?.origin ? "same-origin" : "omit", redirect: "error",
       });
       if (response.status === 401) {
         onUnauthorized();
@@ -49,6 +52,10 @@
       if (/^(blob:|data:)/i.test(raw)) return raw;
       try {
         const target = new URL(raw, base.origin + "/");
+        if (target.origin === attachmentSource.origin && (target.pathname.startsWith(sourcePrefix + "/uploads/") || target.pathname.startsWith("/uploads/"))) {
+          const uploadPath = target.pathname.startsWith("/uploads/") ? target.pathname : target.pathname.slice(sourcePrefix.length);
+          return url(uploadPath + target.search + target.hash);
+        }
         if (/^\/?uploads\//i.test(raw) || (target.origin === base.origin && target.pathname.startsWith("/uploads/"))) {
           return url(target.pathname + target.search + target.hash);
         }
