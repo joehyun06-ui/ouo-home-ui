@@ -2,6 +2,23 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {create}=require('./chat-client.js');
 const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}};
+test('message versions preserve provider and source draft; Codex question branches restore a draft without sending',async()=>{
+  for(const provider of ['api','codex']){
+    const sessions=[{id:'a',title:'Source',provider}],fork={id:'fork',title:'Branch',provider};
+    const f=fixture(path=>{
+      if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,message_fork:true},codex:{create:true,text_only:true,message_fork:true}}}};
+      if(path==='/app/sessions')return {sessions,active_session:'a'};
+      if(path.endsWith('/fork')){sessions.push(fork);return {ok:true,created:fork,...(provider==='codex'?{draft:'original question'}:{})};}
+    });
+    try{await f.client.start();f.streams.at(-1).onopen();f.client.draft('source draft');await f.client.forkSession(12,'branch','request-fixture');
+      assert.equal(f.client.activeProvider(),provider);assert.equal(f.client.state.active,'fork');assert.equal(f.client.view('a').draft,'source draft');assert.equal(f.client.view().draft,provider==='codex'?'original question':'');assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);
+    }finally{await f.client.close();}
+  }
+});
+test('a Codex fork cannot silently become an API session',async()=>{
+  const f=fixture(path=>path==='/app/provider/capabilities'?{...caps,web_sessions:{...caps.web_sessions,providers:{...caps.web_sessions.providers,codex:{create:true,text_only:true,message_fork:true}}}}:path.endsWith('/fork')?{ok:true,created:{id:'bad',provider:'api'}}:undefined);
+  try{await f.client.start();await f.client.select('b');f.streams.at(-1).onopen();await assert.rejects(f.client.forkSession(12,'branch','request-fixture'),/fork_contract_mismatch/);assert.equal(f.client.state.active,'b');}finally{await f.client.close();}
+});
 const human=(id,text='hello',sid='a')=>({id,from:'human',kind:'user',text,ts:'2026-10-04T01:00:00Z',meta:{api_session:sid}});
 const reply=(id,text,sid='a',stream='s1')=>({...human(id,text,sid),from:'ai',kind:'reply',meta:{api_session:sid,stream_id:stream}});
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}

@@ -227,18 +227,20 @@
     }
     async function forkSession(messageId,mode,requestId) {
       if(closed || state.status!=='online')throw new Error('fork_offline');
-      const source=state.active;
+      const source=state.active,provider=activeProvider();
       if(!state.capabilities?.web_sessions?.providers?.[activeProvider()]?.message_fork)throw new Error('fork_unavailable');
       if(creating || deleting.size || renaming.size || room(source).outbox)throw new Error('session_busy');
       creating=true;
       try {
         const result=await request(`/app/sessions/${encodeURIComponent(source)}/fork`,{message_id:messageId,mode,request_id:requestId});
         if(closed)throw new Error('fork_closed');
-        if(result.ok!==true || result.created?.provider!=='api' || result.created.id===source)throw new Error('fork_contract_mismatch');
+        if(result.ok!==true || result.created?.provider!==provider || result.created.id===source || (result.draft!==undefined&&typeof result.draft!=='string'))throw new Error('fork_contract_mismatch');
         await refreshSessions();
         // Do not redirect a user who has selected another session meanwhile.
         if(state.active!==source)throw new Error('fork_selection_changed');
-        await select(result.created.id);return result.created;
+        await select(result.created.id);
+        if(typeof result.draft==='string'&&!room(result.created.id).draft)draft(result.draft);
+        return result.created;
       }finally{creating=false;}
     }
     async function renameSession(id,value) {

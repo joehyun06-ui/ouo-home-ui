@@ -7,7 +7,7 @@ const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'..');
 
 test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill and uncertain sends',{timeout:120000},async()=>{
-  const streams=new Set(),requests=[],posts=[],errors=[],uploads=[];
+  const streams=new Set(),requests=[],posts=[],errors=[],uploads=[],forks=[];
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZV1kAAAAASUVORK5CYII=','base64');
   let next=10, loseResponse=false, rejectAuth=false, deletionBusy=false,weeklyUsed=61,quotaFailure=false;const deletions=[],retirements=[];
   const sessions=[{id:'a',title:'日常 A',provider:'api',delete_allowed:true},{id:'b',title:'Codex B',provider:'codex',delete_allowed:false}];
@@ -23,7 +23,15 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(token!=='Bearer browser-fixture-secret' || rejectAuth){json({error:'unauthorized'},401);return;}
       const endpoint=url.pathname.slice(6);
       if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});res.write('retry: 3000\n: connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
-      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}});return;}
+      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true},codex:{create:true,text_only:true,message_fork:true}}}});return;}
+      if(endpoint.endsWith('/fork')&&req.method==='POST'){
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());const sid=decodeURIComponent(endpoint.split('/')[3]),source=sessions.find(s=>s.id===sid);forks.push({sid,...body});
+        const prefix=messages.filter(m=>m.meta.api_session===sid&&m.id<=body.message_id),selected=prefix.at(-1),prompt=body.mode==='regenerate'?prefix.findLast(m=>m.from==='human'):selected;
+        const questionBranch=body.mode==='branch'&&selected.from==='human',kept=body.mode==='branch'&&!questionBranch?prefix:prefix.filter(m=>m.id<prompt.id);
+        const created={id:'fork-'+(++next),title:'新的版本',provider:source.provider};sessions.push(created);
+        for(const old of kept)messages.push(row(old.text,created.id,old.from,{branch_origin:{session_id:sid,message_id:old.id}}));
+        json({ok:true,created,...(questionBranch?{draft:prompt.text}:{})});return;
+      }
       if(endpoint==='/app/sessions' && req.method==='GET'){json({sessions,active_session:sessions[0]?.id || '',legacy_available:false,legacy_delete_allowed:false});return;}
       if(endpoint.endsWith('/retire')){const id=decodeURIComponent(endpoint.split('/')[3]);retirements.push(id);if(deletionBusy){json({error:'web_session_delete_job_active'},409);return;}const item=sessions.find(s=>s.id===id);item.delete_allowed=true;json({ok:true,retired:{...item,status:'retired'}});return;}
       if(endpoint.startsWith('/app/sessions/') && req.method==='DELETE'){
@@ -39,7 +47,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(endpoint==='/provider/models'){json({models:[{model:'fixture-codex',display_name:'Fixture Codex',is_default:true,reasoning_efforts:['low','high'],default_reasoning_effort:'low'}]});return;}
       if(endpoint==='/app/upload'){const chunks=[];for await(const chunk of req)chunks.push(chunk);uploads.push({type:req.headers['content-type'],size:Buffer.concat(chunks).length});json({url:'/relay/uploads/image.png',kind:'image',mime:'image/png',name:'image.png'});return;}
       if(endpoint==='/uploads/image.png'){res.writeHead(200,{'Content-Type':'image/png'}).end(png);return;}
-      if(endpoint.endsWith('/model')){json({session_id:'b',model:'fixture-codex',reasoning_effort:'low'});return;}
+      if(endpoint.endsWith('/model')){json({session_id:decodeURIComponent(endpoint.split('/')[3]),model:'fixture-codex',reasoning_effort:'low'});return;}
       if(endpoint==='/app/send') {
         const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());posts.push(body);
         const sent=row(body.text,body.session_id,'human',{attachments:body.attachments || []});save(sent);
@@ -47,7 +55,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
         // reset can be retried by Chromium's network stack before fetch sees it,
         // so use a definitive uncertain HTTP response for this UI assertion.
         if(loseResponse){loseResponse=false;json({error:'dispatch_uncertain'},504);return;}
-        json(body.session_id==='b'?{queued:true,provider:'codex',status:'queued',canonical_message_id:sent.id}:{id:sent.id});
+        json(sessions.find(s=>s.id===body.session_id)?.provider==='codex'?{queued:true,provider:'codex',status:'queued',canonical_message_id:sent.id}:{id:sent.id});
         const stream='reply-'+sent.id;
         if(body.session_id==='a'){
           emit({type:'reply_delta',text:'哈',stream_id:stream,api_session:'a'});
@@ -124,6 +132,20 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#message-input').fill('随会话删除的草稿');await page.locator('#sidebar-conversations [data-delete-session="a"]').click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
     assert.deepEqual(deletions,['b','a']);assert.equal(await page.locator('#chat-name').textContent(),'新的对话');assert.equal(await page.locator('#message-input').inputValue(),'');
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('[data-delete-session="a"]').count(),0);
+    // All Codex message controls exercise the same public HTTP boundary as API.
+    sessions.push({id:'codex-actions',provider:'codex',title:'Codex 操作验收'});
+    messages.push(row('分支前的问题','codex-actions','human'),row('分支前的回答','codex-actions'));
+    await page.locator('#live-refresh').click();await page.locator('#sidebar-conversations [data-session-id="codex-actions"]').click();
+    const beforeForkPosts=posts.length;
+    await page.locator('#messages .ai').last().getByRole('button',{name:'创建分支',exact:true}).click();await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
+    assert.equal(posts.length,beforeForkPosts);assert.equal(await page.locator('#add-image').isDisabled(),true);
+    await page.locator('#messages .human').last().getByRole('button',{name:'编辑',exact:true}).click();await page.locator('#message-action-text').fill('Codex 改好的问题');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
+    await page.locator('#messages').getByText('哈哈，完整回复：Codex 改好的问题',{exact:true}).waitFor();assert.equal(posts.at(-1).text,'Codex 改好的问题');assert.equal(sessions.find(s=>s.id===posts.at(-1).session_id).provider,'codex');
+    await page.locator('#messages .ai').last().getByRole('button',{name:'重新生成',exact:true}).click();await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
+    await page.locator('#messages').getByText('哈哈，完整回复：Codex 改好的问题',{exact:true}).waitFor();assert.equal(posts.length,beforeForkPosts+2);
+    await page.locator('#messages .human').last().getByRole('button',{name:'创建分支',exact:true}).click();assert.match(await page.locator('#message-action-description').textContent(),/草稿/);await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
+    assert.equal(await page.locator('#message-input').inputValue(),'Codex 改好的问题');assert.equal(posts.length,beforeForkPosts+2);assert.deepEqual(forks.map(f=>f.mode),['branch','edit','regenerate','branch']);
+    assert.equal(messages.filter(m=>m.meta.api_session==='codex-actions').length,2);
     rejectAuth=true;await page.locator('#live-refresh').click();await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
     assert.equal(await page.locator('#messages .message').count(),0);assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
     assert.deepEqual(errors,[]);

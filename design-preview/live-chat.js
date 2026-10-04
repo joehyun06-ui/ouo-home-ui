@@ -57,15 +57,21 @@
     }
     article.querySelector('.message-body').append(actions);
   }
-  function messageAction(message,mode){
-    const owner=client,source=owner.state.active,view=owner.view();
-    if(!owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.message_fork){ui.toast(owner.activeProvider()==='codex'?'Codex 原生会话分支尚未接入，可先复制或分享':'后端尚未更新消息版本接口');return;}
+  async function messageAction(message,mode){
+    const owner=client,source=owner.state.active;
+    if(!owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.message_fork){
+      try{await owner.refreshCapabilities();}catch{ui.toast('暂时无法连接，请恢复网络后重试');return;}
+      if(owner!==client||source!==owner.state.active)return;
+      if(!owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.message_fork){ui.toast('服务正在更新，请稍后同步会话再试');return;}
+    }
+    const view=owner.view();
     if(view.sending||view.outbox||view.messages.some(m=>m.streaming)){ui.toast('请等当前回复结束并确认发送结果后操作');return;}
     const index=view.messages.findIndex(m=>m.id===message.id),human=mode==='regenerate'?view.messages.slice(0,index).findLast(m=>m.from==='human'):message;
     if(mode!=='branch'&&(!human||human.meta?.attachments?.length)){ui.toast('这条消息暂不支持重新发送，可以先创建分支');return;}
     const dialog=$('#message-action-dialog'),field=$('#message-action-text'),confirm=$('#message-action-confirm'),cancel=$('#message-action-cancel');
     const names={branch:'创建分支',edit:'编辑消息',regenerate:'重新生成'};$('#message-action-title').textContent=names[mode];
     $('#message-action-description').textContent=mode==='branch'?'保留到这条消息的上下文，在新的会话继续。原会话不变。':'从这条消息创建新版本并发送，原文和原回答会保留在原会话中。会产生一次新的模型请求。';
+    if(mode==='branch'&&owner.activeProvider()==='codex'&&message.from==='human')$('#message-action-description').textContent='保留此前已完成的对话，并将这条问题放入新会话草稿。发送后继续，原会话不变。';
     field.value=mode==='regenerate'?human.text:message.text;field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':mode==='edit'?'保存并发送':'重新生成';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
     const requestId=crypto.randomUUID();let attempted=false;
     cancel.onclick=()=>dialog.close();dialog.oncancel=e=>{if(dialog.dataset.busy==='true')e.preventDefault();};
