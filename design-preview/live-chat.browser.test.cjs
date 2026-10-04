@@ -35,7 +35,10 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(endpoint==='/app/send') {
         const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());posts.push(body);
         const sent=row(body.text,body.session_id,'human',{attachments:body.attachments || []});save(sent);
-        if(loseResponse){loseResponse=false;req.socket.destroy();return;}
+        // The relay accepted the write but its gateway timed out. A bare TCP
+        // reset can be retried by Chromium's network stack before fetch sees it,
+        // so use a definitive uncertain HTTP response for this UI assertion.
+        if(loseResponse){loseResponse=false;json({error:'dispatch_uncertain'},504);return;}
         json(body.session_id==='b'?{queued:true,provider:'codex',status:'queued',canonical_message_id:sent.id}:{id:sent.id});
         const stream='reply-'+sent.id;
         if(body.session_id==='a'){

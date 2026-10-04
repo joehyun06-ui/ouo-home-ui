@@ -106,6 +106,8 @@
     if(view.loading)status='正在同步聊天记录…';
     else if(view.error)status='记录未同步完整，请重新同步';
     else if(view.sending)status='正在发送…';
+    else if(view.session.provider==='invalid')status='历史记录 · 新建对话即可继续';
+    else if(view.session.provider==='codex' && view.session.delete_allowed===true)status='此会话已归档，请新建对话';
     else if(view.messages.at(-1)?.from==='human' && client.state.status==='online')status='已送达，等待回复…';
     if(client.state.storageError)status+=' · 本机保存失败，请勿关闭页面';
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
