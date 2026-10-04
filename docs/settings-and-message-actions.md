@@ -1,0 +1,23 @@
+# 归汀设置与消息操作（2026-10-04）
+
+保持当前奶油韩式外观，参考官方与开源项目的交互组织，不移植整个 UI 框架。
+
+| 参考 | 本轮采用的思路 | 适用边界 |
+| --- | --- | --- |
+| [ChatKit theme](https://developers.openai.com/api/docs/guides/chatkit-themes) | 字体、圆角、主题和输入区可配置 | 是 ChatKit 的配置，不是完整 ChatGPT 前端源码 |
+| [Apps SDK UI](https://developers.openai.com/plugins/concepts/ui-guidelines) | 可访问组件、清楚的状态与操作反馈 | 主要用于 ChatGPT 内嵌应用；保留现有独立 PWA |
+| [Codex MCP](https://developers.openai.com/codex/mcp) | STDIO / Streamable HTTP、环境变量引用、超时、工具允许/禁用列表 | 本机草稿可导出 config.toml；尚未配置服务端认证、连接或执行 |
+| [Operit AI](https://github.com/AAswordman/Operit) / [Operit 2](https://github.com/AAswordman/Operit2) | 插件清单、工具状态、独立记忆入口 | Android 版与 Operit 2 分开；Operit 2 的 Web Access 连接运行中的 CoreNode，各平台能力仍需核对 |
+| [Kelivo](https://github.com/Chevey339/kelivo) | Provider/账号、MCP、记忆与会话工具分开管理；消息版本与分支 | Flutter 客户端，参考设置组织；没有复制项目源码 |
+
+## 行为
+
+- 会话标题在列表的更多选项和聊天页更多选项中重命名。`PATCH /app/sessions/:id` 仅写 title。API/Codex 均使用已有后端标题权限，旧主线不可改名。
+- 消息下显示复制、编辑（用户消息）或重新生成（回复）、分支、分享。编辑/重新生成先创建新会话版本再发送，保留旧会话；分支复制到选择点，不自动调用模型。无公网分享链接：先预览单条纯文本，再手动复制、下载或系统分享。
+- 真实 API 消息版本需要配套后端 PR #117。根据 `message_fork` capability 启用；旧服务器和 Codex 线程给出明确未支持提示。Codex 不能通过复制可见文本冒充原生线程分支。
+- 用量直接读 `meta.api.usage` / `meta.usage`，支持 Chat Completions、Responses、Codex 命名。输入包含上下文，缓存和推理是子项，不再加进总数。用户消息计入整轮回复，不拆出无法获得的单句计费量；缺失、示例和历史副本各有标签。Token 不等于金额。
+- 「我的」中展示官方额度比例、按时长辨别周窗口、重置时间、累计 Token、单日最高、连续使用天数。可见时每 30 秒查询，前台恢复和手动刷新立即查询，完成回复触发刷新；后台停止，18 秒超时，失败保留上次值及时间。不是服务器推送，也不保证官方用量统计无延迟。
+- MCP 可添加、编辑、删除、启停意向、刷新本机草稿和导出 Codex TOML；高级字段严格校验。不保存明文认证字段，不运行 STDIO，不向填写的任意地址转发归汀密钥。SSE 草稿不能冒充 Codex 官方 TOML 导出。
+- 记忆库连接可保存名称、地址、协议、空间、服务端密钥变量名和启用意向；删除只移除本机配置。未来在独立适配器中核对记忆 API，再做连接验证与召回。此轮没有变更现有记忆服务。
+
+配套后端说明：[web-message-versions-and-usage.md](https://github.com/joehyun06-ui/Tidal_Echo/blob/feat/web-message-settings-20261004/docs/web-message-versions-and-usage.md)。MCP/记忆草稿在当前浏览器保存，清除网站数据会清除；账号额度只在内存，不写浏览器长期存储。

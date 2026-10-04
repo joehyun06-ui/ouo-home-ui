@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: 34c2710c176b7ef52647fe00c0b6c4a1d80f834a
+          ref: 96a29c44b8b6dc8d9b8d2bfecbad9aa7038b2717
           path: .integration/backend
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -46,3 +46,4 @@ jobs:
           GUITING_BACKEND_ROOT: ${{ github.workspace }}/.integration/backend
           TEST_PYTHON: python
         run: npm run test:integration
+

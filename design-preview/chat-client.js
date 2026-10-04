@@ -15,7 +15,7 @@
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null;
-    const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set();
+    const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0;
     const state={active:'',sessions:[],legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false};
     const notify=()=>{if(!closed)onChange(state);};
@@ -102,7 +102,7 @@
     }
     async function refreshSessions() {
       const generation=epoch, revision=sessionRevision, data=await request('/app/sessions');
-      if(closed || generation!==epoch || revision!==sessionRevision)return;
+      if(closed || generation!==epoch || revision!==sessionRevision || renaming.size)return;
       applySessions(data);return data;
     }
     async function refreshCapabilities() {
@@ -225,9 +225,45 @@
       if(reusable){await select(reusable.id);return reusable.id;}
       const created=await createSession(provider);return created?.id;
     }
+    async function forkSession(messageId,mode,requestId) {
+      if(closed || state.status!=='online')throw new Error('fork_offline');
+      const source=state.active;
+      if(!state.capabilities?.web_sessions?.providers?.[activeProvider()]?.message_fork)throw new Error('fork_unavailable');
+      if(creating || deleting.size || renaming.size || room(source).outbox)throw new Error('session_busy');
+      creating=true;
+      try {
+        const result=await request(`/app/sessions/${encodeURIComponent(source)}/fork`,{message_id:messageId,mode,request_id:requestId});
+        if(closed)throw new Error('fork_closed');
+        if(result.ok!==true || result.created?.provider!=='api' || result.created.id===source)throw new Error('fork_contract_mismatch');
+        await refreshSessions();
+        // Do not redirect a user who has selected another session meanwhile.
+        if(state.active!==source)throw new Error('fork_selection_changed');
+        await select(result.created.id);return result.created;
+      }finally{creating=false;}
+    }
+    async function renameSession(id,value) {
+      const title=typeof value==='string' ? value.trim() : '';
+      if(!title || [...title].length>120)throw new Error('title_invalid');
+      if(closed || state.status!=='online')throw new Error('rename_offline');
+      const target=state.sessions.find(s=>s.id===id);
+      if(!target || id===LEGACY || deletedIds.has(id))throw new Error('session_missing');
+      if(renaming.size || deleting.size)throw new Error('session_busy');
+      if(title===target.title)return target;
+      renaming.add(id);sessionRevision++;notify();
+      try {
+        const data=await request(`/app/sessions/${encodeURIComponent(id)}`,{title},'PATCH');
+        if(closed || deletedIds.has(id))throw new Error('session_missing');
+        const updated=data.sessions?.find(s=>s.id===id);
+        if(!updated || updated.provider!==target.provider || updated.title!==title)throw new Error('rename_contract_mismatch');
+        // Update only this title. A late PATCH cannot change selection, provider,
+        // permission flags or other sessions after a concurrent list refresh.
+        state.sessions=state.sessions.map(s=>s.id===id?{...s,title:updated.title}:s);
+        await persist(true);return updated;
+      }finally{renaming.delete(id);sessionRevision++;notify();}
+    }
     async function deleteSession(id) {
       if(closed || state.status!=='online')throw new Error('delete_offline');
-      if(deleting.size || room(id).outbox?.phase==='posting')throw new Error('session_busy');
+      if(deleting.size || renaming.size || room(id).outbox?.phase==='posting')throw new Error('session_busy');
       const provider=id===LEGACY ? null : providerOf(state.sessions.find(s=>s.id===id));
       if(provider==='invalid')throw new Error('session_missing');
       deleting.add(id);notify();let retired=false,attempted=false;
@@ -316,7 +352,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,createSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,
+    return {state,start,sync,select,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,
       receive,resume,pause,close,request,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

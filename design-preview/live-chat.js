@@ -6,7 +6,7 @@
   const LOGIN='guiting_preview_login_v1';
   const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
   let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', shownSession='', displayCount=100, frame=0;
-  const nodes=new Map();
+  const nodes=new Map();let lastReplyId=0;
   const errorText=error=>{
     const message=String(error?.message || error || '');
     if(message==='401')return '通行密钥无效或已过期，请重新登录。';
@@ -30,7 +30,7 @@
       const avatar=document.createElement('div');avatar.className='message-avatar';avatar.setAttribute('aria-hidden','true');avatar.append(ui.icon('bunny'));window.GuitingAppearance.attachAvatar(avatar,m.from);
       const body=document.createElement('div');body.className='message-body';const bubble=document.createElement('div');bubble.className='bubble';body.append(bubble);article.append(avatar,body);nodes.set(String(m.id),article);
     }
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.attachments]);
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.attachments,m.meta?.api?.usage,m.meta?.usage]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const open=bubble.querySelector('details')?.open;const parts=[];
@@ -47,7 +47,39 @@
     }else parts.push(text);
     if(m.streaming){const label=document.createElement('small');label.className='live-message-state';label.textContent=m.incomplete?'连接曾中断，等待完整回复…':'正在回复…';parts.push(label);}
     const stamp=document.createElement('span');stamp.className='bubble-time';stamp.textContent=time(m.ts);parts.push(stamp);
-    bubble.replaceChildren(...parts);return article;
+    bubble.replaceChildren(...parts);let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);renderMessageActions(article,m);return article;
+  }
+  function renderMessageActions(article,m) {
+    article.querySelector('.message-actions')?.remove();if(m.streaming)return;
+    const actions=document.createElement('div');actions.className='message-actions';actions.setAttribute('aria-label','消息操作');
+    for(const [name,label,operation]of [['copy','复制',()=>window.GuitingDialogs.copy(m.text)], [m.from==='human'?'edit':'retry',m.from==='human'?'编辑':'重新生成',()=>messageAction(m,m.from==='human'?'edit':'regenerate')],['branch','创建分支',()=>messageAction(m,'branch')],['share','分享',()=>window.GuitingDialogs.share(m.text)]]) {
+      const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(ui.icon(name));button.onclick=operation;actions.append(button);
+    }
+    article.querySelector('.message-body').append(actions);
+  }
+  function messageAction(message,mode){
+    const owner=client,source=owner.state.active,view=owner.view();
+    if(!owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.message_fork){ui.toast(owner.activeProvider()==='codex'?'Codex 原生会话分支尚未接入，可先复制或分享':'后端尚未更新消息版本接口');return;}
+    if(view.sending||view.outbox||view.messages.some(m=>m.streaming)){ui.toast('请等当前回复结束并确认发送结果后操作');return;}
+    const index=view.messages.findIndex(m=>m.id===message.id),human=mode==='regenerate'?view.messages.slice(0,index).findLast(m=>m.from==='human'):message;
+    if(mode!=='branch'&&(!human||human.meta?.attachments?.length)){ui.toast('这条消息暂不支持重新发送，可以先创建分支');return;}
+    const dialog=$('#message-action-dialog'),field=$('#message-action-text'),confirm=$('#message-action-confirm'),cancel=$('#message-action-cancel');
+    const names={branch:'创建分支',edit:'编辑消息',regenerate:'重新生成'};$('#message-action-title').textContent=names[mode];
+    $('#message-action-description').textContent=mode==='branch'?'保留到这条消息的上下文，在新的会话继续。原会话不变。':'从这条消息创建新版本并发送，原文和原回答会保留在原会话中。会产生一次新的模型请求。';
+    field.value=mode==='regenerate'?human.text:message.text;field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':mode==='edit'?'保存并发送':'重新生成';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
+    const requestId=crypto.randomUUID();let attempted=false;
+    cancel.onclick=()=>dialog.close();dialog.oncancel=e=>{if(dialog.dataset.busy==='true')e.preventDefault();};
+    $('#message-action-form').onsubmit=async event=>{event.preventDefault();if(dialog.dataset.busy==='true'||attempted)return;
+      const text=field.value.trim();if(mode!=='branch'&&!text){$('#message-action-feedback').textContent='消息不能为空。';return;}
+      if(owner!==client||owner.state.active!==source){$('#message-action-feedback').textContent='当前会话已变化，请关闭后重试。';return;}
+      rememberDraft();attempted=true;dialog.dataset.busy='true';confirm.disabled=cancel.disabled=true;
+      try{await owner.forkSession(message.id,mode,requestId);render();ui.showPage('chat');
+        if(mode!=='branch'){owner.draft(text);render();await owner.send();}
+        dialog.close();ui.toast(mode==='branch'?'已创建分支':'已创建新的消息版本');
+      }catch{confirm.disabled=true;$('#message-action-feedback').textContent='操作结果尚未确认，请取消后同步会话列表；若已进入新版本，请查看保留的草稿或发送提示。不会自动重发。';}
+      finally{dialog.dataset.busy='false';cancel.disabled=false;}
+    };
+    dialog.showModal();if(mode==='edit')field.focus();else cancel.focus();
   }
   function renderMessages(view,changedSession) {
     const stick=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100, previousHeight=scroll.scrollHeight, previousTop=scroll.scrollTop;
@@ -91,7 +123,8 @@
         const remove=document.createElement('button');remove.type='button';remove.className='session-delete';remove.dataset.deleteSession=session.id;
         remove.setAttribute('aria-label',`删除会话：${session.title || '新的日常'}`);remove.title='删除会话';remove.append(ui.icon('trash'));
         remove.disabled=view.deleting || view.sending || client.state.status!=='online' || (session.provider!=='codex' && session.delete_allowed!==true);
-        remove.onclick=()=>askDeleteSession(session);row.append(remove);return row;
+        remove.onclick=()=>askDeleteSession(session);row.append(remove);
+        const more=document.createElement('button');more.type='button';more.className='session-more';more.setAttribute('aria-label',`会话选项：${session.title || '新的日常'}`);more.append(ui.icon('more'));more.onclick=()=>sessionActions(session);row.append(more);return row;
       }
       $('#sidebar-conversations').append(button(true));
       if(query && !`${session.title} ${detail}`.toLocaleLowerCase().includes(query))continue;
@@ -99,6 +132,7 @@
     }
     $('#search-empty').hidden=count!==0;
   }
+  function sessionActions(session=client?.view().session){if(!session)return;const owner=client;window.GuitingDialogs.sessionActions({rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
   function askDeleteSession(session) {
     const owner=client;rememberDraft();
     window.GuitingDialogs.askDelete({description:`确定删除“${session.title || '新的日常'}”吗？\n聊天记录和本机草稿将永久删除，无法恢复。已保存的记忆不会随会话删除。`,onDelete:async()=>{
@@ -120,6 +154,7 @@
   function render() {
     if(!client || !active)return;
     const view=client.view(), changedSession=shownSession!==client.state.active;
+    const latest=view.messages.filter(m=>m.from==='ai'&&!m.streaming).at(-1);if(latest&&Number(latest.id)>lastReplyId){lastReplyId=Number(latest.id);window.dispatchEvent(new Event('guiting:reply-complete'));}
     if(token && client.state.status==='online') {
       $('#live-login').hidden=true;$('#live-settings').hidden=false;
       if(!loginSaved){try{sessionStorage.setItem(LOGIN,JSON.stringify({base:relay.baseUrl,token}));loginSaved=true;}catch{}}
@@ -154,7 +189,7 @@
     shownSession='';render();
   }
   async function unauthorized() {
-    token='';try{sessionStorage.removeItem(LOGIN);}catch{}
+    token='';window.dispatchEvent(new Event('guiting:auth-change'));try{sessionStorage.removeItem(LOGIN);}catch{}
     if(client)void client.close();client=null;
     nodes.clear();$('#messages').replaceChildren();$('#conversation-list').replaceChildren();$('#sidebar-conversations').replaceChildren();input.value='';renderAttachment(null);
     $('#send-button').disabled=true;$('#live-settings').hidden=true;$('#live-login').hidden=false;$('#live-connect').disabled=false;
@@ -167,9 +202,10 @@
       if(client)await client.close();token=value;loginSaved=false;
       relay=window.GuiTingApi.create({apiBase:chatApiBase(),attachmentBase:window.GUITING_CONFIG.apiBase,getToken:()=>token,onUnauthorized:unauthorized});
       const storage=await window.GuitingChatStore(relay.baseUrl,token);
-      client=window.GuitingChat.create({api:relay,storage,onChange:scheduleRender});enterLiveUI();
+      client=window.GuitingChat.create({api:relay,storage,onChange:()=>{scheduleRender();}});enterLiveUI();
       await client.start();if(!client || !token)return;
       try{sessionStorage.setItem(LOGIN,JSON.stringify({base:relay.baseUrl,token}));}catch{feedback('已连接；此浏览器无法保存登录，刷新后需重新输入密钥。');}
+      window.dispatchEvent(new Event('guiting:auth-change'));
       $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
       feedback('已连接归汀。这里的消息会写入真实聊天记录。');
       if(!automatic) {$('#connection-dialog').close();ui.showPage('chat');}
@@ -179,7 +215,7 @@
   async function send(){if(!client || shownSession!==client.state.active)return;rememberDraft();try{await client.send();$('#emoji-tray').hidden=true;$('#emoji-toggle').setAttribute('aria-expanded','false');}catch(error){ui.toast(errorText(error));}}
   function attach(next){if(!next || !client)return;if(client.activeProvider()!=='api'){ui.toast('当前 Codex 会话支持文字消息');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
-  window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat};
+  window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions};
   window.GuiTingProviderHost={request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};
   window.GuiTingProviderSwitch={switchProvider:async p=>{rememberDraft();return client?.switchProvider(p);}};

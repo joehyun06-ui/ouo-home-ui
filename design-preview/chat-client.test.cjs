@@ -174,3 +174,11 @@ test('immediate offline reload honors the deletion journal over stale IndexedDB'
     finally{await next.client.close();}
   }finally{await f.client.close();}
 });
+
+test('rename uses only title PATCH and survives stale list responses without changing selection or draft',async()=>{
+ const old=deferred();let stale=false;const f=fixture((path,options)=>{if(path==='/app/sessions/a'&&options.method==='PATCH')return {sessions:[{id:'a',provider:'api',title:'新的名字'}]};if(path==='/app/sessions'&&stale)return old.promise;});
+ try{await f.client.start();f.streams.at(-1).onopen();f.client.draft('保留原草稿');stale=true;const refresh=f.client.refreshSessions();await f.client.renameSession('a',' 新的名字 ');old.resolve({sessions:[{id:'a',provider:'api',title:'旧名字'}]});await refresh;
+ assert.equal(f.client.view().session.title,'新的名字');assert.equal(f.client.view().draft,'保留原草稿');const patch=f.calls.find(c=>c.options.method==='PATCH');assert.deepEqual(JSON.parse(patch.options.body),{title:'新的名字'});await f.client.flush();assert.equal(f.storage.value.sessions[0].title,'新的名字');
+ await assert.rejects(f.client.renameSession('a',' '),/title_invalid/);await assert.rejects(f.client.renameSession('__legacy__','title'),/session_missing/);
+ }finally{await f.client.close();}
+});

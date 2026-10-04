@@ -9,7 +9,7 @@ const root=path.resolve(__dirname,'..');
 test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill and uncertain sends',{timeout:120000},async()=>{
   const streams=new Set(),requests=[],posts=[],errors=[],uploads=[];
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZV1kAAAAASUVORK5CYII=','base64');
-  let next=10, loseResponse=false, rejectAuth=false, deletionBusy=false;const deletions=[],retirements=[];
+  let next=10, loseResponse=false, rejectAuth=false, deletionBusy=false,weeklyUsed=61,quotaFailure=false;const deletions=[],retirements=[];
   const sessions=[{id:'a',title:'日常 A',provider:'api',delete_allowed:true},{id:'b',title:'Codex B',provider:'codex',delete_allowed:false}];
   const messages=[{id:1,from:'ai',kind:'reply',text:'来自服务器的日常',ts:new Date().toISOString(),meta:{api_session:'a'}}];
   const row=(text,sid='a',from='ai',meta={})=>({id:++next,from,kind:from==='ai'?'reply':'user',text,ts:new Date().toISOString(),meta:{api_session:sid,...meta}});
@@ -34,7 +34,8 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       }
       if(endpoint==='/app/history'){const sid=url.searchParams.get('session_id'),since=Number(url.searchParams.get('since'));json({messages:messages.filter(m=>m.meta.api_session===sid && m.id>since).slice(0,500)});return;}
       if(endpoint==='/app/provider/api/config'){json({url:'https://fixture.invalid/v1',model:'fixture-model',has_key:true});return;}
-      if(endpoint==='/provider/status'){json({connected:true,login_status:'succeeded',plan_type:'fixture'});return;}
+      if(endpoint==='/provider/status'){if(quotaFailure){json({error:'unavailable'},503);return;}json({connected:true,login_status:'succeeded',plan_type:'fixture',rate_limits:[{limit_id:'codex',windows:[{window:'primary',used_percent:12,window_duration_mins:300,resets_at:1900000000},{window:'secondary',used_percent:weeklyUsed,window_duration_mins:10080,resets_at:1900001000}]}]});return;}
+      if(endpoint==='/provider/usage'){json({lifetime_tokens:2048,peak_daily_tokens:512,current_streak_days:3});return;}
       if(endpoint==='/provider/models'){json({models:[{model:'fixture-codex',display_name:'Fixture Codex',is_default:true,reasoning_efforts:['low','high'],default_reasoning_effort:'low'}]});return;}
       if(endpoint==='/app/upload'){const chunks=[];for await(const chunk of req)chunks.push(chunk);uploads.push({type:req.headers['content-type'],size:Buffer.concat(chunks).length});json({url:'/relay/uploads/image.png',kind:'image',mime:'image/png',name:'image.png'});return;}
       if(endpoint==='/uploads/image.png'){res.writeHead(200,{'Content-Type':'image/png'}).end(png);return;}
@@ -79,6 +80,11 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#relay-secret').fill('browser-fixture-secret');await page.locator('#live-connect').click();
     await page.locator('#messages').getByText('来自服务器的日常',{exact:true}).waitFor();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.locator('#chat-more').click();await page.locator('#session-settings').click();
+    await page.locator('#quota-windows').getByText('每周额度 · codex',{exact:true}).waitFor();await page.locator('#quota-tokens').getByText('2,048',{exact:true}).waitFor();
+    assert.equal(await page.locator('#quota-weekly').isHidden(),true);weeklyUsed=75;await page.locator('#quota-refresh').click();await page.locator('#quota-windows').getByText('已用 75% · 剩余 25%',{exact:true}).waitFor();
+    quotaFailure=true;await page.locator('#quota-refresh').click();await page.waitForFunction(()=>document.querySelector('#quota-status').textContent.includes('上次结果'));assert.equal(await page.locator('#quota-windows').getByText('已用 75% · 剩余 25%',{exact:true}).count(),1);quotaFailure=false;
+    await page.locator('#bottom-nav [data-page="list"]').click();await page.locator('#conversation-list [data-session-id="a"]').click();
     await page.locator('#message-input').fill('<img src=x onerror=alert(1)>');await page.locator('#send-button').click();
     await page.locator('#messages').getByText('哈哈，完整回复：<img src=x onerror=alert(1)>',{exact:true}).waitFor();
     assert.equal(await page.locator('#messages img').count(),0);

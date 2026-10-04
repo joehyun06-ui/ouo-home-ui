@@ -39,6 +39,7 @@
     $$('.desktop-nav [data-page],.bottom-nav [data-page]').forEach(b => { if (b.dataset.page === page || (page === 'chat' && b.dataset.page === 'list')) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
     $('#emoji-tray').hidden = true; $('#emoji-toggle').setAttribute('aria-expanded','false');
     if (page === 'list') renderNavigation(); if (page === 'chat') resizeInput();
+    window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page}}));
     if (focus) { const heading = $(`#page-${page} h1`); heading.tabIndex = -1; heading.focus({preventScroll:true}); }
   }
   $$('button[data-page]').forEach(b => b.addEventListener('click',() => showPage(b.dataset.page)));
@@ -51,8 +52,10 @@
       const assets=new Set([conversation.attachment?.url,...conversation.messages.map(m=>m.image?.url)].filter(Boolean));assets.forEach(url=>{URL.revokeObjectURL(url);urls.delete(url);});
       conversations.splice(index,1);if(!conversations.length)conversations.push({id:`new-${++newCounter}`,title:'新的一封日常',subtitle:'想说什么，都可以。',time:'刚刚',messages:[]});
       current=Math.max(0,conversations.findIndex(c=>c.id===activeId));renderConversation();toast('示例会话已删除');
-    }});row.append(remove);return row;
+    }});row.append(remove);const more=document.createElement('button');more.type='button';more.className='session-more';more.setAttribute('aria-label',`会话选项：${conversation.title}`);more.append(icon('more'));more.onclick=()=>window.GuitingDialogs.sessionActions({rename:()=>renameSample(conversation),remove:()=>remove.click()});row.append(more);return row;
   }
+  function renameSample(conversation){window.GuitingDialogs.askRename({value:conversation.title,onSave:title=>{conversation.title=title;renderConversation();toast('示例名称已更改');}});}
+  $('#chat-more').onclick=()=>{if(window.GuitingLive?.active){window.GuitingLive.sessionActions();return;}const conversation=conversations[current];window.GuitingDialogs.sessionActions({rename:()=>renameSample(conversation),remove:()=>$('#sidebar-conversations .session-row [aria-current="true"]').closest('.session-row').querySelector('.session-delete').click()});};
   function renderNavigation() {
     if(window.GuitingLive?.active){window.GuitingLive.renderNavigation();return;}
     $('#sidebar-conversations').replaceChildren(); $('#conversation-list').replaceChildren(); const query = $('#conversation-search').value.trim().toLocaleLowerCase(); let found = 0;
@@ -76,7 +79,9 @@
     const body = document.createElement('div'); body.className = 'message-body'; const bubble = document.createElement('div'); bubble.className = 'bubble';
     if (message.image) { const image = document.createElement('img'); image.src = message.image.url; image.alt = message.image.name; bubble.append(image); }
     if (message.text) bubble.append(document.createTextNode(message.text));
-    const time = document.createElement('span'); time.className = 'bubble-time'; time.textContent = message.time || '示例'; bubble.append(time); body.append(bubble); article.append(avatar,body); return article;
+    const time = document.createElement('span'); time.className = 'bubble-time'; time.textContent = message.time || '示例'; bubble.append(time); body.append(bubble); const token=document.createElement('small');token.className='message-usage';token.textContent='示例 · 未调用模型';body.append(token);
+    const actions=document.createElement('div');actions.className='message-actions';
+    for(const [name,label] of [['copy','复制'],[message.role==='human'?'edit':'retry',message.role==='human'?'编辑':'重新生成'],['branch','创建分支'],['share','分享']]){const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(icon(name));button.onclick=()=>{if(name==='copy')void window.GuitingDialogs.copy(message.text||'');else if(name==='share')window.GuitingDialogs.share(message.text||'');else if(name==='edit'){const dialog=$('#message-action-dialog');$('#message-action-title').textContent='编辑示例消息';$('#message-action-description').textContent='示例修改只保留在本页。';$('#message-action-text').value=message.text||'';$('#message-action-text').readOnly=false;$('#message-action-confirm').textContent='保存';$('#message-action-feedback').textContent='';dialog.showModal();$('#message-action-cancel').onclick=()=>dialog.close();$('#message-action-form').onsubmit=e=>{e.preventDefault();message.text=$('#message-action-text').value;renderConversation();dialog.close();};}else toast('连接真实聊天后使用此操作');};actions.append(button);}body.append(actions);article.append(avatar,body); return article;
   }
   function renderConversation() {
     const conversation = conversations[current]; $('#chat-name').textContent = conversation.title;

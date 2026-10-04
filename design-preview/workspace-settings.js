@@ -24,21 +24,42 @@
       confirm.disabled=true;}
     finally {dialog.dataset.busy='false';cancel.disabled=false;confirm.textContent='删除';}
   };
-  window.GuitingDialogs=Object.freeze({askDelete});
+  let renameAction=null, renameFocus=null;
+  const rename=$('#rename-dialog');
+  function askRename({value,onSave}) {
+    if(rename.open)return;renameFocus=document.activeElement;renameAction=onSave;rename.dataset.busy='false';
+    $('#rename-input').value=value;$('#rename-feedback').textContent='';$('#rename-save').disabled=false;$('#rename-cancel').disabled=false;
+    rename.showModal();$('#rename-input').focus();$('#rename-input').select();
+  }
+  $('#rename-cancel').onclick=()=>rename.close();
+  rename.addEventListener('cancel',e=>{if(rename.dataset.busy==='true')e.preventDefault();});
+  rename.addEventListener('close',()=>{renameAction=null;if(renameFocus?.isConnected)renameFocus.focus();});
+  $('#rename-form').onsubmit=async event=>{
+    event.preventDefault();if(!renameAction||rename.dataset.busy==='true')return;
+    const title=$('#rename-input').value.trim();if(!title||[...title].length>120){$('#rename-feedback').textContent='请填写 1–120 字的会话名称。';return;}
+    rename.dataset.busy='true';$('#rename-save').disabled=true;$('#rename-cancel').disabled=true;
+    try{await renameAction(title);rename.close();}catch(error){$('#rename-feedback').textContent=error.message;}
+    finally{rename.dataset.busy='false';$('#rename-save').disabled=false;$('#rename-cancel').disabled=false;}
+  };
+  function sessionActions({rename:renameSession,remove}) {
+    $('#session-rename').disabled=!renameSession;$('#session-remove').disabled=!remove;
+    $('#session-rename').onclick=()=>{$('#session-actions-dialog').close();renameSession?.();};
+    $('#session-remove').onclick=()=>{$('#session-actions-dialog').close();remove?.();};
+    $('#session-actions-dialog').showModal();
+  }
+  $('#session-settings').onclick=()=>{$('#session-actions-dialog').close();ui.showPage('profile');};
+  function download(text,name,type='text/plain') {const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  async function copy(text) {try{await navigator.clipboard.writeText(text);ui.toast('已复制');}catch{ui.toast('复制受浏览器限制，可以在分享预览中手动选择文字。');}}
+  function share(text){$('#share-text').value=text;$('#share-system').hidden=!navigator.share;$('#share-dialog').showModal();}
+  $('#share-copy').onclick=()=>copy($('#share-text').value);
+  $('#share-download').onclick=()=>download($('#share-text').value,'归汀-分享.txt');
+  $('#share-system').onclick=async()=>{try{await navigator.share({title:'归汀',text:$('#share-text').value});}catch(error){if(error.name!=='AbortError')ui.toast('暂时无法打开系统分享，可以复制或下载。');}};
+  window.GuitingDialogs=Object.freeze({askDelete,askRename,sessionActions,copy,share});
   $('#call-button').onclick=()=>$('#call-dialog').showModal();
 
   const KEY='guiting_mcp_drafts_v1';let entries=[],editing='',loadFailed=false;
   const feedback=(text,error=false)=>{$('#mcp-feedback').textContent=text;$('#mcp-feedback').dataset.error=String(error);};
-  function validate(value) {
-    const name=String(value.name || '').trim(), transport=value.transport;
-    if(!name || name.length>60)throw new Error('请填写 1–60 字的插件名称。');
-    if(!['streamable-http','sse'].includes(transport))throw new Error('请选择有效的连接方式。');
-    let url;try{url=new URL(String(value.url || '').trim());}catch{throw new Error('请填写完整的 HTTPS 服务地址。');}
-    const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
-    if(url.protocol!=='https:' && !(url.protocol==='http:' && local))throw new Error('请使用 HTTPS 地址；本机调试可用 localhost HTTP。');
-    if(url.username || url.password || url.search || url.hash || url.href.length>2048)throw new Error('地址不能包含账号、密码、查询参数或片段。请填写不带密钥的服务地址。');
-    return {id:String(value.id || crypto.randomUUID()),name,url:url.href,transport,enabled:value.enabled!==false};
-  }
+  const validate=window.GuitingSettingsData.plugin;
   function load() {
     try {const saved=JSON.parse(localStorage.getItem(KEY) || '{"version":1,"plugins":[]}');
       if(saved.version!==1 || !Array.isArray(saved.plugins) || saved.plugins.length>50)throw new Error('invalid');
@@ -53,7 +74,7 @@
     entries=next;render();
   }
   function resetForm() {
-    editing='';$('#mcp-form').reset();$('#mcp-form-title').textContent='添加插件';$('#mcp-save').textContent='保存配置';$('#mcp-cancel-edit').hidden=true;
+    editing='';$('#mcp-form').reset();transportFields();$('#mcp-form-title').textContent='添加插件';$('#mcp-save').textContent='保存配置';$('#mcp-cancel-edit').hidden=true;
   }
   function render() {
     const list=$('#mcp-list');list.replaceChildren();
@@ -62,11 +83,11 @@
       const row=document.createElement('div');row.className='mcp-card';row.dataset.pluginId=item.id;
       const title=document.createElement('strong');title.textContent=item.name;
       const status=document.createElement('span');status.className='mcp-status';status.textContent=item.enabled?'待接入 · 计划启用':'待接入 · 计划停用';
-      const url=document.createElement('p');url.className='mcp-address';url.textContent=item.url;
-      const transport=document.createElement('small');transport.textContent=item.transport==='sse'?'SSE':'Streamable HTTP';
+      const url=document.createElement('p');url.className='mcp-address';url.textContent=item.url || [item.command,...item.args].join(' ');
+      const transport=document.createElement('small');transport.textContent=item.transport==='sse'?'SSE':item.transport==='stdio'?'STDIO':'Streamable HTTP';
       const actions=document.createElement('div');actions.className='dialog-actions';
       const edit=document.createElement('button');edit.type='button';edit.textContent='编辑';edit.setAttribute('aria-label',`编辑 ${item.name}`);
-      edit.onclick=()=>{editing=item.id;$('#mcp-name').value=item.name;$('#mcp-url').value=item.url;$('#mcp-transport').value=item.transport;$('#mcp-enabled').checked=item.enabled;
+      edit.onclick=()=>{editing=item.id;$('#mcp-name').value=item.name;$('#mcp-url').value=item.url || '';$('#mcp-server-id').value=item.serverId;$('#mcp-command').value=item.command||'';$('#mcp-args').value=JSON.stringify(item.args||[]);$('#mcp-options').value=JSON.stringify(item.options||{},null,2);$('#mcp-transport').value=item.transport;$('#mcp-enabled').checked=item.enabled;transportFields();
         $('#mcp-form-title').textContent='编辑插件';$('#mcp-save').textContent='保存修改';$('#mcp-cancel-edit').hidden=false;feedback('');$('#mcp-name').focus();};
       const remove=document.createElement('button');remove.type='button';remove.textContent='移除';remove.setAttribute('aria-label',`移除 ${item.name}`);
       remove.onclick=()=>askDelete({title:'移除插件配置？',description:`将从本机移除“${item.name}”的配置。`,onDelete:()=>{save(entries.filter(value=>value.id!==item.id));if(editing===item.id)resetForm();feedback('已移除插件配置。');}});
@@ -74,16 +95,31 @@
     }
   }
   document.querySelectorAll('[data-open-mcp]').forEach(button=>button.addEventListener('click',()=>{feedback('');load();render();$('#mcp-dialog').showModal();}));
+  function transportFields(){const stdio=$('#mcp-transport').value==='stdio';$('#mcp-http-fields').hidden=stdio;$('#mcp-stdio-fields').hidden=!stdio;$('#mcp-url').required=!stdio;$('#mcp-command').required=stdio;}
+  $('#mcp-transport').onchange=transportFields;
+  $('#mcp-refresh').onclick=()=>{load();render();if(!loadFailed)feedback('已刷新本机配置；后端工具连接尚未接入。');};
+  $('#mcp-export').onclick=()=>{try{if(loadFailed)throw new Error('请先成功读取配置。');download(window.GuitingSettingsData.toml(entries),'guiting-mcp.toml');feedback('已导出。请在服务端核对并部署后使用。');}catch(error){feedback(error.message,true);}};
   $('#mcp-cancel-edit').onclick=()=>{resetForm();feedback('');};
   $('#mcp-form').onsubmit=event=>{
     event.preventDefault();
     try {
       if(!editing && entries.length>=50)throw new Error('最多保存 50 个插件配置。');
-      const value=validate({id:editing,name:$('#mcp-name').value,url:$('#mcp-url').value,transport:$('#mcp-transport').value,enabled:$('#mcp-enabled').checked});
-      if(entries.some(item=>item.id!==editing && item.url===value.url))throw new Error('这个服务地址已经添加，可以直接编辑已有配置。');
+      const value=validate({id:editing,name:$('#mcp-name').value,url:$('#mcp-url').value,transport:$('#mcp-transport').value,enabled:$('#mcp-enabled').checked,serverId:$('#mcp-server-id').value.trim(),command:$('#mcp-command').value,args:JSON.parse($('#mcp-args').value||'[]'),options:JSON.parse($('#mcp-options').value||'{}')});
+      if(entries.some(item=>item.id!==editing && (item.serverId===value.serverId || (value.url && item.url===value.url))))throw new Error('这个服务地址已经添加，可以直接编辑已有配置。');
       if(editing && !entries.some(item=>item.id===editing))throw new Error('此配置已在其他页面移除，请取消编辑后重新添加。');
       save(editing ? entries.map(item=>item.id===editing?value:item) : [...entries,value]);resetForm();feedback('配置已保存在本机，待后端接入后生效。');
-    }catch(error){feedback(error.message,true);}
+    }catch(error){feedback(error instanceof SyntaxError?'JSON 格式有误，请检查括号和引号。':error.message,true);}
   };
   window.addEventListener('storage',event=>{if(event.key===KEY || event.key===null){load();render();}});
+  const MEMORY='guiting_memory_connection_v1';let memorySaved=null,memoryFailed=false;
+  function memoryFeedback(message,error=false){$('#memory-feedback').textContent=message;$('#memory-feedback').dataset.error=String(error);}
+  function loadMemory(){try{const raw=JSON.parse(localStorage.getItem(MEMORY)||'null');if(raw&&raw.version!==1)throw new Error();memorySaved=raw?window.GuitingSettingsData.memory(raw.connection):null;memoryFailed=false;
+    $('#memory-form').reset();for(const [id,key] of [['name','name'],['url','url'],['kind','kind'],['namespace','namespace'],['auth','authEnv']])$('#memory-'+id).value=memorySaved?.[key]|| (id==='kind'?'http':'');$('#memory-enabled').checked=memorySaved?.enabled!==false;
+    $('#memory-delete').disabled=!memorySaved;$('#memory-save').disabled=false;
+  }catch{memoryFailed=true;$('#memory-save').disabled=true;$('#memory-delete').disabled=true;memoryFeedback('本机配置读取失败，请保留网站数据并稍后重试。',true);}}
+  document.querySelectorAll('[data-open-memory]').forEach(button=>button.onclick=()=>{memoryFeedback('');loadMemory();$('#memory-dialog').showModal();});
+  $('#memory-refresh').onclick=()=>{loadMemory();if(!memoryFailed)memoryFeedback('已刷新本机连接配置。');};
+  $('#memory-form').onsubmit=event=>{event.preventDefault();if(memoryFailed)return;try{const value=window.GuitingSettingsData.memory({name:$('#memory-name').value,url:$('#memory-url').value,kind:$('#memory-kind').value,namespace:$('#memory-namespace').value,authEnv:$('#memory-auth').value,enabled:$('#memory-enabled').checked});localStorage.setItem(MEMORY,JSON.stringify({version:1,connection:value}));loadMemory();memoryFeedback('连接配置已保存，待记忆库完成后接入。');}catch(error){memoryFeedback(error.message||'保存失败',true);}};
+  $('#memory-delete').onclick=()=>askDelete({title:'删除记忆库连接配置？',description:'只删除此浏览器保存的连接信息。记忆库中的内容不会删除。',onDelete:()=>{localStorage.removeItem(MEMORY);loadMemory();memoryFeedback('已删除连接配置。');}});
+  window.addEventListener('storage',event=>{if((event.key===MEMORY||event.key===null)&&$('#memory-dialog').open){loadMemory();if(!memoryFailed)memoryFeedback('配置已在其他页面更新。');}});
 })();
