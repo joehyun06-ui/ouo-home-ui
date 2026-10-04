@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#faf7f8">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>归汀 · 奶油信纸</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="preview.css">
+  <link rel="stylesheet" href="appearance.css">
+  <script src="appearance.js" defer></script>
   <script src="preview.js" defer></script>
 </head>
 <body>
@@ -42,6 +44,7 @@
     </aside>
 
     <div class="main-area">
+      <div class="wallpaper-layer" id="wallpaper-layer" aria-hidden="true"></div>
       <section class="page chat-page" id="page-chat" aria-label="聊天预览">
         <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg><div><h1 id="chat-name">欧欧</h1><p>always with you</p></div><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg></div><button class="icon-button glass-control" id="chat-more" data-page="profile" aria-label="打开个人与设置"><svg><use href="#i-more"/></svg></button></header>
         <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><p class="chat-endmark" aria-hidden="true">♡ &nbsp; the little things, with you.</p></main>
@@ -55,7 +58,7 @@
 
       <section class="page paper overview-page" id="page-profile" aria-labelledby="profile-title" hidden>
         <header class="tape-header"><div class="washi-tape"><svg class="bunny tape-bunny" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-bunny"/></svg><h1 id="profile-title">我的小窝</h1><svg class="tape-letter" aria-hidden="true"><use href="#i-letter"/></svg></div><p>a soft place to land.</p></header>
-        <div class="page-content profile-content"><div class="profile-card letter-card"><div class="profile-avatar" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><h2>归汀</h2><p class="profile-motto">把喜欢的日常，装进口袋里。</p><span class="status-chip"><svg><use href="#i-star"/></svg> always, together</span><div class="profile-menu"><button data-page="saved"><svg><use href="#i-heart"/></svg><span>我的收藏<small>想再读一遍的话</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-appearance><svg><use href="#i-palette"/></svg><span>外观与壁纸<small>换成喜欢的颜色</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-connection><svg><use href="#i-cloud"/></svg><span>模型与连接<small>API / Codex CLI</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-page="list"><svg><use href="#i-letter"/></svg><span>我们的对话<small>回到日常的小信箱</small></span><svg class="chevron"><use href="#i-next"/></svg></button></div><div class="profile-doodles" aria-hidden="true"><span>✦</span><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>♡</span></div><p class="profile-footer">YOU + ME + ALL THE LITTLE THINGS</p></div><p class="page-note">界面预览 · 设置入口展示</p></div>
+        <div class="page-content profile-content"><div class="profile-card letter-card"><div class="profile-avatar" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><h2>归汀</h2><p class="profile-motto">把喜欢的日常，装进口袋里。</p><span class="status-chip"><svg><use href="#i-star"/></svg> always, together</span><div class="profile-menu"><button data-page="saved"><svg><use href="#i-heart"/></svg><span>我的收藏<small>想再读一遍的话</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-appearance><svg><use href="#i-palette"/></svg><span>外观与壁纸<small>字体、头像和喜欢的壁纸</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-connection><svg><use href="#i-cloud"/></svg><span>模型与连接<small>API / Codex CLI</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-page="list"><svg><use href="#i-letter"/></svg><span>我们的对话<small>回到日常的小信箱</small></span><svg class="chevron"><use href="#i-next"/></svg></button></div><div class="profile-doodles" aria-hidden="true"><span>✦</span><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>♡</span></div><p class="profile-footer">YOU + ME + ALL THE LITTLE THINGS</p></div><p class="page-note">界面预览 · 设置入口展示</p></div>
       </section>
 
       <section class="page paper overview-page" id="page-saved" aria-labelledby="saved-title" hidden>
@@ -67,7 +70,60 @@
     </div>
   </div>
 
-  <dialog class="appearance-panel" id="appearance-dialog" aria-labelledby="appearance-title"><div class="sheet-header"><div><span class="eyebrow">made for your little world</span><h2 id="appearance-title">喜欢的样子 ♡</h2></div><button class="icon-button" data-close-dialog aria-label="关闭外观设置"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">给聊天换一张软软的信纸。</p><fieldset><legend>配色</legend><div class="palette-options"><button type="button" class="palette-option" data-palette="pink" aria-pressed="true"><span class="palette-swatch pink-swatch"><svg><use href="#i-check"/></svg></span><strong>奶油粉</strong><small>奶白 · 浅粉 · 雾灰</small></button><button type="button" class="palette-option" data-palette="milk" aria-pressed="false"><span class="palette-swatch milk-swatch"><svg><use href="#i-check"/></svg></span><strong>牛奶灰</strong><small>奶白 · 银灰 · 淡粉</small></button></div></fieldset><fieldset><legend>气泡质感</legend><div class="segmented"><button type="button" data-material="paper" aria-pressed="true">软糯纸感</button><button type="button" data-material="glass" aria-pressed="false">清透玻璃</button></div><p class="field-note">玻璃模式增加透光、柔化和亮边。</p></fieldset><fieldset><legend>背景信纸</legend><div class="segmented"><button type="button" data-pattern="dots" aria-pressed="true">小波点</button><button type="button" data-pattern="plain" aria-pressed="false">素色留白</button></div></fieldset><label class="range-label" for="text-size"><span>文字大小</span><output id="text-size-label" for="text-size">15 px</output></label><input id="text-size" type="range" min="14" max="20" step="1" value="15"><div class="setting-row"><div><strong>聊天头像</strong><p>小兔子陪在消息旁边</p></div><button type="button" class="switch" id="avatar-switch" role="switch" aria-checked="true" aria-label="显示聊天头像"><span></span></button></div><button type="button" class="reset-button" id="reset-appearance">恢复默认外观</button><p class="sheet-footnote">外观偏好仅保存在这台设备上。</p></dialog>
+  <dialog class="appearance-panel" id="appearance-dialog" aria-labelledby="appearance-title">
+    <div class="sheet-header"><div><span class="eyebrow">made for your little world</span><h2 id="appearance-title">喜欢的样子 ♡</h2></div><button class="icon-button" data-close-dialog aria-label="关闭外观设置"><svg><use href="#i-close"/></svg></button></div>
+    <p class="sheet-intro">把每一页，都换成喜欢的样子。</p>
+    <fieldset id="appearance-controls" disabled>
+      <legend class="sr-only">外观设置</legend>
+      <div class="appearance-tabs" role="tablist" aria-label="外观分类">
+        <button type="button" role="tab" id="appearance-tab-style" aria-controls="appearance-style" aria-selected="true" tabindex="0" data-appearance-tab="style">风格</button>
+        <button type="button" role="tab" id="appearance-tab-font" aria-controls="appearance-font" aria-selected="false" tabindex="-1" data-appearance-tab="font">字体</button>
+        <button type="button" role="tab" id="appearance-tab-avatars" aria-controls="appearance-avatars" aria-selected="false" tabindex="-1" data-appearance-tab="avatars">头像</button>
+        <button type="button" role="tab" id="appearance-tab-wallpaper" aria-controls="appearance-wallpaper" aria-selected="false" tabindex="-1" data-appearance-tab="wallpaper">壁纸</button>
+      </div>
+      <section class="appearance-tab-panel" id="appearance-style" role="tabpanel" aria-labelledby="appearance-tab-style" tabindex="0">
+        <fieldset><legend>配色</legend><div class="palette-options"><button type="button" class="palette-option" data-palette="pink" aria-pressed="true"><span class="palette-swatch pink-swatch"><svg><use href="#i-check"/></svg></span><strong>奶油粉</strong><small>奶白 · 浅粉 · 雾灰</small></button><button type="button" class="palette-option" data-palette="milk" aria-pressed="false"><span class="palette-swatch milk-swatch"><svg><use href="#i-check"/></svg></span><strong>牛奶灰</strong><small>奶白 · 银灰 · 淡粉</small></button></div></fieldset>
+        <fieldset><legend>气泡质感</legend><div class="segmented"><button type="button" data-material="paper" aria-pressed="true">软糯纸感</button><button type="button" data-material="glass" aria-pressed="false">清透玻璃</button></div><p class="field-note">玻璃模式增加透光、柔化和亮边。</p></fieldset>
+        <fieldset><legend>背景信纸</legend><div class="segmented"><button type="button" data-pattern="dots" aria-pressed="true">小波点</button><button type="button" data-pattern="plain" aria-pressed="false">素色留白</button></div><p class="field-note">使用照片壁纸时，信纸底纹暂时隐藏。</p></fieldset>
+        <button type="button" class="reset-button" id="reset-appearance">恢复全部默认外观</button>
+      </section>
+      <section class="appearance-tab-panel" id="appearance-font" role="tabpanel" aria-labelledby="appearance-tab-font" tabindex="0" hidden>
+        <label class="field-label" for="font-family">文字风格</label>
+        <select id="font-family"><option value="system">默认圆润</option><option value="sans">清爽黑体</option><option value="serif">温柔宋体</option><option value="custom" disabled>我的字体（先上传）</option></select>
+        <p class="field-note">预设使用设备自带字体，不同设备的字形会略有不同。</p>
+        <div class="font-specimen" aria-label="字体效果预览"><span>给日常留一页</span><p>把今天的小事，<br>慢慢写给我。</p><small>Always, with you. 0123456789</small></div>
+        <label class="range-label" for="text-size"><span>聊天字号</span><output id="text-size-label" for="text-size">15 px</output></label><input id="text-size" type="range" min="14" max="20" step="1" value="15">
+        <div class="asset-actions"><button type="button" class="upload-button" data-upload="font">上传字体</button><button type="button" class="asset-remove" data-remove="font" disabled>移除字体</button></div>
+        <p class="asset-name" id="font-file-name">还没有上传字体</p>
+        <p class="field-note">支持 WOFF2、WOFF、TTF、OTF，最大 20 MB。缺少的字会使用默认字体。</p>
+        <input type="file" id="font-upload" data-asset-input="font" accept=".woff2,.woff,.ttf,.otf" hidden>
+      </section>
+      <section class="appearance-tab-panel" id="appearance-avatars" role="tabpanel" aria-labelledby="appearance-tab-avatars" tabindex="0" hidden>
+        <div class="avatar-cards">
+          <div class="avatar-card"><div class="custom-avatar-preview" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><strong>我的头像</strong><button type="button" class="upload-button" data-upload="human" aria-label="上传我的头像">更换头像</button><button type="button" class="asset-remove" data-remove="human" aria-label="恢复我的默认头像" disabled>恢复小兔</button><span class="asset-name" id="human-file-name">默认小兔</span></div>
+          <div class="avatar-card"><div class="custom-avatar-preview" data-avatar-role="ai" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><strong>欧欧的头像</strong><button type="button" class="upload-button" data-upload="ai" aria-label="上传欧欧的头像">更换头像</button><button type="button" class="asset-remove" data-remove="ai" aria-label="恢复欧欧的默认头像" disabled>恢复小兔</button><span class="asset-name" id="ai-file-name">默认小兔</span></div>
+        </div>
+        <p class="field-note">支持 JPG、PNG、WebP、GIF，最大 12 MB。头像居中裁成正方形，GIF 使用静态画面。</p>
+        <div class="setting-row"><div><strong>显示聊天头像</strong><p>列表和个人页的头像会继续显示</p></div><button type="button" class="switch" id="avatar-switch" role="switch" aria-checked="true" aria-label="显示聊天头像"><span></span></button></div>
+        <input type="file" id="human-upload" data-asset-input="human" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        <input type="file" id="ai-upload" data-asset-input="ai" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+      </section>
+      <section class="appearance-tab-panel" id="appearance-wallpaper" role="tabpanel" aria-labelledby="appearance-tab-wallpaper" tabindex="0" hidden>
+        <div class="wallpaper-preview" id="wallpaper-preview"><span>一张属于这里的风景</span><small>照片会铺在聊天、列表和个人页后面</small></div>
+        <div class="asset-actions"><button type="button" class="upload-button" data-upload="wallpaper">上传壁纸</button><button type="button" class="asset-remove" data-remove="wallpaper" disabled>恢复信纸</button></div>
+        <p class="asset-name" id="wallpaper-file-name">正在使用默认信纸</p>
+        <div id="wallpaper-adjustments" hidden>
+          <label class="field-label" for="wallpaper-fit">图片显示</label><select id="wallpaper-fit"><option value="cover">铺满页面</option><option value="contain">完整显示</option></select>
+          <label class="range-label" for="wallpaper-opacity"><span>壁纸浓度</span><output id="wallpaper-opacity-label">60%</output></label><input id="wallpaper-opacity" type="range" min="15" max="100" step="5" value="60">
+          <label class="range-label" for="wallpaper-blur"><span>柔化程度</span><output id="wallpaper-blur-label">0</output></label><input id="wallpaper-blur" type="range" min="0" max="12" step="1" value="0">
+        </div>
+        <p class="field-note">支持 JPG、PNG、WebP、GIF，最大 12 MB。大图自动缩小，GIF 使用静态画面。</p>
+        <input type="file" id="wallpaper-upload" data-asset-input="wallpaper" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+      </section>
+    </fieldset>
+    <p id="appearance-feedback" class="appearance-feedback" role="status" aria-live="polite">正在读取外观设置…</p>
+    <p class="sheet-footnote">仅保存在当前浏览器，不会上传。清除网站数据会移除设置。</p>
+  </dialog>
   <dialog class="connection-panel" id="connection-dialog" aria-labelledby="connection-title"><div class="sheet-header"><h2 id="connection-title">模型与连接</h2><button class="icon-button" data-close-dialog aria-label="关闭模型与连接"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">这里先预览入口位置。<br>不会连接账户或调用模型。</p><div class="connection-options"><button type="button" data-provider="API" aria-pressed="true"><strong>API</strong><span>使用配置好的服务与模型</span><svg><use href="#i-check"/></svg></button><button type="button" data-provider="Codex CLI" aria-pressed="false"><strong>Codex CLI</strong><span>账户登录与模型切换</span><svg><use href="#i-check"/></svg></button></div></dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>

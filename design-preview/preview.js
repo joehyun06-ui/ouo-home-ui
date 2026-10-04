@@ -4,31 +4,6 @@
   const $ = selector => document.querySelector(selector);
   const $$ = selector => [...document.querySelectorAll(selector)];
   const root = document.documentElement;
-  const storageKey = 'guiting_design_preview_v2';
-  const defaults = {palette:'pink',material:'paper',pattern:'dots',fontSize:15,avatars:true};
-  let appearance = {...defaults};
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
-    for (const [key,values] of Object.entries({palette:['pink','milk'],material:['paper','glass'],pattern:['dots','plain']})) if (values.includes(saved[key])) appearance[key] = saved[key];
-    if (Number.isInteger(saved.fontSize) && saved.fontSize >= 14 && saved.fontSize <= 20) appearance.fontSize = saved.fontSize;
-    if (typeof saved.avatars === 'boolean') appearance.avatars = saved.avatars;
-  } catch { /* Optional preference storage. */ }
-  function applyAppearance() {
-    for (const key of ['palette','material','pattern']) {
-      root.dataset[key] = appearance[key];
-      $$(`button[data-${key}]`).forEach(b => b.setAttribute('aria-pressed',String(b.dataset[key] === appearance[key])));
-    }
-    root.dataset.avatars = appearance.avatars ? 'on' : 'off'; root.style.setProperty('--font-size',`${appearance.fontSize}px`);
-    $('#text-size').value = appearance.fontSize; $('#text-size-label').value = `${appearance.fontSize} px`;
-    $('#avatar-switch').setAttribute('aria-checked',String(appearance.avatars));
-    $('meta[name="theme-color"]').content = appearance.palette === 'pink' ? '#faf7f8' : '#f6f5f6';
-    try { localStorage.setItem(storageKey,JSON.stringify(appearance)); } catch { /* Keep the preview usable without storage. */ }
-  }
-  applyAppearance();
-  for (const key of ['palette','material','pattern']) $$(`button[data-${key}]`).forEach(b => b.addEventListener('click',() => { appearance[key] = b.dataset[key]; applyAppearance(); }));
-  $('#text-size').addEventListener('input',e => { appearance.fontSize = Number(e.target.value); applyAppearance(); });
-  $('#avatar-switch').addEventListener('click',() => { appearance.avatars = !appearance.avatars; applyAppearance(); });
-  $('#reset-appearance').addEventListener('click',() => { appearance = {...defaults}; applyAppearance(); });
   $$('[data-open-appearance]').forEach(b => b.addEventListener('click',() => $('#appearance-dialog').showModal()));
   $$('[data-open-connection]').forEach(b => b.addEventListener('click',() => $('#connection-dialog').showModal()));
   $$('[data-close-dialog]').forEach(b => b.addEventListener('click',() => b.closest('dialog').close()));
@@ -73,10 +48,10 @@
     conversations.forEach((conversation,index) => {
       const side = document.createElement('button'); side.type = 'button'; side.setAttribute('aria-current',String(index === current));
       const sideText = document.createElement('span'), sideTitle = document.createElement('strong'), sideDetail = document.createElement('small');
-      sideTitle.textContent = conversation.title; sideDetail.textContent = conversation.subtitle; sideText.append(sideTitle,sideDetail); side.append(icon('bunny'),sideText); side.addEventListener('click',() => openConversation(index)); $('#sidebar-conversations').append(side);
+      sideTitle.textContent = conversation.title; sideDetail.textContent = conversation.subtitle; sideText.append(sideTitle,sideDetail); const sideAvatar = document.createElement('span'); sideAvatar.className = 'sidebar-avatar'; sideAvatar.append(icon('bunny')); window.GuitingAppearance.attachAvatar(sideAvatar,'ai'); side.append(sideAvatar,sideText); side.addEventListener('click',() => openConversation(index)); $('#sidebar-conversations').append(side);
       if (query && !`${conversation.title} ${conversation.subtitle} ${conversation.messages.map(m => m.text).join(' ')}`.toLocaleLowerCase().includes(query)) return;
       found++; const row = document.createElement('button'); row.type = 'button'; row.className = 'conversation-item';
-      const avatar = document.createElement('span'); avatar.className = 'list-avatar'; avatar.append(icon('bunny'));
+      const avatar = document.createElement('span'); avatar.className = 'list-avatar'; avatar.append(icon('bunny')); window.GuitingAppearance.attachAvatar(avatar,'ai');
       const title = document.createElement('strong'), time = document.createElement('time'), detail = document.createElement('small');
       title.textContent = conversation.title; time.textContent = conversation.time; detail.textContent = conversation.subtitle;
       row.append(avatar,title,time,detail); row.addEventListener('click',() => openConversation(index)); $('#conversation-list').append(row);
@@ -86,7 +61,7 @@
   function makeMessage(message,previous) {
     const article = document.createElement('article'); article.className = `message ${message.role}`; if (previous?.role === message.role) article.classList.add('continued');
     article.setAttribute('aria-label',message.role === 'human' ? '你的示例消息' : '欧欧的示例消息');
-    const avatar = document.createElement('div'); avatar.className = 'message-avatar'; avatar.setAttribute('aria-hidden','true'); avatar.append(icon('bunny'));
+    const avatar = document.createElement('div'); avatar.className = 'message-avatar'; avatar.setAttribute('aria-hidden','true'); avatar.append(icon('bunny')); window.GuitingAppearance.attachAvatar(avatar,message.role);
     const body = document.createElement('div'); body.className = 'message-body'; const bubble = document.createElement('div'); bubble.className = 'bubble';
     if (message.image) { const image = document.createElement('img'); image.src = message.image.url; image.alt = message.image.name; bubble.append(image); }
     if (message.text) bubble.append(document.createTextNode(message.text));
