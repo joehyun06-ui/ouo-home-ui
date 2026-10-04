@@ -39,9 +39,11 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{}),args:['--no-sandbox']});
     const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    let page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+    let page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));const bootConsole=[];
+    page.on('console',message=>{if(message.type()==='error')bootConsole.push(message.text());});
     await page.goto(origin+'/design-preview/');
-    await page.waitForFunction(()=>navigator.serviceWorker.controller && document.querySelector('#pwa-offline-status').textContent==='离线界面已准备好');
+    try{await page.waitForFunction(()=>navigator.serviceWorker.controller && document.querySelector('#pwa-offline-status').textContent==='离线界面已准备好');}
+    catch(error){const diagnostic=await page.evaluate(async()=>({status:document.querySelector('#pwa-offline-status')?.textContent,feedback:document.querySelector('#pwa-feedback')?.textContent,controller:navigator.serviceWorker.controller?.scriptURL,caches:await caches.keys(),registrations:(await navigator.serviceWorker.getRegistrations()).map(r=>({scope:r.scope,active:r.active?.state,waiting:r.waiting?.state,installing:r.installing?.state}))}));throw new Error(JSON.stringify({diagnostic,errors,bootConsole,requests}),{cause:error});}
     const manifest=await page.evaluate(async()=>fetch(document.querySelector('link[rel="manifest"]').href).then(r=>r.json()));
     assert.equal(manifest.name,'归汀');assert.equal(manifest.display,'standalone');assert.equal(new URL(manifest.scope,origin+'/design-preview/').pathname,'/design-preview/');
     assert.equal(new URL(manifest.start_url,origin+'/design-preview/').pathname,'/design-preview/');
