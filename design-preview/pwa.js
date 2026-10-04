@@ -52,7 +52,7 @@
     if(checking||embedded||!('serviceWorker' in navigator))return;
     checking=true;failed=false;$('#pwa-feedback').textContent='';render();
     try{
-      if(!registration){
+      if(!registration || (!registration.active&&!registration.installing&&!registration.waiting)){
         const scope=new URL('./',location.href).href,existing=await navigator.serviceWorker.getRegistration(scope);
         registration=existing?.scope===scope?existing:await navigator.serviceWorker.register(new URL('./sw.js',location.href),{scope,updateViaCache:'none'});
       }
@@ -100,7 +100,7 @@
   window.addEventListener('appinstalled',()=>{installed=true;installPrompt=null;$('#pwa-feedback').textContent='已添加归汀。';render();});
   display.addEventListener?.('change',render);
   if(!embedded&&'serviceWorker' in navigator){
-    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!applying)void cacheStatus();});
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!applying){if(!registration?.waiting){waiting=null;banner.hidden=true;}void cacheStatus();}});
     window.addEventListener('online',()=>void check());
     void check();
   }

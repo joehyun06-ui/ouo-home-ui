@@ -266,6 +266,8 @@ test('offline cold boot restores only the supplied account cache and switches ca
 });
 test('offline boot with no matching saved account cannot invent cached history',async()=>{
   const f=fixture();try{await assert.rejects(f.client.start({offline:true}),/offline_cache_missing/);assert.equal(f.client.state.cacheRestored,false);assert.equal(f.calls.length,0);}finally{await f.client.close();}
+  const unreachable=fixture(()=>{throw new TypeError('Failed to fetch');});
+  try{await assert.rejects(unreachable.client.start(),/offline_cache_missing/);assert.equal(unreachable.client.state.cacheRestored,false);assert.equal(unreachable.client.state.status,'offline');}finally{await unreachable.client.close();}
 });
 test('network outage opens a saved account offline but a revoked credential still fails',async()=>{
   const f=fixture(()=>{throw new TypeError('network');},offlineSnapshot());try{await f.client.start();assert.equal(f.client.state.status,'offline');assert.equal(f.client.view().messages[1].text,'已保存的回复');}finally{await f.client.close();}

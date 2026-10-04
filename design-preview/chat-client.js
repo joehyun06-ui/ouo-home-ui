@@ -257,7 +257,14 @@
       state.cacheRestored=state.sessions.some(s=>rooms.get(s.id)?.loaded) || !!rooms.get(LEGACY)?.loaded;
       if(offline){paused=true;setStatus('offline');if(!state.cacheRestored)throw new Error('offline_cache_missing');return;}
       try {await refreshCapabilities();await refreshSessions();state.active=selectedVersion(conversationOf());}
-      catch(error){if(!closed){paused=true;setStatus('offline',error.message);}if(state.cacheRestored && error.status!==401 && !closed)return;throw error;}
+      catch(error){
+        if(!closed){paused=true;setStatus('offline',error.message);}
+        if(state.cacheRestored && error.status!==401 && !closed)return;
+        // navigator.onLine can remain true with no usable route to the relay.
+        // A failed transport still needs the same explicit empty-cache result.
+        if(!closed && !state.cacheRestored && ['TypeError','AbortError'].includes(error.name))throw new Error('offline_cache_missing');
+        throw error;
+      }
       if(closed)return;
       reopen();await sync();
     }
