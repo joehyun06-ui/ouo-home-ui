@@ -53,6 +53,9 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.waitForFunction(()=>document.querySelector('#chat-name').textContent==='新的日常');
     await page.locator('#message-input').fill('只在隔离后端验证新界面');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
     await page.locator('#messages').getByText('哈哈，新界面真实联调完成。',{exact:true}).waitFor();
+    // The last text delta already contains the complete sentence. Wait for the
+    // persisted numeric-ID message before asserting delivery, not just its text.
+    await page.waitForFunction(()=>[...document.querySelectorAll('#messages .message.ai')].some(el=>Number(el.dataset.messageId)>0 && el.querySelector('.live-message-text')?.textContent==='哈哈，新界面真实联调完成。'));
     assert.equal(calls.length,1);assert.equal(calls[0].model,'integration-model-a');assert.equal(calls[0].stream,true);
     assert.ok(frames.some(frame=>frame.type==='reply_delta'));assert.ok(frames.some(frame=>frame.from==='ai'&&frame.text==='哈哈，新界面真实联调完成。'));
     assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
