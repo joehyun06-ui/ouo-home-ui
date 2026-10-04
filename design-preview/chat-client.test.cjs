@@ -19,6 +19,18 @@ test('a Codex fork cannot silently become an API session',async()=>{
   const f=fixture(path=>path==='/app/provider/capabilities'?{...caps,web_sessions:{...caps.web_sessions,providers:{...caps.web_sessions.providers,codex:{create:true,text_only:true,message_fork:true}}}}:path.endsWith('/fork')?{ok:true,created:{id:'bad',provider:'api'}}:undefined);
   try{await f.client.start();await f.client.select('b');f.streams.at(-1).onopen();await assert.rejects(f.client.forkSession(12,'branch','request-fixture'),/fork_contract_mismatch/);assert.equal(f.client.state.active,'b');}finally{await f.client.close();}
 });
+test('switching rooms during fork history loading cannot overwrite or send into the other room',async()=>{
+  const pending=deferred(),entered=deferred(),sessions=[{id:'a',provider:'codex',title:'Source'},{id:'b',provider:'codex',title:'Other'}];
+  const f=fixture(path=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{...caps.web_sessions.providers,codex:{create:true,text_only:true,message_fork:true}}}};
+    if(path==='/app/sessions')return {sessions,active_session:'a'};
+    if(path.endsWith('/fork')){const created={id:'fork',provider:'codex',title:'Branch'};sessions.push(created);return {ok:true,created,draft:'branch question'};}
+    if(path.includes('session_id=fork')){entered.resolve();return pending.promise;}
+  });
+  try{await f.client.start();f.streams.at(-1).onopen();const action=f.client.forkSession(12,'branch','request-fixture');const rejected=assert.rejects(action,/fork_selection_changed/);await entered.promise;await f.client.select('b');f.client.draft('keep this');pending.resolve({messages:[]});await rejected;
+    assert.equal(f.client.state.active,'b');assert.equal(f.client.view().draft,'keep this');assert.equal(f.client.view('fork').draft,'branch question');assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);
+  }finally{await f.client.close();}
+});
 const human=(id,text='hello',sid='a')=>({id,from:'human',kind:'user',text,ts:'2026-10-04T01:00:00Z',meta:{api_session:sid}});
 const reply=(id,text,sid='a',stream='s1')=>({...human(id,text,sid),from:'ai',kind:'reply',meta:{api_session:sid,stream_id:stream}});
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}

@@ -79,7 +79,7 @@
       const text=field.value.trim();if(mode!=='branch'&&!text){$('#message-action-feedback').textContent='消息不能为空。';return;}
       if(owner!==client||owner.state.active!==source){$('#message-action-feedback').textContent='当前会话已变化，请关闭后重试。';return;}
       rememberDraft();attempted=true;dialog.dataset.busy='true';confirm.disabled=cancel.disabled=true;
-      try{await owner.forkSession(message.id,mode,requestId);render();ui.showPage('chat');
+      try{const created=await owner.forkSession(message.id,mode,requestId);if(owner!==client||owner.state.active!==created.id)throw new Error('fork_selection_changed');render();ui.showPage('chat');
         if(mode!=='branch'){owner.draft(text);render();await owner.send();}
         dialog.close();ui.toast(mode==='branch'?'已创建分支':'已创建新的消息版本');
       }catch{confirm.disabled=true;$('#message-action-feedback').textContent='操作结果尚未确认，请取消后同步会话列表；若已进入新版本，请查看保留的草稿或发送提示。不会自动重发。';}
