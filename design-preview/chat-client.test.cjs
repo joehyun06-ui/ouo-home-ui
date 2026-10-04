@@ -95,3 +95,70 @@ test('immediate reload restores latest text journal over stale IndexedDB and rep
     }finally{await next.client.close();}
   }finally{await f.client.close();}
 });
+
+function deleteFixture({provider='api',legacy=false}={}) {
+  const id=legacy?'__legacy__':'a', sessions=[{id:'a',provider,title:'A',delete_allowed:provider==='api'},{id:'b',provider:'api',title:'B',delete_allowed:true}];
+  let available=legacy, allow=legacy;
+  const operations=[],faults={},publicState=()=>({sessions:structuredClone(sessions),active_session:'b',legacy_available:available,legacy_delete_allowed:allow});
+  const f=fixture(async(path,options)=>{
+    if(path==='/app/sessions')return publicState();
+    if(path.endsWith('/retire')) {
+      operations.push('retire');if(faults.busy)throw new Error('web_session_delete_job_active');
+      const target=sessions.find(s=>s.id===id);target.delete_allowed=true;
+      return {ok:true,retired:{...target,status:'retired'}};
+    }
+    if(options.method==='DELETE') {
+      operations.push('delete');if(faults.lost)throw new TypeError('network');
+      if(faults.invalid)return {deleted:{id:'someone-else'}};
+      if(legacy){available=false;allow=false;}else sessions.splice(sessions.findIndex(s=>s.id===id),1);
+      return {...publicState(),deleted:{id,scope:legacy?'legacy':'session',provider:legacy?null:provider,content_deleted:true,memory_deleted:false}};
+    }
+  });return {...f,id,operations,faults,sessions};
+}
+test('deletion commits only the selected room, clears its draft and ignores stale SSE/history',async()=>{
+  const f=deleteFixture();try {
+    await f.client.start();f.streams.at(-1).onopen();await f.client.select('a');f.client.draft('remove A');
+    await f.client.select('b');f.client.draft('keep B');f.client.receive(reply(9,'remove message','a'));
+    await f.client.deleteSession('a');f.client.receive(reply(10,'late deleted reply','a'));f.client.receive({type:'reply_delta',api_session:'a',stream_id:'late',text:'late'});
+    await f.client.flush();assert.equal(f.client.state.active,'b');assert.equal(f.client.view().draft,'keep B');
+    assert.deepEqual(f.operations,['delete']);assert.ok(!f.storage.value.rooms.some(([id])=>id==='a'));assert.ok(!f.client.state.sessions.some(s=>s.id==='a'));
+  }finally{await f.client.close();}
+});
+test('active Codex retirement checks authority before DELETE; busy or uncertain results preserve the room',async()=>{
+  const f=deleteFixture({provider:'codex'});try {
+    await f.client.start();f.streams.at(-1).onopen();f.faults.busy=true;
+    await assert.rejects(f.client.deleteSession('a'),/job_active/);assert.deepEqual(f.operations,['retire']);assert.ok(f.client.state.sessions.some(s=>s.id==='a'));
+    f.faults.busy=false;await f.client.deleteSession('a');assert.deepEqual(f.operations,['retire','retire','delete']);
+    const retire=f.calls.findIndex(c=>c.path.endsWith('/retire')),del=f.calls.findIndex(c=>c.options.method==='DELETE');assert.ok(f.calls.slice(retire+1,del).some(c=>c.path==='/app/sessions'));
+  }finally{await f.client.close();}
+});
+test('uncertain or malformed DELETE does not clear drafts or automatically retry',async()=>{
+  for(const fault of ['lost','invalid']) {
+    const f=deleteFixture();try {
+      await f.client.start();f.streams.at(-1).onopen();await f.client.select('a');f.client.draft('keep until confirmed');f.faults[fault]=true;
+      await assert.rejects(f.client.deleteSession('a'),error=>error.deletionUncertain===true);
+      assert.equal(f.client.view().draft,'keep until confirmed');assert.ok(f.client.state.sessions.some(s=>s.id==='a'));assert.deepEqual(f.operations,['delete']);
+    }finally{await f.client.close();}
+  }
+});
+test('legacy deletion uses explicit authority and selects a surviving real session',async()=>{
+  const f=deleteFixture({legacy:true});try{
+    await f.client.start();f.streams.at(-1).onopen();await f.client.select(f.id);f.client.draft('legacy draft');await f.client.deleteSession(f.id);
+    assert.equal(f.client.state.legacyAvailable,false);assert.equal(f.client.state.active,'b');assert.deepEqual(f.operations,['delete']);
+  }finally{await f.client.close();}
+});
+test('deletion prevents an already-running history or session read from resurrecting a deleted room',async()=>{
+  const history=deferred(),sessions=deferred();let blockHistory=false,blockSessions=false,removed=false;
+  const publicState=()=>({sessions:[...(removed?[]:[{id:'a',provider:'api',delete_allowed:true}]),{id:'b',provider:'api',delete_allowed:true}],active_session:'b',legacy_available:false,legacy_delete_allowed:false});
+  const f=fixture((path,options)=>{
+    if(path==='/app/sessions') {if(blockSessions){blockSessions=false;return sessions.promise;}return publicState();}
+    if(path.includes('session_id=a')&&blockHistory)return history.promise;
+    if(options.method==='DELETE'){removed=true;return {...publicState(),deleted:{id:'a',scope:'session',provider:'api',content_deleted:true,memory_deleted:false}};}
+  });
+  try{
+    await f.client.start();f.streams.at(-1).onopen();await f.client.select('a');const oldState=publicState();blockHistory=true;blockSessions=true;
+    const oldHistory=f.client.sync('a'),oldSessions=f.client.refreshSessions();await f.client.deleteSession('a');
+    history.resolve({messages:[human(10,'must stay deleted')]});sessions.resolve(oldState);await Promise.all([oldHistory,oldSessions]);await f.client.flush();
+    assert.ok(!f.client.state.sessions.some(s=>s.id==='a'));assert.ok(!f.storage.value.rooms.some(([id])=>id==='a'));
+  }finally{await f.client.close();}
+});

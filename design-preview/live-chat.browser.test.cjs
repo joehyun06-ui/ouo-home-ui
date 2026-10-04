@@ -9,8 +9,8 @@ const root=path.resolve(__dirname,'..');
 test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill and uncertain sends',{timeout:120000},async()=>{
   const streams=new Set(),requests=[],posts=[],errors=[],uploads=[];
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZV1kAAAAASUVORK5CYII=','base64');
-  let next=10, loseResponse=false, rejectAuth=false;
-  const sessions=[{id:'a',title:'日常 A',provider:'api'},{id:'b',title:'Codex B',provider:'codex'}];
+  let next=10, loseResponse=false, rejectAuth=false, deletionBusy=false;const deletions=[],retirements=[];
+  const sessions=[{id:'a',title:'日常 A',provider:'api',delete_allowed:true},{id:'b',title:'Codex B',provider:'codex',delete_allowed:false}];
   const messages=[{id:1,from:'ai',kind:'reply',text:'来自服务器的日常',ts:new Date().toISOString(),meta:{api_session:'a'}}];
   const row=(text,sid='a',from='ai',meta={})=>({id:++next,from,kind:from==='ai'?'reply':'user',text,ts:new Date().toISOString(),meta:{api_session:sid,...meta}});
   function emit(data){for(const stream of streams)stream.write(`data: ${JSON.stringify(data)}\n\n`);}
@@ -24,7 +24,14 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       const endpoint=url.pathname.slice(6);
       if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});res.write('retry: 3000\n: connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
       if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}});return;}
-      if(endpoint==='/app/sessions' && req.method==='GET'){json({sessions,active_session:'a'});return;}
+      if(endpoint==='/app/sessions' && req.method==='GET'){json({sessions,active_session:sessions[0]?.id || '',legacy_available:false,legacy_delete_allowed:false});return;}
+      if(endpoint.endsWith('/retire')){const id=decodeURIComponent(endpoint.split('/')[3]);retirements.push(id);if(deletionBusy){json({error:'web_session_delete_job_active'},409);return;}const item=sessions.find(s=>s.id===id);item.delete_allowed=true;json({ok:true,retired:{...item,status:'retired'}});return;}
+      if(endpoint.startsWith('/app/sessions/') && req.method==='DELETE'){
+        const id=decodeURIComponent(endpoint.split('/')[3]),index=sessions.findIndex(s=>s.id===id),item=sessions[index];deletions.push(id);sessions.splice(index,1);
+        for(let i=messages.length-1;i>=0;i--)if(messages[i].meta.api_session===id)messages.splice(i,1);
+        if(!sessions.length)sessions.push({id:'survivor',title:'新的对话',provider:'api',delete_allowed:true});
+        json({sessions,active_session:sessions[0].id,legacy_available:false,legacy_delete_allowed:false,deleted:{id,scope:'session',provider:item.provider,content_deleted:true,memory_deleted:false}});return;
+      }
       if(endpoint==='/app/history'){const sid=url.searchParams.get('session_id'),since=Number(url.searchParams.get('since'));json({messages:messages.filter(m=>m.meta.api_session===sid && m.id>since).slice(0,500)});return;}
       if(endpoint==='/app/provider/api/config'){json({url:'https://fixture.invalid/v1',model:'fixture-model',has_key:true});return;}
       if(endpoint==='/provider/status'){json({connected:true,login_status:'succeeded',plan_type:'fixture'});return;}
@@ -103,6 +110,14 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#model-button').click();
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:width===320?568:960});assert.equal(await page.locator('#connection-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,`${width}px connection dialog fits`);}
     await page.getByRole('button',{name:'关闭模型与连接'}).click();
+    const removeB=page.locator('#sidebar-conversations [data-delete-session="b"]');await removeB.click();
+    assert.equal(await page.locator('#delete-cancel').evaluate(el=>el===document.activeElement),true);await page.locator('#delete-cancel').click();assert.deepEqual(retirements,[]);assert.deepEqual(deletions,[]);
+    deletionBusy=true;await removeB.click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>document.querySelector('#delete-feedback').textContent.includes('任务运行'));
+    assert.equal(await removeB.count(),1);assert.deepEqual(deletions,[]);await page.locator('#delete-cancel').click();deletionBusy=false;
+    await removeB.click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);assert.deepEqual(deletions,['b']);assert.equal(await removeB.count(),0);
+    await page.locator('#message-input').fill('随会话删除的草稿');await page.locator('#sidebar-conversations [data-delete-session="a"]').click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
+    assert.deepEqual(deletions,['b','a']);assert.equal(await page.locator('#chat-name').textContent(),'新的对话');assert.equal(await page.locator('#message-input').inputValue(),'');
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('[data-delete-session="a"]').count(),0);
     rejectAuth=true;await page.locator('#live-refresh').click();await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
     assert.equal(await page.locator('#messages .message').count(),0);assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
     assert.deepEqual(errors,[]);

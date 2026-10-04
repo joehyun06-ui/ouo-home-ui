@@ -75,7 +75,8 @@
   }
   function renderNavigation() {
     if(!client)return;
-    const query=$('#conversation-search').value.trim().toLocaleLowerCase(), rows=[...client.state.sessions,{id:window.GuitingChat.LEGACY,title:'旧主线记录',provider:'invalid'}];
+    const query=$('#conversation-search').value.trim().toLocaleLowerCase(), rows=[...client.state.sessions];
+    if(client.state.legacyAvailable)rows.push({id:window.GuitingChat.LEGACY,title:'旧主线记录',provider:'invalid',delete_allowed:client.state.legacyDeleteAllowed});
     $('#sidebar-conversations').replaceChildren();$('#conversation-list').replaceChildren();let count=0;
     for(const session of rows) {
       const view=client.view(session.id), last=view.messages.filter(m=>!m.streaming).at(-1), detail=last?.text || (session.provider==='codex'?'Codex CLI':session.provider==='api'?'API':'仅查看历史');
@@ -85,13 +86,36 @@
         const title=document.createElement('strong');title.textContent=session.title || '新的日常';const subtitle=document.createElement('small');subtitle.textContent=detail;
         if(side){const text=document.createElement('span');text.append(title,subtitle);b.append(avatar,text);}
         else{b.className='conversation-item';const stamp=document.createElement('time');stamp.textContent=time(last?.ts);b.append(avatar,title,stamp,subtitle);}
-        b.onclick=async()=>{rememberDraft();try{const task=client.select(session.id);render();ui.showPage('chat');await task;}catch(error){ui.toast(errorText(error));}};return b;
+        b.onclick=async()=>{rememberDraft();try{const task=client.select(session.id);render();ui.showPage('chat');await task;}catch(error){ui.toast(errorText(error));}};
+        const row=document.createElement('div');row.className='session-row';row.append(b);
+        const remove=document.createElement('button');remove.type='button';remove.className='session-delete';remove.dataset.deleteSession=session.id;
+        remove.setAttribute('aria-label',`删除会话：${session.title || '新的日常'}`);remove.title='删除会话';remove.append(ui.icon('trash'));
+        remove.disabled=view.deleting || view.sending || client.state.status!=='online' || (session.provider!=='codex' && session.delete_allowed!==true);
+        remove.onclick=()=>askDeleteSession(session);row.append(remove);return row;
       }
       $('#sidebar-conversations').append(button(true));
       if(query && !`${session.title} ${detail}`.toLocaleLowerCase().includes(query))continue;
       count++;$('#conversation-list').append(button(false));
     }
     $('#search-empty').hidden=count!==0;
+  }
+  function askDeleteSession(session) {
+    const owner=client;rememberDraft();
+    window.GuitingDialogs.askDelete({description:`确定删除“${session.title || '新的日常'}”吗？\n聊天记录和本机草稿将永久删除，无法恢复。已保存的记忆不会随会话删除。`,onDelete:async()=>{
+      if(!owner || owner!==client)throw new Error('登录状态已变化，请重新打开会话后操作。');
+      try {const deleted=await owner.deleteSession(session.id);render();ui.toast(deleted.attachment_cleanup_failed>0?'会话已删除，部分附件尚未清理':'会话已删除');}
+      catch(error){
+        const category=String(error.message || '');
+        let message='暂时无法删除，请检查网络后重试。';
+        if(category.includes('web_session_delete_job_active') || category==='session_busy')message='此会话仍有任务运行，请等回复结束后再删除。';
+        else if(error.deletionUncertain)message='暂时无法确认删除结果。请取消弹窗并重新同步列表，核对后再操作。';
+        else if(error.retired)message='Codex 会话已结束，但尚未删除。请重新同步后再试。';
+        else if(category.includes('forbidden') || category.includes('unavailable'))message='服务器暂不允许删除此会话，请重新同步后再试。';
+        else if(category==='delete_offline')message='当前处于离线状态，请联网后再删除。';
+        else if(category==='session_missing')message='此会话已经变化或不存在，请取消并重新同步。';
+        throw new Error(message);
+      }
+    }});
   }
   function render() {
     if(!client || !active)return;

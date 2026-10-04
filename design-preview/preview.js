@@ -7,7 +7,7 @@
   $$('[data-open-appearance]').forEach(b => b.addEventListener('click',() => $('#appearance-dialog').showModal()));
   $$('[data-open-connection]').forEach(b => b.addEventListener('click',() => $('#connection-dialog').showModal()));
   $$('[data-close-dialog]').forEach(b => b.addEventListener('click',() => b.closest('dialog').close()));
-  $$('dialog').forEach(dialog => dialog.addEventListener('click',e => { const r = dialog.getBoundingClientRect(); if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close(); }));
+  $$('dialog').forEach(dialog => dialog.addEventListener('click',e => { const r = dialog.getBoundingClientRect(); if (dialog.dataset.busy !== 'true' && e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close(); }));
 
   const conversations = [
     {id:'daily',title:'欧欧',subtitle:'给你留好位置了。',time:'09:16',messages:[
@@ -43,19 +43,29 @@
   }
   $$('button[data-page]').forEach(b => b.addEventListener('click',() => showPage(b.dataset.page)));
   function openConversation(index) { rememberDraft(); current = index; renderConversation(); showPage('chat'); }
+  function conversationRow(button,conversation) {
+    const row=document.createElement('div');row.className='session-row';row.append(button);
+    const remove=document.createElement('button');remove.type='button';remove.className='session-delete';remove.setAttribute('aria-label',`删除示例会话：${conversation.title}`);remove.append(icon('trash'));
+    remove.onclick=()=>window.GuitingDialogs.askDelete({description:`确定删除“${conversation.title}”吗？\n这会移除本页的示例会话和草稿。`,onDelete:()=>{
+      const activeId=conversations[current].id,index=conversations.indexOf(conversation);if(index<0)return;
+      const assets=new Set([conversation.attachment?.url,...conversation.messages.map(m=>m.image?.url)].filter(Boolean));assets.forEach(url=>{URL.revokeObjectURL(url);urls.delete(url);});
+      conversations.splice(index,1);if(!conversations.length)conversations.push({id:`new-${++newCounter}`,title:'新的一封日常',subtitle:'想说什么，都可以。',time:'刚刚',messages:[]});
+      current=Math.max(0,conversations.findIndex(c=>c.id===activeId));renderConversation();toast('示例会话已删除');
+    }});row.append(remove);return row;
+  }
   function renderNavigation() {
     if(window.GuitingLive?.active){window.GuitingLive.renderNavigation();return;}
     $('#sidebar-conversations').replaceChildren(); $('#conversation-list').replaceChildren(); const query = $('#conversation-search').value.trim().toLocaleLowerCase(); let found = 0;
     conversations.forEach((conversation,index) => {
       const side = document.createElement('button'); side.type = 'button'; side.setAttribute('aria-current',String(index === current));
       const sideText = document.createElement('span'), sideTitle = document.createElement('strong'), sideDetail = document.createElement('small');
-      sideTitle.textContent = conversation.title; sideDetail.textContent = conversation.subtitle; sideText.append(sideTitle,sideDetail); const sideAvatar = document.createElement('span'); sideAvatar.className = 'sidebar-avatar'; sideAvatar.append(icon('bunny')); window.GuitingAppearance.attachAvatar(sideAvatar,'ai'); side.append(sideAvatar,sideText); side.addEventListener('click',() => openConversation(index)); $('#sidebar-conversations').append(side);
+      sideTitle.textContent = conversation.title; sideDetail.textContent = conversation.subtitle; sideText.append(sideTitle,sideDetail); const sideAvatar = document.createElement('span'); sideAvatar.className = 'sidebar-avatar'; sideAvatar.append(icon('bunny')); window.GuitingAppearance.attachAvatar(sideAvatar,'ai'); side.append(sideAvatar,sideText); side.addEventListener('click',() => openConversation(index)); $('#sidebar-conversations').append(conversationRow(side,conversation));
       if (query && !`${conversation.title} ${conversation.subtitle} ${conversation.messages.map(m => m.text).join(' ')}`.toLocaleLowerCase().includes(query)) return;
       found++; const row = document.createElement('button'); row.type = 'button'; row.className = 'conversation-item';
       const avatar = document.createElement('span'); avatar.className = 'list-avatar'; avatar.append(icon('bunny')); window.GuitingAppearance.attachAvatar(avatar,'ai');
       const title = document.createElement('strong'), time = document.createElement('time'), detail = document.createElement('small');
       title.textContent = conversation.title; time.textContent = conversation.time; detail.textContent = conversation.subtitle;
-      row.append(avatar,title,time,detail); row.addEventListener('click',() => openConversation(index)); $('#conversation-list').append(row);
+      row.append(avatar,title,time,detail); row.addEventListener('click',() => openConversation(index)); $('#conversation-list').append(conversationRow(row,conversation));
     }); $('#search-empty').hidden = found !== 0;
   }
   $('#conversation-search').addEventListener('input',renderNavigation);
@@ -79,8 +89,8 @@
     current = 0; $('#conversation-search').value = ''; renderConversation(); showPage('chat'); input.focus();
   }
   $$('[data-new-chat]').forEach(b => b.addEventListener('click',newChat));
-  $('[data-open-first]').addEventListener('click',() => openConversation(conversations.findIndex(c => c.id === 'daily')));
-  $('[data-open-weekend]').addEventListener('click',() => openConversation(conversations.findIndex(c => c.id === 'weekend')));
+  $('[data-open-first]').addEventListener('click',() => {const index=conversations.findIndex(c => c.id === 'daily');if(index>=0)openConversation(index);else toast('这条示例会话已删除');});
+  $('[data-open-weekend]').addEventListener('click',() => {const index=conversations.findIndex(c => c.id === 'weekend');if(index>=0)openConversation(index);else toast('这条示例会话已删除');});
   function resizeInput() { if(window.GuitingLive?.active){window.GuitingLive.inputChanged();return;} input.style.height = 'auto'; if (input.offsetParent !== null) input.style.height = `${Math.min(input.scrollHeight,126)}px`; $('#send-button').disabled = !input.value.trim() && !attachment; }
   input.addEventListener('input',resizeInput);
   input.addEventListener('keydown',e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!$('#send-button').disabled) $('#composer').requestSubmit(); } });

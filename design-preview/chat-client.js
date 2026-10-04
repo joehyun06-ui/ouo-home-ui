@@ -15,15 +15,16 @@
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null;
-    const syncing=new Map(), rooms=new Map(), requests=new Set();
-    const state={active:'',sessions:[],capabilities:null,status:'connecting',error:'',storageError:false};
+    const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set();
+    let sessionRevision=0;
+    const state={active:'',sessions:[],legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
       if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,loaded:false,error:'',loading:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,rooms:[...rooms].map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,loaded:r.loaded}])};
+      return {version:1,active:state.active,sessions:state.sessions,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,loaded:r.loaded}])};
     }
     function persist(immediate=false) {
       revision++;
@@ -44,7 +45,7 @@
       try {
         const response=await api.request(path,{cache:'no-store',...options,signal:controller.signal});
         const data=await response.json().catch(()=>({}));
-        if(!response.ok){const error=new Error(data.error || (typeof data.detail==='string' ? data.detail : `http_${response.status}`));error.status=response.status;throw error;}
+        if(!response.ok){let category=data.error || (typeof data.detail==='string' ? data.detail : `http_${response.status}`);try{category=JSON.parse(category).error || category;}catch{}const error=new Error(category);error.status=response.status;throw error;}
         return data;
       } finally {clearTimeout(timer);requests.delete(controller);}
     }
@@ -53,7 +54,7 @@
     }
     function setStatus(status,error=''){state.status=status;state.error=error;notify();}
     function merge(id,m) {
-      if(!validMessage(m) || sessionOf(m)!==id)return false;
+      if(deletedIds.has(id) || !validMessage(m) || sessionOf(m)!==id)return false;
       const r=room(id), value={...m,id:Number(m.id)};
       r.messages.set(value.id,value);
       if(m.meta?.stream_id)r.streams.delete(streamKey(m));
@@ -61,7 +62,7 @@
       return true;
     }
     async function sync(id=state.active) {
-      if(!id || closed || paused)return;
+      if(!id || closed || paused || deletedIds.has(id))return;
       if(syncing.has(id))return syncing.get(id);
       const generation=epoch, r=room(id);
       r.loading=true;r.error='';notify();
@@ -71,7 +72,7 @@
           for (;;) {
             const query=new URLSearchParams({session_id:id,since:String(cursor),limit:String(PAGE)});
             const data=await request(`/app/history?${query}`);
-            if(closed || generation!==epoch)return;
+            if(closed || generation!==epoch || rooms.get(id)!==r || deletedIds.has(id))return;
             if(!Array.isArray(data.messages))throw new Error('invalid_history');
             const rows=data.messages;
             // Reject a mixed/malformed page rather than skipping messages forever.
@@ -88,15 +89,21 @@
       })();
       syncing.set(id,promise);return promise;
     }
-    async function refreshSessions() {
-      const generation=epoch, data=await request('/app/sessions');
-      if(closed || generation!==epoch)return;
+    function applySessions(data) {
       if(!Array.isArray(data.sessions) || data.sessions.some(s=>!s?.id || providerOf(s)==='invalid'))throw new Error('invalid_sessions');
       state.sessions=data.sessions;
-      if(!state.sessions.some(s=>s.id===state.active) && state.active!==LEGACY){
+      state.legacyAvailable=data.legacy_available!==false;state.legacyDeleteAllowed=data.legacy_delete_allowed===true;
+      if(state.legacyAvailable)deletedIds.delete(LEGACY);
+      for(const id of rooms.keys())if(id===LEGACY ? !state.legacyAvailable : !data.sessions.some(s=>s.id===id)){rooms.delete(id);deletedIds.add(id);}
+      if(!state.sessions.some(s=>s.id===state.active) && !(state.active===LEGACY && state.legacyAvailable)){
         state.active=state.sessions.find(s=>s.id===data.active_session)?.id || state.sessions[0]?.id || LEGACY;
       }
       persist();notify();
+    }
+    async function refreshSessions() {
+      const generation=epoch, revision=sessionRevision, data=await request('/app/sessions');
+      if(closed || generation!==epoch || revision!==sessionRevision)return;
+      applySessions(data);return data;
     }
     async function refreshCapabilities() {
       const data=await request('/app/provider/capabilities');
@@ -107,7 +114,8 @@
     function receive(m) {
       if(closed || !m || typeof m!=='object')return;
       if(m.type==='reply_delta' || m.type==='thinking_delta') {
-        const id=String(m.api_session || LEGACY), r=room(id), kind=m.type.slice(0,-6), key=`${m.stream_id}:${kind}`;
+        const id=String(m.api_session || LEGACY);if(deletedIds.has(id))return;
+        const r=room(id), kind=m.type.slice(0,-6), key=`${m.stream_id}:${kind}`;
         if(!m.stream_id || typeof m.text!=='string')return;
         if([...r.messages.values()].some(item=>item.meta?.stream_id===m.stream_id && item.kind===kind))return;
         const previous=r.streams.get(key);
@@ -154,8 +162,10 @@
         const cached=await storage?.load();
         if(closed)return;
         if(cached?.version===1) {
+          for(const id of cached.deletedIds || [])deletedIds.add(id);
           state.active=String(cached.active || '');state.sessions=Array.isArray(cached.sessions)?cached.sessions:[];
           for(const [id,value] of cached.rooms || []) {
+            if(deletedIds.has(id))continue;
             const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;r.fileMissing=!!value.fileMissing;
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
@@ -169,6 +179,7 @@
         if(journal?.version===1 && Array.isArray(journal.rooms)) {
           state.active=String(journal.active || state.active);
           for(const [id,value] of journal.rooms) {
+            if(deletedIds.has(id))continue;
             const r=room(id);r.draft=String(value.draft || '');
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
@@ -210,15 +221,46 @@
       if(reusable){await select(reusable.id);return reusable.id;}
       const created=await createSession(provider);return created?.id;
     }
+    async function deleteSession(id) {
+      if(closed || state.status!=='online')throw new Error('delete_offline');
+      if(deleting.size || room(id).outbox?.phase==='posting')throw new Error('session_busy');
+      const provider=id===LEGACY ? null : providerOf(state.sessions.find(s=>s.id===id));
+      if(provider==='invalid')throw new Error('session_missing');
+      deleting.add(id);notify();let retired=false,attempted=false;
+      try {
+        await refreshSessions();
+        if(closed)throw new Error('delete_closed');
+        let target=state.sessions.find(s=>s.id===id);
+        if(id!==LEGACY && (!target || providerOf(target)!==provider))throw new Error('session_missing');
+        if(provider==='codex' && target.delete_allowed!==true) {
+          const result=await request(`/app/sessions/${encodeURIComponent(id)}/retire`,{});
+          const row=result.retired;
+          if(result.ok!==true || row?.id!==id || row.provider!=='codex' || row.status!=='retired' || row.delete_allowed!==true)throw new Error('web_session_retire_unavailable');
+          retired=true;await refreshSessions();target=state.sessions.find(s=>s.id===id);
+        }
+        if(closed)throw new Error('delete_closed');
+        if(id===LEGACY ? !state.legacyDeleteAllowed : !target || target.provider!==provider || target.delete_allowed!==true)throw new Error('web_session_delete_forbidden');
+        attempted=true;
+        const data=await jsonRequest(`/app/sessions/${encodeURIComponent(id)}`,{method:'DELETE'}), deleted=data.deleted;
+        if(closed)throw new Error('delete_closed');
+        if(deleted?.id!==id || deleted.content_deleted!==true || deleted.memory_deleted!==false ||
+          (id===LEGACY ? deleted.scope!=='legacy' || deleted.provider!=null : deleted.scope!=='session' || deleted.provider!==provider) ||
+          !Array.isArray(data.sessions) || data.sessions.some(s=>!s?.id || providerOf(s)==='invalid' || s.id===id) ||
+          typeof data.active_session!=='string' || typeof data.legacy_available!=='boolean' || typeof data.legacy_delete_allowed!=='boolean')throw new Error('session_delete_contract_mismatch');
+        sessionRevision++;deletedIds.add(id);rooms.delete(id);applySessions(data);await persist(true);
+        await sync().catch(()=>{});return deleted;
+      }catch(error){error.deletionUncertain=attempted;error.retired=retired;throw error;}
+      finally {deleting.delete(id);notify();}
+    }
     function canCreate(provider){return state.capabilities?.web_sessions?.providers?.[provider]?.create===true;}
     function activeProvider(){return providerOf(state.sessions.find(s=>s.id===state.active));}
     function view(id=state.active) {
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
       return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
         session,
-        sending:r.outbox?.phase==='posting',canSend:!closed && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)};
+        deleting:deleting.has(id),sending:r.outbox?.phase==='posting',canSend:!closed && !deleting.has(id) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)};
     }
-    function draft(text,file=null,id=state.active,clearMissing=false){const r=room(id);r.draft=text;r.file=file;if(file || clearMissing)r.fileMissing=false;persist();}
+    function draft(text,file=null,id=state.active,clearMissing=false){if(deletedIds.has(id))return;const r=room(id);r.draft=text;r.file=file;if(file || clearMissing)r.fileMissing=false;persist();}
     async function send() {
       const id=state.active,r=room(id), text=r.draft.trim(), file=r.file;
       if(!view().canSend || (!text&&!file))throw new Error('send_unavailable');
@@ -270,7 +312,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,createSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,
+    return {state,start,sync,select,createSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,
       receive,resume,pause,close,request,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

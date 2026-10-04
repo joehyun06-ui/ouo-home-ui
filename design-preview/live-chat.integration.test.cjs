@@ -70,6 +70,19 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const history=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());
     assert.ok(history.messages.some(m=>m.text==='哈哈，新界面真实联调完成。'));assert.equal(calls.length,1,'resume never repeats inference');
     assert.ok(proxyRequests.some(r=>r.path==='/app/send'&&r.method==='POST'));assert.ok(proxyRequests.some(r=>r.path==='/app/stream'));
+    // Confirm/cancel against the actual public DELETE route and durable store.
+    await page.locator('#chat-back').click();const remove=page.locator('#conversation-list').locator(`[data-delete-session="${session}"]`);await remove.click();await page.locator('#delete-cancel').click();
+    let state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(state.sessions.some(s=>s.id===session));
+    await remove.click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
+    state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===session));assert.equal(await remove.count(),0);
+    const purged=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}});assert.ok(purged.ok || purged.status===409 || purged.status===410);
+    if(purged.ok)assert.deepEqual((await purged.json()).messages,[]);
+    // An idle Codex session can be retired and removed without invoking a model.
+    const codex=await fetch(ready.relay+'/app/sessions',{method:'POST',headers:{Authorization:'Bearer integration-relay-secret','Content-Type':'application/json'},body:JSON.stringify({provider:'codex',title:'删除验收 Codex',activate:false})}).then(r=>r.json());assert.ok(codex.created?.id);
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#chat-back').click();
+    await page.locator('#conversation-list').locator(`[data-delete-session="${codex.created.id}"]`).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
+    state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===codex.created.id));assert.equal(calls.length,1);
+    assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
 });

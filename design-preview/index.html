@@ -15,6 +15,7 @@
   <script src="../api-client.js" defer></script>
   <script src="appearance.js" defer></script>
   <script src="preview.js" defer></script>
+  <script src="workspace-settings.js" defer></script>
   <script src="chat-store.js" defer></script>
   <script src="chat-client.js" defer></script>
   <script src="live-chat.js" defer></script>
@@ -37,6 +38,9 @@
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
     <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14.5a5 5 0 0 0 8 0M8.5 8.5v1M15.5 8.5v1"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="m7 3 3 5-2 2c1 3 3 5 6 6l2-2 5 3c0 3-2 5-5 4C9 19 5 15 3 8 2 5 4 3 7 3Z"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 0 11Z"/></symbol>
   </svg>
 
@@ -56,7 +60,7 @@
         <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg><div><h1 id="chat-name">欧欧</h1><p>always with you</p></div><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg></div><button class="icon-button glass-control" id="chat-more" data-page="profile" aria-label="打开个人与设置"><svg><use href="#i-more"/></svg></button></header>
         <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-refresh">重新同步</button></div>
         <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p><button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><p class="chat-endmark" aria-hidden="true">♡ &nbsp; the little things, with you.</p></main>
-        <div class="composer-area"><button type="button" id="jump-latest" class="jump-latest" hidden>新消息 · 回到底部 ↓</button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><div class="emoji-tray" id="emoji-tray" hidden aria-label="选择表情"></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div><div class="composer-line"><button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><div class="input-shell"><label class="sr-only" for="message-input">写给欧欧</label><textarea id="message-input" rows="1" maxlength="12000" placeholder="写一点今天的小事…" enterkeyhint="send"></textarea><button type="button" class="icon-button" id="emoji-toggle" aria-label="选择表情" aria-expanded="false" aria-controls="emoji-tray"><svg><use href="#i-smile"/></svg></button></div><button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button></div><div class="composer-meta"><button type="button" class="model-button" id="model-button" data-open-connection aria-label="预览模型与连接入口"><span>✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button><span>外观预览 · 消息仅在本页显示</span><button type="button" class="tiny-theme" data-open-appearance aria-label="调整聊天外观"><svg><use href="#i-palette"/></svg></button></div><input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden></form></div>
+        <div class="composer-area"><button type="button" id="jump-latest" class="jump-latest" hidden>新消息 · 回到底部 ↓</button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><div class="emoji-tray" id="emoji-tray" hidden aria-label="选择表情"></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div><div class="composer-line"><button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><div class="input-shell"><label class="sr-only" for="message-input">写给欧欧</label><textarea id="message-input" rows="1" maxlength="12000" placeholder="写一点今天的小事…" enterkeyhint="send"></textarea><button type="button" class="icon-button" id="emoji-toggle" aria-label="选择表情" aria-expanded="false" aria-controls="emoji-tray"><svg><use href="#i-smile"/></svg></button></div><button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button><button type="button" class="call-button glass-control" id="call-button" aria-label="语音通话" aria-haspopup="dialog" title="语音通话"><svg><use href="#i-phone"/></svg></button></div><div class="composer-meta"><button type="button" class="model-button" id="model-button" data-open-connection aria-label="预览模型与连接入口"><span>✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button><span>外观预览 · 消息仅在本页显示</span><button type="button" class="tiny-theme" data-open-appearance aria-label="调整聊天外观"><svg><use href="#i-palette"/></svg></button></div><input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden></form></div>
       </section>
 
       <section class="page paper overview-page" id="page-list" aria-labelledby="list-title" hidden>
@@ -66,7 +70,7 @@
 
       <section class="page paper overview-page" id="page-profile" aria-labelledby="profile-title" hidden>
         <header class="tape-header"><div class="washi-tape"><svg class="bunny tape-bunny" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-bunny"/></svg><h1 id="profile-title">我的小窝</h1><svg class="tape-letter" aria-hidden="true"><use href="#i-letter"/></svg></div><p>a soft place to land.</p></header>
-        <div class="page-content profile-content"><div class="profile-card letter-card"><div class="profile-avatar" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><h2>归汀</h2><p class="profile-motto">把喜欢的日常，装进口袋里。</p><span class="status-chip"><svg><use href="#i-star"/></svg> always, together</span><div class="profile-menu"><button data-page="saved"><svg><use href="#i-heart"/></svg><span>我的收藏<small>想再读一遍的话</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-appearance><svg><use href="#i-palette"/></svg><span>外观与壁纸<small>字体、头像和喜欢的壁纸</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-connection><svg><use href="#i-cloud"/></svg><span>模型与连接<small>API / Codex CLI</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-page="list"><svg><use href="#i-letter"/></svg><span>我们的对话<small>回到日常的小信箱</small></span><svg class="chevron"><use href="#i-next"/></svg></button></div><div class="profile-doodles" aria-hidden="true"><span>✦</span><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>♡</span></div><p class="profile-footer">YOU + ME + ALL THE LITTLE THINGS</p></div><p class="page-note">界面预览 · 设置入口展示</p></div>
+        <div class="page-content profile-content"><div class="profile-card letter-card"><div class="profile-avatar" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><h2>归汀</h2><p class="profile-motto">把喜欢的日常，装进口袋里。</p><span class="status-chip"><svg><use href="#i-star"/></svg> always, together</span><div class="profile-menu"><button data-page="saved"><svg><use href="#i-heart"/></svg><span>我的收藏<small>想再读一遍的话</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-appearance><svg><use href="#i-palette"/></svg><span>外观与壁纸<small>字体、头像和喜欢的壁纸</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-connection><svg><use href="#i-cloud"/></svg><span>模型与连接<small>API / Codex CLI</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button type="button" data-open-mcp><svg><use href="#i-plug"/></svg><span>MCP 插件设置<small>管理插件与连接地址</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-page="list"><svg><use href="#i-letter"/></svg><span>我们的对话<small>回到日常的小信箱</small></span><svg class="chevron"><use href="#i-next"/></svg></button></div><div class="profile-doodles" aria-hidden="true"><span>✦</span><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>♡</span></div><p class="profile-footer">YOU + ME + ALL THE LITTLE THINGS</p></div><p class="page-note">界面预览 · 设置入口展示</p></div>
       </section>
 
       <section class="page paper overview-page" id="page-saved" aria-labelledby="saved-title" hidden>
@@ -142,6 +146,33 @@
     </form>
     <p id="connection-feedback" class="connection-feedback" role="status" aria-live="polite"></p>
     <div id="live-settings" hidden><div id="providerSettings"></div><button type="button" id="live-logout" class="reset-button">退出并清除聊天缓存</button></div>
+  </dialog>
+  <dialog id="delete-dialog" class="confirm-panel" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <h2 id="delete-title">删除会话？</h2>
+    <p id="delete-description"></p>
+    <p id="delete-feedback" class="dialog-feedback" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="button" id="delete-cancel" autofocus>取消</button><button type="button" id="delete-confirm" class="danger-button">删除</button></div>
+  </dialog>
+  <dialog id="mcp-dialog" class="mcp-panel" aria-labelledby="mcp-title">
+    <div class="sheet-header"><h2 id="mcp-title">MCP 插件设置</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭 MCP 插件设置"><svg><use href="#i-close"/></svg></button></div>
+    <p class="sheet-intro">先把想用的插件收在这里。当前配置仅保存在本机，工具调用尚未接入。</p>
+    <div id="mcp-list" class="mcp-list"></div>
+    <form id="mcp-form" class="mcp-form" autocomplete="off">
+      <h3 id="mcp-form-title">添加插件</h3>
+      <label for="mcp-name">插件名称</label><input id="mcp-name" required maxlength="60" placeholder="例如：我的阅读小窝">
+      <label for="mcp-url">服务地址</label><input id="mcp-url" type="url" required maxlength="2048" inputmode="url" spellcheck="false" autocapitalize="none" placeholder="https://example.com/mcp" aria-describedby="mcp-url-note">
+      <p class="field-note" id="mcp-url-note">只填写服务地址，请勿包含密钥或登录参数。认证将在后端接入时配置。</p>
+      <label for="mcp-transport">连接方式</label><select id="mcp-transport"><option value="streamable-http">Streamable HTTP</option><option value="sse">SSE</option></select>
+      <label class="mcp-preference"><input id="mcp-enabled" type="checkbox" checked>接入后启用此插件</label>
+      <div class="dialog-actions"><button type="button" id="mcp-cancel-edit" hidden>取消编辑</button><button type="submit" id="mcp-save" class="upload-button">保存配置</button></div>
+    </form>
+    <p id="mcp-feedback" class="dialog-feedback" role="status" aria-live="polite"></p>
+    <p class="sheet-footnote">配置不会自动同步到其他设备；清除网站数据会移除配置。</p>
+  </dialog>
+  <dialog id="call-dialog" class="call-panel" aria-labelledby="call-title" aria-describedby="call-description">
+    <div class="call-emblem" aria-hidden="true"><svg><use href="#i-phone"/></svg></div><h2 id="call-title">语音通话</h2>
+    <p id="call-description">ElevenLabs 尚未接入。接好之后，就可以从这里开始通话。</p>
+    <button type="button" class="upload-button" data-close-dialog>知道了</button>
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>
