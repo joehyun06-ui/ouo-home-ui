@@ -1,7 +1,7 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261004-1';
+const CACHE = 'guiting-preview-shell-20261004-2';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
@@ -15,10 +15,10 @@ const ASSETS = [
 const STATIC = new Set(ASSETS);
 const shellMarker = '<meta name="guiting-shell" content="paper-pwa">';
 
-async function validAsset(url, response) {
+async function validAsset(url, response, html) {
   if(!response.ok || response.redirected || response.type==='opaque')return false;
   const path=new URL(url).pathname, type=response.headers.get('Content-Type') || '';
-  if(url===SHELL)return type.includes('text/html') && (await response.clone().text()).includes(shellMarker);
+  if(url===SHELL)return type.includes('text/html') && (html ?? await response.clone().text()).includes(shellMarker);
   if(path.endsWith('.js'))return /javascript/.test(type);
   if(path.endsWith('.css'))return type.includes('text/css');
   if(path.endsWith('.png'))return type.includes('image/png');
@@ -29,9 +29,15 @@ async function fillCache(){
   // Validate every response before publishing the bundle. Login redirects,
   // error pages and failed downloads cannot replace the working offline UI.
   const assets=await Promise.all(ASSETS.map(async url=>{
-    const response=await fetch(new Request(url,{cache:'reload',credentials:'same-origin'}));
-    if(!await validAsset(url,response))throw new Error('shell_asset_unavailable');
-    return [url,response];
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+    try{
+      const response=await fetch(new Request(url,{cache:'reload',credentials:'same-origin',signal:controller.signal}));
+      // Drain each body immediately so queued downloads cannot be blocked by
+      // unconsumed response streams while the whole bundle is being validated.
+      const body=await response.arrayBuffer();
+      if(!await validAsset(url,response,url===SHELL?new TextDecoder().decode(body):undefined))throw new Error('shell_asset_unavailable');
+      return [url,new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers})];
+    }finally{clearTimeout(timer);}
   }));
   const cache=await caches.open(CACHE);
   await Promise.all(assets.map(([url,response])=>cache.put(url,response)));

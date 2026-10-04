@@ -58,7 +58,7 @@
       }
       if(!watched.has(registration)){watched.add(registration);registration.addEventListener('updatefound',()=>watch(registration.installing));watch(registration.installing);}
       await cacheStatus();
-      if(navigator.onLine)await registration.update();
+      if(navigator.onLine&&registration.active&&!registration.installing)await registration.update();
       if(!ready&&navigator.onLine&&registration.active&&!registration.installing&&!registration.waiting)await cacheStatus(registration.active,true);
       showUpdate();
       $('#pwa-feedback').textContent=waiting?'新版本已就绪。':!navigator.onLine?(ready?'当前离线，已保存的界面可以继续使用。':'需要联网后完成离线准备。'):ready?'已检查更新。':'正在下载离线界面，请稍候。';
