@@ -120,7 +120,10 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     save(row('离线期间完成的回复'));await context.setOffline(false);
     await page.locator('#messages').getByText('离线期间完成的回复',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'离线时写的草稿');
     await page.reload();await page.locator('#messages').getByText('离线期间完成的回复',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'离线时写的草稿');
-    assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('browser-fixture-secret')),false);
+    // Remembering this device deliberately persists its verified credential,
+    // only in the dedicated login record; drafts and settings must not copy it.
+    const storedLogin=await page.evaluate(()=>({login:JSON.parse(localStorage.getItem('guiting_preview_device_login_v1')),other:Object.entries(localStorage).filter(([key])=>key!=='guiting_preview_device_login_v1')}));
+    assert.equal(storedLogin.login.token,'browser-fixture-secret');assert.equal(storedLogin.login.base,origin+'/relay');assert.equal(JSON.stringify(storedLogin.other).includes('browser-fixture-secret'),false);
     loseResponse=true;await page.locator('#message-input').fill('这条不要自动重发');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
     await page.locator('#send-recovery').waitFor({state:'visible'});const postCount=posts.length;
     await page.locator('#recovery-check').click();await page.reload();await page.locator('#send-recovery').waitFor({state:'visible'});

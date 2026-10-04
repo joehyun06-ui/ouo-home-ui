@@ -28,11 +28,12 @@
   function forget(base,token){
     // A late 401 from an old connection may not erase a newer login.
     const device=read(getLocal,DEVICE),previous=read(getSession,WINDOW);
+    let readable=true;try{getLocal().getItem(DEVICE);}catch{readable=false;}
     const match=value=>value?.base===base&&value.token===token;
     const ownsDevice=match(device),ownsWindow=match(previous);
     const window=!ownsWindow||remove(getSession,WINDOW);
-    const removed=!ownsDevice||remove(getLocal,DEVICE);
-    if(ownsDevice||(!device&&ownsWindow))write(getLocal,BLOCKED,{base});
+    const removed=readable&&(!ownsDevice||remove(getLocal,DEVICE));
+    if(ownsDevice||(!valid(device,base)&&ownsWindow))write(getLocal,BLOCKED,{base});
     return {device:removed,window};
   }
   function changed(base,token){const current=saved(base);return !current||current.token!==token;}

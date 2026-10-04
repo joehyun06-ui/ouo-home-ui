@@ -40,3 +40,9 @@ test('blocked device persistence is reported while the authenticated window stay
   const denied=create(()=>{throw new Error('denied');},()=>{throw new Error('denied');});
   assert.equal(denied.saved(base),null);assert.deepEqual(denied.remember(base,'valid-token'),{device:false,window:false});
 });
+test('storage access denial cannot report that a persistent login was removed',()=>{
+  const local=storage(),session=storage(),login=create(()=>local,()=>session);
+  login.remember(base,'valid-token');const read=local.getItem;local.getItem=()=>{throw new Error('locked');};
+  assert.equal(login.forget(base,'valid-token').device,false);
+  local.getItem=read;assert.equal(login.saved(base).token,'valid-token');
+});
