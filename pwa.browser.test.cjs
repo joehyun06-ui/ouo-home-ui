@@ -7,7 +7,7 @@ test("real PWA worker: offline shell/history, resume, deliberate updates and fai
   let version="one", browser;
   const failPaths=new Set();
   const server=createPreview({failPaths,transform:(pathname,content)=>pathname==="/sw.js"
-    ? content.toString().replace("companion-v15-pwa-20261003",`companion-v15-pwa-test-${version}`)
+    ? content.toString().replace(/const CACHE = "[^"]+";/,`const CACHE = "companion-v-test-${version}";`)
     : content});
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   try{
@@ -45,7 +45,7 @@ test("real PWA worker: offline shell/history, resume, deliberate updates and fai
     });
     await page.getByText("缓存中的归汀消息",{exact:true}).waitFor({state:"visible"});
     const cachedPaths=await page.evaluate(async()=>{
-      const cache=await caches.open("companion-v15-pwa-test-one");
+      const cache=await caches.open("companion-v-test-one");
       return (await cache.keys()).map(request=>new URL(request.url).pathname);
     });
     for(const path of ["/index.html","/album.html","/manifest.webmanifest","/icon-192.png","/icon-512.png","/api-client.js"]){
@@ -102,8 +102,8 @@ test("real PWA worker: offline shell/history, resume, deliberate updates and fai
     await Promise.all([page.waitForEvent("load"),page.getByRole("button",{name:"更新并重新打开"}).click()]);
     await page.waitForFunction(()=>navigator.serviceWorker.controller);
     const cachesAfterUpdate=await page.evaluate(()=>caches.keys());
-    assert.ok(cachesAfterUpdate.includes("companion-v15-pwa-test-two"));
-    assert.ok(!cachesAfterUpdate.includes("companion-v15-pwa-test-one"));
+    assert.ok(cachesAfterUpdate.includes("companion-v-test-two"));
+    assert.ok(!cachesAfterUpdate.includes("companion-v-test-one"));
     assert.ok(cachesAfterUpdate.includes("unrelated-app-cache"));
 
     version="broken";
@@ -123,10 +123,11 @@ test("real PWA worker: offline shell/history, resume, deliberate updates and fai
     await context.setOffline(true);
     await page.reload();
     assert.equal(await page.title(),"归汀");
-    assert.ok(await page.evaluate(async()=>!!(await (await caches.open("companion-v15-pwa-test-two")).match("/index.html"))));
+    assert.ok(await page.evaluate(async()=>!!(await (await caches.open("companion-v-test-two")).match("/index.html"))));
     assert.deepEqual(errors,[]);
   }finally{
     if(browser)await browser.close();
     await new Promise(resolve=>server.close(resolve));
   }
 });
+

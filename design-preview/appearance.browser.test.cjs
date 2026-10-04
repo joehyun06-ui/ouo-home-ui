@@ -7,12 +7,12 @@ const {chromium} = require('playwright');
 
 // Exercise the actual isolated page, browser image/font decoders and IndexedDB.
 test('appearance uploads, persistence, recovery and mobile layout', {timeout:120000}, async () => {
-  const allowed = new Set(['index.html','preview.js','preview.css','appearance.js','appearance.css','board.html']);
+  const allowed = new Set(['index.html','preview.js','preview.css','appearance.js','appearance.css','board.html','live-chat.css','live-chat.js','chat-client.js','chat-store.js','runtime-config.js','api-client.js','provider-settings.js']);
   const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
   const server = http.createServer((req,res) => {
     const name = new URL(req.url,'http://local.test').pathname.slice(1) || 'index.html';
     if (!allowed.has(name)) { res.writeHead(404); res.end(); return; }
-    res.setHeader('Content-Type',types[path.extname(name)]); res.end(fs.readFileSync(path.join(__dirname,name)));
+    res.setHeader('Content-Type',types[path.extname(name)]); res.end(fs.readFileSync(path.join(__dirname,['runtime-config.js','api-client.js','provider-settings.js'].includes(name)?'..':'',name)));
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   let browser;

@@ -1,0 +1,79 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {create}=require('./chat-client.js');
+const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}};
+const human=(id,text='hello',sid='a')=>({id,from:'human',kind:'user',text,ts:'2026-10-04T01:00:00Z',meta:{api_session:sid}});
+const reply=(id,text,sid='a',stream='s1')=>({...human(id,text,sid),from:'ai',kind:'reply',meta:{api_session:sid,stream_id:stream}});
+function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
+function fixture(handler=()=>undefined,cached) {
+  const streams=[],calls=[],storage={value:cached,async load(){return structuredClone(this.value);},async save(value){this.value=structuredClone(value);},async clear(){this.value=null;}};
+  const api={openStream(){const source={close(){this.closed=true;},addEventListener(){}};streams.push(source);return source;},async request(path,options={}){
+    calls.push({path,options});const result=await handler(path,options);
+    const body=result ?? (path==='/app/sessions'?{sessions:[{id:'a',provider:'api',title:'A'},{id:'b',provider:'codex',title:'B'}],active_session:'a'}:path==='/app/provider/capabilities'?caps:{messages:[]});
+    return {ok:true,status:200,json:async()=>body};
+  }};
+  const client=create({api,storage});return {client,streams,calls,storage};
+}
+test('SSE cannot advance history cursor; reconnect fills gaps across 500-row pages and deduplicates',async()=>{
+  let ready=false;
+  const f=fixture(path=>{
+    if(!path.startsWith('/app/history'))return;
+    const q=new URL('http://test'+path).searchParams, since=Number(q.get('since'));
+    return {messages:ready?Array.from({length:502},(_,i)=>reply(i+1,'row '+(i+1),'a','s'+i)).filter(m=>m.id>since).slice(0,500):[]};
+  });
+  try {
+    await f.client.start();ready=true;f.client.receive(reply(502,'row 502','a','s501'));
+    await f.client.sync();assert.equal(f.client.view().messages.length,502);
+    assert.ok(f.calls.some(c=>c.path.includes('since=500')));
+    f.client.receive(reply(502,'row 502','a','s501'));assert.equal(f.client.view().messages.length,502);
+    await f.client.flush();assert.equal(f.storage.value.rooms.find(([id])=>id==='a')[1].cursor,502);
+  }finally{await f.client.close();}
+});
+test('stream chunks preserve repeated characters; final replaces draft and rejects late deltas',async()=>{
+  const f=fixture();try{await f.client.start();const delta={type:'reply_delta',api_session:'a',stream_id:'s1',text:'哈'};
+    f.client.receive(delta);f.client.receive(delta);assert.equal(f.client.view().messages[0].text,'哈哈');
+    f.client.pause();assert.equal(f.client.view().messages[0].incomplete,true);
+    f.client.receive(reply(8,'哈哈，完整回复'));f.client.receive(delta);
+    assert.deepEqual(f.client.view().messages.map(m=>m.text),['哈哈，完整回复']);
+  }finally{await f.client.close();}
+});
+test('a slow previous session request cannot contaminate the newly selected session',async()=>{
+  const pending=deferred();let block=false;
+  const f=fixture(path=>{if(path.includes('/app/history')&&path.includes('session_id=a')&&block)return pending.promise;});
+  try{await f.client.start();block=true;const old=f.client.sync('a');await f.client.select('b');pending.resolve({messages:[human(1,'A only')]});await old;
+    assert.equal(f.client.state.active,'b');assert.equal(f.client.view().messages.length,0);assert.equal(f.client.view('a').messages[0].text,'A only');
+  }finally{await f.client.close();}
+});
+test('Codex queued ACK confirms human row only; canonical SSE echo stays single',async()=>{
+  const f=fixture(path=>path==='/app/send'?{ok:true,queued:true,canonical_message_id:9,provider:'codex',status:'queued'}:undefined);
+  try{await f.client.start();await f.client.select('b');f.streams.at(-1).onopen();f.client.draft('真实发出');await f.client.send();
+    assert.equal(f.client.view().messages.length,1);assert.equal(f.client.view().messages[0].from,'human');
+    f.client.receive(human(9,'真实发出','b'));assert.equal(f.client.view().messages.length,1);
+    f.client.receive(reply(10,'最终回复','b'));assert.equal(f.client.view().messages.length,2);
+    const body=JSON.parse(f.calls.find(c=>c.path==='/app/send').options.body);assert.deepEqual(body,{text:'真实发出',session_id:'b'});
+  }finally{await f.client.close();}
+});
+test('lost POST response stays uncertain and survives restart; no retry or text matching',async()=>{
+  const f=fixture(path=>{if(path==='/app/send')throw new TypeError('network');});
+  try{await f.client.start();f.streams.at(-1).onopen();f.client.draft('可能已经送达');await assert.rejects(f.client.send());
+    f.client.receive(human(42,'可能已经送达'));await f.client.sync();await f.client.resume();await f.client.flush();
+    assert.equal(f.calls.filter(c=>c.path==='/app/send').length,1);assert.equal(f.client.view().outbox.phase,'unknown');
+    const next=fixture(()=>undefined,f.storage.value);try{await next.client.start();assert.equal(next.client.view().outbox.text,'可能已经送达');assert.equal(next.client.view().canSend,false);next.client.dismissUncertain({restore:true});assert.equal(next.client.view().draft,'可能已经送达');assert.equal(next.calls.filter(c=>c.path==='/app/send').length,0);}finally{await next.client.close();}
+  }finally{await f.client.close();}
+});
+test('drafts are independent, persisted, and interrupted sends restore as uncertain',async()=>{
+  const pending=deferred();const f=fixture(path=>path==='/app/send'?pending.promise:undefined);
+  await f.client.start();f.streams.at(-1).onopen();f.client.draft('A draft');await f.client.select('b');f.client.draft('B draft');await f.client.select('a');
+  assert.equal(f.client.view().draft,'A draft');const sending=f.client.send();await f.client.flush();const cached=structuredClone(f.storage.value);await f.client.close();pending.resolve({id:9});await sending;
+  const next=fixture(()=>undefined,cached);try{await next.client.start();assert.equal(next.client.view().outbox.phase,'unknown');await next.client.select('b');assert.equal(next.client.view().draft,'B draft');}finally{await next.client.close();}
+});
+test('mixed history page fails closed without consuming cursor; storage failure retains memory',async()=>{
+  let bad=false;const f=fixture(path=>path.startsWith('/app/history')&&bad?{messages:[human(4,'foreign','b')]}:undefined);
+  try{await f.client.start();bad=true;await assert.rejects(f.client.sync(),/invalid_history/);assert.equal(f.client.view().cursor,0);assert.equal(f.client.view().messages.length,0);
+    f.storage.save=async()=>{throw new Error('quota');};f.client.draft('keep');await f.client.flush();assert.equal(f.client.state.storageError,true);assert.equal(f.client.view().draft,'keep');
+  }finally{await f.client.close();}
+});
+test('logout ignores a late history result',async()=>{
+  const pending=deferred();let block=false;const f=fixture(path=>path.startsWith('/app/history')&&block?pending.promise:undefined);
+  await f.client.start();block=true;const syncing=f.client.sync();await f.client.close({clear:true});pending.resolve({messages:[reply(99,'late')]});await syncing;assert.equal(f.storage.value,null);assert.equal(f.client.view().messages.length,0);
+});

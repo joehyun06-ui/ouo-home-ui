@@ -5,13 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#faf7f8">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; font-src 'self' blob:; connect-src 'self' https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>归汀 · 奶油信纸</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="preview.css">
   <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="live-chat.css">
+  <script src="../runtime-config.js" defer></script>
+  <script src="../api-client.js" defer></script>
   <script src="appearance.js" defer></script>
   <script src="preview.js" defer></script>
+  <script src="chat-store.js" defer></script>
+  <script src="chat-client.js" defer></script>
+  <script src="live-chat.js" defer></script>
+  <script src="../provider-settings.js" defer></script>
 </head>
 <body>
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -47,8 +54,9 @@
       <div class="wallpaper-layer" id="wallpaper-layer" aria-hidden="true"></div>
       <section class="page chat-page" id="page-chat" aria-label="聊天预览">
         <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg><div><h1 id="chat-name">欧欧</h1><p>always with you</p></div><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg></div><button class="icon-button glass-control" id="chat-more" data-page="profile" aria-label="打开个人与设置"><svg><use href="#i-more"/></svg></button></header>
-        <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><p class="chat-endmark" aria-hidden="true">♡ &nbsp; the little things, with you.</p></main>
-        <div class="composer-area"><div class="emoji-tray" id="emoji-tray" hidden aria-label="选择表情"></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div><div class="composer-line"><button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><div class="input-shell"><label class="sr-only" for="message-input">写给欧欧</label><textarea id="message-input" rows="1" maxlength="12000" placeholder="写一点今天的小事…" enterkeyhint="send"></textarea><button type="button" class="icon-button" id="emoji-toggle" aria-label="选择表情" aria-expanded="false" aria-controls="emoji-tray"><svg><use href="#i-smile"/></svg></button></div><button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button></div><div class="composer-meta"><button type="button" class="model-button" id="model-button" data-open-connection aria-label="预览模型与连接入口"><span>✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button><span>外观预览 · 消息仅在本页显示</span><button type="button" class="tiny-theme" data-open-appearance aria-label="调整聊天外观"><svg><use href="#i-palette"/></svg></button></div><input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden></form></div>
+        <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-refresh">重新同步</button></div>
+        <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p><button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><p class="chat-endmark" aria-hidden="true">♡ &nbsp; the little things, with you.</p></main>
+        <div class="composer-area"><button type="button" id="jump-latest" class="jump-latest" hidden>新消息 · 回到底部 ↓</button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><div class="emoji-tray" id="emoji-tray" hidden aria-label="选择表情"></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div><div class="composer-line"><button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><div class="input-shell"><label class="sr-only" for="message-input">写给欧欧</label><textarea id="message-input" rows="1" maxlength="12000" placeholder="写一点今天的小事…" enterkeyhint="send"></textarea><button type="button" class="icon-button" id="emoji-toggle" aria-label="选择表情" aria-expanded="false" aria-controls="emoji-tray"><svg><use href="#i-smile"/></svg></button></div><button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button></div><div class="composer-meta"><button type="button" class="model-button" id="model-button" data-open-connection aria-label="预览模型与连接入口"><span>✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button><span>外观预览 · 消息仅在本页显示</span><button type="button" class="tiny-theme" data-open-appearance aria-label="调整聊天外观"><svg><use href="#i-palette"/></svg></button></div><input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden></form></div>
       </section>
 
       <section class="page paper overview-page" id="page-list" aria-labelledby="list-title" hidden>
@@ -124,7 +132,17 @@
     <p id="appearance-feedback" class="appearance-feedback" role="status" aria-live="polite">正在读取外观设置…</p>
     <p class="sheet-footnote">仅保存在当前浏览器，不会上传。清除网站数据会移除设置。</p>
   </dialog>
-  <dialog class="connection-panel" id="connection-dialog" aria-labelledby="connection-title"><div class="sheet-header"><h2 id="connection-title">模型与连接</h2><button class="icon-button" data-close-dialog aria-label="关闭模型与连接"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">这里先预览入口位置。<br>不会连接账户或调用模型。</p><div class="connection-options"><button type="button" data-provider="API" aria-pressed="true"><strong>API</strong><span>使用配置好的服务与模型</span><svg><use href="#i-check"/></svg></button><button type="button" data-provider="Codex CLI" aria-pressed="false"><strong>Codex CLI</strong><span>账户登录与模型切换</span><svg><use href="#i-check"/></svg></button></div></dialog>
+  <dialog class="connection-panel" id="connection-dialog" aria-labelledby="connection-title">
+    <div class="sheet-header"><h2 id="connection-title">模型与连接</h2><button class="icon-button" data-close-dialog aria-label="关闭模型与连接"><svg><use href="#i-close"/></svg></button></div>
+    <div id="sample-connection"><p class="sheet-intro">当前是外观示例。连接归汀后，可以继续真实对话。</p><div class="connection-options"><button type="button" data-provider="API" aria-pressed="true"><strong>API</strong><span>使用配置好的服务与模型</span><svg><use href="#i-check"/></svg></button><button type="button" data-provider="Codex CLI" aria-pressed="false"><strong>Codex CLI</strong><span>账户登录与模型切换</span><svg><use href="#i-check"/></svg></button></div></div>
+    <form id="live-login" class="live-login" autocomplete="off">
+      <label for="relay-secret">归汀通行密钥</label><input id="relay-secret" type="password" required maxlength="8192" autocomplete="current-password" spellcheck="false" autocapitalize="none" placeholder="与原版归汀使用同一密钥">
+      <button type="submit" id="live-connect" class="upload-button">连接真实聊天</button>
+      <p class="field-note">登录保留在当前标签页。聊天缓存、草稿和外观保存在此浏览器。</p>
+    </form>
+    <p id="connection-feedback" class="connection-feedback" role="status" aria-live="polite"></p>
+    <div id="live-settings" hidden><div id="providerSettings"></div><button type="button" id="live-logout" class="reset-button">退出并清除聊天缓存</button></div>
+  </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>

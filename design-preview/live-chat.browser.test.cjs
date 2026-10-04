@@ -1,0 +1,100 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const fs=require('node:fs');
+const path=require('node:path');
+const {chromium}=require('playwright');
+const root=path.resolve(__dirname,'..');
+
+test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill and uncertain sends',{timeout:120000},async()=>{
+  const streams=new Set(),requests=[],posts=[],errors=[];
+  let next=10, loseResponse=false, rejectAuth=false;
+  const sessions=[{id:'a',title:'日常 A',provider:'api'},{id:'b',title:'Codex B',provider:'codex'}];
+  const messages=[{id:1,from:'ai',kind:'reply',text:'来自服务器的日常',ts:new Date().toISOString(),meta:{api_session:'a'}}];
+  const row=(text,sid='a',from='ai',meta={})=>({id:++next,from,kind:from==='ai'?'reply':'user',text,ts:new Date().toISOString(),meta:{api_session:sid,...meta}});
+  function emit(data){for(const stream of streams)stream.write(`data: ${JSON.stringify(data)}\n\n`);}
+  function save(data){messages.push(data);emit(data);}
+  const server=http.createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://localhost');requests.push(url.pathname);
+    const json=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
+    if(url.pathname.startsWith('/relay/')) {
+      const token=req.headers.authorization || `Bearer ${url.searchParams.get('token')}`;
+      if(token!=='Bearer browser-fixture-secret' || rejectAuth){json({error:'unauthorized'},401);return;}
+      const endpoint=url.pathname.slice(6);
+      if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});res.write('retry: 3000\n: connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
+      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}});return;}
+      if(endpoint==='/app/sessions' && req.method==='GET'){json({sessions,active_session:'a'});return;}
+      if(endpoint==='/app/history'){const sid=url.searchParams.get('session_id'),since=Number(url.searchParams.get('since'));json({messages:messages.filter(m=>m.meta.api_session===sid && m.id>since).slice(0,500)});return;}
+      if(endpoint==='/app/provider/api/config'){json({url:'https://fixture.invalid/v1',model:'fixture-model',has_key:true});return;}
+      if(endpoint==='/provider/status'){json({connected:true,login_status:'succeeded',plan_type:'fixture'});return;}
+      if(endpoint==='/provider/models'){json({models:[{model:'fixture-codex',display_name:'Fixture Codex',is_default:true,reasoning_efforts:['low','high'],default_reasoning_effort:'low'}]});return;}
+      if(endpoint.endsWith('/model')){json({session_id:'b',model:'fixture-codex',reasoning_effort:'low'});return;}
+      if(endpoint==='/app/send') {
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());posts.push(body);
+        const sent=row(body.text,body.session_id,'human');save(sent);
+        if(loseResponse){loseResponse=false;req.socket.destroy();return;}
+        json(body.session_id==='b'?{queued:true,provider:'codex',status:'queued',canonical_message_id:sent.id}:{id:sent.id});
+        const stream='reply-'+sent.id;
+        if(body.session_id==='a'){
+          emit({type:'reply_delta',text:'哈',stream_id:stream,api_session:'a'});
+          emit({type:'reply_delta',text:'哈',stream_id:stream,api_session:'a'});
+        }
+        setTimeout(()=>save(row('哈哈，完整回复：'+body.text,body.session_id,'ai',{stream_id:stream})),150);return;
+      }
+      if(endpoint==='/app/sessions' && req.method==='POST'){
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());const created={id:'new-'+(++next),title:body.title,provider:body.provider};sessions.push(created);json({created,sessions});return;
+      }
+      json({error:'not_found'},404);return;
+    }
+    const pathname=url.pathname.endsWith('/')?url.pathname+'index.html':url.pathname;
+    const target=path.resolve(root,'.'+pathname);
+    if(!target.startsWith(root+path.sep)){res.writeHead(403).end();return;}
+    try{const body=fs.readFileSync(target);res.writeHead(200,{'Content-Type':{'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.extname(target)]||'application/octet-stream'});res.end(body);}catch{res.writeHead(404).end();}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  let browser;
+  try {
+    browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{}),args:['--no-sandbox']});
+    const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    await context.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},origin+'/relay');
+    const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(origin+'/design-preview/');await page.evaluate(()=>window.GuitingAppearance.ready);
+    assert.equal(await page.locator('#messages .message').count(),7);assert.equal(requests.filter(p=>p.startsWith('/relay')).length,0);
+    await page.locator('#model-button').click();await page.locator('#relay-secret').fill('wrong');await page.locator('#live-connect').click();
+    await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
+    await page.locator('#relay-secret').fill('browser-fixture-secret');await page.locator('#live-connect').click();
+    await page.getByText('来自服务器的日常',{exact:true}).waitFor();
+    await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.locator('#message-input').fill('<img src=x onerror=alert(1)>');await page.locator('#send-button').click();
+    await page.getByText('哈哈，完整回复：<img src=x onerror=alert(1)>',{exact:true}).waitFor();
+    assert.equal(await page.locator('#messages img').count(),0);
+    assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
+    await page.locator('#message-input').fill('A 的草稿');await page.locator('#chat-back').click();
+    await page.locator('#conversation-list [data-session-id="b"]').click();assert.equal(await page.locator('#message-input').inputValue(),'');
+    await page.locator('#message-input').fill('Codex 的消息');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
+    await page.getByText('哈哈，完整回复：Codex 的消息',{exact:true}).waitFor();assert.equal(posts.at(-1).session_id,'b');assert.equal(await page.locator('#add-image').isDisabled(),true);
+    await page.locator('#model-button').click();await page.waitForFunction(()=>document.querySelector('#providerAccountStatus').textContent.includes('已登录'));
+    assert.equal(await page.locator('#providerCodexModel').inputValue(),'fixture-codex');
+    await page.locator('#providerUseApi').evaluate(button=>button.click());await page.waitForFunction(()=>document.querySelector('#chat-name').textContent==='日常 A');
+    await page.getByRole('button',{name:'关闭模型与连接'}).click();assert.equal(await page.locator('#message-input').inputValue(),'A 的草稿');
+    await context.setOffline(true);await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='offline');
+    await page.locator('#message-input').fill('离线时写的草稿');assert.equal(await page.locator('#send-button').isDisabled(),true);
+    save(row('离线期间完成的回复'));await context.setOffline(false);
+    await page.getByText('离线期间完成的回复',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'离线时写的草稿');
+    await page.reload();await page.getByText('离线期间完成的回复',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'离线时写的草稿');
+    assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('browser-fixture-secret')),false);
+    loseResponse=true;await page.locator('#message-input').fill('这条不要自动重发');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
+    await page.locator('#send-recovery').waitFor({state:'visible'});const postCount=posts.length;
+    await page.locator('#recovery-check').click();await page.reload();await page.locator('#send-recovery').waitFor({state:'visible'});
+    assert.equal(posts.length,postCount);assert.equal(await page.locator('#message-input').inputValue(),'这条不要自动重发');
+    page.once('dialog',dialog=>dialog.accept());await page.locator('#recovery-dismiss').click();await page.locator('#send-recovery').waitFor({state:'hidden'});
+    await page.locator('#model-button').click();
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:width===320?568:960});assert.equal(await page.locator('#connection-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,`${width}px connection dialog fits`);}
+    await page.getByRole('button',{name:'关闭模型与连接'}).click();
+    rejectAuth=true;await page.locator('#live-refresh').click();await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
+    assert.equal(await page.locator('#messages .message').count(),0);assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
+    assert.deepEqual(errors,[]);
+    await context.close();
+  } finally {await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

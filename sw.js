@@ -4,7 +4,7 @@
 importScripts("./runtime-config.js");
 const API_URL = new URL(self.GUITING_CONFIG.apiBase, self.location.href);
 const AI_NAME = "欧欧"; // Keep in sync with index.html CONFIG.AI_NAME.
-const CACHE = "companion-v15-pwa-20261003";
+const CACHE = "companion-v16-provider-host-20261004";
 const SYNC_SCRIPT = "./autonomous-sync.js?v=20261003-pwa-1";
 const PROVIDER_SWITCH_SCRIPT = "./provider-switch.js?v=20260830-p3f-1";
 const LIFECYCLE_DELETE_SCRIPT = "./lifecycle-delete.js?v=20260830-p3g-2";

@@ -17,15 +17,27 @@
 
 `appearance.js` / `appearance.css` 独立管理外观。偏好和素材 Blob 原子保存到本浏览器的 IndexedDB（`guiting_design_appearance`），兼容原 `guiting_design_preview_v2` 配色和字号。localStorage 只保存小型偏好和跨页面通知，不写入图片或字体。预览页之间在空闲时同步外观；不跨设备、浏览器或域名同步。清除网站数据会清除设置。
 
-## 与真实聊天的边界
+## 真实聊天与断线恢复
 
-对话、收藏、API / Codex 选择依然是明确标记的示例。此目录不导入生产登录、API、历史、记忆或 Service Worker；CSP 的 `connect-src 'none'` 保持不变。字体从本地字节加载，图片使用本地 Blob，无外部素材请求。示例消息刷新会清除，外观保留。
+首次打开仍是示例，不自动请求后端。在「模型与连接」输入原版归汀的通行密钥，点击「连接真实聊天」才进入真实模式。通行密钥与上游 API Key、Codex 账号授权互相独立。正式模式隐藏示例对话与收藏，原后端会话和历史保持原样。
 
-这次未改变生产首页、后端或 PWA 缓存。后续接入真实聊天时，应保留原 API / session / SSE 契约并验收 PWA 更新。
+- `../runtime-config.js` 集中配置后端；HTTP、SSE 和附件沿用 `../api-client.js`，HTTP 使用 Bearer，EventSource 使用现有 token 查询参数。
+- `chat-client.js` 独立管理会话、分页历史、SSE、草稿与送达状态；`live-chat.js` 只适配这套界面。`provider-settings.js` 新增可选 host 接口，原首页默认适配器不变，复用 API 配置、Codex 登录和模型选择。
+- 历史 GET `/app/history?session_id=…&since=…&limit=500`，按数字 ID 排序、分页、去重。只有成功读取的历史页能推进游标；实时高 ID 消息不能越过断线缺口。
+- `/app/stream` 没有回放，重连、恢复前台和网络恢复时补拉历史。`reply_delta` / `thinking_delta` 是增量片段，重复字词按原文保留。最终业务消息替换同 stream_id / kind 的临时气泡。断线期间的增量不能恢复，暂显示不完整状态，等待服务端完整回复。
+- POST `/app/send` 显式携带 `session_id`。ACK 只确认人类消息送达，不能当成 AI 回复；Codex 按实际回传等待最终消息，目前不模拟逐字输出。
+- 发送没有幂等键，超时、失败或刷新中断都不自动重发。原文与附件保留为待确认草稿，先核对记录再决定恢复或移除提示；不用相同文本猜测送达。
+- 会话 Provider 来自服务器且不可修改，切换 API / Codex 会选择对应会话或新建。旧主线和已退休 Codex 会话只读。API 可上传 8 MB 内图片；Codex 在上传和发送前都限制为文字。
+- 会话草稿、附件 Blob、已保存消息与历史游标存入 `guiting_chat_v1` IndexedDB，按后端地址 + 通行密钥的 SHA-256 作用域区分。此哈希用于隔离缓存，不是聊天内容加密。密钥只放在当前标签页 sessionStorage，API Key 仍只由服务端保存。
+- 当前不支持多个标签页同时编辑同一会话草稿，外观的跨页面同步继续保留。退出可清除当前连接缓存与草稿，保留外观。
+
+预览页的 CSP 仅允许配置的正式 API origin 与 localhost 开发地址。Vercel 分支预览 origin 还须进入后端精确 CORS 白名单；不启用通配符。此目录尚未注册独立 Service Worker，联网打开后支持断线缓存阅读及补回消息，安装和离线冷启动继续沿用旧正式首页，待新界面正式发布时一起迁移。正式首页尚未替换。
 
 ## 验证
 
-`npm run test:browser` 包含 `design-preview/appearance.browser.test.cjs`，使用实际 Chromium、字体解码、图片解码与 IndexedDB 验证：
+`npm test` 增加会话隔离、历史游标竞态、500 条分页、重复流式片段、queued ACK、发送超时和退出晚响应检查。
+
+`npm run test:browser` 包含外观与真实模式浏览器测试，使用实际 Chromium、字体解码、图片解码与 IndexedDB 验证：
 
 - 旧偏好迁移、双方头像独立上传与恢复、字体上传及缺字回退路径、壁纸调节；
 - 刷新恢复、预览页面之间同步、设置变化保留草稿；
@@ -33,9 +45,12 @@
 - 动态消息使用新头像、HTML 文本转义；
 - 320 / 390 / 1440 px 下设置面板边界和横向溢出；
 - 恢复默认并刷新、无外部请求、页面 / 控制台错误检查。
+- 登录失败与过期、HTTP/SSE 业务协议、API / Codex 切换、会话草稿、刷新恢复、离线补回、发送未知状态不重发。
+
+`npm run test:integration` 另用真正的 P3 relay / loop / SQLite / CORS / SSE 验证新壳；上游模型替换为本地测试服务，不调用用户账号，不写入正式聊天或记忆。
 
 当前执行环境无法启动浏览器，浏览器验收交由现有 GitHub PWA 工作流运行。尚未进行 iPhone / Safari 真机验收。
 
 ## 后续功能
 
-先接真实聊天与断线恢复，再补 Codex 完整流式和停止、真实 Token / 额度、上下文管理、记忆管理与实际召回记录、工具调用。旧首页写死的上下文演示数字不得作为真实数据迁入。
+后续补 Codex 完整流式和停止、Markdown / 代码等富文本、真实 Token / 额度、上下文管理、记忆管理与实际召回记录、工具调用、新界面 PWA 安装与离线冷启动。旧首页写死的上下文演示数字不得作为真实数据迁入。

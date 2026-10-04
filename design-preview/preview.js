@@ -1,4 +1,4 @@
-/* Isolated visual prototype: no live auth, API, history, or service worker. */
+/* Sample mode and visual shell. Live behavior is supplied by live-chat.js. */
 (() => {
   'use strict';
   const $ = selector => document.querySelector(selector);
@@ -31,7 +31,7 @@
     if (name === 'bunny') svg.classList.add('bunny'); svg.append(use); return svg;
   }
   function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; },3000); }
-  function rememberDraft() { conversations[current].draft = input.value; conversations[current].attachment = attachment; }
+  function rememberDraft() { if(window.GuitingLive?.active){window.GuitingLive.rememberDraft();return;} conversations[current].draft = input.value; conversations[current].attachment = attachment; }
   function showPage(next,{focus=true}={}) {
     if (!['chat','list','profile','saved'].includes(next)) return;
     if (page === 'chat') rememberDraft(); page = next; $('#app-shell').dataset.page = page;
@@ -44,6 +44,7 @@
   $$('button[data-page]').forEach(b => b.addEventListener('click',() => showPage(b.dataset.page)));
   function openConversation(index) { rememberDraft(); current = index; renderConversation(); showPage('chat'); }
   function renderNavigation() {
+    if(window.GuitingLive?.active){window.GuitingLive.renderNavigation();return;}
     $('#sidebar-conversations').replaceChildren(); $('#conversation-list').replaceChildren(); const query = $('#conversation-search').value.trim().toLocaleLowerCase(); let found = 0;
     conversations.forEach((conversation,index) => {
       const side = document.createElement('button'); side.type = 'button'; side.setAttribute('aria-current',String(index === current));
@@ -73,16 +74,18 @@
     input.value = conversation.draft || ''; attachment = conversation.attachment || null; renderAttachment(); resizeInput(); $('#message-scroll').scrollTop = 0;
   }
   function newChat() {
+    if(window.GuitingLive?.active){void window.GuitingLive.newChat();return;}
     rememberDraft(); conversations.unshift({id:`new-${++newCounter}`,title:'新的一封日常',subtitle:'想说什么，都可以。',time:'刚刚',messages:[{role:'ai',text:'新的一页。想从哪里开始？',time:'示例'}]});
     current = 0; $('#conversation-search').value = ''; renderConversation(); showPage('chat'); input.focus();
   }
   $$('[data-new-chat]').forEach(b => b.addEventListener('click',newChat));
   $('[data-open-first]').addEventListener('click',() => openConversation(conversations.findIndex(c => c.id === 'daily')));
   $('[data-open-weekend]').addEventListener('click',() => openConversation(conversations.findIndex(c => c.id === 'weekend')));
-  function resizeInput() { input.style.height = 'auto'; if (input.offsetParent !== null) input.style.height = `${Math.min(input.scrollHeight,126)}px`; $('#send-button').disabled = !input.value.trim() && !attachment; }
+  function resizeInput() { if(window.GuitingLive?.active){window.GuitingLive.inputChanged();return;} input.style.height = 'auto'; if (input.offsetParent !== null) input.style.height = `${Math.min(input.scrollHeight,126)}px`; $('#send-button').disabled = !input.value.trim() && !attachment; }
   input.addEventListener('input',resizeInput);
   input.addEventListener('keydown',e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!$('#send-button').disabled) $('#composer').requestSubmit(); } });
   $('#composer').addEventListener('submit',e => {
+    if(window.GuitingLive?.active){e.preventDefault();void window.GuitingLive.send();return;}
     e.preventDefault(); const text = input.value.trim(); if (!text && !attachment) return;
     const time = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());
     const conversation = conversations[current], previous = conversation.messages.at(-1), message = {role:'human',text,time,image:attachment}; conversation.messages.push(message); conversation.subtitle = text || '[图片]'; conversation.time = time; $('#messages').append(makeMessage(message,previous));
@@ -91,6 +94,7 @@
   });
   $('#add-image').addEventListener('click',() => $('#image-input').click());
   $('#image-input').addEventListener('change',e => {
+    if(window.GuitingLive?.active){window.GuitingLive.attach(e.target.files[0]);e.target.value='';return;}
     const file = e.target.files[0]; e.target.value = ''; if (!file) return;
     if (!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type) || file.size > 8*1024*1024) { toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片'); return; }
     if (attachment) { URL.revokeObjectURL(attachment.url); urls.delete(attachment.url); }
@@ -112,4 +116,5 @@
   if (window.visualViewport) { window.visualViewport.addEventListener('resize',updateViewport); updateViewport(); }
   window.addEventListener('pagehide',e => { if (!e.persisted) urls.forEach(url => URL.revokeObjectURL(url)); });
   const requestedPage = new URL(location.href).searchParams.get('page'); renderConversation(); showPage(['list','profile','saved'].includes(requestedPage) ? requestedPage : 'chat',{focus:false});
+  window.GuitingPreview=Object.freeze({showPage,icon,toast});
 })();

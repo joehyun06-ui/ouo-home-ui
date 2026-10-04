@@ -1,0 +1,243 @@
+/* Relay business protocol, independent of the view. SSE is live-only; only a
+   completed history page may advance its durable cursor. POSTs never retry. */
+((root,factory) => {
+  const exported=factory();
+  if (typeof module==='object' && module.exports) module.exports=exported;
+  else root.GuitingChat=exported;
+})(globalThis,() => {
+  'use strict';
+  const LEGACY='__legacy__', PAGE=500;
+  const sessionOf=m=>String(m?.meta?.api_session || LEGACY);
+  const providerOf=s=>s && ['api','codex'].includes(s.provider) ? s.provider : 'invalid';
+  const streamKey=m=>`${m.meta?.stream_id || ''}:${m.kind}`;
+  const validMessage=m=>m && Number.isSafeInteger(Number(m.id)) && Number(m.id)>0 && ['human','ai'].includes(m.from) && typeof m.text==='string';
+  function create({api,storage,onChange=()=>{},now=()=>Date.now()}) {
+    let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
+    let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null;
+    const syncing=new Map(), rooms=new Map();
+    const state={active:'',sessions:[],capabilities:null,status:'connecting',error:'',storageError:false};
+    const notify=()=>{if(!closed)onChange(state);};
+    function room(id) {
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,outbox:null,loaded:false,error:'',loading:false});
+      return rooms.get(id);
+    }
+    function snapshot() {
+      return {version:1,active:state.active,sessions:state.sessions,rooms:[...rooms].map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,outbox:r.outbox,loaded:r.loaded}])};
+    }
+    function persist(immediate=false) {
+      revision++;
+      clearTimeout(saveTimer);
+      if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
+      const current=revision, value=snapshot();
+      saveQueue=saveQueue.catch(()=>{}).then(()=>storage?.save(value)).then(()=>{savedRevision=current;state.storageError=false;},()=>{state.storageError=true;notify();});
+      return saveQueue;
+    }
+    async function request(path,body,method='POST') {
+      const response=await api.request(path,{cache:'no-store',...(body===undefined ? {} : {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok){const error=new Error(data.error || (typeof data.detail==='string' ? data.detail : `http_${response.status}`));error.status=response.status;throw error;}
+      return data;
+    }
+    function setStatus(status,error=''){state.status=status;state.error=error;notify();}
+    function merge(id,m) {
+      if(!validMessage(m) || sessionOf(m)!==id)return false;
+      const r=room(id), value={...m,id:Number(m.id)};
+      r.messages.set(value.id,value);
+      if(m.meta?.stream_id)r.streams.delete(streamKey(m));
+      if(r.outbox?.id===value.id)r.outbox=null;
+      return true;
+    }
+    async function sync(id=state.active) {
+      if(!id || closed || paused)return;
+      if(syncing.has(id))return syncing.get(id);
+      const generation=epoch, r=room(id);
+      r.loading=true;r.error='';notify();
+      const promise=(async()=>{
+        try {
+          let cursor=r.cursor;
+          for (;;) {
+            const query=new URLSearchParams({session_id:id,since:String(cursor),limit:String(PAGE)});
+            const data=await request(`/app/history?${query}`);
+            if(closed || generation!==epoch)return;
+            if(!Array.isArray(data.messages))throw new Error('invalid_history');
+            const rows=data.messages;
+            // Reject a mixed/malformed page rather than skipping messages forever.
+            if(rows.some(m=>!validMessage(m)||sessionOf(m)!==id||Number(m.id)<=cursor))throw new Error('invalid_history');
+            rows.forEach(m=>merge(id,m));
+            const next=rows.reduce((max,m)=>Math.max(max,Number(m.id)),cursor);
+            if(rows.length && next<=cursor)throw new Error('history_stalled');
+            cursor=next;r.cursor=cursor;r.loaded=true;
+            persist();notify();
+            if(rows.length<PAGE || paused)break;
+          }
+        }catch(error){if(!closed && generation===epoch){r.error=error.message;notify();}throw error;}
+        finally {r.loading=false;syncing.delete(id);notify();}
+      })();
+      syncing.set(id,promise);return promise;
+    }
+    async function refreshSessions() {
+      const generation=epoch, data=await request('/app/sessions');
+      if(closed || generation!==epoch)return;
+      if(!Array.isArray(data.sessions) || data.sessions.some(s=>!s?.id || providerOf(s)==='invalid'))throw new Error('invalid_sessions');
+      state.sessions=data.sessions;
+      if(!state.sessions.some(s=>s.id===state.active) && state.active!==LEGACY){
+        state.active=state.sessions.find(s=>s.id===data.active_session)?.id || state.sessions[0]?.id || LEGACY;
+      }
+      persist();notify();
+    }
+    async function refreshCapabilities() {
+      const data=await request('/app/provider/capabilities');
+      if(closed)return;
+      if(data.contract_version!==1 || data.web_sessions?.provider_immutable!==true)throw new Error('invalid_capabilities');
+      state.capabilities=data;notify();return data;
+    }
+    function receive(m) {
+      if(closed || !m || typeof m!=='object')return;
+      if(m.type==='reply_delta' || m.type==='thinking_delta') {
+        const id=String(m.api_session || LEGACY), r=room(id), kind=m.type.slice(0,-6), key=`${m.stream_id}:${kind}`;
+        if(!m.stream_id || typeof m.text!=='string')return;
+        if([...r.messages.values()].some(item=>item.meta?.stream_id===m.stream_id && item.kind===kind))return;
+        const previous=r.streams.get(key);
+        // The relay emits true chunks: repeated characters must not be deduplicated.
+        r.streams.set(key,{id:`stream:${key}`,from:'ai',kind,text:(previous?.text || '')+m.text,ts:previous?.ts || m.ts,
+          meta:{stream_id:m.stream_id,api_session:id},streaming:true,incomplete:!!previous?.incomplete});
+        notify();return;
+      }
+      if(validMessage(m)) {merge(sessionOf(m),m);persist();notify();}
+      else if(m.type==='reaction' && Number(m.id)>0) {
+        for(const r of rooms.values()){const msg=r.messages.get(Number(m.id));if(msg)msg.meta={...msg.meta,reactions:m.reactions};}
+        persist();notify();
+      }
+    }
+    function markInterrupted(){for(const r of rooms.values())for(const m of r.streams.values())m.incomplete=true;}
+    function stopStream(){clearTimeout(retryTimer);clearInterval(watchdog);retryTimer=watchdog=null;if(source){source.close();source=null;}}
+    function reopen() {
+      if(closed || paused)return;
+      stopStream();
+      const current=source=api.openStream();seenAt=now();
+      current.onmessage=e=>{if(current!==source)return;seenAt=now();try{receive(JSON.parse(e.data));}catch{}};
+      current.addEventListener?.('ping',()=>{if(current===source)seenAt=now();});
+      current.onopen=()=>{
+        if(current!==source)return;
+        retryCount=0;seenAt=now();setStatus('online');
+        // No Last-Event-ID replay exists on /app/stream.
+        void sync().catch(()=>{});
+      };
+      current.onerror=()=>{
+        if(current!==source)return;
+        markInterrupted();stopStream();setStatus('reconnecting');
+        retryTimer=setTimeout(reopen,Math.min(30000,3000*2**Math.min(retryCount++,4)));
+        // A GET also discovers revoked credentials; never resend a POST.
+        void sync().catch(()=>{});
+      };
+      watchdog=setInterval(()=>{if(now()-seenAt>45000){markInterrupted();setStatus('reconnecting');reopen();}},10000);
+    }
+    async function start() {
+      try {
+        const cached=await storage?.load();
+        if(closed)return;
+        if(cached?.version===1) {
+          state.active=String(cached.active || '');state.sessions=Array.isArray(cached.sessions)?cached.sessions:[];
+          for(const [id,value] of cached.rooms || []) {
+            const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;
+            r.loaded=!!value.loaded;r.outbox=value.outbox || null;
+            if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
+            for(const m of value.messages || [])merge(id,m);
+          }
+          notify();
+        }
+      }catch {state.storageError=true;notify();}
+      if(closed)return;
+      try {await Promise.all([refreshSessions(),refreshCapabilities()]);}
+      catch(error){if(!closed)setStatus('offline',error.message);throw error;}
+      if(closed)return;
+      reopen();await sync();
+    }
+    async function select(id) {
+      if(closed)return;
+      if(id!==LEGACY && !state.sessions.some(s=>s.id===id))throw new Error('session_missing');
+      // Explicit session_id on send means switching view needs no global-active mutation.
+      state.active=id;persist();notify();await sync(id);
+    }
+    async function createSession(provider,title='新的日常') {
+      if(creating || closed)throw new Error('session_busy');
+      if(!canCreate(provider))throw new Error('provider_unavailable');
+      creating=true;
+      try {
+        const data=await request('/app/sessions',{provider,title,activate:false});
+        if(closed)return;
+        if(providerOf(data.created)!==provider)throw new Error('invalid_sessions');
+        await refreshSessions();await select(data.created.id);return data.created;
+      } finally {creating=false;}
+    }
+    async function switchProvider(provider) {
+      if(activeProvider()===provider)return state.active;
+      await refreshSessions();await refreshCapabilities();
+      const reusable=state.sessions.find(s=>providerOf(s)===provider && !(provider==='codex' && s.delete_allowed===true));
+      if(reusable){await select(reusable.id);return reusable.id;}
+      const created=await createSession(provider);return created?.id;
+    }
+    function canCreate(provider){return state.capabilities?.web_sessions?.providers?.[provider]?.create===true;}
+    function activeProvider(){return providerOf(state.sessions.find(s=>s.id===state.active));}
+    function view(id=state.active) {
+      const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
+      return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
+        session,
+        sending:r.outbox?.phase==='posting',canSend:!closed && state.status==='online' && r.loaded && !r.error && !r.outbox && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)};
+    }
+    function draft(text,file=null,id=state.active){const r=room(id);r.draft=text;r.file=file;persist();}
+    async function send() {
+      const id=state.active,r=room(id), text=r.draft.trim(), file=r.file;
+      if(!view().canSend || (!text&&!file))throw new Error('send_unavailable');
+      if(file && activeProvider()==='codex')throw new Error('text_only');
+      r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString()};persist(true);notify();
+      let posted=false;
+      try {
+        let attachments=[];
+        if(file) {
+          const response=await api.request(`/app/upload?name=${encodeURIComponent(file.name || 'image')}`,{method:'POST',headers:{'Content-Type':file.type || 'application/octet-stream'},body:file});
+          if(!response.ok)throw new Error('upload_failed');
+          attachments=[await response.json()];
+        }
+        if(closed)return;
+        posted=true;
+        const result=await request('/app/send',{text,session_id:id,...(attachments.length?{attachments}:{})});
+        if(closed)return;
+        const canonical=Number(result.id || result.canonical_message_id);
+        if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');
+        // ACK confirms only the human message. It is never rendered as an AI reply.
+        if(!r.messages.has(canonical))merge(id,{id:canonical,from:'human',kind:'user',text,ts:r.outbox.ts,meta:{api_session:id,attachments}});
+        r.outbox=null;
+        if(r.draft.trim()===text && r.file===file){r.draft='';r.file=null;}
+        persist(true);notify();void sync(id).catch(()=>{});
+        return result;
+      }catch(error) {
+        if(closed)return;
+        r.outbox.phase=posted ? 'unknown' : 'failed';
+        r.outbox.error=error.message;persist(true);notify();
+        if(posted)void sync(id).catch(()=>{});
+        throw error;
+      }
+    }
+    function dismissUncertain({restore=false}={}) {
+      const r=room(state.active), item=r.outbox;if(!item || item.phase==='posting')return;
+      if(restore){r.draft=item.text;r.file=item.file || null;}
+      else if(r.draft.trim()===item.text && r.file===item.file){r.draft='';r.file=null;}
+      r.outbox=null;persist(true);notify();
+    }
+    async function resume() {
+      if(closed)return;paused=false;setStatus('connecting');
+      try {await Promise.all([refreshSessions(),refreshCapabilities()]);if(!closed){reopen();await sync();}}
+      catch(error){if(!closed)setStatus('offline',error.message);}
+    }
+    function pause(){paused=true;markInterrupted();stopStream();setStatus('offline');persist(true);}
+    async function close({clear=false}={}) {
+      if(closed)return;
+      closed=true;epoch++;stopStream();clearTimeout(saveTimer);
+      await persist(true);if(clear)await storage?.clear();
+    }
+    return {state,start,sync,select,createSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,
+      receive,resume,pause,close,request,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
+  }
+  return {create,LEGACY,providerOf};
+});
