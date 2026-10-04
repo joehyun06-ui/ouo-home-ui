@@ -1,7 +1,7 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261004-5';
+const CACHE = 'guiting-preview-shell-20261004-6';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
@@ -10,7 +10,8 @@ const ASSETS = [
   'preview.js','appearance.js','settings-data.js','workspace-settings.js','usage-data.js',
   'chat-store.js','chat-client.js','live-chat.js','account-usage.js','pwa.js',
   '../runtime-config.js','../api-client.js','../provider-settings.js',
-  '../icon-192.png','../icon-512.png','../apple-touch-icon.png'
+  'icons/bunny-192-20261004.png','icons/bunny-512-20261004.png',
+  'icons/bunny-apple-20261004.png','icons/bunny-favicon-20261004.png'
 ].map(path=>new URL(path,ROOT).href);
 const STATIC = new Set(ASSETS);
 const shellMarker = '<meta name="guiting-shell" content="paper-pwa">';

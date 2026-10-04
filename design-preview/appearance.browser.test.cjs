@@ -7,12 +7,12 @@ const {chromium} = require('playwright');
 
 // Exercise the actual isolated page, browser image/font decoders and IndexedDB.
 test('appearance uploads, persistence, recovery and mobile layout', {timeout:120000}, async () => {
-  const allowed = new Set(['index.html','preview.js','preview.css','appearance.js','appearance.css','board.html','live-chat.css','live-chat.js','chat-client.js','chat-store.js','workspace-settings.js','settings-data.js','usage-data.js','account-usage.js','runtime-config.js','api-client.js','provider-settings.js','pwa.js','pwa.css','manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png']);
+  const allowed = new Set(['index.html','preview.js','preview.css','appearance.js','appearance.css','board.html','live-chat.css','live-chat.js','chat-client.js','chat-store.js','workspace-settings.js','settings-data.js','usage-data.js','account-usage.js','runtime-config.js','api-client.js','provider-settings.js','pwa.js','pwa.css','manifest.webmanifest','icons/bunny-apple-20261004.png','icons/bunny-192-20261004.png','icons/bunny-512-20261004.png','icons/bunny-favicon-20261004.png']);
   const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png'};
   const server = http.createServer((req,res) => {
     const name = new URL(req.url,'http://local.test').pathname.slice(1) || 'index.html';
     if (!allowed.has(name)) { res.writeHead(404); res.end(); return; }
-    res.setHeader('Content-Type',types[path.extname(name)]); res.end(fs.readFileSync(path.join(__dirname,['runtime-config.js','api-client.js','provider-settings.js','apple-touch-icon.png','icon-192.png','icon-512.png'].includes(name)?'..':'',name)));
+    res.setHeader('Content-Type',types[path.extname(name)]); res.end(fs.readFileSync(path.join(__dirname,['runtime-config.js','api-client.js','provider-settings.js'].includes(name)?'..':'',name)));
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   let browser;

@@ -48,7 +48,9 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     assert.equal(manifest.name,'归汀');assert.equal(manifest.display,'standalone');assert.equal(new URL(manifest.scope,origin+'/design-preview/').pathname,'/design-preview/');
     assert.equal(new URL(manifest.start_url,origin+'/design-preview/').pathname,'/design-preview/');
     for(const size of [192,512]){
-      assert.deepEqual(await page.evaluate(size=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve([image.naturalWidth,image.naturalHeight]);image.onerror=reject;image.src=`../icon-${size}.png`;}),size),[size,size]);
+      const icon=manifest.icons.find(icon=>icon.sizes===`${size}x${size}`);
+      assert.ok(icon,`manifest must declare the ${size}px app icon`);
+      assert.deepEqual(await page.evaluate(src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve([image.naturalWidth,image.naturalHeight]);image.onerror=reject;image.src=src;}),icon.src),[size,size]);
     }
     assert.equal(await page.evaluate(async()=>!!await navigator.serviceWorker.getRegistration(location.origin+'/')) ,false,'child worker must not control the old homepage');
     await page.locator('#model-button').click();await page.locator('#relay-secret').fill(secret);await page.locator('#live-connect').click();
