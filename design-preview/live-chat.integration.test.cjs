@@ -35,7 +35,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
   try {
     await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const origin=`http://127.0.0.1:${server.address().port}`;
-    python=spawn(process.env.TEST_PYTHON||'python3',[path.join(__dirname,'../tests/real-backend-preview.py'),backendRoot,origin,`http://127.0.0.1:${upstream.address().port}/v1`],{stdio:['ignore','pipe','pipe']});
+    python=spawn(process.env.TEST_PYTHON||'python3',[path.join(__dirname,'../tests/real-backend-preview.py'),backendRoot,origin,`http://127.0.0.1:${upstream.address().port}/v1`,'--seed-codex-delete'],{stdio:['ignore','pipe','pipe']});
     python.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-14000);});lines=readline.createInterface({input:python.stdout});
     const ready=await Promise.race([once(lines,'line').then(([line])=>JSON.parse(line)),once(python,'exit').then(([code])=>{throw Error(`backend exited ${code}: ${stderr}`);}),once(python,'error').then(([error])=>{throw error;})]);
     backendUrl=ready.relay;
@@ -77,11 +77,11 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===session));assert.equal(await remove.count(),0);
     const purged=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}});assert.ok(purged.ok || purged.status===409 || purged.status===410);
     if(purged.ok)assert.deepEqual((await purged.json()).messages,[]);
-    // An idle Codex session can be retired and removed without invoking a model.
-    const codex=await fetch(ready.relay+'/app/sessions',{method:'POST',headers:{Authorization:'Bearer integration-relay-secret','Content-Type':'application/json'},body:JSON.stringify({provider:'codex',title:'删除验收 Codex',activate:false})}).then(r=>r.json());assert.ok(codex.created?.id);
+    // The fixture has an idle Codex store row, never a real account or turn.
+    const codexId=ready.codexSession;assert.ok(codexId);assert.ok(state.sessions.some(s=>s.id===codexId && s.provider==='codex' && s.delete_allowed===false));
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#chat-back').click();
-    await page.locator('#conversation-list').locator(`[data-delete-session="${codex.created.id}"]`).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
-    state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===codex.created.id));assert.equal(calls.length,1);
+    await page.locator('#conversation-list').locator(`[data-delete-session="${codexId}"]`).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
+    state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===codexId));assert.equal(calls.length,1);
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
