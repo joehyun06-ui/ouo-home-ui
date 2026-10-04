@@ -125,6 +125,12 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
     assert.equal(await sibling.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
     await page.reload();assert.equal(await page.locator('#messages').getByText('新回答已经完成',{exact:true}).count(),0);
+    await page.waitForFunction(async({base,token})=>{
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(base+'\n'+token));
+      const scope=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+      if(localStorage.getItem('guiting_chat_drafts:'+scope)!==null)return false;
+      return new Promise((resolve,reject)=>{const request=indexedDB.open('guiting_chat_v1',1);request.onerror=reject;request.onsuccess=()=>{const db=request.result,read=db.transaction('accounts').objectStore('accounts').get(scope);read.onsuccess=()=>{db.close();resolve(read.result===undefined);};read.onerror=reject;};});
+    },{base:origin+'/relay',token:secret});
     assert.equal(posts.length,0);assert.deepEqual(errors,[]);await context.close();
   }catch(error){
     const diagnostic=page&&!page.isClosed()?await page.evaluate(()=>({online:navigator.onLine,feedback:document.querySelector('#connection-feedback')?.textContent,connectionOpen:document.querySelector('#connection-dialog')?.open,liveStatus:document.querySelector('#live-toolbar')?.dataset.status,pwaStatus:document.querySelector('#pwa-offline-status')?.textContent,updateText:document.querySelector('#pwa-update-text')?.textContent})).catch(()=>null):null;
