@@ -58,7 +58,7 @@
     }
     parts.push(...article.attachmentNodes);
     let text=bubble.querySelector('.message-content');
-    if(!text){text=document.createElement('div');text.className='message-content';}
+    if(!text){text=document.createElement(m.from==='human'?'span':'div');text.className='message-content live-message-text';}
     if(m.from==='ai' && window.GuitingMarkdown)window.GuitingMarkdown.render(text,m.text);
     else {text.classList.add('live-message-text');text.textContent=m.text;}
     if(m.kind==='thinking') {
