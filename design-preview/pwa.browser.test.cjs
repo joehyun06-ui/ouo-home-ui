@@ -5,7 +5,7 @@ const {chromium}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
 test('paper PWA: scoped install, offline cold boot, private-cache boundaries and deliberate updates',{timeout:120000},async()=>{
-  let version='one',assetLoginWall=false,loginWall=false,browser;
+  let version='one',assetLoginWall=false,loginWall=false,browser,page;
   const streams=new Set(),requests=[],posts=[],errors=[];
   const secret='isolated-paper-pwa-secret';
   const message=(id,text,from='ai',meta={})=>({id,text,from,kind:from==='human'?'user':'reply',ts:'2026-10-04T09:00:00Z',meta:{api_session:'a',...meta}});
@@ -39,7 +39,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{}),args:['--no-sandbox']});
     const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    let page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));const bootConsole=[];
+    page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));const bootConsole=[];
     page.on('console',message=>{if(message.type()==='error')bootConsole.push(message.text());});
     await page.goto(origin+'/design-preview/');
     try{await page.waitForFunction(()=>navigator.serviceWorker.controller && document.querySelector('#pwa-offline-status').textContent==='离线界面已准备好');}
@@ -104,5 +104,8 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     loginWall=true;const blocked=await page.goto(origin+'/design-preview/?page=profile');assert.equal(blocked.status(),401);assert.equal(await page.locator('h1').textContent(),'Preview login required');loginWall=false;
     await context.setOffline(true);await page.goto(origin+'/design-preview/');await page.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'离线写下的新草稿');
     assert.equal(posts.length,0);assert.deepEqual(errors,[]);await context.close();
+  }catch(error){
+    const diagnostic=page&&!page.isClosed()?await page.evaluate(()=>({online:navigator.onLine,feedback:document.querySelector('#connection-feedback')?.textContent,connectionOpen:document.querySelector('#connection-dialog')?.open,liveStatus:document.querySelector('#live-toolbar')?.dataset.status,pwaStatus:document.querySelector('#pwa-offline-status')?.textContent,updateText:document.querySelector('#pwa-update-text')?.textContent})).catch(()=>null):null;
+    throw new Error(JSON.stringify({diagnostic,errors,cause:error.message,stack:error.stack}),{cause:error});
   }finally{await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
