@@ -17,14 +17,14 @@
     let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null;
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0;
-    const state={active:'',sessions:[],legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false};
+    const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
       if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,loaded:false,error:'',loading:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,loaded:r.loaded}])};
+      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,loaded:r.loaded}])};
     }
     function persist(immediate=false) {
       revision++;
@@ -102,8 +102,65 @@
     }
     async function refreshSessions() {
       const generation=epoch, revision=sessionRevision, data=await request('/app/sessions');
+      const versions=hasVersions()?await request('/app/conversation-versions'):null;
       if(closed || generation!==epoch || revision!==sessionRevision || renaming.size)return;
+      if(versions)applyVersions(versions,data.sessions);
       applySessions(data);return data;
+    }
+    const hasVersions=()=>Object.values(state.capabilities?.web_sessions?.providers || {}).some(p=>p.message_versions===true);
+    function applyVersions(data,sessions=state.sessions){
+      const rows=new Map(sessions.map(s=>[s.id,s]));
+      if(data.ok!==true || !Array.isArray(data.versions) || !Array.isArray(data.selections))throw new Error('invalid_versions');
+      const ids=new Set();
+      for(const e of data.versions){
+        if(!e || ids.has(e.version_id) || e.version_id===e.root_id || !['edit','regenerate'].includes(e.mode) ||
+          ![e.point_key,e.prompt_key,e.message_id].every(n=>Number.isSafeInteger(n)&&n>0) ||
+          !rows.has(e.root_id)||!rows.has(e.version_id)||rows.get(e.root_id).provider!==rows.get(e.version_id).provider)throw new Error('invalid_versions');
+        ids.add(e.version_id);
+      }
+      if(data.versions.some(e=>ids.has(e.root_id)))throw new Error('invalid_versions');
+      const selections={};
+      for(const s of data.selections){if(!rows.has(s.root_id) || (s.version_id!==s.root_id && !data.versions.some(e=>e.root_id===s.root_id&&e.version_id===s.version_id)))throw new Error('invalid_versions');selections[s.root_id]=s.version_id;}
+      state.versions=data.versions;state.versionSelections=selections;
+    }
+    function conversationOf(id=state.active){return state.versions.find(e=>e.version_id===id)?.root_id || id;}
+    function visibleSessions(){return state.sessions.filter(s=>!state.versions.some(e=>e.version_id===s.id));}
+    function selectedVersion(id){return state.versionSelections[id] || id;}
+    function versionFamily(mode,key){
+      const family=state.versions.filter(e=>e.root_id===conversationOf() && e.mode===mode && e.point_key===key);
+      if(!family.length)return null;
+      const choices=[family[0].parent_id,...family.map(e=>e.version_id)].filter((id,i,all)=>all.indexOf(id)===i && state.sessions.some(s=>s.id===id));
+      let selected=state.active,index=choices.indexOf(selected),visited=new Set();
+      while(index<0&&!visited.has(selected)){visited.add(selected);selected=state.versions.find(e=>e.version_id===selected)?.parent_id;if(!selected)break;index=choices.indexOf(selected);}
+      return choices.length>1?{choices,index:Math.max(0,index),mode}:null;
+    }
+    function messageKey(message,id=state.active){
+      if(Number.isSafeInteger(message.meta?.version_key))return message.meta.version_key;
+      const edge=state.versions.find(e=>e.version_id===id);
+      const first=[...room(id).messages.values()].sort((a,b)=>a.id-b.id).find(m=>m.from===message.from && m.kind!=='thinking' && !m.meta?.version_copy);
+      if(edge && first?.id===message.id){
+        if(message.from==='human')return edge.mode==='regenerate'?edge.prompt_key:edge.point_key;
+        if(edge.mode==='regenerate')return edge.point_key;
+      }
+      return message.id;
+    }
+    function messageVersions(message){return message.streaming||message.kind==='thinking'?null:versionFamily(message.from==='human'?'edit':'regenerate',messageKey(message));}
+    function pendingVersion(){
+      const edge=state.versions.find(e=>e.version_id===state.active);
+      if(!edge || [...room(state.active).messages.values()].some(m=>!m.meta?.version_copy && m.kind!=='thinking' && m.from===(edge.mode==='edit'?'human':'ai')))return null;
+      return versionFamily(edge.mode,edge.point_key);
+    }
+    async function selectVersion(id){
+      const source=state.active,root=conversationOf(),r=room(source);
+      if(creating || r.outbox || r.streams.size || closed || state.status!=='online')throw new Error('session_busy');
+      if(id!==root && !state.versions.some(e=>e.root_id===root && e.version_id===id))throw new Error('version_selection_conflict');
+      creating=true;notify();
+      try{
+        const result=await request(`/app/sessions/${encodeURIComponent(root)}/version-selection`,{version_id:id});
+        if(closed || source!==state.active)throw new Error('fork_selection_changed');
+        if(result.ok!==true || result.root_id!==root || result.version_id!==id)throw new Error('invalid_versions');
+        state.versionSelections[root]=id;await select(id,{exact:true});
+      }finally{creating=false;notify();}
     }
     async function refreshCapabilities() {
       const data=await request('/app/provider/capabilities');
@@ -164,6 +221,7 @@
         if(cached?.version===1) {
           for(const id of cached.deletedIds || [])deletedIds.add(id);
           state.active=String(cached.active || '');state.sessions=Array.isArray(cached.sessions)?cached.sessions:[];
+          state.versions=Array.isArray(cached.versions)?cached.versions:[];state.versionSelections=cached.versionSelections || {};
           for(const [id,value] of cached.rooms || []) {
             if(deletedIds.has(id))continue;
             const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;r.fileMissing=!!value.fileMissing;
@@ -196,13 +254,14 @@
         }
       } catch {state.storageError=true;notify();}
       if(closed)return;
-      try {await Promise.all([refreshSessions(),refreshCapabilities()]);}
+      try {await refreshCapabilities();await refreshSessions();state.active=selectedVersion(conversationOf());}
       catch(error){if(!closed)setStatus('offline',error.message);throw error;}
       if(closed)return;
       reopen();await sync();
     }
-    async function select(id) {
+    async function select(id,{exact=false}={}) {
       if(closed)return;
+      if(!exact)id=selectedVersion(id);
       if(id!==LEGACY && !state.sessions.some(s=>s.id===id))throw new Error('session_missing');
       // Explicit session_id on send means switching view needs no global-active mutation.
       state.active=id;persist();notify();await sync(id);
@@ -221,31 +280,33 @@
     async function switchProvider(provider) {
       if(activeProvider()===provider)return state.active;
       await refreshSessions();await refreshCapabilities();
-      const reusable=state.sessions.find(s=>providerOf(s)===provider && !(provider==='codex' && s.delete_allowed===true));
+      const reusable=visibleSessions().find(s=>providerOf(s)===provider && !(provider==='codex' && s.delete_allowed===true));
       if(reusable){await select(reusable.id);return reusable.id;}
       const created=await createSession(provider);return created?.id;
     }
-    async function forkSession(messageId,mode,requestId) {
+    async function forkSession(messageId,mode,requestId,{version=false}={}) {
       if(closed || state.status!=='online')throw new Error('fork_offline');
       const source=state.active,provider=activeProvider();
-      if(!state.capabilities?.web_sessions?.providers?.[activeProvider()]?.message_fork)throw new Error('fork_unavailable');
+      if(!state.capabilities?.web_sessions?.providers?.[activeProvider()]?.[version?'message_versions':'message_fork'])throw new Error('fork_unavailable');
       if(creating || deleting.size || renaming.size || room(source).outbox)throw new Error('session_busy');
-      creating=true;
+      creating=true;notify();
       try {
-        const result=await request(`/app/sessions/${encodeURIComponent(source)}/fork`,{message_id:messageId,mode,request_id:requestId});
+        const result=await request(`/app/sessions/${encodeURIComponent(source)}/${version?'versions':'fork'}`,{message_id:messageId,mode,request_id:requestId});
         if(closed)throw new Error('fork_closed');
         if(result.ok!==true || result.created?.provider!==provider || result.created.id===source || (result.draft!==undefined&&typeof result.draft!=='string'))throw new Error('fork_contract_mismatch');
         await refreshSessions();
+        if(version && !state.versions.some(e=>e.version_id===result.created.id && e.root_id===conversationOf(source)))throw new Error('invalid_versions');
         // Do not redirect a user who has selected another session meanwhile.
         if(state.active!==source)throw new Error('fork_selection_changed');
-        await select(result.created.id);
+        await select(result.created.id,{exact:true});
         if(closed)throw new Error('fork_closed');
         if(typeof result.draft==='string'&&!room(result.created.id).draft)draft(result.draft,null,result.created.id);
         if(state.active!==result.created.id)throw new Error('fork_selection_changed');
         return result.created;
-      }finally{creating=false;}
+      }finally{creating=false;notify();}
     }
     async function renameSession(id,value) {
+      id=conversationOf(id);
       const title=typeof value==='string' ? value.trim() : '';
       if(!title || [...title].length>120)throw new Error('title_invalid');
       if(closed || state.status!=='online')throw new Error('rename_offline');
@@ -266,6 +327,7 @@
       }finally{renaming.delete(id);sessionRevision++;notify();}
     }
     async function deleteSession(id) {
+      id=conversationOf(id);
       if(closed || state.status!=='online')throw new Error('delete_offline');
       if(deleting.size || renaming.size || room(id).outbox?.phase==='posting')throw new Error('session_busy');
       const provider=id===LEGACY ? null : providerOf(state.sessions.find(s=>s.id===id));
@@ -276,22 +338,26 @@
         if(closed)throw new Error('delete_closed');
         let target=state.sessions.find(s=>s.id===id);
         if(id!==LEGACY && (!target || providerOf(target)!==provider))throw new Error('session_missing');
-        if(provider==='codex' && target.delete_allowed!==true) {
+        const members=state.versions.filter(e=>e.root_id===id).map(e=>e.version_id),group=members.length>0;
+        if([id,...members].some(sid=>room(sid).outbox || room(sid).streams.size))throw new Error('session_busy');
+        if(provider==='codex' && !group && target.delete_allowed!==true) {
           const result=await request(`/app/sessions/${encodeURIComponent(id)}/retire`,{});
           const row=result.retired;
           if(result.ok!==true || row?.id!==id || row.provider!=='codex' || row.status!=='retired' || row.delete_allowed!==true)throw new Error('web_session_retire_unavailable');
           retired=true;await refreshSessions();target=state.sessions.find(s=>s.id===id);
         }
         if(closed)throw new Error('delete_closed');
-        if(id===LEGACY ? !state.legacyDeleteAllowed : !target || target.provider!==provider || target.delete_allowed!==true)throw new Error('web_session_delete_forbidden');
+        if(id===LEGACY ? !state.legacyDeleteAllowed : !target || target.provider!==provider || (!group && target.delete_allowed!==true))throw new Error('web_session_delete_forbidden');
         attempted=true;
-        const data=await jsonRequest(`/app/sessions/${encodeURIComponent(id)}`,{method:'DELETE'}), deleted=data.deleted;
+        const data=await jsonRequest(`/app/${group?'conversations':'sessions'}/${encodeURIComponent(id)}`,{method:'DELETE'}), deleted=data.deleted;
         if(closed)throw new Error('delete_closed');
         if(deleted?.id!==id || deleted.content_deleted!==true || deleted.memory_deleted!==false ||
           (id===LEGACY ? deleted.scope!=='legacy' || deleted.provider!=null : deleted.scope!=='session' || deleted.provider!==provider) ||
           !Array.isArray(data.sessions) || data.sessions.some(s=>!s?.id || providerOf(s)==='invalid' || s.id===id) ||
           typeof data.active_session!=='string' || typeof data.legacy_available!=='boolean' || typeof data.legacy_delete_allowed!=='boolean')throw new Error('session_delete_contract_mismatch');
-        sessionRevision++;deletedIds.add(id);rooms.delete(id);applySessions(data);await persist(true);
+        const removed=group?data.deleted_ids:[id];
+        if(!Array.isArray(removed) || !removed.includes(id) || members.some(sid=>!removed.includes(sid)) || removed.some(sid=>sid!==id&&!members.includes(sid)) || data.sessions.some(s=>removed.includes(s.id)))throw new Error('session_delete_contract_mismatch');
+        sessionRevision++;for(const sid of removed){deletedIds.add(sid);rooms.delete(sid);}state.versions=state.versions.filter(e=>e.root_id!==id);delete state.versionSelections[id];applySessions(data);await persist(true);
         await sync().catch(()=>{});return deleted;
       }catch(error){error.deletionUncertain=attempted;error.retired=retired;throw error;}
       finally {deleting.delete(id);notify();}
@@ -301,8 +367,8 @@
     function view(id=state.active) {
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
       return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
-        session,
-        deleting:deleting.has(id),sending:r.outbox?.phase==='posting',canSend:!closed && !deleting.has(id) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)};
+        session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
+        versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)};
     }
     function draft(text,file=null,id=state.active,clearMissing=false){if(deletedIds.has(id))return;const r=room(id);r.draft=text;r.file=file;if(file || clearMissing)r.fileMissing=false;persist();}
     async function send() {
@@ -356,7 +422,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,
+    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,
       receive,resume,pause,close,request,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

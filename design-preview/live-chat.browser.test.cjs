@@ -7,7 +7,7 @@ const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'..');
 
 test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill and uncertain sends',{timeout:120000},async()=>{
-  const streams=new Set(),requests=[],posts=[],errors=[],uploads=[],forks=[];
+  const streams=new Set(),requests=[],posts=[],errors=[],uploads=[],forks=[],versions=[],selections={};
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZV1kAAAAASUVORK5CYII=','base64');
   let next=10, loseResponse=false, rejectAuth=false, deletionBusy=false,weeklyUsed=61,quotaFailure=false;const deletions=[],retirements=[];
   const sessions=[{id:'a',title:'日常 A',provider:'api',delete_allowed:true},{id:'b',title:'Codex B',provider:'codex',delete_allowed:false}];
@@ -23,14 +23,19 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(token!=='Bearer browser-fixture-secret' || rejectAuth){json({error:'unauthorized'},401);return;}
       const endpoint=url.pathname.slice(6);
       if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});res.write('retry: 3000\n: connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
-      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true},codex:{create:true,text_only:true,message_fork:true}}}});return;}
-      if(endpoint.endsWith('/fork')&&req.method==='POST'){
+      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true,message_versions:true},codex:{create:true,text_only:true,message_fork:true,message_versions:true}}}});return;}
+      if(endpoint==='/app/conversation-versions'){json({ok:true,versions,selections:Object.entries(selections).map(([root_id,version_id])=>({root_id,version_id}))});return;}
+      if(endpoint.endsWith('/version-selection')){const chunks=[];for await(const chunk of req)chunks.push(chunk);const {version_id}=JSON.parse(Buffer.concat(chunks).toString()),root_id=decodeURIComponent(endpoint.split('/')[3]);selections[root_id]=version_id;json({ok:true,root_id,version_id});return;}
+      if((endpoint.endsWith('/fork')||endpoint.endsWith('/versions'))&&req.method==='POST'){
         const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());const sid=decodeURIComponent(endpoint.split('/')[3]),source=sessions.find(s=>s.id===sid);forks.push({sid,...body});
         const prefix=messages.filter(m=>m.meta.api_session===sid&&m.id<=body.message_id),selected=prefix.at(-1),prompt=body.mode==='regenerate'?prefix.findLast(m=>m.from==='human'):selected;
         const questionBranch=body.mode==='branch'&&selected.from==='human',kept=body.mode==='branch'&&!questionBranch?prefix:prefix.filter(m=>m.id<prompt.id);
         const created={id:'fork-'+(++next),title:'新的版本',provider:source.provider};sessions.push(created);
-        for(const old of kept)messages.push(row(old.text,created.id,old.from,{branch_origin:{session_id:sid,message_id:old.id}}));
-        json({ok:true,created,...(questionBranch?{draft:prompt.text}:{})});return;
+        const version=endpoint.endsWith('/versions'),root=versions.find(e=>e.version_id===sid)?.root_id || sid;
+        for(const old of kept)messages.push(row(old.text,created.id,old.from,{branch_origin:{session_id:sid,message_id:old.id},...(version?{version_copy:true,version_key:old.meta.version_key || old.id}:{})}));
+        const edge={version_id:created.id,root_id:root,parent_id:sid,mode:body.mode,message_id:body.message_id,point_key:selected.id,prompt_key:prompt.id};
+        if(version){versions.push(edge);selections[root]=created.id;}
+        json({ok:true,created,...(version?{version:edge}:{}),...(questionBranch?{draft:prompt.text}:{})});return;
       }
       if(endpoint==='/app/sessions' && req.method==='GET'){json({sessions,active_session:sessions[0]?.id || '',legacy_available:false,legacy_delete_allowed:false});return;}
       if(endpoint.endsWith('/retire')){const id=decodeURIComponent(endpoint.split('/')[3]);retirements.push(id);if(deletionBusy){json({error:'web_session_delete_job_active'},409);return;}const item=sessions.find(s=>s.id===id);item.delete_allowed=true;json({ok:true,retired:{...item,status:'retired'}});return;}
@@ -141,8 +146,10 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     assert.equal(posts.length,beforeForkPosts);assert.equal(await page.locator('#add-image').isDisabled(),true);
     await page.locator('#messages .human').last().getByRole('button',{name:'编辑',exact:true}).click();await page.locator('#message-action-text').fill('Codex 改好的问题');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
     await page.locator('#messages').getByText('哈哈，完整回复：Codex 改好的问题',{exact:true}).waitFor();assert.equal(posts.at(-1).text,'Codex 改好的问题');assert.equal(sessions.find(s=>s.id===posts.at(-1).session_id).provider,'codex');
-    await page.locator('#messages .ai').last().getByRole('button',{name:'重新生成',exact:true}).click();await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
-    await page.locator('#messages').getByText('哈哈，完整回复：Codex 改好的问题',{exact:true}).waitFor();assert.equal(posts.length,beforeForkPosts+2);
+    const visibleCount=await page.locator('#sidebar-conversations [data-session-id]').count(),oldReply=await page.locator('#messages .ai').last().getAttribute('data-message-id');
+    await page.locator('#messages .ai').last().getByRole('button',{name:'重新生成',exact:true}).click();
+    await page.waitForFunction(old=>[...document.querySelectorAll('#messages .ai')].some(el=>Number(el.dataset.messageId)>Number(old)),oldReply);assert.equal(posts.length,beforeForkPosts+2);
+    assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),visibleCount);assert.equal(await page.locator('#messages .ai .message-version-nav>span').last().textContent(),'2 / 2');
     await page.locator('#messages .human').last().getByRole('button',{name:'创建分支',exact:true}).click();assert.match(await page.locator('#message-action-description').textContent(),/草稿/);await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
     assert.equal(await page.locator('#message-input').inputValue(),'Codex 改好的问题');assert.equal(posts.length,beforeForkPosts+2);assert.deepEqual(forks.map(f=>f.mode),['branch','edit','regenerate','branch']);
     assert.equal(messages.filter(m=>m.meta.api_session==='codex-actions').length,2);

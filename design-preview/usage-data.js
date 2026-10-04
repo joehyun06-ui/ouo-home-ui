@@ -5,11 +5,11 @@
   const pick=(value,...keys)=>{for(const key of keys){const n=count(value?.[key]);if(n!==null)return n;}return null;};
   const format=n=>n.toLocaleString('zh-CN');
   function messageUsage(message) {
-    if(message.meta?.branch_origin)return '历史副本 · 未产生新用量';
+    if(message.meta?.branch_origin&&!message.meta?.version_copy)return '历史副本 · 未产生新用量';
     if(message.from==='human')return 'Token 计入本轮回复';
     if(message.streaming)return 'Token · 回复完成后更新';
     if(message.kind==='thinking')return 'Token 计入本轮回复';
-    const u=message.meta?.api?.usage || message.meta?.usage;
+    const u=message.meta?.version_usage || message.meta?.api?.usage || message.meta?.usage;
     if(!u || typeof u!=='object')return 'Token · 服务未提供';
     const input=pick(u,'prompt_tokens','input_tokens','inputTokens'), output=pick(u,'completion_tokens','output_tokens','outputTokens');
     const total=pick(u,'total_tokens','totalTokens');

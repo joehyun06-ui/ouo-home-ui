@@ -211,3 +211,46 @@ test('rename uses only title PATCH and survives stale list responses without cha
  await assert.rejects(f.client.renameSession('a',' '),/title_invalid/);await assert.rejects(f.client.renameSession('__legacy__','title'),/session_missing/);
  }finally{await f.client.close();}
 });
+
+function versionFixture(provider='api',cached){
+  const sessions=[{id:'a',title:'同一个会话',provider,delete_allowed:true},{id:'b',title:'另外一个会话',provider:'api',delete_allowed:true}],versions=[],selections={};
+  const history={a:[human(1,'原问题'),reply(2,'原回答'),human(3,'后续问题'),reply(4,'后续回答')],b:[]};
+  const publicState=()=>({sessions:structuredClone(sessions),active_session:'a',legacy_available:false,legacy_delete_allowed:false});
+  const f=fixture((path,options)=>{
+    if(path==='/app/sessions')return publicState();
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,message_fork:true,message_versions:true},codex:{create:true,text_only:true,message_fork:true,message_versions:true}}}};
+    if(path==='/app/conversation-versions')return {ok:true,versions:structuredClone(versions),selections:Object.entries(selections).map(([root_id,version_id])=>({root_id,version_id}))};
+    if(path.startsWith('/app/history')){const q=new URL('http://test'+path).searchParams;return {messages:(history[q.get('session_id')]||[]).filter(m=>m.id>Number(q.get('since')))};}
+    if(path.endsWith('/versions')){const created={id:'v1',title:'内部版本',provider,delete_allowed:true},version={version_id:'v1',root_id:'a',parent_id:'a',mode:'regenerate',message_id:2,point_key:2,prompt_key:1};sessions.push(created);versions.push(version);selections.a='v1';history.v1=[human(10,'原问题','v1'),reply(11,'新回答','v1')];return {ok:true,created,version};}
+    if(path.endsWith('/version-selection')){const {version_id}=JSON.parse(options.body);selections.a=version_id;return {ok:true,root_id:'a',version_id};}
+    if(path==='/app/conversations/a'&&options.method==='DELETE'){sessions.splice(0,sessions.length,sessions.find(s=>s.id==='b'));versions.length=0;delete selections.a;return {...publicState(),deleted_ids:['v1','a'],deleted:{id:'a',scope:'session',provider,content_deleted:true,memory_deleted:false}};}
+  },cached);return {...f,sessions,versions,selections,history};
+}
+test('API and Codex regenerate inside a single named row; arrows recover full old history without inference',async()=>{
+  for(const provider of ['api','codex']){
+    const f=versionFixture(provider);try{
+      await f.client.start();f.streams.at(-1).onopen();f.client.draft('原版本草稿');await f.client.forkSession(2,'regenerate','uuid',{version:true});
+      assert.deepEqual(f.client.visibleSessions().map(s=>s.id),['a','b']);assert.equal(f.client.conversationOf(),'a');assert.equal(f.client.view().session.title,'同一个会话');assert.equal(f.client.activeProvider(),provider);
+      assert.deepEqual(f.client.messageVersions(f.client.view().messages[1]),{choices:['a','v1'],index:1,mode:'regenerate'});
+      await f.client.selectVersion('a');assert.deepEqual(f.client.view().messages.map(m=>m.text),['原问题','原回答','后续问题','后续回答']);assert.equal(f.client.view().draft,'原版本草稿');
+      assert.equal(f.client.messageVersions(f.client.view().messages[1]).index,0);await f.client.selectVersion('v1');await f.client.select('b');await f.client.select('a');assert.equal(f.client.state.active,'v1');
+      assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);await f.client.flush();assert.equal(f.storage.value.versionSelections.a,'v1');assert.equal(f.storage.value.versions.length,1);
+    }finally{await f.client.close();}
+  }
+});
+test('server selection restores a message version on refresh and group deletion purges every local alternative',async()=>{
+  const f=versionFixture();try{
+    await f.client.start();f.streams.at(-1).onopen();await f.client.forkSession(2,'regenerate','uuid',{version:true});await f.client.flush();
+    const saved=structuredClone(f.storage.value);await f.client.deleteSession('v1');assert.deepEqual(f.client.visibleSessions().map(s=>s.id),['b']);assert.equal(f.client.state.versions.length,0);assert.equal(f.calls.filter(c=>c.path==='/app/conversations/a').length,1);
+    await f.client.flush();assert.ok(f.storage.value.rooms.every(([id])=>!['a','v1'].includes(id)));
+    const restore=versionFixture('api',saved);restore.sessions.push({id:'v1',title:'内部版本',provider:'api'});restore.versions.push(...saved.versions);restore.selections.a='v1';restore.history.v1=[human(10,'原问题','v1'),reply(11,'新回答','v1')];
+    try{await restore.client.start();assert.equal(restore.client.state.active,'v1');assert.equal(restore.client.visibleSessions().length,2);assert.equal(restore.client.view().messages[1].text,'新回答');}finally{await restore.client.close();}
+  }finally{await f.client.close();}
+});
+test('a lost version creation response never sends or invents another visible conversation',async()=>{
+  const f=fixture(path=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,message_versions:true}}}};
+    if(path==='/app/conversation-versions')return {ok:true,versions:[],selections:[]};
+    if(path.endsWith('/versions'))throw new TypeError('network');
+  });try{await f.client.start();f.streams.at(-1).onopen();await assert.rejects(f.client.forkSession(2,'regenerate','uuid',{version:true}));assert.equal(f.client.state.active,'a');assert.equal(f.calls.filter(c=>c.path.endsWith('/versions')).length,1);assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);}finally{await f.client.close();}
+});
