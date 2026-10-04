@@ -269,6 +269,19 @@ test('offline boot with no matching saved account cannot invent cached history',
   const unreachable=fixture(()=>{throw new TypeError('Failed to fetch');});
   try{await assert.rejects(unreachable.client.start(),/offline_cache_missing/);assert.equal(unreachable.client.state.cacheRestored,false);assert.equal(unreachable.client.state.status,'offline');}finally{await unreachable.client.close();}
 });
+test('cold offline resume groups newly synced answer versions inside their original conversation',async()=>{
+  const f=versionFixture('api',offlineSnapshot());
+  f.sessions.push({id:'v1',title:'内部版本',provider:'api'});
+  f.versions.push({version_id:'v1',root_id:'a',parent_id:'a',mode:'regenerate',message_id:2,point_key:2,prompt_key:1});
+  f.selections.a='a';
+  try{
+    await f.client.start({offline:true});f.client.draft('离线继续写的草稿');
+    await f.client.resume();f.streams.at(-1).onopen();
+    assert.equal(f.client.state.status,'online');assert.deepEqual(f.client.visibleSessions().map(s=>s.id),['a','b']);
+    assert.equal(f.client.state.versions.length,1);assert.equal(f.client.view().draft,'离线继续写的草稿');
+    assert.equal(f.calls.filter(c=>c.options.method).length,0);
+  }finally{await f.client.close();}
+});
 test('network outage opens a saved account offline but a revoked credential still fails',async()=>{
   const f=fixture(()=>{throw new TypeError('network');},offlineSnapshot());try{await f.client.start();assert.equal(f.client.state.status,'offline');assert.equal(f.client.view().messages[1].text,'已保存的回复');}finally{await f.client.close();}
   const denied=fixture(()=>{const error=new Error('401');error.status=401;throw error;},offlineSnapshot());try{await assert.rejects(denied.client.start(),/401/);assert.equal(denied.client.view().canSend,false);}finally{await denied.client.close();}

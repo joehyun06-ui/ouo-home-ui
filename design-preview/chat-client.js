@@ -421,7 +421,9 @@
     }
     async function resume() {
       if(closed)return;paused=false;setStatus('connecting');
-      try {await Promise.all([refreshSessions(),refreshCapabilities()]);if(!closed){reopen();await sync();}}
+      // After an offline cold boot, capability data has not been loaded yet.
+      // Read it before sessions so answer versions stay grouped on reconnect.
+      try {await refreshCapabilities();if(closed)return;await refreshSessions();if(!closed){reopen();await sync();}}
       catch(error){if(!closed){paused=true;setStatus('offline',error.message);}}
     }
     function busyForUpdate(){
