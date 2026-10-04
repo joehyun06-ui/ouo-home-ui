@@ -7,7 +7,8 @@ const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'..');
 
 test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill and uncertain sends',{timeout:120000},async()=>{
-  const streams=new Set(),requests=[],posts=[],errors=[];
+  const streams=new Set(),requests=[],posts=[],errors=[],uploads=[];
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZV1kAAAAASUVORK5CYII=','base64');
   let next=10, loseResponse=false, rejectAuth=false;
   const sessions=[{id:'a',title:'日常 A',provider:'api'},{id:'b',title:'Codex B',provider:'codex'}];
   const messages=[{id:1,from:'ai',kind:'reply',text:'来自服务器的日常',ts:new Date().toISOString(),meta:{api_session:'a'}}];
@@ -28,10 +29,12 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(endpoint==='/app/provider/api/config'){json({url:'https://fixture.invalid/v1',model:'fixture-model',has_key:true});return;}
       if(endpoint==='/provider/status'){json({connected:true,login_status:'succeeded',plan_type:'fixture'});return;}
       if(endpoint==='/provider/models'){json({models:[{model:'fixture-codex',display_name:'Fixture Codex',is_default:true,reasoning_efforts:['low','high'],default_reasoning_effort:'low'}]});return;}
+      if(endpoint==='/app/upload'){const chunks=[];for await(const chunk of req)chunks.push(chunk);uploads.push({type:req.headers['content-type'],size:Buffer.concat(chunks).length});json({url:'/relay/uploads/image.png',kind:'image',mime:'image/png',name:'image.png'});return;}
+      if(endpoint==='/uploads/image.png'){res.writeHead(200,{'Content-Type':'image/png'}).end(png);return;}
       if(endpoint.endsWith('/model')){json({session_id:'b',model:'fixture-codex',reasoning_effort:'low'});return;}
       if(endpoint==='/app/send') {
         const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());posts.push(body);
-        const sent=row(body.text,body.session_id,'human');save(sent);
+        const sent=row(body.text,body.session_id,'human',{attachments:body.attachments || []});save(sent);
         if(loseResponse){loseResponse=false;req.socket.destroy();return;}
         json(body.session_id==='b'?{queued:true,provider:'codex',status:'queued',canonical_message_id:sent.id}:{id:sent.id});
         const stream='reply-'+sent.id;
@@ -70,6 +73,8 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#messages').getByText('哈哈，完整回复：<img src=x onerror=alert(1)>',{exact:true}).waitFor();
     assert.equal(await page.locator('#messages img').count(),0);
     assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
+    await page.locator('#image-input').setInputFiles({name:'image.png',mimeType:'image/png',buffer:png});await page.locator('#message-input').fill('带上图片');await page.locator('#send-button').click();
+    await page.locator('#messages').getByText('哈哈，完整回复：带上图片',{exact:true}).waitFor();assert.deepEqual(uploads,[{type:'image/png',size:png.length}]);assert.equal(await page.locator('#messages .human .live-attachment img').count(),1);
     await page.locator('#message-input').fill('A 的草稿');await page.locator('#chat-back').click();
     await page.locator('#conversation-list [data-session-id="b"]').click();assert.equal(await page.locator('#message-input').inputValue(),'');
     await page.locator('#message-input').fill('Codex 的消息');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
@@ -78,6 +83,8 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     assert.equal(await page.locator('#providerCodexModel').inputValue(),'fixture-codex');
     await page.locator('#providerApiTab').click();await page.locator('#providerUseApi').click();await page.waitForFunction(()=>document.querySelector('#chat-name').textContent==='日常 A');
     await page.getByRole('button',{name:'关闭模型与连接'}).click();assert.equal(await page.locator('#message-input').inputValue(),'A 的草稿');
+    await page.setViewportSize({width:1440,height:960});await page.locator('#sidebar-conversations [data-session-id="b"]').click();assert.equal(await page.locator('#message-input').inputValue(),'');
+    await page.locator('#sidebar-conversations [data-session-id="a"]').click();assert.equal(await page.locator('#message-input').inputValue(),'A 的草稿');await page.setViewportSize({width:390,height:844});
     await context.setOffline(true);await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='offline');
     await page.locator('#message-input').fill('离线时写的草稿');assert.equal(await page.locator('#send-button').isDisabled(),true);
     save(row('离线期间完成的回复'));await context.setOffline(false);

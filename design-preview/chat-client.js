@@ -11,10 +11,10 @@
   const providerOf=s=>s && ['api','codex'].includes(s.provider) ? s.provider : 'invalid';
   const streamKey=m=>`${m.meta?.stream_id || ''}:${m.kind}`;
   const validMessage=m=>m && Number.isSafeInteger(Number(m.id)) && Number(m.id)>0 && ['human','ai'].includes(m.from) && typeof m.text==='string';
-  function create({api,storage,onChange=()=>{},now=()=>Date.now()}) {
+    function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null;
-    const syncing=new Map(), rooms=new Map();
+    const syncing=new Map(), rooms=new Map(), requests=new Set();
     const state={active:'',sessions:[],capabilities:null,status:'connecting',error:'',storageError:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
@@ -32,11 +32,18 @@
       saveQueue=saveQueue.catch(()=>{}).then(()=>storage?.save(value)).then(()=>{savedRevision=current;state.storageError=false;},()=>{state.storageError=true;notify();});
       return saveQueue;
     }
+    async function jsonRequest(path,options={}) {
+      const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),options.method ? writeTimeout : readTimeout);
+      requests.add(controller);
+      try {
+        const response=await api.request(path,{cache:'no-store',...options,signal:controller.signal});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok){const error=new Error(data.error || (typeof data.detail==='string' ? data.detail : `http_${response.status}`));error.status=response.status;throw error;}
+        return data;
+      } finally {clearTimeout(timer);requests.delete(controller);}
+    }
     async function request(path,body,method='POST') {
-      const response=await api.request(path,{cache:'no-store',...(body===undefined ? {} : {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
-      const data=await response.json().catch(()=>({}));
-      if(!response.ok){const error=new Error(data.error || (typeof data.detail==='string' ? data.detail : `http_${response.status}`));error.status=response.status;throw error;}
-      return data;
+      return jsonRequest(path,body===undefined ? {} : {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     }
     function setStatus(status,error=''){state.status=status;state.error=error;notify();}
     function merge(id,m) {
@@ -116,7 +123,11 @@
       stopStream();
       const current=source=api.openStream();seenAt=now();
       current.onmessage=e=>{if(current!==source)return;seenAt=now();try{receive(JSON.parse(e.data));}catch{}};
-      current.addEventListener?.('ping',()=>{if(current===source)seenAt=now();});
+      current.addEventListener?.('ping',()=>{
+        if(current!==source)return;
+        seenAt=now();setStatus('online');
+        if(room(state.active).error)void sync().catch(()=>{});
+      });
       current.onopen=()=>{
         if(current!==source)return;
         retryCount=0;seenAt=now();setStatus('online');
@@ -195,9 +206,9 @@
       try {
         let attachments=[];
         if(file) {
-          const response=await api.request(`/app/upload?name=${encodeURIComponent(file.name || 'image')}`,{method:'POST',headers:{'Content-Type':file.type || 'application/octet-stream'},body:file});
-          if(!response.ok)throw new Error('upload_failed');
-          attachments=[await response.json()];
+          const uploaded=await jsonRequest(`/app/upload?name=${encodeURIComponent(file.name || 'image')}`,{method:'POST',headers:{'Content-Type':file.type || 'application/octet-stream'},body:file});
+          if(typeof uploaded.url!=='string')throw new Error('upload_failed');
+          attachments=[uploaded];
         }
         if(closed)return;
         posted=true;
@@ -234,6 +245,7 @@
     async function close({clear=false}={}) {
       if(closed)return;
       closed=true;epoch++;stopStream();clearTimeout(saveTimer);
+      for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
     return {state,start,sync,select,createSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,

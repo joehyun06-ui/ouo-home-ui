@@ -5,14 +5,14 @@ const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{
 const human=(id,text='hello',sid='a')=>({id,from:'human',kind:'user',text,ts:'2026-10-04T01:00:00Z',meta:{api_session:sid}});
 const reply=(id,text,sid='a',stream='s1')=>({...human(id,text,sid),from:'ai',kind:'reply',meta:{api_session:sid,stream_id:stream}});
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
-function fixture(handler=()=>undefined,cached) {
+function fixture(handler=()=>undefined,cached,options={}) {
   const streams=[],calls=[],storage={value:cached,async load(){return structuredClone(this.value);},async save(value){this.value=structuredClone(value);},async clear(){this.value=null;}};
   const api={openStream(){const source={close(){this.closed=true;},addEventListener(){}};streams.push(source);return source;},async request(path,options={}){
     calls.push({path,options});const result=await handler(path,options);
     const body=result ?? (path==='/app/sessions'?{sessions:[{id:'a',provider:'api',title:'A'},{id:'b',provider:'codex',title:'B'}],active_session:'a'}:path==='/app/provider/capabilities'?caps:{messages:[]});
     return {ok:true,status:200,json:async()=>body};
   }};
-  const client=create({api,storage});return {client,streams,calls,storage};
+  const client=create({api,storage,...options});return {client,streams,calls,storage};
 }
 test('SSE cannot advance history cursor; reconnect fills gaps across 500-row pages and deduplicates',async()=>{
   let ready=false;
@@ -76,4 +76,9 @@ test('mixed history page fails closed without consuming cursor; storage failure 
 test('logout ignores a late history result',async()=>{
   const pending=deferred();let block=false;const f=fixture(path=>path.startsWith('/app/history')&&block?pending.promise:undefined);
   await f.client.start();block=true;const syncing=f.client.sync();await f.client.close({clear:true});pending.resolve({messages:[reply(99,'late')]});await syncing;assert.equal(f.storage.value,null);assert.equal(f.client.view().messages.length,0);
+});
+
+test('a stalled POST times out to uncertain without resubmission',async()=>{
+  const f=fixture((path,options)=>path==='/app/send'?new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(new DOMException('timeout','AbortError')))):undefined,undefined,{writeTimeout:10});
+  try{await f.client.start();f.streams.at(-1).onopen();f.client.draft('保留超时消息');await assert.rejects(f.client.send(),{name:'AbortError'});assert.equal(f.client.view().outbox.phase,'unknown');assert.equal(f.calls.filter(c=>c.path==='/app/send').length,1);assert.equal(f.client.view().draft,'保留超时消息');}finally{await f.client.close();}
 });

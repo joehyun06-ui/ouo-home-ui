@@ -15,7 +15,9 @@
     return '暂时未能连接，请检查网络或稍后重新同步。';
   };
   function feedback(text,error=false){$('#connection-feedback').textContent=text;$('#connection-feedback').dataset.error=String(error);}
-  function rememberDraft(){if(client&&client.state.active)client.draft(input.value,file);}
+  // Textarea ownership follows the rendered session, including the frame between
+  // selecting another row and rendering it. Never write the old text to a new ID.
+  function rememberDraft(){if(client&&shownSession)client.draft(input.value,file,shownSession);}
   function inputChanged(){rememberDraft();resize();}
   function resize(){input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;$('#send-button').disabled=!client?.view().canSend || (!input.value.trim()&&!file);}
   function scheduleRender(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});}
@@ -82,7 +84,7 @@
         const title=document.createElement('strong');title.textContent=session.title || '新的日常';const subtitle=document.createElement('small');subtitle.textContent=detail;
         if(side){const text=document.createElement('span');text.append(title,subtitle);b.append(avatar,text);}
         else{b.className='conversation-item';const stamp=document.createElement('time');stamp.textContent=time(last?.ts);b.append(avatar,title,stamp,subtitle);}
-        b.onclick=async()=>{rememberDraft();try{const task=client.select(session.id);ui.showPage('chat');await task;}catch(error){ui.toast(errorText(error));}};return b;
+        b.onclick=async()=>{rememberDraft();try{const task=client.select(session.id);render();ui.showPage('chat');await task;}catch(error){ui.toast(errorText(error));}};return b;
       }
       $('#sidebar-conversations').append(button(true));
       if(query && !`${session.title} ${detail}`.toLocaleLowerCase().includes(query))continue;
@@ -147,7 +149,7 @@
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();}
   }
-  async function send(){if(!client)return;rememberDraft();try{await client.send();$('#emoji-tray').hidden=true;$('#emoji-toggle').setAttribute('aria-expanded','false');}catch(error){ui.toast(errorText(error));}}
+  async function send(){if(!client || shownSession!==client.state.active)return;rememberDraft();try{await client.send();$('#emoji-tray').hidden=true;$('#emoji-toggle').setAttribute('aria-expanded','false');}catch(error){ui.toast(errorText(error));}}
   function attach(next){if(!next || !client)return;if(client.activeProvider()!=='api'){ui.toast('当前 Codex 会话支持文字消息');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
   window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat};
