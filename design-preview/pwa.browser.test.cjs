@@ -9,7 +9,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
   const streams=new Set(),requests=[],posts=[],errors=[];
   const secret='isolated-paper-pwa-secret';
   const message=(id,text,from='ai',meta={})=>({id,text,from,kind:from==='human'?'user':'reply',ts:'2026-10-04T09:00:00Z',meta:{api_session:'a',...meta}});
-  const messages=[message(1,'只在本机缓存中保存的问题','human'),message(2,'离线保存的回答')];
+  const messages=[message(1,'只在本机缓存中保存的问题','human'),message(2,'**离线保存的回答**\n\n```js\nconst offline = true;\n```')];
   const staticServer=createPreview({fixture:false,transform:(pathname,content)=>{
     if(pathname==='/design-preview/sw.js')return content.toString().replace(/const CACHE = '[^']+';/,`const CACHE = 'guiting-preview-shell-test-${version}';`);
     if(pathname==='/runtime-config.js')return "globalThis.GUITING_CONFIG={apiBase:location.origin+'/relay',previewApiBase:''};\n"+content.toString();
@@ -68,6 +68,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     assert.ok(cached.urls.every(url=>!url.includes('/relay/')&&!url.includes('token=')&&!url.includes('private-resource')));
     assert.equal(cached.text.includes(secret),false);assert.equal(cached.text.includes('离线保存的回答'),false);
     await context.setOffline(true);await page.reload();await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
+    assert.equal(await page.locator('[data-message-id="2"] strong').textContent(),'离线保存的回答');assert.equal(await page.locator('[data-message-id="2"] pre code').textContent(),'const offline = true;\n');
     assert.equal(await page.locator('#message-input').inputValue(),'离线冷启动前的草稿');assert.equal(await page.locator('#send-button').isDisabled(),true);
     // Closing every window loses sessionStorage but keeps this device's IDB.
     // A fresh offline window requires the same key to find its scoped cache.

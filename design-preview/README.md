@@ -57,7 +57,7 @@
 
 ## 后续功能
 
-后续补 Codex 完整流式和停止、Markdown / 代码等富文本、上下文管理、记忆管理与实际召回记录、工具调用。真实 Token / 额度和同会话消息版本已接入，见 `../docs/settings-and-message-actions.md`。旧首页写死的上下文演示数字不得作为真实数据迁入。
+后续补 Codex 完整流式和停止、公式 / 代码高亮等进阶显示、上下文管理、记忆管理与实际召回记录、工具调用。真实 Token / 额度和同会话消息版本已接入，见 `../docs/settings-and-message-actions.md`。旧首页写死的上下文演示数字不得作为真实数据迁入。
 
 ## 会话删除、MCP 配置与通话入口（2026-10-04）
 
@@ -89,3 +89,14 @@
 - https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers
 - https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/How_to/Trigger_install_prompt
 - https://webkit.org/blog/17333/webkit-features-in-safari-26-0/
+
+## 消息 Markdown（2026-10-04）
+
+AI 回复和过程记录支持标题、粗体、斜体、删除线、引用、列表、表格、链接、行内代码和代码块。正文使用当前自定义字体和配色，代码使用等宽字体；长代码和宽表格在自己的区域横向滚动。用户消息保持原样；整条消息的复制、分享、编辑仍使用原始文本。
+
+- 使用本地固定版本 markdown-it 15.0.2，将 token 转为白名单 DOM，不插入 HTML。原始 HTML 按文字显示；链接仅接受不含凭证的完整 HTTP(S) 地址。模型 Markdown 图片显示为需点击打开的链接，不自动请求外部图片；原有服务器图片附件保持原流程。
+- 代码按钮复制代码内容，剪贴板不可用时打开本机分享预览，允许手动选择。暂不进行语法着色、公式或 Mermaid 渲染。
+- 未闭合的代码围栏随流式文字更新。已有代码块和表格节点保留，滚动位置、复制按钮焦点与过程记录展开状态不会每个片段重置。解析失败、超过 100,000 个 UTF-16 单元或 16,000 个 token 时回退完整原文；不截断存储或复制内容。解析嵌套上限 32。
+- 解析器、渲染器和样式加入独立 PWA 缓存，离线同样可用，不从 CDN 加载。
+
+浏览器测试覆盖真实消息流、未闭合代码、复制原文与代码、危险链接/HTML、离线冷启动，以及 320 / 390 / 1440 px 的长代码和表格边界。

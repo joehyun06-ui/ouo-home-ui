@@ -46,21 +46,33 @@
     const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.attachments,m.meta?.api?.usage,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),client.view().versionBusy,client.view().outbox,client.state.status]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
-    const open=bubble.querySelector('details')?.open;const parts=[];
-    for(const attachment of m.meta?.attachments || []) {
-      const url=relay.attachmentUrl(attachment.url);if(!url)continue;
-      const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';link.className='live-attachment';
-      if(attachment.kind==='image' || /^image\//.test(attachment.mime || '')){const image=document.createElement('img');image.src=url;image.alt=attachment.name || '图片';image.loading='lazy';link.append(image);}
-      else link.textContent=attachment.name || '打开附件';parts.push(link);
+    const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
+    if(article.attachmentSignature!==attachmentSignature){
+      article.attachmentSignature=attachmentSignature;article.attachmentNodes=[];
+      for(const attachment of attachments) {
+        const url=relay.attachmentUrl(attachment.url);if(!url)continue;
+        const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';link.className='live-attachment';
+        if(attachment.kind==='image' || /^image\//.test(attachment.mime || '')){const image=document.createElement('img');image.src=url;image.alt=attachment.name || '图片';image.loading='lazy';link.append(image);}
+        else link.textContent=attachment.name || '打开附件';article.attachmentNodes.push(link);
+      }
     }
-    const text=document.createElement('span');text.className='live-message-text';text.textContent=m.text;
+    parts.push(...article.attachmentNodes);
+    let text=bubble.querySelector('.message-content');
+    if(!text){text=document.createElement('div');text.className='message-content';}
+    if(m.from==='ai' && window.GuitingMarkdown)window.GuitingMarkdown.render(text,m.text);
+    else {text.classList.add('live-message-text');text.textContent=m.text;}
     if(m.kind==='thinking') {
-      const details=document.createElement('details');details.className='live-thinking';details.open=!!open;
-      const summary=document.createElement('summary');summary.textContent='过程记录';details.append(summary,text);parts.push(details);
+      let details=bubble.querySelector('.live-thinking');
+      if(!details){details=document.createElement('details');details.className='live-thinking';const summary=document.createElement('summary');summary.textContent='过程记录';details.append(summary,text);}
+      parts.push(details);
     }else parts.push(text);
-    if(m.streaming){const label=document.createElement('small');label.className='live-message-state';label.textContent=m.incomplete?'连接曾中断，等待完整回复…':'正在回复…';parts.push(label);}
-    const stamp=document.createElement('span');stamp.className='bubble-time';stamp.textContent=time(m.ts);parts.push(stamp);
-    bubble.replaceChildren(...parts);let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);renderMessageActions(article,m);return article;
+    if(m.streaming){const label=bubble.querySelector('.live-message-state') || document.createElement('small');label.className='live-message-state';label.textContent=m.incomplete?'连接曾中断，等待完整回复…':'正在回复…';parts.push(label);}
+    const stamp=bubble.querySelector('.bubble-time') || document.createElement('span');stamp.className='bubble-time';stamp.textContent=time(m.ts);parts.push(stamp);
+    // Leave the content subtree attached during streaming so focused controls
+    // and horizontal code/table scroll positions survive each delta.
+    for(const node of [...bubble.childNodes])if(!parts.includes(node))node.remove();
+    parts.forEach((node,i)=>{if(bubble.childNodes[i]!==node)bubble.insertBefore(node,bubble.childNodes[i] || null);});
+    let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);renderMessageActions(article,m);return article;
   }
   function renderMessageActions(article,m) {
     article.querySelector('.message-actions')?.remove();if(m.streaming)return;
