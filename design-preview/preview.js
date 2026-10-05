@@ -127,8 +127,53 @@
   });
   $('#emoji-toggle').addEventListener('click',() => { const open = $('#emoji-tray').hidden; $('#emoji-tray').hidden = !open; $('#emoji-toggle').setAttribute('aria-expanded',String(open)); });
   $$('[data-provider]').forEach(b => b.addEventListener('click',() => { $('#model-label').textContent = b.dataset.provider; $$('[data-provider]').forEach(item => item.setAttribute('aria-pressed',String(item === b))); $('#connection-dialog').close(); }));
-  function updateViewport() { if (window.visualViewport) root.style.setProperty('--visible-height',`${window.visualViewport.height}px`); }
-  if (window.visualViewport) { window.visualViewport.addEventListener('resize',updateViewport); updateViewport(); }
+  // iOS moves the visual viewport as well as shrinking it for the keyboard.
+  // Keep the mobile shell inside that rectangle; resizing a document-flow
+  // shell alone lets focus scrolling push the whole conversation off screen.
+  const viewport = window.visualViewport;
+  const mobileLayout = matchMedia('(max-width:760px)');
+  let viewportFrame = 0, viewportSettleTimer;
+  function updateViewport() {
+    viewportFrame = 0;
+    if (document.visibilityState === 'hidden') return;
+    // Preserve normal pinch zoom and panning; do not treat zoom as a keyboard.
+    if (viewport && Math.abs(viewport.scale - 1) > .01) return;
+    const height = viewport ? viewport.height : window.innerHeight;
+    // A backgrounded/restoring PWA can briefly report a zero-sized viewport.
+    if (!Number.isFinite(height) || height <= 0) return;
+    const top = Math.max(0, viewport?.offsetTop || 0);
+    const scroll = $('#message-scroll'), previousTop = scroll.scrollTop;
+    const atLatest = scroll.scrollHeight - previousTop - scroll.clientHeight < 48;
+    root.style.setProperty('--visible-height', `${height}px`);
+    root.style.setProperty('--viewport-top', `${top}px`);
+    root.classList.toggle('keyboard-open', mobileLayout.matches &&
+      Math.max(root.clientHeight, window.innerHeight) - height > 120);
+    if (mobileLayout.matches && page === 'chat') {
+      // Keep the latest reply above the composer, but never pull a reader
+      // away from older messages just because the keyboard changed size.
+      scroll.scrollTop = atLatest ? scroll.scrollHeight : previousTop;
+    }
+  }
+  function scheduleViewport() {
+    if (!viewportFrame) viewportFrame = requestAnimationFrame(updateViewport);
+  }
+  function settleViewport() {
+    scheduleViewport();
+    clearTimeout(viewportSettleTimer);
+    // Safari may finish the keyboard animation after the focus/pageshow event.
+    viewportSettleTimer = setTimeout(scheduleViewport, 350);
+  }
+  viewport?.addEventListener('resize', scheduleViewport, {passive:true});
+  viewport?.addEventListener('scroll', scheduleViewport, {passive:true});
+  window.addEventListener('resize', scheduleViewport, {passive:true});
+  window.addEventListener('scroll', scheduleViewport, {passive:true});
+  window.addEventListener('pageshow', settleViewport);
+  document.addEventListener('focusin', settleViewport);
+  document.addEventListener('focusout', settleViewport);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') settleViewport();
+  });
+  updateViewport();
   window.addEventListener('pagehide',e => { if (!e.persisted) urls.forEach(url => URL.revokeObjectURL(url)); });
   const requestedPage = new URL(location.href).searchParams.get('page'); renderConversation(); showPage(['list','profile','saved'].includes(requestedPage) ? requestedPage : 'chat',{focus:false});
   window.GuitingPreview=Object.freeze({showPage,icon,toast,prepareUpdate:()=>{rememberDraft();if(conversations.some(c=>c.draft||c.attachment))throw new Error('sample_draft');}});

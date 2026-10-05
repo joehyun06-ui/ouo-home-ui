@@ -1,4 +1,4 @@
-.live-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 16px;background:var(--card);border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+.live-toolbar{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 16px;background:var(--card);border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
 .live-toolbar button,.send-recovery button,.load-earlier,.jump-latest{border-radius:9px;padding:7px 10px;background:var(--control);font-size:11px;color:var(--ink)}
 .live-toolbar[data-status="online"] #live-status:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#91a58d;margin-right:7px}
 .live-toolbar[data-error="true"]{color:#98646a}.load-earlier{display:block;margin:0 auto 20px}.jump-latest{display:block;margin:0 auto 7px;border:1px solid var(--line)}
@@ -29,3 +29,6 @@ html[data-chat-mode="live"] .sample-label{display:none}html[data-chat-mode="live
 .message-version-nav>span {min-width:35px;text-align:center}
 .message-version-recovery {display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text-muted,#93837e);font-size:12px;padding:12px}
 .message-version-recovery button {border:0;background:transparent;width:36px;height:36px;color:inherit;border-radius:12px}
+
+/* Keep phone conversations close to the composer without shrinking actions. */
+@media(max-width:760px){.live-toolbar{padding:3px 12px}.live-toolbar button{min-height:32px;padding:5px 9px}html[data-chat-mode="live"] .day-stamp{margin-bottom:12px}.message-usage{margin-top:4px;line-height:1.5}.message-actions{margin-top:1px}.input-shell textarea{max-height:min(126px,calc(var(--visible-height,100dvh) * .28))}}
