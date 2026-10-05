@@ -4,6 +4,52 @@ const http=require('node:http');
 const {chromium}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
+test('homepage redirect reaches the paper PWA with and without an existing legacy worker',{timeout:90000},async()=>{
+  const config=require('../vercel.json');
+  const redirect=config.redirects.find(rule=>rule.source==='/');
+  assert.equal(redirect.destination,'/design-preview/');
+  assert.equal(redirect.permanent,false);
+  let redirectEnabled=true,browser;
+  const legacy=createPreview(),paper=createPreview({fixture:false});
+  const server=http.createServer((req,res)=>{
+    const url=new URL(req.url,'http://fixture');
+    if(redirectEnabled&&url.pathname===redirect.source){
+      res.writeHead(307,{'Location':redirect.destination,'Cache-Control':'no-store'}).end();return;
+    }
+    (url.pathname.startsWith('/design-preview/')?paper:legacy).emit('request',req,res);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{}),args:['--no-sandbox']});
+    for(const hasLegacyWorker of [false,true]){
+      const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
+      await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+      const page=await context.newPage(),errors=[];
+      page.on('pageerror',error=>errors.push(error.message));
+      if(hasLegacyWorker){
+        redirectEnabled=false;
+        await page.goto(origin+'/?pwa=1');
+        await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===location.origin+'/sw.js');
+      }
+      redirectEnabled=true;
+      await page.goto(origin+'/');
+      await page.waitForURL(origin+'/design-preview/');
+      await page.evaluate(()=>window.GuitingAppearance.ready);
+      await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===location.origin+'/design-preview/sw.js');
+      assert.ok(await page.locator('#message-input').isVisible());
+      assert.equal(await page.locator('#messages .message').count(),7);
+      assert.equal(await page.locator('script[src*="autonomous-sync"]').count(),0,'legacy worker must not inject old adapters into the new page');
+      assert.equal(await page.locator('link[rel="manifest"]').evaluate(el=>new URL(el.href).pathname),'/design-preview/manifest.webmanifest');
+      assert.deepEqual(errors,[]);
+      await context.close();
+    }
+  }finally{
+    await browser?.close();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
+
 test('paper PWA: scoped install, offline cold boot, private-cache boundaries and deliberate updates',{timeout:120000},async()=>{
   let version='one',assetLoginWall=false,loginWall=false,browser,page;
   const streams=new Set(),requests=[],posts=[],errors=[];

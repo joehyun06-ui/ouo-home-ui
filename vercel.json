@@ -1,5 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/design-preview/",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/design-preview/relay/:path*",
