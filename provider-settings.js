@@ -3,6 +3,13 @@
   "use strict";
   const root = document.getElementById("providerSettings");
   if (!root || window.GuiTingProviderSettings) return;
+  // A small host interface also serves the new PWA shell; legacy globals stay
+  // behind this default adapter instead of spreading into the new UI.
+  const host = window.GuiTingProviderHost || {
+    request: (...args) => appFetch(...args),
+    authenticated: () => !!secret,
+    sessionId: () => activeApiSession,
+  };
   const style = document.createElement("style");
   style.textContent = `
     #providerSettings{display:grid;gap:14px}#providerSettings *{box-sizing:border-box}
@@ -75,7 +82,7 @@
   function message(id, value, error=false){ const node=el(id); node.textContent=value; node.dataset.error=String(error); }
   function report(id, error){ message(id, errors[error.message] || "请求未完成，请刷新确认当前状态后重试。", true); }
   async function request(path, body){
-    const response=await appFetch(path, {cache:"no-store", ...(body === undefined ? {} : {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});
+    const response=await host.request(path, {cache:"no-store", ...(body === undefined ? {} : {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});
     const data=await response.json();
     if(!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : data.error || "request_failed");
     return data;
@@ -98,7 +105,7 @@
     el("providerModelSave").disabled=state.busy || !state.connected || !state.canCodex || !state.models.some(m=>m.model===el("providerCodexModel").value) || provider!=="codex" || !state.selection;
   }
   async function action(statusId, task){
-    if(state.busy || !secret) return;
+    if(state.busy || !host.authenticated()) return;
     state.busy=true; render();
     try{ await task(); }catch(error){ report(statusId,error); }
     finally{ state.busy=false; render(); }
@@ -128,9 +135,9 @@
   async function selection(){
     state.selection=null;
     if(current()!=="codex") {message("providerModelStatus",state.canCodex ? "先点击「使用 Codex」，再为会话选择模型。" : "服务器尚未开启 Codex 聊天。");return;}
-    const sid=activeApiSession;
+    const sid=host.sessionId();
     const data=await request(`/app/sessions/${encodeURIComponent(sid)}/model`);
-    if(sid!==activeApiSession) throw new Error("session_changed");
+    if(sid!==host.sessionId()) throw new Error("session_changed");
     state.selection=data;
     message("providerModelStatus",`当前模型：${data.model}${data.reasoning_effort ? " · "+data.reasoning_effort : ""}`);
   }
@@ -167,7 +174,7 @@
   }
   async function refresh(){
     state.open=true;
-    if(!secret || state.busy)return;
+    if(!host.authenticated() || state.busy)return;
     state.tab=current()==="codex" ? "codex" : "api";
     await action("providerAccountStatus",async()=>{
       const results=await Promise.allSettled([config(),account(),capabilities()]);
@@ -209,10 +216,10 @@
   el("providerCodexModelsRefresh").onclick=()=>void action("providerModelStatus",models);
   el("providerCodexModel").onchange=()=>{efforts();render();};
   el("providerModelSave").onclick=()=>void action("providerModelStatus",async()=>{
-    const sid=activeApiSession;
+    const sid=host.sessionId();
     if(!state.selection || state.selection.session_id!==sid)throw new Error("session_changed");
     const data=await request(`/app/sessions/${encodeURIComponent(sid)}/model`,{model:el("providerCodexModel").value,reasoning_effort:el("providerCodexEffort").value || null});
-    if(sid!==activeApiSession)throw new Error("session_changed");
+    if(sid!==host.sessionId())throw new Error("session_changed");
     state.selection=data;message("providerModelStatus",`已切换为 ${data.model}，从下一条消息生效。`);
   });
   ["api","codex"].forEach(provider=>{el(provider==="api"?"providerUseApi":"providerUseCodex").onclick=()=>void action(provider==="api"?"providerApiStatus":"providerModelStatus",async()=>{

@@ -51,3 +51,16 @@ test("SSE and attachments follow a custom prefix and never send bearer to extern
   for(const path of ["https://other.test", "//other.test", "/../outside", "/%2e%2e/outside", "/\\other.test"]){assert.throws(()=>client.url(path),/invalid_api_path/);}
   for(const apiBase of ["https://user:pass@relay.test", "http://remote.test", "https://relay.test?token=x"]){assert.throws(()=>create({apiBase,getToken:()=>""}),/invalid_api_base/);}
 });
+
+test("same-origin preview proxy keeps protection cookies and maps only trusted upstream attachments",async()=>{
+  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'api-client.js'),'utf8');
+  const context={URL,Headers,location:{href:'https://preview.test/design-preview/',origin:'https://preview.test'}};
+  require('node:vm').runInNewContext(source,context);
+  const calls=[];
+  const client=context.GuiTingApi.create({apiBase:'/design-preview/relay',attachmentBase:'https://api.ouoalways.com/relay',getToken:()=> 'private-key',fetchImpl:async(...args)=>{calls.push(args);return {status:200};}});
+  await client.request('/app/history');assert.equal(calls[0][1].credentials,'same-origin');assert.equal(calls[0][1].headers.authorization,'Bearer private-key');
+  for(const raw of ['https://api.ouoalways.com/relay/uploads/photo.png','/relay/uploads/photo.png','/uploads/photo.png']){
+    const url=new URL(client.attachmentUrl(raw));assert.equal(url.origin,'https://preview.test');assert.equal(url.pathname,'/design-preview/relay/uploads/photo.png');assert.equal(url.searchParams.get('token'),'private-key');
+  }
+  assert.equal(client.attachmentUrl('https://other.test/relay/uploads/photo.png'),'https://other.test/relay/uploads/photo.png');
+});

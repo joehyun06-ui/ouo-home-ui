@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "归汀",
+  "short_name": "归汀",
+  "description": "把喜欢的日常，装进口袋里。",
+  "lang": "zh-CN",
+  "start_url": "./?source=homescreen",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#faf7f8",
+  "theme_color": "#faf7f8",
+  "icons": [
+    {"src": "icons/bunny-192-20261004.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/bunny-512-20261004.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ],
+  "shortcuts": [
+    {"name": "我们的对话", "url": "./?page=list"},
+    {"name": "我的小窝", "url": "./?page=profile"}
+  ]
+}

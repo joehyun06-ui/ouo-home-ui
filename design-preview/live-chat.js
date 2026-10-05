@@ -1,0 +1,304 @@
+/* Live adapter for the approved visual shell. Demo never connects by itself. */
+(() => {
+  'use strict';
+  const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+  const ui=window.GuitingPreview, input=$('#message-input'), scroll=$('#message-scroll');
+  const login=window.GuitingLogin;
+  const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
+  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
+  const nodes=new Map();let lastReplyId=0;
+  const errorText=error=>{
+    const message=String(error?.message || error || '');
+    if(message==='401')return '通行密钥无效或已过期，请重新登录。';
+    if(message==='text_only')return '当前 Codex 会话支持文字消息，请先移除图片。';
+    if(message==='provider_unavailable')return '服务器尚未启用这个连接，请先检查登录与配置。';
+    if(message==='offline_cache_missing')return '此密钥下还没有离线记录，请联网后连接并同步一次。';
+    return '暂时未能连接，请检查网络或稍后重新同步。';
+  };
+  function feedback(text,error=false){$('#connection-feedback').textContent=text;$('#connection-feedback').dataset.error=String(error);}
+  // Textarea ownership follows the rendered session, including the frame between
+  // selecting another row and rendering it. Never write the old text to a new ID.
+  function rememberDraft(){if(client&&shownSession)client.draft(input.value,file,shownSession);}
+  function inputChanged(){rememberDraft();resize();}
+  function resize(){input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;$('#send-button').disabled=!client?.view().canSend || (!input.value.trim()&&!file);}
+  function scheduleRender(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});}
+  function cancelOfflineRetry(){clearTimeout(offlineRetry);offlineRetry=null;}
+  function scheduleOfflineRetry(){
+    // Some browsers report online throughout an outage and never emit another
+    // online event. A cached account may retry reads while this page is visible.
+    if(!client || !token || connecting || document.hidden || !navigator.onLine || client.state.status!=='offline' || !client.state.cacheRestored){cancelOfflineRetry();return;}
+    if(offlineRetry!==null)return;
+    const owner=client;
+    offlineRetry=setTimeout(()=>{
+      offlineRetry=null;
+      if(owner===client && !connecting && !document.hidden && navigator.onLine && owner.state.status==='offline')void owner.resume();
+    },10000);
+  }
+  function time(ts){const date=new Date(ts);return Number.isFinite(date.getTime()) ? date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}) : '';}
+  function makeMessage(m) {
+    let article=nodes.get(String(m.id));
+    if(!article) {
+      article=document.createElement('article');article.className=`message ${m.from}`;article.dataset.messageId=String(m.id);
+      article.setAttribute('aria-label',m.from==='human'?'你的消息':'欧欧的消息');
+      const avatar=document.createElement('div');avatar.className='message-avatar';avatar.setAttribute('aria-hidden','true');avatar.append(ui.icon('bunny'));window.GuitingAppearance.attachAvatar(avatar,m.from);
+      const body=document.createElement('div');body.className='message-body';const bubble=document.createElement('div');bubble.className='bubble';body.append(bubble);article.append(avatar,body);nodes.set(String(m.id),article);
+    }
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.attachments,m.meta?.api?.usage,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),client.view().versionBusy,client.view().outbox,client.state.status]);
+    if(article.signature===signature)return article;
+    article.signature=signature;const bubble=article.querySelector('.bubble');
+    const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
+    if(article.attachmentSignature!==attachmentSignature){
+      article.attachmentSignature=attachmentSignature;article.attachmentNodes=[];
+      for(const attachment of attachments) {
+        const url=relay.attachmentUrl(attachment.url);if(!url)continue;
+        const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';link.className='live-attachment';
+        if(attachment.kind==='image' || /^image\//.test(attachment.mime || '')){const image=document.createElement('img');image.src=url;image.alt=attachment.name || '图片';image.loading='lazy';link.append(image);}
+        else link.textContent=attachment.name || '打开附件';article.attachmentNodes.push(link);
+      }
+    }
+    parts.push(...article.attachmentNodes);
+    let text=bubble.querySelector('.message-content');
+    if(!text){text=document.createElement(m.from==='human'?'span':'div');text.className='message-content live-message-text';}
+    if(m.from==='ai' && window.GuitingMarkdown)window.GuitingMarkdown.render(text,m.text);
+    else {text.classList.add('live-message-text');text.textContent=m.text;}
+    if(m.kind==='thinking') {
+      let details=bubble.querySelector('.live-thinking');
+      if(!details){details=document.createElement('details');details.className='live-thinking';const summary=document.createElement('summary');summary.textContent='过程记录';details.append(summary,text);}
+      parts.push(details);
+    }else parts.push(text);
+    if(m.streaming){const label=bubble.querySelector('.live-message-state') || document.createElement('small');label.className='live-message-state';label.textContent=m.incomplete?'连接曾中断，等待完整回复…':'正在回复…';parts.push(label);}
+    const stamp=bubble.querySelector('.bubble-time') || document.createElement('span');stamp.className='bubble-time';stamp.textContent=time(m.ts);parts.push(stamp);
+    // Leave the content subtree attached during streaming so focused controls
+    // and horizontal code/table scroll positions survive each delta.
+    for(const node of [...bubble.childNodes])if(!parts.includes(node))node.remove();
+    parts.forEach((node,i)=>{if(bubble.childNodes[i]!==node)bubble.insertBefore(node,bubble.childNodes[i] || null);});
+    let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);renderMessageActions(article,m);return article;
+  }
+  function renderMessageActions(article,m) {
+    article.querySelector('.message-actions')?.remove();if(m.streaming)return;
+    const actions=document.createElement('div');actions.className='message-actions';actions.setAttribute('aria-label','消息操作');
+    for(const [name,label,operation]of [['copy','复制',()=>window.GuitingDialogs.copy(m.text)], [m.from==='human'?'edit':'retry',m.from==='human'?'编辑':'重新生成',()=>messageAction(m,m.from==='human'?'edit':'regenerate')],['branch','创建分支',()=>messageAction(m,'branch')],['share','分享',()=>window.GuitingDialogs.share(m.text)]]) {
+      const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(ui.icon(name));button.onclick=operation;if(['edit','retry','branch'].includes(name))button.disabled=client.view().versionBusy;actions.append(button);
+    }
+    const versions=client.messageVersions(m);if(versions)actions.append(versionNav(versions));
+    article.querySelector('.message-body').append(actions);
+  }
+  function versionNav(versions){
+    const nav=document.createElement('span');nav.className='message-version-nav';nav.setAttribute('role','group');nav.setAttribute('aria-label',versions.mode==='edit'?'问题版本':'回答版本');
+    const count=document.createElement('span');count.textContent=`${versions.index+1} / ${versions.choices.length}`;count.setAttribute('aria-live','polite');
+    for(const [offset,label,glyph]of [[-1,'上一个版本','‹'],[1,'下一个版本','›']]){
+      const button=document.createElement('button');button.type='button';button.textContent=glyph;button.title=label;button.setAttribute('aria-label',label);
+      const target=versions.choices[versions.index+offset];button.disabled=!target||client.view().versionBusy||!!client.view().outbox||client.view().streams.size>0||client.state.status!=='online';
+      button.onclick=async()=>{const owner=client;rememberDraft();button.disabled=true;try{await owner.selectVersion(target);if(owner===client)render();}catch{ui.toast('版本暂未切换，请等回复完成或同步后再试');}};
+      if(offset<0)nav.append(button,count);else nav.append(button);
+    }
+    return nav;
+  }
+  async function messageAction(message,mode){
+    const owner=client,source=owner.state.active;
+    const capability=mode==='branch'?'message_fork':'message_versions';
+    if(!owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.[capability]){
+      try{await owner.refreshCapabilities();}catch{ui.toast('暂时无法连接，请恢复网络后重试');return;}
+      if(owner!==client||source!==owner.state.active)return;
+      if(!owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.[capability]){ui.toast('服务正在更新，请稍后同步会话再试');return;}
+    }
+    const view=owner.view();
+    if(view.versionBusy||view.sending||view.outbox||view.messages.some(m=>m.streaming)){ui.toast('请等当前回复结束并确认发送结果后操作');return;}
+    const index=view.messages.findIndex(m=>m.id===message.id),human=mode==='regenerate'?view.messages.slice(0,index).findLast(m=>m.from==='human'):message;
+    if(mode!=='branch'&&(!human||human.meta?.attachments?.length)){ui.toast('这条消息暂不支持重新发送，可以先创建分支');return;}
+    if(mode==='regenerate'){
+      rememberDraft();
+      try{const created=await owner.forkSession(message.id,mode,crypto.randomUUID(),{version:true});if(owner!==client||owner.state.active!==created.id)throw new Error('fork_selection_changed');owner.draft(human.text);render();await owner.send();}
+      catch{ui.toast('新回答尚未确认完成，请同步后查看；原回答已保留，不会自动重发');}
+      return;
+    }
+    const dialog=$('#message-action-dialog'),field=$('#message-action-text'),confirm=$('#message-action-confirm'),cancel=$('#message-action-cancel');
+    const names={branch:'创建分支',edit:'编辑消息',regenerate:'重新生成'};$('#message-action-title').textContent=names[mode];
+    $('#message-action-description').textContent=mode==='branch'?'保留到这条消息的上下文，在新的会话继续。原会话不变。':'保存为这条消息的新版本并发送。原文和后续对话会保留，可用左右箭头切换。';
+    if(mode==='branch'&&owner.activeProvider()==='codex'&&message.from==='human')$('#message-action-description').textContent='保留此前已完成的对话，并将这条问题放入新会话草稿。发送后继续，原会话不变。';
+    field.value=mode==='regenerate'?human.text:message.text;field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':mode==='edit'?'保存并发送':'重新生成';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
+    const requestId=crypto.randomUUID();let attempted=false;
+    cancel.onclick=()=>dialog.close();dialog.oncancel=e=>{if(dialog.dataset.busy==='true')e.preventDefault();};
+    $('#message-action-form').onsubmit=async event=>{event.preventDefault();if(dialog.dataset.busy==='true'||attempted)return;
+      const text=field.value.trim();if(mode!=='branch'&&!text){$('#message-action-feedback').textContent='消息不能为空。';return;}
+      if(owner!==client||owner.state.active!==source){$('#message-action-feedback').textContent='当前会话已变化，请关闭后重试。';return;}
+      rememberDraft();attempted=true;dialog.dataset.busy='true';confirm.disabled=cancel.disabled=true;
+      try{const created=await owner.forkSession(message.id,mode,requestId,{version:mode!=='branch'});if(owner!==client||owner.state.active!==created.id)throw new Error('fork_selection_changed');render();ui.showPage('chat');
+        if(mode!=='branch'){owner.draft(text);render();await owner.send();}
+        dialog.close();ui.toast(mode==='branch'?'已创建分支':'已创建新的消息版本');
+      }catch{confirm.disabled=true;$('#message-action-feedback').textContent='操作结果尚未确认，请取消后同步会话列表；若已进入新版本，请查看保留的草稿或发送提示。不会自动重发。';}
+      finally{dialog.dataset.busy='false';cancel.disabled=false;}
+    };
+    dialog.showModal();if(mode==='edit')field.focus();else cancel.focus();
+  }
+  function renderMessages(view,changedSession) {
+    $('#message-version-recovery')?.remove();
+    const stick=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100, previousHeight=scroll.scrollHeight, previousTop=scroll.scrollTop;
+    const messages=view.messages.slice(-displayCount), wanted=new Set(messages.map(m=>String(m.id)));
+    for(const [id,node] of nodes){if(!wanted.has(id)){node.remove();nodes.delete(id);}}
+    let previous=null;
+    for(const message of messages) {
+      const node=makeMessage(message);node.classList.toggle('continued',previous?.from===message.from);
+      const expected=previous ? nodes.get(String(previous.id)).nextSibling : $('#messages').firstChild;
+      if(node!==expected)$('#messages').insertBefore(node,expected);
+      previous=message;
+    }
+    const pending=client.pendingVersion();if(pending){const recovery=document.createElement('div');recovery.id='message-version-recovery';recovery.className='message-version-recovery';recovery.append(document.createTextNode('新版本尚未完成 '),versionNav(pending));$('#messages').append(recovery);}
+    $('#load-earlier').hidden=view.messages.length<=displayCount;
+    if(changedSession || stick){scroll.scrollTop=scroll.scrollHeight;$('#jump-latest').hidden=true;}
+    else {scroll.scrollTop=previousTop;if(scroll.scrollHeight!==previousHeight)$('#jump-latest').hidden=false;}
+  }
+  function renderAttachment(next,missing=false) {
+    if(next===file && missing===fileMissing && ($('#attachment-preview').hidden===!(file||missing)))return;
+    if(fileUrl)URL.revokeObjectURL(fileUrl);fileUrl='';file=next;fileMissing=missing;
+    const preview=$('#attachment-preview');preview.replaceChildren();preview.hidden=!(file||missing);if(preview.hidden)return;
+    if(file){fileUrl=URL.createObjectURL(file);const image=document.createElement('img');image.src=fileUrl;image.alt='待发送的图片';preview.append(image);}
+    const name=document.createElement('span');name.textContent=file ? file.name : '图片尚未保存完整，请重新添加或移除';
+    const remove=document.createElement('button');remove.type='button';remove.className='icon-button';remove.setAttribute('aria-label','移除图片');remove.append(ui.icon('close'));
+    remove.onclick=()=>{renderAttachment(null);client?.draft(input.value,null,shownSession,true);resize();};preview.append(name,remove);
+  }
+  function renderNavigation() {
+    if(!client)return;
+    const query=$('#conversation-search').value.trim().toLocaleLowerCase(), rows=client.visibleSessions();
+    if(client.state.legacyAvailable)rows.push({id:window.GuitingChat.LEGACY,title:'旧主线记录',provider:'invalid',delete_allowed:client.state.legacyDeleteAllowed});
+    $('#sidebar-conversations').replaceChildren();$('#conversation-list').replaceChildren();let count=0;
+    for(const session of rows) {
+      const view=client.view(client.selectedVersion(session.id)), last=view.messages.filter(m=>!m.streaming).at(-1), detail=last?.text || (session.provider==='codex'?'Codex CLI':session.provider==='api'?'API':'仅查看历史');
+      function button(side) {
+        const b=document.createElement('button');b.type='button';b.dataset.sessionId=session.id;b.setAttribute('aria-current',String(session.id===client.conversationOf()));
+        const avatar=document.createElement('span');avatar.className=side?'sidebar-avatar':'list-avatar';avatar.append(ui.icon('bunny'));window.GuitingAppearance.attachAvatar(avatar,'ai');
+        const title=document.createElement('strong');title.textContent=session.title || '新的日常';const subtitle=document.createElement('small');subtitle.textContent=detail;
+        if(side){const text=document.createElement('span');text.append(title,subtitle);b.append(avatar,text);}
+        else{b.className='conversation-item';const stamp=document.createElement('time');stamp.textContent=time(last?.ts);b.append(avatar,title,stamp,subtitle);}
+        b.onclick=async()=>{rememberDraft();try{const task=client.select(session.id);render();ui.showPage('chat');await task;}catch(error){ui.toast(errorText(error));}};
+        const row=document.createElement('div');row.className='session-row';row.append(b);
+        const remove=document.createElement('button');remove.type='button';remove.className='session-delete';remove.dataset.deleteSession=session.id;
+        remove.setAttribute('aria-label',`删除会话：${session.title || '新的日常'}`);remove.title='删除会话';remove.append(ui.icon('trash'));
+        remove.disabled=view.deleting || view.sending || client.state.status!=='online' || (session.provider!=='codex' && session.delete_allowed!==true);
+        remove.onclick=()=>askDeleteSession(session);row.append(remove);
+        const more=document.createElement('button');more.type='button';more.className='session-more';more.setAttribute('aria-label',`会话选项：${session.title || '新的日常'}`);more.append(ui.icon('more'));more.onclick=()=>sessionActions(session);row.append(more);return row;
+      }
+      $('#sidebar-conversations').append(button(true));
+      if(query && !`${session.title} ${detail}`.toLocaleLowerCase().includes(query))continue;
+      count++;$('#conversation-list').append(button(false));
+    }
+    $('#search-empty').hidden=count!==0;
+  }
+  function sessionActions(session=client?.view().session){if(!session)return;const owner=client;window.GuitingDialogs.sessionActions({rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
+  function askDeleteSession(session) {
+    const owner=client;rememberDraft();
+    window.GuitingDialogs.askDelete({description:`确定删除“${session.title || '新的日常'}”吗？\n聊天记录、所有消息版本和本机草稿将永久删除，无法恢复。已保存的记忆不会随会话删除。`,onDelete:async()=>{
+      if(!owner || owner!==client)throw new Error('登录状态已变化，请重新打开会话后操作。');
+      try {const deleted=await owner.deleteSession(session.id);render();ui.toast(deleted.attachment_cleanup_failed>0?'会话已删除，部分附件尚未清理':'会话已删除');}
+      catch(error){
+        const category=String(error.message || '');
+        let message='暂时无法删除，请检查网络后重试。';
+        if(category.includes('web_session_delete_job_active') || category==='session_busy')message='此会话仍有任务运行，请等回复结束后再删除。';
+        else if(error.deletionUncertain)message='暂时无法确认删除结果。请取消弹窗并重新同步列表，核对后再操作。';
+        else if(error.retired)message='Codex 会话已结束，但尚未删除。请重新同步后再试。';
+        else if(category.includes('forbidden') || category.includes('unavailable'))message='服务器暂不允许删除此会话，请重新同步后再试。';
+        else if(category==='delete_offline')message='当前处于离线状态，请联网后再删除。';
+        else if(category==='session_missing')message='此会话已经变化或不存在，请取消并重新同步。';
+        throw new Error(message);
+      }
+    }});
+  }
+  function render() {
+    if(!client || !active)return;
+    const view=client.view(), changedSession=shownSession!==client.state.active;
+    const latest=view.messages.filter(m=>m.from==='ai'&&!m.streaming).at(-1);if(latest&&Number(latest.id)>lastReplyId){lastReplyId=Number(latest.id);window.dispatchEvent(new Event('guiting:reply-complete'));}
+    if(token && client.state.status==='online') {
+      $('#live-login').hidden=true;$('#live-settings').hidden=false;
+      if(!loginSaved)rememberLogin();
+    }
+    if(changedSession){shownSession=client.state.active;displayCount=100;nodes.clear();$('#messages').replaceChildren();}
+    const labels={connecting:'正在连接…',online:'已连接',reconnecting:'连接中断，正在恢复…',offline:'离线 · 已保留草稿'};
+    let status=labels[client.state.status] || '正在连接…';
+    if(view.loading)status='正在同步聊天记录…';
+    else if(view.error)status='记录未同步完整，请重新同步';
+    else if(view.sending)status='正在发送…';
+    else if(view.session.provider==='invalid')status='历史记录 · 新建对话即可继续';
+    else if(view.session.provider==='codex' && view.session.delete_allowed===true)status='此会话已归档，请新建对话';
+    else if(view.messages.at(-1)?.from==='human' && client.state.status==='online')status='已送达，等待回复…';
+    if(client.state.storageError)status+=' · 本机保存失败，请勿关闭页面';
+    $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
+    $('#chat-name').textContent=view.session.title || '欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
+    $('#message-input').readOnly=view.sending;
+    input.value=view.draft;renderAttachment(view.file,view.fileMissing);resize();renderMessages(view,changedSession);renderNavigation();
+    $('#add-image').disabled=view.sending || client.activeProvider()!=='api';$('#add-image').title=client.activeProvider()==='codex'?'Codex 当前支持文字消息':'';
+    const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
+    if(uncertain)$('#send-recovery-text').textContent=view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，请先核对记录；不会自动重发。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
+    $$('.composer-meta>span').forEach(el=>{el.textContent='真实聊天 · 草稿保存在本机';});
+    scheduleOfflineRetry();
+  }
+  function enterLiveUI() {
+    active=true;document.documentElement.dataset.chatMode='live';nodes.clear();$('#messages').replaceChildren();
+    $('#sample-connection').hidden=true;$('#send-button').setAttribute('aria-label','发送消息');$('#add-image').setAttribute('aria-label','添加图片');$('#message-scroll').setAttribute('aria-label','聊天消息');
+    $('#page-chat').setAttribute('aria-label','聊天');$('#model-button').setAttribute('aria-label','模型与连接');$('#conversation-search').setAttribute('aria-label','搜索对话');
+    $$('.day-stamp>span:first-child').forEach(el=>{el.textContent='我们的日常';});$('.sidebar-caption>span').textContent='真实聊天';
+    $('#page-list .page-note').textContent='聊天记录来自归汀，断线后自动补回。';$('#page-profile .page-note').textContent='外观、模型和连接设置';
+    $('#page-saved .page-content').replaceChildren(Object.assign(document.createElement('p'),{className:'live-empty',textContent:'收藏功能还在整理，聊天记录可以在对话列表中查看。'}));
+    $$('[data-new-chat]').forEach(b=>b.setAttribute('aria-label','新建对话'));
+    shownSession='';render();
+  }
+  function rememberLogin(){
+    if(!token||!relay)return;
+    const saved=login.remember(relay.baseUrl,token);loginSaved=true;loginOnDevice=saved.device;
+    $('#device-login-status').textContent=saved.device?'此设备已记住登录，下次打开会自动进入。':saved.window?'当前窗口已连接，但浏览器未能保存自动登录；关闭后需要重新验证。':'已连接，但浏览器无法保存登录；刷新前请保留当前页面。';
+  }
+  async function unauthorized(reason='401') {
+    cancelOfflineRetry();
+    const previous=token;if(previous&&relay)login.forget(relay.baseUrl,previous);token='';loginOnDevice=false;loginSaved=false;window.dispatchEvent(new Event('guiting:auth-change'));
+    const owner=client;client=null;
+    if(owner)void owner.close({clear:reason==='device_changed'&&!login.saved(relay.baseUrl)}).catch(()=>feedback('登录已退出，但浏览器未能清除部分聊天缓存，请清除此网站的数据。',true));
+    nodes.clear();$('#messages').replaceChildren();$('#conversation-list').replaceChildren();$('#sidebar-conversations').replaceChildren();input.value='';renderAttachment(null);
+    $('#send-button').disabled=true;$('#live-settings').hidden=true;$('#live-login').hidden=false;$('#live-connect').disabled=false;
+    $('#live-status').textContent='请重新连接';feedback(reason==='device_changed'?'此设备的登录已退出或发生变化，请重新连接。':errorText('401'),true);
+    window.dispatchEvent(new Event('guiting:profile-close'));if(!$('#connection-dialog').open)$('#connection-dialog').showModal();
+  }
+  async function connect(value,{automatic=false}={}) {
+    if(connecting)return;cancelOfflineRetry();connecting=true;$('#live-connect').disabled=true;feedback('正在连接归汀…');
+    try {
+      if(client)await client.close();token=value;loginSaved=false;loginOnDevice=false;
+      const nextRelay=window.GuiTingApi.create({apiBase:chatApiBase(),attachmentBase:window.GUITING_CONFIG.apiBase,getToken:()=>token,onUnauthorized:()=>{if(relay===nextRelay)void unauthorized();}});relay=nextRelay;
+      const storage=await window.GuitingChatStore(relay.baseUrl,token);
+      client=window.GuitingChat.create({api:relay,storage,onChange:()=>{scheduleRender();}});enterLiveUI();
+      await client.start({offline:!navigator.onLine});if(!client || !token)return;
+      if(!loginSaved)rememberLogin();
+      window.dispatchEvent(new Event('guiting:auth-change'));
+      $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
+      feedback(client.state.status==='offline'?'已打开本机记录。可以继续写草稿，联网后再发送。':'已连接归汀。这里的消息会写入真实聊天记录。');
+      if(!automatic)$('#connection-dialog').close();
+      if(!automatic||!new URLSearchParams(location.search).has('page'))ui.showPage('chat');
+    }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
+    finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
+  }
+  async function send(){if(!client || shownSession!==client.state.active)return;rememberDraft();try{await client.send();$('#emoji-tray').hidden=true;$('#emoji-toggle').setAttribute('aria-expanded','false');}catch(error){ui.toast(errorText(error));}}
+  function attach(next){if(!next || !client)return;if(client.activeProvider()!=='api'){ui.toast('当前 Codex 会话支持文字消息');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
+  async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
+  window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
+    prepareUpdate:async()=>{if(connecting)throw new Error('update_busy');rememberDraft();await client?.prepareUpdate();}};
+  window.GuiTingProviderHost={request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
+  window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};
+  window.GuiTingProviderSwitch={switchProvider:async p=>{rememberDraft();return client?.switchProvider(p);}};
+  $('#live-login').onsubmit=e=>{e.preventDefault();void connect($('#relay-secret').value.trim());};
+  $$('[data-open-connection]').forEach(button=>button.addEventListener('click',()=>{if(client&&token)window.dispatchEvent(new Event('guiting:profile-open'));}));
+  $('#connection-dialog').addEventListener('close',()=>window.dispatchEvent(new Event('guiting:profile-close')));
+  $('#live-refresh').onclick=()=>void client?.resume();$('#recovery-check').onclick=()=>void client?.resume();
+  $('#recovery-restore').onclick=()=>{if(client?.view().outbox?.phase==='unknown'&&!confirm('原消息可能已经送达。恢复草稿后，请先核对记录再决定是否发送。'))return;client?.dismissUncertain({restore:true});};
+  $('#recovery-dismiss').onclick=()=>{if(confirm('确认已经核对聊天记录？这会移除待确认提示和这条发送草稿。'))client?.dismissUncertain();};
+  $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存和草稿？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
+  $('#load-earlier').onclick=()=>{const oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop;displayCount+=100;render();scroll.scrollTop=oldTop+scroll.scrollHeight-oldHeight;};
+  $('#jump-latest').onclick=()=>{scroll.scrollTop=scroll.scrollHeight;$('#jump-latest').hidden=true;};
+  scroll.addEventListener('scroll',()=>{if(scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100)$('#jump-latest').hidden=true;},{passive:true});
+  window.addEventListener('offline',()=>{cancelOfflineRetry();client?.pause();});window.addEventListener('online',()=>{if(checkDeviceLogin())void client?.resume();});
+  document.addEventListener('visibilitychange',()=>{cancelOfflineRetry();if(!checkDeviceLogin()||!client)return;rememberDraft();if(document.hidden)client.pause();else void client.resume();});
+  window.addEventListener('pagehide',()=>{cancelOfflineRetry();rememberDraft();client?.pause();});
+  window.addEventListener('pageshow',event=>{if(checkDeviceLogin()&&event.persisted)void client?.resume();});
+  function checkDeviceLogin(){if(loginOnDevice&&token&&relay&&login.changed(relay.baseUrl,token)){void unauthorized('device_changed');return false;}return true;}
+  window.addEventListener('storage',event=>{if(!event.key||Object.values(login.keys).includes(event.key))checkDeviceLogin();});
+  window.addEventListener('pageshow',checkDeviceLogin);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkDeviceLogin();});
+  // The three-page design board embeds this page; its iframes always stay sample-only.
+  if(window.top===window)try{const base=window.GuiTingApi.create({apiBase:chatApiBase(),getToken:()=>''}).baseUrl,saved=login.saved(base);if(saved)void connect(saved.token,{automatic:true});}catch{}
+})();

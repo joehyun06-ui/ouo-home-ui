@@ -55,6 +55,27 @@ def main():
             "HEARTBEAT_ENABLED": "false", "AUTONOMOUS_WAKE_ENABLED": "false", "MEMORY_CORE_ENABLED": "false",
             "SUPERVISOR_SHUTDOWN_GRACE_SECONDS": "2",
         })
+        codex_session = None
+        if "--seed-codex-delete" in sys.argv[4:]:
+            # Public creation requires an authenticated Codex account. Seed only
+            # this disposable fixture's idle authority/store rows so retirement
+            # and deletion use real routes without logging into a real account.
+            sys.path.insert(0, str(backend))
+            from backend import codex_generation_store
+            codex_session = "integration-codex-delete"
+            codex_generation_store.initialize(root / "codex-generation.db")
+            codex_generation_store.pin_session(
+                root / "codex-generation.db", api_session=codex_session,
+                model="integration-codex", model_provider="openai",
+                reasoning_effort="low", persona_hash="0" * 64,
+            )
+            (root / "loop.json").write_text(json.dumps({
+                "active_session": "integration-api-seed",
+                "sessions": [
+                    {"id": "integration-api-seed", "title": "隔离 API 会话", "provider": "api", "since_id": 0, "created_at": "2026-10-04T00:00:00+00:00"},
+                    {"id": codex_session, "title": "删除验收 Codex", "provider": "codex", "since_id": 0, "created_at": "2026-10-04T00:00:00+00:00"},
+                ],
+            }), encoding="utf-8")
         relay = f"http://127.0.0.1:{relay_port}"
         stopping = False
         def stop(_signum, _frame):
@@ -77,7 +98,7 @@ def main():
                 else:
                     log.seek(0)
                     raise RuntimeError("isolated backend startup failed:\n" + log.read()[-12000:])
-                print(json.dumps({"relay": relay, "configPath": str(root / "loop.json")}), flush=True)
+                print(json.dumps({"relay": relay, "configPath": str(root / "loop.json"), "codexSession": codex_session}), flush=True)
                 while not stopping and process.poll() is None:
                     time.sleep(0.1)
             finally:

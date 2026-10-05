@@ -45,7 +45,7 @@ test("provider quick switch JavaScript parses", () => {
 });
 
 test("web worker and Android package provider switch between authority and lifecycle delete", () => {
-  assert.match(workerSource, /companion-v15-pwa-20261003/);
+  assert.match(workerSource, /companion-v17-message-versions-20261004/);
   assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20261003-pwa-1"/);
   assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1"/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2"/);
@@ -66,3 +66,4 @@ test("web worker and Android package provider switch between authority and lifec
   assert.ok(authorityDecl < switchDecl, "provider authority must load before quick switch");
   assert.ok(switchDecl < lifecycleDecl, "quick switch must load before destructive lifecycle UI");
 });
+

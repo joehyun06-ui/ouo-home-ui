@@ -1,0 +1,104 @@
+/* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
+   changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
+'use strict';
+const CACHE = 'guiting-preview-shell-20261005-12';
+const PREFIX = 'guiting-preview-shell-';
+const ROOT = new URL('./', self.location.href);
+const SHELL = new URL('index.html', ROOT).href;
+const ASSETS = [
+  'index.html','manifest.webmanifest','preview.css','appearance.css','live-chat.css','pwa.css',
+  'message-markdown.js','message-markdown.css','vendor/markdown-it-15.0.2.min.js',
+  'preview.js','appearance.js','settings-data.js','workspace-settings.js','usage-data.js',
+  'login-store.js','chat-store.js','chat-client.js','live-chat.js','account-usage.js','pwa.js',
+  '../runtime-config.js','../api-client.js','../provider-settings.js',
+  'icons/bunny-192-20261004.png','icons/bunny-512-20261004.png',
+  'icons/bunny-apple-20261004.png','icons/bunny-favicon-20261004.png'
+].map(path=>new URL(path,ROOT).href);
+const STATIC = new Set(ASSETS);
+const shellMarker = '<meta name="guiting-shell" content="paper-pwa">';
+
+async function validAsset(url, response, html) {
+  if(!response.ok || response.redirected || response.type==='opaque')return false;
+  const path=new URL(url).pathname, type=response.headers.get('Content-Type') || '';
+  if(url===SHELL)return type.includes('text/html') && (html ?? await response.clone().text()).includes(shellMarker);
+  if(path.endsWith('.js'))return /javascript/.test(type);
+  if(path.endsWith('.css'))return type.includes('text/css');
+  if(path.endsWith('.png'))return type.includes('image/png');
+  if(path.endsWith('.webmanifest'))return /json|manifest/.test(type);
+  return false;
+}
+async function fillCache(){
+  // Validate every response before publishing the bundle. Login redirects,
+  // error pages and failed downloads cannot replace the working offline UI.
+  const assets=await Promise.all(ASSETS.map(async url=>{
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+    try{
+      const response=await fetch(new Request(url,{cache:'reload',credentials:'same-origin',signal:controller.signal}));
+      // Drain each body immediately so queued downloads cannot be blocked by
+      // unconsumed response streams while the whole bundle is being validated.
+      const body=await response.arrayBuffer();
+      if(!await validAsset(url,response,url===SHELL?new TextDecoder().decode(body):undefined))throw new Error('shell_asset_unavailable');
+      return [url,new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers})];
+    }finally{clearTimeout(timer);}
+  }));
+  const cache=await caches.open(CACHE);
+  await Promise.all(assets.map(([url,response])=>cache.put(url,response)));
+}
+self.addEventListener('install',event=>{
+  event.waitUntil((async()=>{
+    try{await fillCache();}catch(error){await caches.delete(CACHE);throw error;}
+    // Updates wait for explicit approval or for all old windows to close.
+  })());
+});
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+  for(const name of await caches.keys())if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);
+  await self.clients.claim();
+})()));
+self.addEventListener('message',event=>{
+  if(event.data?.type==='GUITING_APPLY_UPDATE')event.waitUntil(self.skipWaiting());
+  if(event.data?.type==='GUITING_CACHE_STATUS')event.waitUntil((async()=>{
+    const cache=await caches.open(CACHE), ready=(await Promise.all(ASSETS.map(url=>cache.match(url)))).every(Boolean);
+    event.ports[0]?.postMessage({ready,version:CACHE});
+  })());
+  if(event.data?.type==='GUITING_REPAIR_CACHE')event.waitUntil((async()=>{
+    try{await fillCache();event.ports[0]?.postMessage({ready:true,version:CACHE});}
+    catch{event.ports[0]?.postMessage({ready:false,version:CACHE});}
+  })());
+});
+function navigationAllowed(url){
+  if(![ROOT.pathname,new URL('index.html',ROOT).pathname].includes(url.pathname))return false;
+  for(const [key,value] of url.searchParams){
+    if(key==='page'&&['chat','list','profile','saved'].includes(value))continue;
+    if(key==='source'&&value==='homescreen')continue;
+    return false;
+  }
+  return true;
+}
+async function navigation(request){
+  const cached=await (await caches.open(CACHE)).match(SHELL);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4500);
+  try{
+    const response=await fetch(request,{signal:controller.signal});
+    if(response.status>=500&&cached)return cached;
+    // Honor an explicit authentication wall. Do not replace a 401, redirect or
+    // login page with a cached shell when the host revokes access.
+    if(!await validAsset(SHELL,response))return response;
+    // Keep the document and scripts from the same installed bundle until the
+    // user applies an update; never mix a new HTML page with old cached scripts.
+    return cached || response;
+  }catch(error){if(cached)return cached;throw error;}
+  finally{clearTimeout(timer);}
+}
+self.addEventListener('fetch',event=>{
+  const request=event.request,url=new URL(request.url);
+  if(request.method!=='GET'||url.origin!==ROOT.origin||request.headers.has('Authorization'))return;
+  if(request.mode==='navigate'){
+    if(navigationAllowed(url))event.respondWith(navigation(request));
+    return;
+  }
+  if(!STATIC.has(url.href))return;
+  event.respondWith((async()=>{
+    const cached=await (await caches.open(CACHE)).match(url.href);
+    return cached || fetch(request);
+  })());
+});

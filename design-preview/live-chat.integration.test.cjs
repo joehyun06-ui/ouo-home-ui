@@ -1,0 +1,118 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const path=require('node:path');
+const {spawn}=require('node:child_process');
+const {once}=require('node:events');
+const readline=require('node:readline');
+const {chromium}=require('playwright');
+const {createPreview}=require('../scripts/provider-settings-preview.cjs');
+
+test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{timeout:90000},async()=>{
+  const backendRoot=process.env.GUITING_BACKEND_ROOT;assert.ok(backendRoot,'set GUITING_BACKEND_ROOT');
+  const calls=[],frames=[],errors=[];
+  const upstream=http.createServer(async(req,res)=>{
+    if(req.url==='/v1/models'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'integration-model-a'}]}));return;}
+    if(req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);calls.push(JSON.parse(Buffer.concat(chunks).toString()));
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const content of (calls.length===1?['哈','哈','，新界面真实联调完成。']:[`第 ${calls.length} 次回答。`])){res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\n');await new Promise(resolve=>setTimeout(resolve,40));}
+    res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\ndata: [DONE]\n\n');
+  });
+  const staticServer=createPreview({fixture:false});let backendUrl='';const proxyRequests=[];
+  // Same-origin deployment transport, with a synthetic protection cookie. The
+  // upstream is still the real P3 service, including its SSE and SQLite store.
+  const server=http.createServer((req,res)=>{
+    if(!req.url.startsWith('/design-preview/relay/')){staticServer.emit('request',req,res);return;}
+    if(!req.headers.cookie?.includes('preview_test_session=yes')){res.writeHead(401).end();return;}
+    const target=new URL(req.url.slice('/design-preview/relay'.length),backendUrl);
+    proxyRequests.push({method:req.method,path:target.pathname});
+    const upstreamRequest=http.request(target,{method:req.method,headers:{...req.headers,host:target.host}},response=>{
+      res.writeHead(response.statusCode,{...response.headers,'Cache-Control':'private, no-store, no-transform'});response.pipe(res);
+    });
+    upstreamRequest.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});res.on('close',()=>upstreamRequest.destroy());req.pipe(upstreamRequest);
+  });let browser,python,lines,stderr='';
+  try {
+    await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const origin=`http://127.0.0.1:${server.address().port}`;
+    python=spawn(process.env.TEST_PYTHON||'python3',[path.join(__dirname,'../tests/real-backend-preview.py'),backendRoot,origin,`http://127.0.0.1:${upstream.address().port}/v1`,'--seed-codex-delete'],{stdio:['ignore','pipe','pipe']});
+    python.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-14000);});lines=readline.createInterface({input:python.stdout});
+    const ready=await Promise.race([once(lines,'line').then(([line])=>JSON.parse(line)),once(python,'exit').then(([code])=>{throw Error(`backend exited ${code}: ${stderr}`);}),once(python,'error').then(([error])=>{throw error;})]);
+    backendUrl=ready.relay;
+    browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{}),args:['--no-sandbox']});
+    const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>[origin,ready.relay].includes(new URL(route.request().url()).origin)?route.continue():route.abort());
+    await context.addCookies([{name:'preview_test_session',value:'yes',url:origin}]);
+    await context.addInitScript(config=>{window.GUITING_CONFIG=config;},{apiBase:ready.relay,previewApiBase:origin+'/design-preview/relay'});
+    const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+    const cdp=await context.newCDPSession(page);await cdp.send('Network.enable');cdp.on('Network.eventSourceMessageReceived',event=>{try{frames.push(JSON.parse(event.data));}catch{}});
+    await page.goto(origin+'/design-preview/index.html');await page.locator('#model-button').click();
+    await page.locator('#relay-secret').fill('integration-relay-secret');await page.locator('#live-connect').click();
+    await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open && document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.locator('#chat-back').click();await page.locator('#page-list [data-new-chat]').click();
+    await page.waitForFunction(()=>document.querySelector('#chat-name').textContent==='新的日常');
+    await page.locator('#message-input').fill('只在隔离后端验证新界面');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
+    await page.locator('#messages').getByText('哈哈，新界面真实联调完成。',{exact:true}).waitFor();
+    // The last text delta already contains the complete sentence. Wait for the
+    // persisted numeric-ID message before asserting delivery, not just its text.
+    await page.waitForFunction(()=>[...document.querySelectorAll('#messages .message.ai')].some(el=>Number(el.dataset.messageId)>0 && el.querySelector('.live-message-text')?.textContent==='哈哈，新界面真实联调完成。'));
+    assert.equal(calls.length,1);assert.equal(calls[0].model,'integration-model-a');assert.equal(calls[0].stream,true);assert.deepEqual(calls[0].stream_options,{include_usage:true});await page.locator('.message-usage').getByText('18 Token · 输入 12 · 输出 6',{exact:true}).waitFor();
+    assert.ok(frames.some(frame=>frame.type==='reply_delta'));assert.ok(frames.some(frame=>frame.from==='ai'&&frame.text==='哈哈，新界面真实联调完成。'));
+    assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
+    const session=frames.find(frame=>frame.from==='human').meta.api_session;
+    await page.locator('#message-input').fill('刷新后还在的草稿');await page.reload();await page.locator('#messages').getByText('哈哈，新界面真实联调完成。',{exact:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'刷新后还在的草稿');
+    await context.setOffline(true);await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='offline');
+    const final=await fetch(ready.relay+'/channel/out',{method:'POST',headers:{Authorization:'Bearer integration-relay-secret','Content-Type':'application/json'},body:JSON.stringify({type:'reply',text:'离线期间服务端保存的消息',api_session:session})});assert.equal(final.status,200);
+    await context.setOffline(false);await page.locator('#messages').getByText('离线期间服务端保存的消息',{exact:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'刷新后还在的草稿');
+    await page.locator('#live-refresh').click();assert.equal(await page.locator('#messages').getByText('离线期间服务端保存的消息',{exact:true}).count(),1);
+    const history=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());
+    assert.ok(history.messages.some(m=>m.text==='哈哈，新界面真实联调完成。'));assert.equal(calls.length,1,'resume never repeats inference');
+    assert.ok(proxyRequests.some(r=>r.path==='/app/send'&&r.method==='POST'));assert.ok(proxyRequests.some(r=>r.path==='/app/stream'));
+    // Real title PATCH persists, while the draft remains attached to its source.
+    await page.locator('#chat-more').click();await page.locator('#session-rename').click();await page.locator('#rename-input').fill('可手动更改的日常');await page.locator('#rename-save').click();await page.waitForFunction(()=>!document.querySelector('#rename-dialog').open);assert.equal(await page.locator('#chat-name').textContent(),'可手动更改的日常');assert.equal(await page.locator('#message-input').inputValue(),'刷新后还在的草稿');
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#chat-name').textContent(),'可手动更改的日常');
+    // Share previews only the selected text, with no credential or other messages.
+    await page.locator('#messages .human').first().getByRole('button',{name:'分享',exact:true}).click();assert.equal(await page.locator('#share-text').inputValue(),'只在隔离后端验证新界面');await page.getByRole('button',{name:'关闭分享',exact:true}).click();
+    const originalRows=await page.locator('#sidebar-conversations [data-session-id]').count();
+    // Editing and regeneration create message alternatives under this same row.
+    await page.locator('#messages .human').first().getByRole('button',{name:'编辑',exact:true}).click();await page.locator('#message-action-text').fill('改好了错别字');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);await page.waitForFunction(()=>[...document.querySelectorAll('#messages .message.ai')].some(el=>Number(el.dataset.messageId)>0));
+    assert.equal(calls.length,2);assert.equal(calls[1].messages.at(-1).content,'改好了错别字');assert.equal(calls[1].messages.some(m=>m.content==='只在隔离后端验证新界面'),false);
+    assert.equal(await page.locator('#chat-name').textContent(),'可手动更改的日常');assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),originalRows);
+    assert.equal(await page.locator('#messages .human .message-version-nav>span').textContent(),'2 / 2');
+    const oldAnswer=await page.locator('#messages .ai').last().getAttribute('data-message-id');
+    await page.locator('#messages .ai').last().getByRole('button',{name:'重新生成',exact:true}).click();
+    await page.waitForFunction(old=>[...document.querySelectorAll('#messages .ai')].some(el=>Number(el.dataset.messageId)>Number(old)),oldAnswer);
+    assert.equal(calls.length,3);assert.equal(calls[2].messages.at(-1).content,'改好了错别字');assert.equal(calls[2].messages.filter(m=>m.role==='assistant').length,0);
+    assert.equal(await page.locator('#message-action-dialog').evaluate(el=>el.open),false);assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),originalRows);
+    assert.equal(await page.locator('#messages .ai .message-version-nav>span').textContent(),'2 / 2');
+    await page.locator('#messages .ai').getByRole('button',{name:'上一个版本',exact:true}).click();await page.locator('#messages').getByText('第 2 次回答。',{exact:true}).waitFor();
+    await page.locator('#message-input').fill('沿用旧回答继续');await page.locator('#send-button').click();await page.locator('#messages').getByText('第 4 次回答。',{exact:true}).waitFor();
+    await page.waitForFunction(()=>[...document.querySelectorAll('#messages .ai')].filter(el=>Number(el.dataset.messageId)>0).length===2);
+    assert.equal(calls.length,4);assert.ok(calls[3].messages.some(m=>m.role==='assistant'&&m.content==='第 2 次回答。'));assert.equal(calls[3].messages.some(m=>m.content==='第 3 次回答。'),false);
+    await page.locator('#messages .human').first().getByRole('button',{name:'上一个版本',exact:true}).click();await page.locator('#messages').getByText('离线期间服务端保存的消息',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'刷新后还在的草稿');
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#messages').getByText('只在隔离后端验证新界面',{exact:true}).waitFor();
+    await page.locator('#messages .human').first().getByRole('button',{name:'下一个版本',exact:true}).click();await page.locator('#messages').getByText('沿用旧回答继续',{exact:true}).waitFor();
+    await page.locator('#messages .ai').first().getByRole('button',{name:'下一个版本',exact:true}).click();await page.locator('#messages').getByText('第 3 次回答。',{exact:true}).waitFor();assert.equal(await page.locator('#messages').getByText('沿用旧回答继续',{exact:true}).count(),0);
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#messages').getByText('第 3 次回答。',{exact:true}).waitFor();assert.equal(await page.locator('#messages .ai .message-version-nav>span').textContent(),'2 / 2');
+    const versionState=await fetch(ready.relay+'/app/conversation-versions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());const versionIds=versionState.versions.filter(e=>e.root_id===session).map(e=>e.version_id);assert.equal(versionIds.length,2);
+    await page.locator('#messages .ai').last().getByRole('button',{name:'创建分支',exact:true}).click();await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);assert.equal(calls.length,4);assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),originalRows+1);assert.equal(await page.locator('#messages .message-usage').getByText('历史副本 · 未产生新用量',{exact:true}).count(),2);
+    const original=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(original.messages.some(m=>m.text==='只在隔离后端验证新界面'));assert.equal(original.messages.some(m=>m.text==='改好了错别字'),false);
+    await page.locator('#chat-back').click();await page.locator(`#conversation-list [data-session-id="${session}"]`).click();await page.locator('#messages .human').first().getByRole('button',{name:'上一个版本',exact:true}).click();await page.locator('#messages').getByText('只在隔离后端验证新界面',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'刷新后还在的草稿');
+    // Confirm/cancel against the actual public DELETE route and durable store.
+    await page.locator('#chat-back').click();const remove=page.locator('#conversation-list').locator(`[data-delete-session="${session}"]`);await remove.click();await page.locator('#delete-cancel').click();
+    let state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(state.sessions.some(s=>s.id===session));
+    await remove.click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
+    state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===session||versionIds.includes(s.id)));assert.equal(await remove.count(),0);
+    const purged=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}});assert.ok(purged.ok || purged.status===409 || purged.status===410);
+    if(purged.ok)assert.deepEqual((await purged.json()).messages,[]);
+    // The fixture has an idle Codex store row, never a real account or turn.
+    const codexId=ready.codexSession;assert.ok(codexId);assert.ok(state.sessions.some(s=>s.id===codexId && s.provider==='codex' && s.delete_allowed===false));
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#chat-back').click();
+    await page.locator('#conversation-list').locator(`[data-delete-session="${codexId}"]`).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
+    state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===codexId));assert.equal(calls.length,4);
+    assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
+    assert.deepEqual(errors,[]);await context.close();
+  } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
+});
