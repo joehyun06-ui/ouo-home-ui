@@ -3,7 +3,7 @@
   'use strict';
   const $=s=>document.querySelector(s), usage=window.GuitingUsage;
   let timer=null,controller=null,generation=0,lastAt=0,usageAt=0,status=null,tokens=null,error='',usageError='';
-  const visible=()=>!document.hidden&&!$('#page-profile').hidden;
+  const visible=()=>!document.hidden&&!$('#page-profile').hidden&&document.documentElement.dataset.homeMode!=='cozy';
   const authenticated=()=>window.GuiTingProviderHost?.authenticated();
   const time=n=>new Date(n).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
   function clear(){generation++;controller?.abort();controller=null;clearTimeout(timer);status=tokens=null;lastAt=usageAt=0;error=usageError='';render();}
@@ -39,6 +39,7 @@
   function visibility(){if(!visible()){clearTimeout(timer);generation++;controller?.abort();controller=null;}else void refresh();}
   $('#quota-refresh').onclick=()=>void refresh();
   window.addEventListener('guiting:page-change',visibility);
+  window.addEventListener('guiting:home-mode',visibility);
   window.addEventListener('guiting:auth-change',()=>{clear();void refresh();});
   window.addEventListener('guiting:profile-close',()=>{clear();void refresh();});
   window.addEventListener('guiting:reply-complete',()=>{if(visible()&&Date.now()-lastAt>5000)void refresh();});
