@@ -8,6 +8,7 @@ const root=path.resolve(__dirname,'..');
 
 for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: versions, fragments, offline, scope isolation and quiet mode`,{timeout:120000},async()=>{
   const streams=new Set(),writes=[],errors=[];
+  let holdNetwork=false,networkGate=Promise.resolve(),releaseNetwork=()=>{},heldReads=0;
   let sessions=[{id:'a',title:'我们的日常',provider:'api',delete_allowed:true},{id:'v',title:'回答版本',provider:'api',delete_allowed:true},{id:'b',title:'另一本日常',provider:'api',delete_allowed:true}];
   let versions=[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}],selected='v';
   const source='这是旧版本的原文。\n把这段话单独收藏。\n<img src=x onerror=alert(1)> '+('长文也保留。'.repeat(70));
@@ -23,6 +24,7 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: v
       if((req.headers.authorization||'Bearer '+url.searchParams.get('token'))!=='Bearer home-fixture-secret'){json({error:'unauthorized'},401);return;}
       const endpoint=url.pathname.slice(6);let body={};
       if(req.method!=='GET'){const chunks=[];for await(const chunk of req)chunks.push(chunk);body=chunks.length?JSON.parse(Buffer.concat(chunks)):{};writes.push({endpoint,method:req.method,body});}
+      if(holdNetwork&&(['/app/history','/app/sessions','/app/conversation-versions'].includes(endpoint)||endpoint.endsWith('/version-selection'))){heldReads++;await networkGate;}
       if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'}).write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
       if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_versions:true},codex:{create:false}}}});return;}
       if(endpoint==='/app/sessions'){json({sessions,active_session:'a',legacy_available:false,legacy_delete_allowed:false});return;}
@@ -100,11 +102,9 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: v
     if(engine===chromium){await page.setViewportSize({width:1280,height:900});await page.screenshot({path:path.join(root,'test-artifacts/home-chromium-desktop.png')});await page.setViewportSize({width:390,height:844});}
     await page.locator('#saved-search').fill('版本二');assert.equal(await page.locator('.real-favorite').count(),1);
     await page.locator('.real-favorite').getByRole('button',{name:'展开全文'}).click();assert.ok((await page.locator('.favorite-copy').textContent()).length>500);
-    const held=[];let releaseReads;const gate=new Promise(resolve=>{releaseReads=resolve;});
-    const holdReads=async route=>{const path=new URL(route.request().url()).pathname;if(['/relay/app/history','/relay/app/sessions','/relay/app/conversation-versions'].includes(path)||path.endsWith('/version-selection')){held.push(route);await gate;}return route.continue();};
-    await page.route('**/relay/app/**',holdReads);
+    networkGate=new Promise(resolve=>{releaseNetwork=resolve;});holdNetwork=true;
     await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="202"].favorite-target').waitFor({timeout:2000});
-    assert.ok(held.length>0,'cached navigation must complete while network requests are held');releaseReads();await page.unroute('**/relay/app/**',holdReads);
+    assert.ok(heldReads>0,'cached navigation must complete while the HTTP server is held');holdNetwork=false;releaseNetwork();
     await page.evaluate(()=>window.GuitingLive.prepareUpdate());assert.equal(selected,'v');await page.reload();await page.locator('[data-message-id="202"]').waitFor();
     await openSaved();await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
     await page.locator('#saved-search').fill('把这段话');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();
@@ -135,5 +135,5 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: v
     assert.deepEqual(counts,[0,1]);assert.equal(await page.locator('html').getAttribute('data-home-mode'),'cozy');
     assert.equal(writes.filter(w=>w.endpoint==='/app/send').length,0);assert.deepEqual(errors,[]);
     await context.close();
-  }finally{await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+  }finally{holdNetwork=false;releaseNetwork();await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
