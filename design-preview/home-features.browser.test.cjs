@@ -67,6 +67,9 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: v
     await page.locator('#message-input').fill('回到这里还要继续写的草稿');await openSaved();
     await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
     assert.equal(await page.locator('#saved-items img').count(),0);
+    fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});
+    await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-mobile.png`)});
+    if(engine===chromium){await page.setViewportSize({width:1280,height:900});await page.screenshot({path:path.join(root,'test-artifacts/home-chromium-desktop.png')});await page.setViewportSize({width:390,height:844});}
     await page.locator('#saved-search').fill('版本二');assert.equal(await page.locator('.real-favorite').count(),1);
     await page.locator('.real-favorite').getByRole('button',{name:'展开全文'}).click();assert.ok((await page.locator('.favorite-copy').textContent()).length>500);
     await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="202"].favorite-target').waitFor();assert.equal(selected,'v');
@@ -95,7 +98,7 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: v
     await tab.close();
     await page.evaluate(async(base)=>{const own=await window.GuitingChatStore(base,'home-fixture-secret'),other=await window.GuitingChatStore(base,'other-fixture-secret');await other.putFavorite((await own.loadFavorites())[0]);},origin+'/relay');
     await page.locator('#bottom-nav [data-page="profile"]').click();await page.locator('#page-profile [data-open-connection]').click();
-    page.once('dialog',dialog=>dialog.accept());await page.locator('#live-logout').click();await page.waitForFunction(()=>!localStorage.getItem('guiting_preview_device_login_v1'));
+    page.once('dialog',dialog=>dialog.accept());await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     const counts=await page.evaluate(async(base)=>{const a=await window.GuitingChatStore(base,'home-fixture-secret'),b=await window.GuitingChatStore(base,'other-fixture-secret');return [(await a.loadFavorites()).length,(await b.loadFavorites()).length];},origin+'/relay');
     assert.deepEqual(counts,[0,1]);assert.equal(await page.locator('html').getAttribute('data-home-mode'),'cozy');
     assert.equal(writes.filter(w=>w.endpoint==='/app/send').length,0);assert.deepEqual(errors,[]);
