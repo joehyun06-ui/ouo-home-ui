@@ -37,8 +37,8 @@
     if (page === 'chat') rememberDraft(); page = next; $('#app-shell').dataset.page = page;
     $$('.page').forEach(el => { el.hidden = el.id !== `page-${page}`; }); $('#bottom-nav').hidden = page === 'chat';
     $$('.desktop-nav [data-page],.bottom-nav [data-page]').forEach(b => { if (b.dataset.page === page || (page === 'chat' && b.dataset.page === 'list')) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
-    $('#emoji-tray').hidden = true; $('#emoji-toggle').setAttribute('aria-expanded','false');
-    if (page === 'list') renderNavigation(); if (page === 'chat') resizeInput();
+    if (page === 'chat') { $('#conversation-search').value=''; $('#search-navigation').hidden=true; $('#search-more').hidden=true; resizeInput(); }
+    if (page === 'list' || page === 'chat') renderNavigation();
     window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page}}));
     if (focus) { const heading = $(`#page-${page} h1`); heading.tabIndex = -1; heading.focus({preventScroll:true}); }
   }
@@ -58,6 +58,7 @@
   $('#chat-more').onclick=()=>{if(window.GuitingLive?.active){window.GuitingLive.sessionActions();return;}const conversation=conversations[current];window.GuitingDialogs.sessionActions({rename:()=>renameSample(conversation),remove:()=>$('#sidebar-conversations .session-row [aria-current="true"]').closest('.session-row').querySelector('.session-delete').click()});};
   function renderNavigation() {
     if(window.GuitingLive?.active){window.GuitingLive.renderNavigation();return;}
+    $('#search-navigation').hidden=!$('#conversation-search').value.trim(); $('#search-status').textContent='示例回忆';
     $('#sidebar-conversations').replaceChildren(); $('#conversation-list').replaceChildren(); const query = $('#conversation-search').value.trim().toLocaleLowerCase(); let found = 0;
     conversations.forEach((conversation,index) => {
       const side = document.createElement('button'); side.type = 'button'; side.setAttribute('aria-current',String(index === current));
@@ -72,6 +73,9 @@
     }); $('#search-empty').hidden = found !== 0;
   }
   $('#conversation-search').addEventListener('input',renderNavigation);
+  $('#search-return').onclick=()=>showPage('chat');
+  $('#search-cancel').onclick=()=>{$('#conversation-search').value='';$('#conversation-search').blur();renderNavigation();};
+  $('#conversation-search').addEventListener('keydown',event=>{if(event.key==='Escape')$('#search-cancel').click();});
   function makeMessage(message,previous) {
     const article = document.createElement('article'); article.className = `message ${message.role}`; if (previous?.role === message.role) article.classList.add('continued');
     article.setAttribute('aria-label',message.role === 'human' ? '你的示例消息' : '欧欧的示例消息');
@@ -105,7 +109,7 @@
     const time = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());
     const conversation = conversations[current], previous = conversation.messages.at(-1), message = {role:'human',text,time,image:attachment}; conversation.messages.push(message); conversation.subtitle = text || '[图片]'; conversation.time = time; $('#messages').append(makeMessage(message,previous));
     input.value = ''; attachment = null; rememberDraft(); renderAttachment(); resizeInput(); renderNavigation(); $('#message-scroll').scrollTop = $('#message-scroll').scrollHeight;
-    $('#emoji-tray').hidden = true; $('#emoji-toggle').setAttribute('aria-expanded','false'); toast('示例消息已显示，仅保留在当前预览中');
+    toast('示例消息已显示，仅保留在当前预览中');
   });
   $('#add-image').addEventListener('click',() => $('#image-input').click());
   $('#image-input').addEventListener('change',e => {
@@ -121,11 +125,6 @@
     const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'icon-button'; remove.setAttribute('aria-label','移除图片'); remove.append(icon('close'));
     remove.addEventListener('click',() => { URL.revokeObjectURL(attachment.url); urls.delete(attachment.url); attachment = null; rememberDraft(); renderAttachment(); resizeInput(); }); preview.append(img,label,remove);
   }
-  [['♡','小爱心'],['☁︎','小云朵'],['✧','小星星'],['🐰','兔兔'],['💌','小信封']].forEach(([emoji,label]) => {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = emoji; b.setAttribute('aria-label',label);
-    b.addEventListener('click',() => { input.setRangeText(emoji,input.selectionStart,input.selectionEnd,'end'); resizeInput(); input.focus(); $('#emoji-tray').hidden = true; $('#emoji-toggle').setAttribute('aria-expanded','false'); }); $('#emoji-tray').append(b);
-  });
-  $('#emoji-toggle').addEventListener('click',() => { const open = $('#emoji-tray').hidden; $('#emoji-tray').hidden = !open; $('#emoji-toggle').setAttribute('aria-expanded',String(open)); });
   $$('[data-provider]').forEach(b => b.addEventListener('click',() => { $('#model-label').textContent = b.dataset.provider; $$('[data-provider]').forEach(item => item.setAttribute('aria-pressed',String(item === b))); $('#connection-dialog').close(); }));
   // iOS moves the visual viewport as well as shrinking it for the keyboard.
   // Keep the mobile shell inside that rectangle; resizing a document-flow

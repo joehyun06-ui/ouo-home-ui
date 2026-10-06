@@ -11,15 +11,10 @@
     const date=d.toLocaleDateString('zh-CN',{...(d.getFullYear()!==today.getFullYear()?{year:'numeric'}:{}),month:'long',day:'numeric'});
     return relative?`${relative} · ${date}`:date;
   }
-  function gapLabel(previous,current){
-    const minutes=Math.floor((stamp(current)-stamp(previous))/60000);if(!Number.isFinite(minutes)||minutes<30)return '';
-    const days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60),rest=minutes%60;
-    return '相隔 '+(days?`${days} 天${hours?` ${hours} 小时`:''}`:hours?`${hours} 小时${rest?` ${rest} 分钟`:''}`:`${minutes} 分钟`);
-  }
-  function divider(previous,current,now=Date.now()){
-    if(!validDate(current))return '';
-    const date=dayKey(previous)!==dayKey(current)?dateLabel(current,now):'';
-    return [date,gapLabel(previous,current)].filter(Boolean).join(' · ');
+  function messageTime(value,now=Date.now()){
+    if(!validDate(value))return '';
+    const d=new Date(stamp(value)),today=new Date(now),year=d.getFullYear()===today.getFullYear()?'':`${d.getFullYear()}年`;
+    return `${year}${d.getMonth()+1}月${d.getDate()}日 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
   }
   function referenceId(source){return JSON.stringify([source.sessionId,source.messageId,source.textHash,source.range?.start??null,source.range?.end??null]);}
   async function hashText(text){return [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(n=>n.toString(16).padStart(2,'0')).join('');}
@@ -37,5 +32,5 @@
       (s.range===null||(Number.isSafeInteger(s.range?.start)&&Number.isSafeInteger(s.range?.end)&&s.range.start>=0&&s.range.end>s.range.start&&s.range.end<=1048576&&s.range.end-s.range.start===value.text?.length))&&
       value.id===referenceId(s)&&typeof value.text==='string'&&value.text.length>0&&value.text.length<=1048576&&['human','ai'].includes(value.role)&&typeof value.title==='string'&&value.title.length<=240&&validDate(value.savedAt)&&typeof value.messageAt==='string';
   }
-  return Object.freeze({dateLabel,gapLabel,divider,dayKey,hashText,favorite,isFavorite,referenceId});
+  return Object.freeze({dateLabel,messageTime,dayKey,hashText,favorite,isFavorite,referenceId});
 });

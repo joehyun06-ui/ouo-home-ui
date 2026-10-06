@@ -37,6 +37,66 @@ test('a slow favorite lookup cannot redirect a newer user navigation',async()=>{
     assert.equal(f.client.state.active,'b');assert.equal(f.client.view().draft,'newer navigation draft');
   }finally{await f.client.close();}
 });
+test('cached reference displays before slow metadata, history and version writes finish',async()=>{
+  const hold=deferred(),entered=deferred();let block=false;
+  const versions=[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}];
+  const f=fixture((path,options)=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,message_versions:true}}}};
+    if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},{id:'v',provider:'api'}],active_session:'a',legacy_available:false};
+    if(path==='/app/conversation-versions')return {ok:true,versions,selections:[]};
+    if(path.endsWith('/version-selection')){entered.resolve();return hold.promise;}
+    if(path.startsWith('/app/history')&&block)return hold.promise.then(()=>({messages:[]}));
+  });
+  try{
+    await f.client.start();f.streams.at(-1).onopen();await f.client.sync();
+    f.client.receive(reply(20,'cached exact source','v'));f.client.draft('keep draft');block=true;
+    const start=f.calls.length;
+    const result=await f.client.openReference({conversationId:'a',sessionId:'v',messageId:20});
+    assert.equal(result.text,'cached exact source');assert.equal(f.client.state.active,'v');assert.equal(f.client.view('a').draft,'keep draft');
+    assert.equal(f.calls.slice(start).filter(c=>c.path==='/app/sessions'||c.path==='/app/conversation-versions').length,0);
+    await entered.promise;hold.resolve({ok:true,root_id:'a',version_id:'v'});await f.client.sync('v');
+  }finally{hold.resolve({ok:true,root_id:'a',version_id:'v'});await f.client.close();}
+});
+test('search fills unopened rooms, old versions, legacy and every history page without changing selection',async()=>{
+  const history={a:[human(1,'older summer memory'),reply(2,'last line')],b:Array.from({length:502},(_,i)=>reply(100+i,i===501?'SUMMER needle after page 500':'another line','b')),v:[reply(800,'summer old answer','v')],__legacy__:[reply(900,'summer legacy','__legacy__')]};
+  const f=fixture(path=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,message_versions:true},codex:{create:true}}}};
+    if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api',title:'first'},{id:'b',provider:'codex',title:'second'},{id:'v',provider:'api',title:'version'}],active_session:'a'};
+    if(path==='/app/conversation-versions')return {ok:true,versions:[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}],selections:[]};
+    if(path.startsWith('/app/history')){const q=new URL('http://fixture'+path).searchParams;return {messages:(history[q.get('session_id')]||[]).filter(m=>m.id>Number(q.get('since'))).slice(0,500)};}
+  });
+  try{
+    await f.client.start();f.streams.at(-1).onopen();f.client.draft('untouched draft');
+    assert.equal(f.client.searchMessages('summer').length,1);
+    const progress=await f.client.prepareSearch();assert.deepEqual(progress,{done:4,total:4,failed:0,offline:false});
+    assert.deepEqual(f.client.searchMessages('summer').map(x=>x.messageId),[900,800,601,1]);
+    assert.equal(f.client.searchMessages('ｓｕｍｍｅｒ NEEDLE')[0].messageId,601);
+    assert.equal(f.client.searchMessages('second')[0].sessionId,'b');
+    assert.equal(f.client.state.active,'a');assert.equal(f.client.view().draft,'untouched draft');assert.equal(f.calls.some(c=>c.options.method),false);
+    f.client.pause();const calls=f.calls.length;assert.equal((await f.client.prepareSearch()).offline,true);assert.equal(f.calls.length,calls);assert.equal(f.client.searchMessages('summer').length,4);
+  }finally{await f.client.close();}
+});
+test('leaving a slow search prevents further rooms being fetched and does not hijack navigation',async()=>{
+  const entered=deferred(),hold=deferred();let block=false,current=true;
+  const f=fixture(path=>{if(path==='/app/sessions'&&block){entered.resolve();return hold.promise;}});
+  try{
+    await f.client.start();f.streams.at(-1).onopen();await f.client.sync();block=true;
+    const work=f.client.prepareSearch({isCurrent:()=>current});await entered.promise;current=false;
+    await f.client.select('b');f.client.draft('new draft');const count=f.calls.length;
+    hold.resolve({sessions:[{id:'a',provider:'api'},{id:'b',provider:'codex'}],active_session:'a'});await work;
+    assert.equal(f.calls.length,count);assert.equal(f.client.state.active,'b');assert.equal(f.client.view().draft,'new draft');
+  }finally{hold.resolve({sessions:[]});await f.client.close();}
+});
+test('a canceled missing reference does not change the currently displayed conversation',async()=>{
+  const entered=deferred(),hold=deferred();let block=false,current=true;
+  const f=fixture(path=>{if(path==='/app/sessions'&&block){entered.resolve();return hold.promise;}});
+  try{
+    await f.client.start();f.streams.at(-1).onopen();block=true;
+    const rejected=assert.rejects(f.client.openReference({conversationId:'b',sessionId:'b',messageId:30},{isCurrent:()=>current}),/reference_changed/);
+    await entered.promise;current=false;hold.resolve({sessions:[{id:'a',provider:'api'},{id:'b',provider:'codex'}],active_session:'a'});await rejected;
+    assert.equal(f.client.state.active,'a');
+  }finally{hold.resolve({sessions:[]});await f.client.close();}
+});
 test('message versions preserve provider and source draft; Codex question branches restore a draft without sending',async()=>{
   for(const provider of ['api','codex']){
     const sessions=[{id:'a',title:'Source',provider}],fork={id:'fork',title:'Branch',provider};

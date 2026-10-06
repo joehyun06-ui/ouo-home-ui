@@ -37,7 +37,8 @@
     async function favoriteOperation(mode,task){
       const db=await openFavorites();
       return new Promise((resolve,reject)=>{
-        const tx=db.transaction('favorites',mode),request=task(tx.objectStore('favorites'));
+        const tx=db.transaction('favorites',mode);let request;
+        try{request=task(tx.objectStore('favorites'));}catch(error){tx.abort();reject(error);return;}
         tx.oncomplete=()=>resolve(request?.result);tx.onerror=tx.onabort=()=>reject(tx.error||new Error('favorites_storage_failed'));
       });
     }
@@ -54,6 +55,7 @@
       loadFavorites:()=>favoriteOperation('readonly',store=>store.index('scope').getAll(scope)).then(rows=>rows.map(({scope:_,...entry})=>entry)),
       putFavorite:entry=>favoriteWrite(store=>store.put({...entry,scope})),
       removeFavorite:id=>favoriteWrite(store=>store.delete([scope,id])),
+      removeFavorites:ids=>favoriteWrite(store=>{for(const id of new Set(ids))store.delete([scope,id]);}),
       clear:async()=>{
         clearing=true;localStorage.removeItem(journalKey);await favoriteQueue.catch(()=>{});
         await favoriteOperation('readwrite',store=>{const request=store.index('scope').openKeyCursor(IDBKeyRange.only(scope));request.onsuccess=()=>{const cursor=request.result;if(cursor){store.delete(cursor.primaryKey);cursor.continue();}};});
