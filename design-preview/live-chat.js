@@ -333,7 +333,7 @@
     const all=owner.view().messages,index=all.findIndex(m=>m.id===item.source.messageId);displayCount=100;displayEnd=index<all.length-100?Math.min(all.length,index+51):null;render();
     const target=nodes.get(String(item.source.messageId));if(!target)throw new Error('reference_missing');
     $$('.favorite-target').forEach(node=>node.classList.remove('favorite-target'));
-    target.classList.add('favorite-target');target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'center',behavior:'instant'});
+    target.classList.add('favorite-target');target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:'instant'});
     $('#jump-latest').textContent=displayEnd===null?'新消息 · 回到底部 ↓':'回到最新消息 ↓';$('#jump-latest').hidden=displayEnd===null&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100;
   }
   window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,

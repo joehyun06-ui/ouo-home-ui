@@ -88,6 +88,7 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: v
     await page.locator('[data-search-message-id="600"]').click();await page.locator('[data-message-id="600"].favorite-target').waitFor();assert.equal(await page.locator('#conversation-search').inputValue(),'');
     await page.locator('#chat-back').click();await page.locator('#conversation-search').fill('旧版本的原文');await page.locator('[data-search-message-id="2"]').click();await page.locator('[data-message-id="2"].favorite-target').waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'回到这里还要继续写的草稿');
+    await page.waitForFunction(()=>{const a=document.querySelector('[data-message-id="2"] .message-timestamp').getBoundingClientRect(),b=document.querySelector('#message-scroll').getBoundingClientRect();return a.top>=b.top&&a.bottom<=b.bottom;});
     await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-chat.png`)});
     await page.locator('#chat-back').click();await page.locator('#conversation-search').fill('no-matching-history');await page.locator('#search-return').click();assert.equal(await page.locator('#page-chat').isVisible(),true);assert.equal(await page.locator('#conversation-search').inputValue(),'');
     await page.locator('#chat-back').click();await page.locator('#conversation-search').fill('初夏散步');await page.locator('#search-cancel').click();assert.equal(await page.locator('#conversation-search').inputValue(),'');assert.equal(await page.locator('#search-navigation').isVisible(),false);
