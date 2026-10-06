@@ -2,6 +2,41 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {create}=require('./chat-client.js');
 const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}};
+test('favorite navigation selects the pinned version, keeps the draft and never generates',async()=>{
+  const sessions=[{id:'a',provider:'api'},{id:'v',provider:'api'}],versions=[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}];
+  const f=fixture((path,options)=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,message_versions:true}}}};
+    if(path==='/app/sessions')return {sessions,active_session:'a',legacy_available:false};
+    if(path==='/app/conversation-versions')return {ok:true,versions,selections:[]};
+    if(path.endsWith('/version-selection'))return {ok:true,root_id:'a',version_id:JSON.parse(options.body).version_id};
+    if(path.includes('session_id=v')&&path.includes('since=0'))return {messages:[reply(20,'saved version','v')]};
+  });
+  try{
+    await f.client.start();f.streams.at(-1).onopen();f.client.draft('retain source draft');
+    const row=await f.client.openReference({conversationId:'a',sessionId:'v',messageId:20});
+    assert.equal(row.text,'saved version');assert.equal(f.client.state.active,'v');assert.equal(f.client.state.versionSelections.a,'v');assert.equal(f.client.view('a').draft,'retain source draft');
+    assert.equal(f.calls.filter(c=>c.path==='/app/send'||c.path.endsWith('/versions')||c.path.endsWith('/fork')).length,0);
+    f.client.pause();const calls=f.calls.length;
+    assert.equal((await f.client.openReference({conversationId:'a',sessionId:'v',messageId:20})).text,'saved version');assert.equal(f.calls.length,calls);
+    await assert.rejects(f.client.openReference({conversationId:'a',sessionId:'v',messageId:999}),/reference_offline/);
+    await assert.rejects(f.client.openReference({conversationId:'wrong-root',sessionId:'v',messageId:20}),/reference_missing/);
+  }finally{await f.client.close();}
+});
+test('favorite navigation cannot switch context during streaming or uncertain sending',async()=>{
+  const f=fixture();try{await f.client.start();f.streams.at(-1).onopen();f.client.receive({type:'reply_delta',api_session:'a',stream_id:'s',text:'pending'});
+    await assert.rejects(f.client.openReference({conversationId:'b',sessionId:'b',messageId:20}),/reference_busy/);assert.equal(f.client.state.active,'a');
+  }finally{await f.client.close();}
+});
+test('a slow favorite lookup cannot redirect a newer user navigation',async()=>{
+  const pending=deferred(),entered=deferred();let block=false;
+  const f=fixture(path=>{if(path==='/app/sessions'&&block){entered.resolve();return pending.promise;}});
+  try{await f.client.start();f.streams.at(-1).onopen();block=true;
+    const rejected=assert.rejects(f.client.openReference({conversationId:'a',sessionId:'a',messageId:1}),/reference_changed/);
+    await entered.promise;await f.client.select('b');f.client.draft('newer navigation draft');
+    pending.resolve({sessions:[{id:'a',provider:'api'},{id:'b',provider:'codex'}],active_session:'a'});await rejected;
+    assert.equal(f.client.state.active,'b');assert.equal(f.client.view().draft,'newer navigation draft');
+  }finally{await f.client.close();}
+});
 test('message versions preserve provider and source draft; Codex question branches restore a draft without sending',async()=>{
   for(const provider of ['api','codex']){
     const sessions=[{id:'a',title:'Source',provider}],fork={id:'fork',title:'Branch',provider};

@@ -46,3 +46,12 @@ jobs:
           GUITING_BACKEND_ROOT: ${{ github.workspace }}/.integration/backend
           TEST_PYTHON: python
         run: npm run test:integration
+
+      - name: Save home feature screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-feature-screenshots
+          path: test-artifacts/home-*.png
+          if-no-files-found: ignore
+          retention-days: 7

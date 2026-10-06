@@ -286,6 +286,34 @@
         await refreshSessions();await select(data.created.id);return data.created;
       } finally {creating=false;}
     }
+    async function openReference(reference){
+      if(closed||creating||deleting.size||renaming.size)throw new Error('reference_busy');
+      const {sessionId,conversationId,messageId}=reference||{};
+      if(typeof sessionId!=='string'||typeof conversationId!=='string'||!Number.isSafeInteger(messageId)||messageId<=0)throw new Error('reference_invalid');
+      const initial=state.active;creating=true;notify();
+      try{
+        if(state.status==='online')await refreshSessions();
+        if(closed)throw new Error('reference_closed');
+        if(state.active!==initial)throw new Error('reference_changed');
+        if((sessionId===LEGACY?!state.legacyAvailable:!state.sessions.some(s=>s.id===sessionId))||conversationOf(sessionId)!==conversationId)throw new Error('reference_missing');
+        const current=room(state.active),target=room(sessionId);
+        if(current.outbox||current.streams.size||target.outbox||target.streams.size)throw new Error('reference_busy');
+        if(state.versions.some(e=>e.root_id===conversationId)){
+          if(state.status==='online'){
+            const result=await request(`/app/sessions/${encodeURIComponent(conversationId)}/version-selection`,{version_id:sessionId});
+            if(closed)throw new Error('reference_closed');
+            if(state.active!==initial)throw new Error('reference_changed');
+            if(result.ok!==true||result.root_id!==conversationId||result.version_id!==sessionId)throw new Error('reference_invalid');
+          }
+          state.versionSelections[conversationId]=sessionId;
+        }
+        await select(sessionId,{exact:true});
+        if(closed||state.active!==sessionId)throw new Error('reference_changed');
+        const message=room(sessionId).messages.get(messageId);
+        if(!message)throw new Error(state.status==='online'?'reference_missing':'reference_offline');
+        return message;
+      }finally{creating=false;notify();}
+    }
     async function switchProvider(provider) {
       if(activeProvider()===provider)return state.active;
       await refreshSessions();await refreshCapabilities();
@@ -443,7 +471,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,
+    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,
       receive,resume,pause,close,request,prepareUpdate,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

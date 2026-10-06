@@ -1,0 +1,107 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const fs=require('node:fs');
+const path=require('node:path');
+const {chromium,webkit}=require('playwright');
+const root=path.resolve(__dirname,'..');
+
+for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: versions, fragments, offline, scope isolation and quiet mode`,{timeout:120000},async()=>{
+  const streams=new Set(),writes=[],errors=[];
+  let sessions=[{id:'a',title:'我们的日常',provider:'api',delete_allowed:true},{id:'v',title:'回答版本',provider:'api',delete_allowed:true},{id:'b',title:'另一本日常',provider:'api',delete_allowed:true}];
+  let versions=[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}],selected='v';
+  const source='这是旧版本的原文。\n把这段话单独收藏。\n<img src=x onerror=alert(1)> '+('长文也保留。'.repeat(70));
+  const row=(id,text,sid,ts,from='ai')=>({id,from,kind:from==='ai'?'reply':'user',text,ts,meta:{api_session:sid}});
+  const messages=[row(1,'昨天的问题','a','2026-10-05T17:00:00Z','human'),row(2,source,'a','2026-10-05T17:35:00Z'),
+    ...Array.from({length:128},(_,i)=>row(i+3,'今天第 '+(i+1)+' 条日常','a',new Date(Date.parse('2026-10-06T17:00:00Z')+i*60000).toISOString())),
+    row(201,'新版本的问题','v','2026-10-06T17:00:00Z','human'),row(202,'这是版本二的回答。'+('长文要完整收藏。'.repeat(65)),'v','2026-10-06T17:35:00Z')];
+  const server=http.createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://fixture');
+    const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(body));};
+    if(url.pathname.startsWith('/relay/')){
+      if((req.headers.authorization||'Bearer '+url.searchParams.get('token'))!=='Bearer home-fixture-secret'){json({error:'unauthorized'},401);return;}
+      const endpoint=url.pathname.slice(6);let body={};
+      if(req.method!=='GET'){const chunks=[];for await(const chunk of req)chunks.push(chunk);body=chunks.length?JSON.parse(Buffer.concat(chunks)):{};writes.push({endpoint,method:req.method,body});}
+      if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'}).write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
+      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_versions:true},codex:{create:false}}}});return;}
+      if(endpoint==='/app/sessions'){json({sessions,active_session:'a',legacy_available:false,legacy_delete_allowed:false});return;}
+      if(endpoint==='/app/conversation-versions'){json({ok:true,versions,selections:versions.length?[{root_id:'a',version_id:selected}]:[]});return;}
+      if(endpoint==='/app/sessions/a/version-selection'){selected=body.version_id;json({ok:true,root_id:'a',version_id:selected});return;}
+      if(endpoint==='/app/history'){const sid=url.searchParams.get('session_id'),since=Number(url.searchParams.get('since'));json({messages:sessions.some(s=>s.id===sid)?messages.filter(m=>m.meta.api_session===sid&&m.id>since):[]});return;}
+      if(endpoint==='/app/conversations/a'&&req.method==='DELETE'){
+        sessions=sessions.filter(s=>s.id==='b');versions=[];
+        json({sessions,active_session:'b',legacy_available:false,legacy_delete_allowed:false,deleted_ids:['a','v'],deleted:{id:'a',scope:'session',provider:'api',content_deleted:true,memory_deleted:false}});return;
+      }
+      if(endpoint==='/provider/status'){json({connected:false,login_status:'idle',rate_limits:[]});return;}
+      if(endpoint==='/app/provider/api/config'){json({url:'https://fixture.invalid/v1',model:'fixture',has_key:true});return;}
+      json({error:'not_found'},404);return;
+    }
+    const target=path.resolve(root,'.'+(url.pathname.endsWith('/')?url.pathname+'index.html':url.pathname));
+    if(!target.startsWith(root+path.sep)){res.writeHead(403).end();return;}
+    try{res.writeHead(200,{'Content-Type':{'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webmanifest':'application/manifest+json'}[path.extname(target)]||'application/octet-stream'}).end(fs.readFileSync(target));}catch{res.writeHead(404).end();}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  let browser;
+  try{
+    browser=await engine.launch({headless:true,...(engine===chromium?{args:['--no-sandbox']}:{} )});
+    const context=await browser.newContext({viewport:{width:390,height:844},timezoneId:'America/Los_Angeles',serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    await context.addInitScript(base=>{window.GUITING_CONFIG={apiBase:base};},origin+'/relay');
+    const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.clock.setFixedTime(new Date('2026-10-06T20:00:00Z'));
+    const openSaved=async()=>{if(await page.locator('#page-chat').isVisible())await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="saved"]').click();};
+    await page.goto(origin+'/design-preview/');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('home-fixture-secret');await page.locator('#live-connect').click();
+    await page.locator('[data-message-id="202"] .favorite-action').click();
+    // A failed IndexedDB write must not claim success or destroy the source.
+    await page.evaluate(()=>{window.oldFavoritePut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){if(this.name==='favorites')throw new DOMException('quota','QuotaExceededError');return window.oldFavoritePut.apply(this,args);};});
+    await page.locator('#favorite-whole').click();await page.locator('#favorite-feedback').getByText('收藏未能确认保存，请重试；不会影响聊天记录。',{exact:true}).waitFor();
+    await page.evaluate(()=>{IDBObjectStore.prototype.put=window.oldFavoritePut;delete window.oldFavoritePut;});
+    await page.locator('#favorite-whole').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
+    await page.locator('[data-message-id="202"] .favorite-action').click();assert.equal(await page.locator('#favorite-whole').isDisabled(),true);await page.locator('#favorite-cancel').click();
+    await page.locator('[data-message-id="202"] [aria-label="上一个版本"]').click();
+    await page.locator('#load-earlier').click();await page.locator('[data-message-id="2"] .favorite-action').click();
+    await page.locator('#favorite-snippet summary').click();
+    await page.evaluate(()=>{const field=document.querySelector('#favorite-text'),start=field.value.indexOf('把这段话');field.focus();field.setSelectionRange(start,start+'把这段话单独收藏。'.length);field.dispatchEvent(new Event('select'));});
+    await page.locator('#favorite-selection').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
+    assert.ok((await page.locator('.message-time-divider').allTextContents()).some(t=>t.includes('昨天')));
+    assert.ok((await page.locator('.message-time-divider').allTextContents()).some(t=>t.includes('相隔 35 分钟')));
+    await page.locator('#message-input').fill('回到这里还要继续写的草稿');await openSaved();
+    await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
+    assert.equal(await page.locator('#saved-items img').count(),0);
+    fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});
+    await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-mobile.png`)});
+    if(engine===chromium){await page.setViewportSize({width:1280,height:900});await page.screenshot({path:path.join(root,'test-artifacts/home-chromium-desktop.png')});await page.setViewportSize({width:390,height:844});}
+    await page.locator('#saved-search').fill('版本二');assert.equal(await page.locator('.real-favorite').count(),1);
+    await page.locator('.real-favorite').getByRole('button',{name:'展开全文'}).click();assert.ok((await page.locator('.favorite-copy').textContent()).length>500);
+    await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="202"].favorite-target').waitFor();assert.equal(selected,'v');
+    await page.evaluate(()=>window.GuitingLive.prepareUpdate());await page.reload();await page.locator('[data-message-id="202"]').waitFor();
+    await openSaved();await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
+    await page.locator('#saved-search').fill('把这段话');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();
+    await page.locator('[data-message-id="2"].favorite-target').waitFor();assert.equal(await page.locator('#message-input').inputValue(),'回到这里还要继续写的草稿');
+    assert.ok(await page.locator('#messages .message').count()>100,'old source must be revealed past the display window');
+    const scroll=await page.locator('[data-message-id="2"]').evaluate(el=>{const b=el.getBoundingClientRect(),r=document.querySelector('#message-scroll').getBoundingClientRect();return b.top<r.bottom&&b.bottom>r.top;});assert.equal(scroll,true);
+    await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="profile"]').click();await page.locator('#home-mode').click();
+    assert.equal(await page.locator('.quota-card').isVisible(),false);assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
+    await page.locator('#bottom-nav [data-page="list"]').click();await page.locator('#conversation-list [data-session-id="a"]').click();
+    assert.equal(await page.locator('.message-usage').first().isVisible(),false);
+    await context.setOffline(true);await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='offline');assert.equal(await page.locator('#live-toolbar').isVisible(),true);
+    await openSaved();await page.locator('#saved-search').fill('版本二');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="202"].favorite-target').waitFor();
+    await context.setOffline(false);await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+    // Multiple independent records merge safely across two tabs.
+    const tab=await context.newPage();await tab.goto(origin+'/design-preview/?page=saved');await tab.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
+    await page.evaluate(async(base)=>{const store=await window.GuitingChatStore(base,'home-fixture-secret');const [item]=await store.loadFavorites();await store.putFavorite(item);},origin+'/relay');
+    await page.locator('#chat-back').click();await page.locator('#conversation-list [data-delete-session="a"]').click();await page.locator('#delete-confirm').click();
+    await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);await openSaved();await page.locator('#saved-search').fill('');
+    await page.locator('.favorite-source-state').getByText('原会话已删除，收藏文字仍保留。',{exact:true}).first().waitFor();assert.equal(await page.locator('.real-favorite').count(),2);
+    await page.locator('.real-favorite').first().getByRole('button',{name:'取消收藏'}).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===1);
+    await tab.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===1);
+    const overflow=await page.evaluate(()=>[...document.querySelectorAll('.real-favorite,.favorite-actions')].some(el=>el.scrollWidth>el.clientWidth+1));assert.equal(overflow,false);
+    await tab.close();
+    await page.evaluate(async(base)=>{const own=await window.GuitingChatStore(base,'home-fixture-secret'),other=await window.GuitingChatStore(base,'other-fixture-secret');await other.putFavorite((await own.loadFavorites())[0]);},origin+'/relay');
+    await page.locator('#bottom-nav [data-page="profile"]').click();await page.locator('#page-profile [data-open-connection]').click();
+    page.once('dialog',dialog=>dialog.accept());await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
+    const counts=await page.evaluate(async(base)=>{const a=await window.GuitingChatStore(base,'home-fixture-secret'),b=await window.GuitingChatStore(base,'other-fixture-secret');return [(await a.loadFavorites()).length,(await b.loadFavorites()).length];},origin+'/relay');
+    assert.deepEqual(counts,[0,1]);assert.equal(await page.locator('html').getAttribute('data-home-mode'),'cozy');
+    assert.equal(writes.filter(w=>w.endpoint==='/app/send').length,0);assert.deepEqual(errors,[]);
+    await context.close();
+  }finally{await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
