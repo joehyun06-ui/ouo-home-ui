@@ -72,24 +72,24 @@
     // and horizontal code/table scroll positions survive each delta.
     for(const node of [...bubble.childNodes])if(!parts.includes(node))node.remove();
     parts.forEach((node,i)=>{if(bubble.childNodes[i]!==node)bubble.insertBefore(node,bubble.childNodes[i] || null);});
-    let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);renderMessageActions(article,m);return article;
+    let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);renderMessageActions(article,m,view);return article;
   }
-  function renderMessageActions(article,m) {
+  function renderMessageActions(article,m,view) {
     article.querySelector('.message-actions')?.remove();if(m.streaming)return;
     const actions=document.createElement('div');actions.className='message-actions';actions.setAttribute('aria-label','消息操作');
     for(const [name,label,operation]of [['copy','复制',()=>window.GuitingDialogs.copy(m.text)], [m.from==='human'?'edit':'retry',m.from==='human'?'编辑':'重新生成',()=>messageAction(m,m.from==='human'?'edit':'regenerate')],['branch','创建分支',()=>messageAction(m,'branch')],['share','分享',()=>window.GuitingDialogs.share(m.text)]]) {
-      const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(ui.icon(name));button.onclick=operation;if(['edit','retry','branch'].includes(name))button.disabled=client.view().versionBusy;actions.append(button);
+      const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(ui.icon(name));button.onclick=operation;if(['edit','retry','branch'].includes(name))button.disabled=view.versionBusy;actions.append(button);
     }
     const favorite=window.GuitingHome.buttonFor(m);if(favorite)actions.append(favorite);
-    const versions=client.messageVersions(m);if(versions)actions.append(versionNav(versions));
+    const versions=client.messageVersions(m);if(versions)actions.append(versionNav(versions,view));
     article.querySelector('.message-body').append(actions);
   }
-  function versionNav(versions){
+  function versionNav(versions,view=client.view()){
     const nav=document.createElement('span');nav.className='message-version-nav';nav.setAttribute('role','group');nav.setAttribute('aria-label',versions.mode==='edit'?'问题版本':'回答版本');
     const count=document.createElement('span');count.textContent=`${versions.index+1} / ${versions.choices.length}`;count.setAttribute('aria-live','polite');
     for(const [offset,label,glyph]of [[-1,'上一个版本','‹'],[1,'下一个版本','›']]){
       const button=document.createElement('button');button.type='button';button.textContent=glyph;button.title=label;button.setAttribute('aria-label',label);
-      const target=versions.choices[versions.index+offset];button.disabled=!target||client.view().versionBusy||!!client.view().outbox||client.view().streams.size>0||client.state.status!=='online';
+      const target=versions.choices[versions.index+offset];button.disabled=!target||view.versionBusy||!!view.outbox||view.streams.size>0||client.state.status!=='online';
       button.onclick=async()=>{const owner=client;rememberDraft();button.disabled=true;try{await owner.selectVersion(target);if(owner===client)render();}catch{ui.toast('版本暂未切换，请等回复完成或同步后再试');}};
       if(offset<0)nav.append(button,count);else nav.append(button);
     }
