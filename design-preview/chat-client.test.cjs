@@ -57,6 +57,22 @@ test('cached reference displays before slow metadata, history and version writes
     await entered.promise;hold.resolve({ok:true,root_id:'a',version_id:'v'});await f.client.sync('v');
   }finally{hold.resolve({ok:true,root_id:'a',version_id:'v'});await f.client.close();}
 });
+test('quick cached version jumps serialize server selection and resist stale list refreshes',async()=>{
+  const hold=deferred(),entered=deferred(),writes=[];let selected='a';
+  const f=fixture((path,options)=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,message_versions:true}}}};
+    if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},{id:'v',provider:'api'}],active_session:'a',legacy_available:false};
+    if(path==='/app/conversation-versions')return {ok:true,versions:[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}],selections:[{root_id:'a',version_id:selected}]};
+    if(path.endsWith('/version-selection')){const id=JSON.parse(options.body).version_id;writes.push(id);if(id==='v'){entered.resolve();return hold.promise.then(()=>{selected=id;return {ok:true,root_id:'a',version_id:id};});}selected=id;return {ok:true,root_id:'a',version_id:id};}
+  });
+  try{
+    await f.client.start();f.streams.at(-1).onopen();await f.client.sync();f.client.receive(reply(2,'original','a'));f.client.receive(reply(20,'version','v'));
+    await f.client.openReference({conversationId:'a',sessionId:'v',messageId:20});await entered.promise;
+    await f.client.refreshSessions();assert.equal(f.client.selectedVersion('a'),'v');
+    await f.client.openReference({conversationId:'a',sessionId:'a',messageId:2});await f.client.refreshSessions();assert.equal(f.client.selectedVersion('a'),'a');
+    hold.resolve();await f.client.prepareUpdate();assert.deepEqual(writes,['v','a']);assert.equal(selected,'a');assert.equal(f.client.state.active,'a');
+  }finally{hold.resolve();await f.client.close();}
+});
 test('search fills unopened rooms, old versions, legacy and every history page without changing selection',async()=>{
   const history={a:[human(1,'older summer memory'),reply(2,'last line')],b:Array.from({length:502},(_,i)=>reply(100+i,i===501?'SUMMER needle after page 500':'another line','b')),v:[reply(800,'summer old answer','v')],__legacy__:[reply(900,'summer legacy','__legacy__')]};
   const f=fixture(path=>{

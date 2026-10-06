@@ -146,7 +146,7 @@
     const searchText=value=>String(value||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();
     function searchMessages(query){
       const terms=searchText(query).split(' ').filter(Boolean);if(!terms.length)return [];
-      const matches=text=>terms.every(term=>searchText(text).includes(term)),results=[],matchedRoots=new Set();
+      const matches=text=>{const normalized=searchText(text);return terms.every(term=>normalized.includes(term));},results=[],matchedRoots=new Set();
       for(const session of [...state.sessions,...(state.legacyAvailable?[{id:LEGACY,title:'旧主线记录'}]:[])]){
         const root=conversationOf(session.id),title=state.sessions.find(s=>s.id===root)?.title||session.title||'新的日常';
         for(const message of rooms.get(session.id)?.messages.values()||[]){

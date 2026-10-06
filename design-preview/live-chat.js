@@ -146,7 +146,7 @@
     sequence.forEach((node,index)=>{const expected=$('#messages').childNodes[index];if(node!==expected)$('#messages').insertBefore(node,expected||null);});
     const pending=client.pendingVersion();if(pending){const recovery=document.createElement('div');recovery.id='message-version-recovery';recovery.className='message-version-recovery';recovery.append(document.createTextNode('新版本尚未完成 '),versionNav(pending));$('#messages').append(recovery);}
     $('#load-earlier').hidden=start===0;$('#load-later').hidden=end>=view.messages.length;
-    if(changedSession || stick){scroll.scrollTop=scroll.scrollHeight;$('#jump-latest').hidden=true;}
+    if(changedSession || stick){scroll.scrollTop=scroll.scrollHeight;$('#jump-latest').hidden=displayEnd===null;}
     else {scroll.scrollTop=previousTop;if(scroll.scrollHeight!==previousHeight)$('#jump-latest').hidden=false;}
   }
   function renderAttachment(next,missing=false) {
@@ -186,7 +186,7 @@
       count++;$('#conversation-list').append(button(false));
     }
     if(query){renderSearch(query);return;}
-    $('#search-empty').hidden=count!==0;
+    $('#search-empty').hidden=count!==0;$('#search-empty').textContent='没有找到，换个词试试吧。';
   }
   function renderSearch(query){
     const owner=client,results=owner.searchMessages(query),list=$('#conversation-list');
@@ -221,6 +221,7 @@
       },180);
     }
     const job=searchJob;
+    $('#search-empty').textContent=job?.pending?'正在继续查找历史记录…':job?.failed||job?.offline||owner.state.status==='offline'?'已读取的记录中暂无匹配，联网或重试后可继续查找。':'没有找到，换个词试试吧。';
     $('#search-status').textContent=`找到 ${results.length} 条回忆`+(job?.pending?` · 正在查找更多记录${job.total?` ${job.done}/${job.total}`:''}…`:job?.offline||owner.state.status==='offline'?' · 离线，仅搜索本机记录':job?.failed?' · 部分记录未同步，可重试':'');
     $('#search-retry').hidden=!job||job.pending||(!job.failed&&!job.offline);
   }
@@ -333,7 +334,7 @@
     const target=nodes.get(String(item.source.messageId));if(!target)throw new Error('reference_missing');
     $$('.favorite-target').forEach(node=>node.classList.remove('favorite-target'));
     target.classList.add('favorite-target');target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'center',behavior:'instant'});
-    $('#jump-latest').hidden=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100;
+    $('#jump-latest').textContent=displayEnd===null?'新消息 · 回到底部 ↓':'回到最新消息 ↓';$('#jump-latest').hidden=displayEnd===null&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100;
   }
   window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
     prepareUpdate:async()=>{if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
@@ -348,10 +349,10 @@
   $('#recovery-dismiss').onclick=()=>{if(confirm('确认已经核对聊天记录？这会移除待确认提示和这条发送草稿。'))client?.dismissUncertain();};
   $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存、草稿和本机收藏？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
   $('#load-earlier').onclick=()=>{const oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop;displayCount+=100;render();scroll.scrollTop=oldTop+scroll.scrollHeight-oldHeight;};
-  $('#load-later').onclick=()=>{displayEnd=Math.min(client.view().messages.length,(displayEnd??0)+100);displayCount+=100;render();};
+  $('#load-later').onclick=()=>{const total=client.view().messages.length;displayEnd=Math.min(total,(displayEnd??0)+100);if(displayEnd===total)displayEnd=null;displayCount+=100;render();};
   $('#jump-latest').onclick=()=>{displayEnd=null;displayCount=100;render();scroll.scrollTop=scroll.scrollHeight;$('#jump-latest').hidden=true;};
   window.addEventListener('guiting:page-change',()=>{referenceNavigation++;if($('#app-shell').dataset.page!=='list'){searchJob=null;}});
-  scroll.addEventListener('scroll',()=>{if(scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100)$('#jump-latest').hidden=true;},{passive:true});
+  scroll.addEventListener('scroll',()=>{if(displayEnd===null&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100)$('#jump-latest').hidden=true;},{passive:true});
   window.addEventListener('offline',()=>{cancelOfflineRetry();client?.pause();});window.addEventListener('online',()=>{if(checkDeviceLogin())void client?.resume();});
   document.addEventListener('visibilitychange',()=>{cancelOfflineRetry();if(!checkDeviceLogin()||!client)return;rememberDraft();if(document.hidden)client.pause();else void client.resume();});
   window.addEventListener('pagehide',()=>{cancelOfflineRetry();rememberDraft();client?.pause();});

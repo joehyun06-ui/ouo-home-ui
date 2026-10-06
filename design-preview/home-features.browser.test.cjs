@@ -99,10 +99,11 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: v
     if(engine===chromium){await page.setViewportSize({width:1280,height:900});await page.screenshot({path:path.join(root,'test-artifacts/home-chromium-desktop.png')});await page.setViewportSize({width:390,height:844});}
     await page.locator('#saved-search').fill('版本二');assert.equal(await page.locator('.real-favorite').count(),1);
     await page.locator('.real-favorite').getByRole('button',{name:'展开全文'}).click();assert.ok((await page.locator('.favorite-copy').textContent()).length>500);
-    const held=[];const holdReads=route=>{const path=new URL(route.request().url()).pathname;if(['/relay/app/history','/relay/app/sessions','/relay/app/conversation-versions'].includes(path)||path.endsWith('/version-selection'))held.push(route);else return route.continue();};
+    const held=[];let releaseReads;const gate=new Promise(resolve=>{releaseReads=resolve;});
+    const holdReads=async route=>{const path=new URL(route.request().url()).pathname;if(['/relay/app/history','/relay/app/sessions','/relay/app/conversation-versions'].includes(path)||path.endsWith('/version-selection')){held.push(route);await gate;}return route.continue();};
     await page.route('**/relay/app/**',holdReads);
     await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="202"].favorite-target').waitFor({timeout:2000});
-    await page.unroute('**/relay/app/**',holdReads);await Promise.all(held.map(route=>route.continue()));
+    assert.ok(held.length>0,'cached navigation must complete while network requests are held');releaseReads();await page.unroute('**/relay/app/**',holdReads);
     await page.evaluate(()=>window.GuitingLive.prepareUpdate());assert.equal(selected,'v');await page.reload();await page.locator('[data-message-id="202"]').waitFor();
     await openSaved();await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
     await page.locator('#saved-search').fill('把这段话');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();
