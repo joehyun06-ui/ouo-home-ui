@@ -6,10 +6,10 @@ const path=require('node:path');
 const {chromium,webkit}=require('playwright');
 const root=path.resolve(__dirname,'..');
 
-for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: versions, fragments, offline, scope isolation and quiet mode`,{timeout:120000},async()=>{
+for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: favorites, latest navigation, offline, scope isolation and quiet mode`,{timeout:120000},async()=>{
   const streams=new Set(),writes=[],errors=[];
   let holdNetwork=false,networkGate=Promise.resolve(),releaseNetwork=()=>{},heldReads=0;
-  let sessions=[{id:'a',title:'我们的日常',provider:'api',delete_allowed:true},{id:'v',title:'回答版本',provider:'api',delete_allowed:true},{id:'b',title:'另一本日常',provider:'api',delete_allowed:true}];
+  let sessions=[{id:'a',title:'我们的日常与所有想慢慢记住的小事',provider:'api',delete_allowed:true},{id:'v',title:'回答版本',provider:'api',delete_allowed:true},{id:'b',title:'另一本日常',provider:'api',delete_allowed:true}];
   let versions=[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}],selected='v';
   const source='这是旧版本的原文。\n把这段话单独收藏。\n<img src=x onerror=alert(1)> '+('长文也保留。'.repeat(70));
   const row=(id,text,sid,ts,from='ai')=>({id,from,kind:from==='ai'?'reply':'user',text,ts,meta:{api_session:sid}});
@@ -111,10 +111,47 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: v
     await page.locator('[data-message-id="2"].favorite-target').waitFor();assert.equal(await page.locator('#message-input').inputValue(),'回到这里还要继续写的草稿');
     assert.ok(await page.locator('#messages .message').count()<=100,'jump should render only the source neighborhood');assert.equal(await page.locator('#load-later').isVisible(),true);
     const scroll=await page.locator('[data-message-id="2"]').evaluate(el=>{const b=el.getBoundingClientRect(),r=document.querySelector('#message-scroll').getBoundingClientRect();return b.top<r.bottom&&b.bottom>r.top;});assert.equal(scroll,true);
+    const jump=page.getByRole('button',{name:'回到会话内最新消息'});
+    const checkLatestControl=async()=>{
+      await jump.waitFor();
+      assert.equal(await jump.evaluate(el=>{
+        const b=el.getBoundingClientRect(),area=document.querySelector('#message-scroll').getBoundingClientRect(),header=el.closest('.chat-header')?.getBoundingClientRect(),title=document.querySelector('.chat-identity').getBoundingClientRect(),more=document.querySelector('#chat-more').getBoundingClientRect();
+        return !!header&&b.top>=header.top&&b.bottom<=area.top&&b.left>=title.right&&b.right<=more.left&&more.right<=header.right;
+      }),true,'latest control must fit in the header, outside the message area');
+    };
+    const checkAtLatest=async()=>{
+      await page.waitForFunction(()=>{const area=document.querySelector('#message-scroll');return area.scrollHeight-area.scrollTop-area.clientHeight<2&&document.querySelector('#jump-latest').hidden;});
+      assert.equal(await page.locator('#load-later').isVisible(),false);
+      assert.equal(await page.locator('#message-input').inputValue(),'回到这里还要继续写的草稿');
+    };
+    // A source-centered history window must jump to the real newest message,
+    // rather than merely its own bottom. Keep the draft and composer untouched.
+    await checkLatestControl();
+    await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-latest-button.png`)});
+    await jump.click();await checkAtLatest();
+    assert.equal(await page.locator('#messages .message').last().getAttribute('data-message-id'),'130');
+    // The old control never appeared when the reader manually scrolled upward.
+    await page.locator('#message-scroll').evaluate(el=>{el.scrollTop=Math.max(0,el.scrollHeight-el.clientHeight-500);});await checkLatestControl();
+    await page.setViewportSize({width:320,height:844});await checkLatestControl();
+    await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-latest-narrow.png`)});
+    await page.setViewportSize({width:390,height:844});
+    const beforeStream=await page.locator('#message-scroll').evaluate(el=>el.scrollTop);
+    const emit=data=>{for(const stream of streams)stream.write(`data: ${JSON.stringify(data)}\n\n`);};
+    const delta={type:'reply_delta',stream_id:'latest-fixture',api_session:'a',ts:'2026-10-06T20:00:00Z',text:'正在读旧消息时，新回复仍继续到达。'};
+    assert.ok(streams.size>0);emit(delta);
+    await page.locator('[data-message-id="stream:latest-fixture:reply"]').waitFor();await checkLatestControl();
+    assert.ok(Math.abs(await page.locator('#message-scroll').evaluate(el=>el.scrollTop)-beforeStream)<2,'incoming replies must not pull the reader to the bottom');
+    await jump.click();await checkAtLatest();
+    emit({...delta,text:'继续流式输出。'.repeat(45)});
+    await page.waitForFunction(()=>document.querySelector('[data-message-id="stream:latest-fixture:reply"] .message-content')?.textContent.length>250);await checkAtLatest();
+    const completed={...row(131,delta.text+'继续流式输出。'.repeat(45),'a',delta.ts),meta:{api_session:'a',stream_id:delta.stream_id}};messages.push(completed);emit(completed);
+    await page.locator('[data-message-id="131"]').waitFor();await checkAtLatest();
     await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="profile"]').click();await page.locator('#home-mode').click();
     assert.equal(await page.locator('.quota-card').isVisible(),false);assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
     await page.locator('#bottom-nav [data-page="list"]').click();await page.locator('#conversation-list [data-session-id="a"]').click();
     assert.equal(await page.locator('.message-usage').first().isVisible(),false);
+    await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.idle==='true');assert.equal(await page.locator('#live-toolbar').isVisible(),false);
+    await page.locator('#message-scroll').evaluate(el=>{el.scrollTop=0;});await checkLatestControl();await jump.click();await checkAtLatest();
     await context.setOffline(true);await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='offline');assert.equal(await page.locator('#live-toolbar').isVisible(),true);
     await openSaved();await page.locator('#saved-search').fill('版本二');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="202"].favorite-target').waitFor();
     await context.setOffline(false);await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');

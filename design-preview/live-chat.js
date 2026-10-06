@@ -22,6 +22,10 @@
   function inputChanged(){rememberDraft();resize();}
   function resize(){input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;$('#send-button').disabled=!client?.view().canSend || (!input.value.trim()&&!file);}
   function scheduleRender(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});}
+  function nearLatest(){return scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100;}
+  function updateLatestButton(){
+    $('#jump-latest').hidden=!active||!client||!scroll.clientHeight||(displayEnd===null&&nearLatest());
+  }
   function cancelOfflineRetry(){clearTimeout(offlineRetry);offlineRetry=null;}
   function scheduleOfflineRetry(){
     // Some browsers report online throughout an outage and never emit another
@@ -134,7 +138,7 @@
   }
   function renderMessages(view,changedSession) {
     $('#message-version-recovery')?.remove();
-    const stick=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100, previousHeight=scroll.scrollHeight, previousTop=scroll.scrollTop;
+    const stick=nearLatest(), previousTop=scroll.scrollTop;
     const end=Math.min(displayEnd??view.messages.length,view.messages.length),start=Math.max(0,end-displayCount);
     const messages=view.messages.slice(start,end), wanted=new Set(messages.map(m=>String(m.id)));
     for(const [id,node] of nodes){if(!wanted.has(id)){node.remove();nodes.delete(id);}}
@@ -146,8 +150,9 @@
     sequence.forEach((node,index)=>{const expected=$('#messages').childNodes[index];if(node!==expected)$('#messages').insertBefore(node,expected||null);});
     const pending=client.pendingVersion();if(pending){const recovery=document.createElement('div');recovery.id='message-version-recovery';recovery.className='message-version-recovery';recovery.append(document.createTextNode('新版本尚未完成 '),versionNav(pending));$('#messages').append(recovery);}
     $('#load-earlier').hidden=start===0;$('#load-later').hidden=end>=view.messages.length;
-    if(changedSession || stick){scroll.scrollTop=scroll.scrollHeight;$('#jump-latest').hidden=displayEnd===null;}
-    else {scroll.scrollTop=previousTop;if(scroll.scrollHeight!==previousHeight)$('#jump-latest').hidden=false;}
+    if(changedSession || stick)scroll.scrollTop=scroll.scrollHeight;
+    else scroll.scrollTop=previousTop;
+    updateLatestButton();
   }
   function renderAttachment(next,missing=false) {
     if(next===file && missing===fileMissing && ($('#attachment-preview').hidden===!(file||missing)))return;
@@ -296,7 +301,7 @@
     const previous=token;if(previous&&relay)login.forget(relay.baseUrl,previous);token='';loginOnDevice=false;loginSaved=false;window.dispatchEvent(new Event('guiting:auth-change'));
     const owner=client;client=null;
     if(owner)void owner.close({clear:reason==='device_changed'&&!login.saved(relay.baseUrl)}).catch(()=>feedback('登录已退出，但浏览器未能清除部分聊天缓存，请清除此网站的数据。',true));
-    nodes.clear();$('#messages').replaceChildren();$('#conversation-list').replaceChildren();$('#sidebar-conversations').replaceChildren();input.value='';renderAttachment(null);
+    nodes.clear();$('#messages').replaceChildren();$('#conversation-list').replaceChildren();$('#sidebar-conversations').replaceChildren();input.value='';renderAttachment(null);updateLatestButton();
     $('#send-button').disabled=true;$('#live-settings').hidden=true;$('#live-login').hidden=false;$('#live-connect').disabled=false;
     $('#live-status').textContent='请重新连接';feedback(reason==='device_changed'?'此设备的登录已退出或发生变化，请重新连接。':errorText('401'),true);
     window.dispatchEvent(new Event('guiting:profile-close'));if(!$('#connection-dialog').open)$('#connection-dialog').showModal();
@@ -334,7 +339,7 @@
     const target=nodes.get(String(item.source.messageId));if(!target)throw new Error('reference_missing');
     $$('.favorite-target').forEach(node=>node.classList.remove('favorite-target'));
     target.classList.add('favorite-target');target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:'instant'});
-    $('#jump-latest').textContent=displayEnd===null?'新消息 · 回到底部 ↓':'回到最新消息 ↓';$('#jump-latest').hidden=displayEnd===null&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100;
+    updateLatestButton();
   }
   window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
     prepareUpdate:async()=>{if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
@@ -348,11 +353,14 @@
   $('#recovery-restore').onclick=()=>{if(client?.view().outbox?.phase==='unknown'&&!confirm('原消息可能已经送达。恢复草稿后，请先核对记录再决定是否发送。'))return;client?.dismissUncertain({restore:true});};
   $('#recovery-dismiss').onclick=()=>{if(confirm('确认已经核对聊天记录？这会移除待确认提示和这条发送草稿。'))client?.dismissUncertain();};
   $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存、草稿和本机收藏？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
-  $('#load-earlier').onclick=()=>{const oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop;displayCount+=100;render();scroll.scrollTop=oldTop+scroll.scrollHeight-oldHeight;};
+  $('#load-earlier').onclick=()=>{const oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop;displayCount+=100;render();scroll.scrollTop=oldTop+scroll.scrollHeight-oldHeight;updateLatestButton();};
   $('#load-later').onclick=()=>{const total=client.view().messages.length;displayEnd=Math.min(total,(displayEnd??0)+100);if(displayEnd===total)displayEnd=null;displayCount+=100;render();};
-  $('#jump-latest').onclick=()=>{displayEnd=null;displayCount=100;render();scroll.scrollTop=scroll.scrollHeight;$('#jump-latest').hidden=true;};
-  window.addEventListener('guiting:page-change',()=>{referenceNavigation++;if($('#app-shell').dataset.page!=='list'){searchJob=null;}});
-  scroll.addEventListener('scroll',()=>{if(displayEnd===null&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100)$('#jump-latest').hidden=true;},{passive:true});
+  $('#jump-latest').onclick=()=>{if(!client)return;displayEnd=null;displayCount=100;render();scroll.scrollTop=scroll.scrollHeight;updateLatestButton();scroll.focus({preventScroll:true});};
+  window.addEventListener('guiting:page-change',()=>{referenceNavigation++;if($('#app-shell').dataset.page!=='list'){searchJob=null;}updateLatestButton();});
+  scroll.addEventListener('scroll',updateLatestButton,{passive:true});
+  // Keyboard, composer and attachment resizing can change the distance to the
+  // latest message without a scroll event. Only update the control, not position.
+  const latestResize=new ResizeObserver(updateLatestButton);latestResize.observe(scroll);latestResize.observe($('#messages'));
   window.addEventListener('offline',()=>{cancelOfflineRetry();client?.pause();});window.addEventListener('online',()=>{if(checkDeviceLogin())void client?.resume();});
   document.addEventListener('visibilitychange',()=>{cancelOfflineRetry();if(!checkDeviceLogin()||!client)return;rememberDraft();if(document.hidden)client.pause();else void client.resume();});
   window.addEventListener('pagehide',()=>{cancelOfflineRetry();rememberDraft();client?.pause();});
