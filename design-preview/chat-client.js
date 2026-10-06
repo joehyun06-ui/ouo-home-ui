@@ -16,7 +16,8 @@
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null;
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
-    let sessionRevision=0;
+    let sessionRevision=0,selectionRevision=0,navigationRevision=0;
+    const pendingSelections=new Map(),selectionWrites=new Map();
     const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
@@ -101,14 +102,14 @@
       persist();notify();
     }
     async function refreshSessions() {
-      const generation=epoch, revision=sessionRevision, data=await request('/app/sessions');
+      const generation=epoch, revision=sessionRevision, selectedRevision=selectionRevision, data=await request('/app/sessions');
       const versions=hasVersions()?await request('/app/conversation-versions'):null;
       if(closed || generation!==epoch || revision!==sessionRevision || renaming.size)return;
-      if(versions)applyVersions(versions,data.sessions);
+      if(versions)applyVersions(versions,data.sessions,selectedRevision!==selectionRevision);
       applySessions(data);return data;
     }
     const hasVersions=()=>Object.values(state.capabilities?.web_sessions?.providers || {}).some(p=>p.message_versions===true);
-    function applyVersions(data,sessions=state.sessions){
+    function applyVersions(data,sessions=state.sessions,preserveSelections=false){
       const rows=new Map(sessions.map(s=>[s.id,s]));
       if(data.ok!==true || !Array.isArray(data.versions) || !Array.isArray(data.selections))throw new Error('invalid_versions');
       const ids=new Set();
@@ -121,11 +122,59 @@
       if(data.versions.some(e=>ids.has(e.root_id)))throw new Error('invalid_versions');
       const selections={};
       for(const s of data.selections){if(!rows.has(s.root_id) || (s.version_id!==s.root_id && !data.versions.some(e=>e.root_id===s.root_id&&e.version_id===s.version_id)))throw new Error('invalid_versions');selections[s.root_id]=s.version_id;}
+      const valid=(root,id)=>rows.has(root)&&(id===root||data.versions.some(e=>e.root_id===root&&e.version_id===id));
+      if(preserveSelections)for(const [root,id]of Object.entries(state.versionSelections))if(valid(root,id))selections[root]=id;
+      for(const [root,value]of pendingSelections)if(valid(root,value.id))selections[root]=value.id;
       state.versions=data.versions;state.versionSelections=selections;
     }
     function conversationOf(id=state.active){return state.versions.find(e=>e.version_id===id)?.root_id || id;}
     function visibleSessions(){return state.sessions.filter(s=>!state.versions.some(e=>e.version_id===s.id));}
     function selectedVersion(id){return state.versionSelections[id] || id;}
+    function writeSelection(root,id){
+      const value={id};pendingSelections.set(root,value);selectionRevision++;
+      const task=(selectionWrites.get(root)||Promise.resolve()).catch(()=>{}).then(async()=>{
+        if(closed||paused||pendingSelections.get(root)!==value)return;
+        if(deletedIds.has(root)||deletedIds.has(id))throw new Error('reference_missing');
+        const result=await request(`/app/sessions/${encodeURIComponent(root)}/version-selection`,{version_id:id});
+        if(result.ok!==true||result.root_id!==root||result.version_id!==id)throw new Error('invalid_versions');
+      }).finally(()=>{
+        if(pendingSelections.get(root)===value){pendingSelections.delete(root);selectionRevision++;}
+        if(selectionWrites.get(root)===task)selectionWrites.delete(root);
+      });
+      selectionWrites.set(root,task);return task;
+    }
+    const searchText=value=>String(value||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();
+    function searchMessages(query){
+      const terms=searchText(query).split(' ').filter(Boolean);if(!terms.length)return [];
+      const matches=text=>{const normalized=searchText(text);return terms.every(term=>normalized.includes(term));},results=[],matchedRoots=new Set();
+      for(const session of [...state.sessions,...(state.legacyAvailable?[{id:LEGACY,title:'旧主线记录'}]:[])]){
+        const root=conversationOf(session.id),title=state.sessions.find(s=>s.id===root)?.title||session.title||'新的日常';
+        for(const message of rooms.get(session.id)?.messages.values()||[]){
+          if(message.kind==='thinking'||!matches(message.text))continue;
+          results.push({conversationId:root,sessionId:session.id,messageId:message.id,message,title});matchedRoots.add(root);
+        }
+      }
+      results.sort((a,b)=>b.message.id-a.message.id);
+      for(const session of [...visibleSessions(),...(state.legacyAvailable?[{id:LEGACY,title:'旧主线记录'}]:[])]){
+        if(matches(session.title)&&!matchedRoots.has(session.id))results.unshift({conversationId:session.id,sessionId:selectedVersion(session.id),title:session.title});
+      }
+      return results;
+    }
+    async function prepareSearch({isCurrent=()=>true,onProgress=()=>{}}={}){
+      const progress={done:0,total:0,failed:0,offline:state.status!=='online'};
+      if(closed||!isCurrent()||progress.offline)return progress;
+      try{await refreshSessions();}catch{progress.failed++;}
+      if(closed||!isCurrent())return progress;
+      const ids=[...state.sessions.map(s=>s.id),...(state.legacyAvailable?[LEGACY]:[])];progress.total=ids.length;onProgress({...progress});
+      let next=0;
+      await Promise.all([0,1].map(async()=>{
+        while(!closed&&isCurrent()&&next<ids.length){
+          if(paused||state.status!=='online'){progress.offline=true;break;}
+          const id=ids[next++];try{await sync(id);}catch{progress.failed++;}
+          progress.done++;if(isCurrent())onProgress({...progress});
+        }
+      }));return progress;
+    }
     function versionFamily(mode,key){
       const family=state.versions.filter(e=>e.root_id===conversationOf() && e.mode===mode && e.point_key===key);
       if(!family.length)return null;
@@ -137,6 +186,7 @@
     function messageKey(message,id=state.active){
       if(Number.isSafeInteger(message.meta?.version_key))return message.meta.version_key;
       const edge=state.versions.find(e=>e.version_id===id);
+      if(!edge)return message.id;
       const first=[...room(id).messages.values()].sort((a,b)=>a.id-b.id).find(m=>m.from===message.from && m.kind!=='thinking' && !m.meta?.version_copy);
       if(edge && first?.id===message.id){
         if(message.from==='human')return edge.mode==='regenerate'?edge.prompt_key:edge.point_key;
@@ -156,9 +206,8 @@
       if(id!==root && !state.versions.some(e=>e.root_id===root && e.version_id===id))throw new Error('version_selection_conflict');
       creating=true;notify();
       try{
-        const result=await request(`/app/sessions/${encodeURIComponent(root)}/version-selection`,{version_id:id});
+        await writeSelection(root,id);
         if(closed || source!==state.active)throw new Error('fork_selection_changed');
-        if(result.ok!==true || result.root_id!==root || result.version_id!==id)throw new Error('invalid_versions');
         state.versionSelections[root]=id;await select(id,{exact:true});
       }finally{creating=false;notify();}
     }
@@ -273,7 +322,7 @@
       if(!exact)id=selectedVersion(id);
       if(id!==LEGACY && !state.sessions.some(s=>s.id===id))throw new Error('session_missing');
       // Explicit session_id on send means switching view needs no global-active mutation.
-      state.active=id;persist();notify();await sync(id);
+      navigationRevision++;state.active=id;persist();notify();await sync(id);
     }
     async function createSession(provider,title='新的日常') {
       if(creating || closed)throw new Error('session_busy');
@@ -286,31 +335,35 @@
         await refreshSessions();await select(data.created.id);return data.created;
       } finally {creating=false;}
     }
-    async function openReference(reference){
+    async function openReference(reference,{isCurrent=()=>true}={}){
       if(closed||creating||deleting.size||renaming.size)throw new Error('reference_busy');
       const {sessionId,conversationId,messageId}=reference||{};
       if(typeof sessionId!=='string'||typeof conversationId!=='string'||!Number.isSafeInteger(messageId)||messageId<=0)throw new Error('reference_invalid');
-      const initial=state.active;creating=true;notify();
+      const initial=state.active,navigation=navigationRevision;creating=true;notify();
       try{
-        if(state.status==='online')await refreshSessions();
-        if(closed)throw new Error('reference_closed');
-        if(state.active!==initial)throw new Error('reference_changed');
-        if((sessionId===LEGACY?!state.legacyAvailable:!state.sessions.some(s=>s.id===sessionId))||conversationOf(sessionId)!==conversationId)throw new Error('reference_missing');
+        const check=()=>{if(closed||!isCurrent()||navigation!==navigationRevision||state.active!==initial)throw new Error('reference_changed');};
+        const available=()=>!(sessionId===LEGACY?!state.legacyAvailable:!state.sessions.some(s=>s.id===sessionId))&&conversationOf(sessionId)===conversationId;
+        let message=rooms.get(sessionId)?.messages.get(messageId);
+        // Completed cached messages can be shown without a list, version or
+        // history round trip. Missing sources still verify against the relay.
+        if((!message||!available())&&state.status==='online'){await refreshSessions();check();}
+        check();if(!available())throw new Error('reference_missing');
         const current=room(state.active),target=room(sessionId);
         if(current.outbox||current.streams.size||target.outbox||target.streams.size)throw new Error('reference_busy');
-        if(state.versions.some(e=>e.root_id===conversationId)){
-          if(state.status==='online'){
-            const result=await request(`/app/sessions/${encodeURIComponent(conversationId)}/version-selection`,{version_id:sessionId});
-            if(closed)throw new Error('reference_closed');
-            if(state.active!==initial)throw new Error('reference_changed');
-            if(result.ok!==true||result.root_id!==conversationId||result.version_id!==sessionId)throw new Error('reference_invalid');
-          }
-          state.versionSelections[conversationId]=sessionId;
-        }
-        await select(sessionId,{exact:true});
-        if(closed||state.active!==sessionId)throw new Error('reference_changed');
-        const message=room(sessionId).messages.get(messageId);
+        if(!message&&state.status==='online'){await sync(sessionId);check();message=room(sessionId).messages.get(messageId);}
         if(!message)throw new Error(state.status==='online'?'reference_missing':'reference_offline');
+        check();if(!available())throw new Error('reference_missing');
+        if(current.outbox||current.streams.size||target.outbox||target.streams.size)throw new Error('reference_busy');
+        const previous=selectedVersion(conversationId);
+        navigationRevision++;state.active=sessionId;
+        if(state.versions.some(e=>e.root_id===conversationId)){
+          state.versionSelections[conversationId]=sessionId;
+          if(state.status==='online'&&previous!==sessionId)void writeSelection(conversationId,sessionId).catch(()=>{
+            if(!closed&&state.versionSelections[conversationId]===sessionId&&!deletedIds.has(sessionId)){target.error='version_selection_unsaved';notify();}
+          });
+        }
+        persist();notify();
+        if(state.status==='online')void sync(sessionId).catch(()=>{});
         return message;
       }finally{creating=false;notify();}
     }
@@ -460,6 +513,7 @@
     }
     async function prepareUpdate(){
       if(closed || busyForUpdate())throw new Error('update_busy');
+      await Promise.all([...selectionWrites.values()]);
       await persist(true);
       if(state.storageError)throw new Error('update_storage');
       if(closed || busyForUpdate())throw new Error('update_busy');
@@ -471,7 +525,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,
+    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

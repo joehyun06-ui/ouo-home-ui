@@ -15,7 +15,7 @@
     try{const cozy=document.documentElement.dataset.homeMode!=='cozy';localStorage.setItem(MODE,JSON.stringify({version:1,cozy}));applyMode();}
     catch{ui.toast('浏览器未能保存模式，请稍后重试');}
   };
-  function notify(){revision++;signature='';context?.onChange();renderSaved();}
+  function notify(){revision++;signature='';updateEditorControls();context?.onChange();renderSaved();}
   function clear(){
     epoch++;context=null;items=[];ready=false;loadError='';editor=null;signature='';revision++;
     $('#favorite-dialog').close();$('#favorite-text').value='';$('#saved-items').replaceChildren();$('#saved-search').value='';
@@ -51,9 +51,16 @@
     editor={own,sessionId,conversationId,message,title};focusReturn=document.activeElement;
     $('#favorite-text').value=message.text;$('#favorite-text').setSelectionRange(0,0);$('#favorite-feedback').textContent='';
     $('#favorite-snippet').open=false;$('#favorite-selection').disabled=true;
-    const full=sourceItems(sessionId,message.id).find(item=>!item.source.range);
-    $('#favorite-whole').textContent=full?'已收藏整条':'收藏整条';$('#favorite-whole').disabled=!!full;
-    $('#favorite-dialog').dataset.busy='false';$('#favorite-cancel').disabled=false;$('#favorite-dialog').showModal();$('#favorite-cancel').focus();
+    $('#favorite-dialog').dataset.busy='false';updateEditorControls();$('#favorite-dialog').showModal();$('#favorite-cancel').focus();
+  }
+  function updateEditorControls(){
+    if(!editor)return;
+    const saved=sourceItems(editor.sessionId,editor.message.id),busy=$('#favorite-dialog').dataset.busy==='true';
+    const full=saved.some(item=>!item.source.range);
+    $('#favorite-whole').textContent=full?'已收藏整条':'收藏整条';$('#favorite-whole').disabled=busy||full;
+    $('#favorite-remove').hidden=!saved.length;$('#favorite-remove').disabled=busy;
+    $('#favorite-remove').textContent=saved.length>1?`删除收藏（${saved.length}）`:'删除收藏';
+    $('#favorite-remove').title='删除这条消息已保存的整条与片段收藏';$('#favorite-cancel').disabled=busy;selectionChanged();
   }
   function selectionChanged(){const input=$('#favorite-text');$('#favorite-selection').disabled=!editor||$('#favorite-dialog').dataset.busy==='true'||input.selectionEnd<=input.selectionStart||!input.value.slice(input.selectionStart,input.selectionEnd).trim();}
   for(const name of ['select','keyup','pointerup','touchend'])$('#favorite-text').addEventListener(name,selectionChanged);
@@ -61,18 +68,29 @@
   async function saveEditor(part){
     const current=editor;if(!current||$('#favorite-dialog').dataset.busy==='true')return;
     const range=part?{start:$('#favorite-text').selectionStart,end:$('#favorite-text').selectionEnd}:null;
-    const dialog=$('#favorite-dialog');dialog.dataset.busy='true';$('#favorite-whole').disabled=$('#favorite-selection').disabled=$('#favorite-cancel').disabled=true;
+    const dialog=$('#favorite-dialog');dialog.dataset.busy='true';updateEditorControls();
     try{
       const item=await data.favorite({...current,range});
       await track(write(current.own,()=>current.own.storage.putFavorite(item)));
       if(editor===current&&context===current.own){dialog.close();ui.toast(part?'这段话已收藏':'已收藏这条消息');}
     }catch{if(editor===current)$('#favorite-feedback').textContent='收藏未能确认保存，请重试；不会影响聊天记录。';}
-    finally{if(context===current.own){dialog.dataset.busy='false';$('#favorite-cancel').disabled=false;if(editor===current){$('#favorite-whole').disabled=sourceItems(current.sessionId,current.message.id).some(item=>!item.source.range);selectionChanged();}}}
+    finally{if(context===current.own){dialog.dataset.busy='false';updateEditorControls();}}
   }
+  async function removeEditor(){
+    const current=editor,dialog=$('#favorite-dialog');if(!current||dialog.dataset.busy==='true')return;
+    const ids=sourceItems(current.sessionId,current.message.id).map(item=>item.id);if(!ids.length)return;
+    dialog.dataset.busy='true';updateEditorControls();
+    try{
+      await track(write(current.own,()=>current.own.storage.removeFavorites(ids)));
+      if(editor===current&&context===current.own){dialog.close();ui.toast('已删除这条消息的收藏');}
+    }catch{if(editor===current)$('#favorite-feedback').textContent='未能删除收藏，请重试。';}
+    finally{if(context===current.own){dialog.dataset.busy='false';updateEditorControls();}}
+  }
+  $('#favorite-remove').onclick=()=>void track(removeEditor());
   $('#favorite-whole').onclick=()=>void track(saveEditor(false));$('#favorite-selection').onclick=()=>void track(saveEditor(true));
   $('#favorite-cancel').onclick=()=>$('#favorite-dialog').close();
   $('#favorite-dialog').addEventListener('cancel',event=>{if(event.currentTarget.dataset.busy==='true')event.preventDefault();});
-  $('#favorite-dialog').addEventListener('close',()=>{editor=null;$('#favorite-text').value='';if(focusReturn?.isConnected)focusReturn.focus({preventScroll:true});});
+  $('#favorite-dialog').addEventListener('close',()=>{const messageId=editor?.message.id;editor=null;$('#favorite-text').value='';const target=focusReturn?.isConnected?focusReturn:document.querySelector(`[data-message-id="${messageId}"] .favorite-action`);target?.focus({preventScroll:true});});
   function exists(item){return item.source.sessionId===window.GuitingChat.LEGACY?context.client.state.legacyAvailable:context.client.state.sessions.some(s=>s.id===item.source.sessionId);}
   function action(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b;}
   function renderSaved(){
@@ -94,7 +112,7 @@
       const available=exists(item),note=document.createElement('small');note.className='favorite-source-state';
       note.textContent=available?(item.hasAttachments?'已保存文字，附件请回到原文查看。':'收藏时的文字版本'):(own.client.state.status==='online'?'原会话已删除，收藏文字仍保留。':'本机未找到原会话，联网后可再核对。');card.append(note);
       const actions=document.createElement('div');actions.className='favorite-actions';
-      const open=action('回到原文',async()=>{if(context!==own)return;open.disabled=true;try{await own.openReference(item);}catch(error){if(context===own)ui.toast(({reference_busy:'请等当前操作结束后再定位原文',reference_missing:'原消息已不可用，收藏文字仍保留',reference_offline:'这条原文尚未缓存，请联网后再打开',reference_changed:'页面或原文已变化，收藏版本仍保留'})[error.message]||'暂时无法定位原文，请同步后重试');}finally{open.disabled=false;}});
+      const open=action('回到原文',async()=>{if(context!==own)return;open.disabled=true;open.textContent='正在打开…';try{await own.openReference(item);}catch(error){if(context===own)ui.toast(({reference_busy:'请等当前操作结束后再定位原文',reference_missing:'原消息已不可用，收藏文字仍保留',reference_offline:'这条原文尚未缓存，请联网后再打开',reference_changed:'页面或原文已变化，收藏版本仍保留'})[error.message]||'暂时无法定位原文，请同步后重试');}finally{open.disabled=false;open.textContent='回到原文';}});
       const copy=action('复制',()=>window.GuitingDialogs.copy(item.text));
       const remove=action('取消收藏',()=>window.GuitingDialogs.askDelete({title:'取消这条收藏？',description:'将移除当前设备保存的这份文字。聊天原文不会改变。',onDelete:async()=>{
         try{await track(write(own,()=>own.storage.removeFavorite(item.id)));}catch{throw new Error('未能移除收藏，请稍后重试。');}

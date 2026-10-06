@@ -26,11 +26,14 @@ test('relative dates use local calendar boundaries, including DST and year chang
   assert.equal(data.dateLabel('2026-10-06T06:59:00Z',Date.parse('2026-10-06T07:01:00Z')),'昨天 · 10月5日');
   assert.equal(data.dateLabel('2026-11-01T07:30:00Z',Date.parse('2026-11-02T08:30:00Z')),'昨天 · 11月1日');
   assert.ok(data.dateLabel('2025-12-31T20:00:00Z',Date.parse('2026-01-01T20:00:00Z')).includes('2025'));
-  assert.equal(data.dateLabel(null),'');assert.equal(data.divider('',undefined),'');
+  assert.equal(data.dateLabel(null),'');assert.equal(data.messageTime(undefined),'');
 });
-test('gaps use actual elapsed time, not calendar labels or absolute negative differences',()=>{
-  assert.equal(data.gapLabel('2026-11-01T08:30:00Z','2026-11-01T09:30:00Z'),'相隔 1 小时');
-  assert.equal(data.gapLabel('2026-10-06T18:00:00Z','2026-10-06T19:35:00Z'),'相隔 1 小时 35 分钟');
-  assert.equal(data.gapLabel('2026-10-06T19:35:00Z','2026-10-06T18:00:00Z'),'');
-  assert.equal(data.gapLabel('invalid','2026-10-06T18:00:00Z'),'');
+test('message timestamps show local month, day and minute, including DST and prior years',()=>{
+  const now=Date.parse('2026-10-06T20:00:00Z');
+  assert.equal(data.messageTime('2026-10-06T18:05:00Z',now),'10月6日 11:05');
+  assert.equal(data.messageTime('2026-10-06T06:59:00Z',now),'10月5日 23:59');
+  assert.equal(data.messageTime('2025-12-31T20:00:00Z',now),'2025年12月31日 12:00');
+  assert.equal(data.messageTime('2026-11-01T08:30:00Z',now),'11月1日 01:30');
+  assert.equal(data.messageTime('2026-11-01T09:30:00Z',now),'11月1日 01:30');
+  assert.equal(data.messageTime('invalid',now),'');
 });
