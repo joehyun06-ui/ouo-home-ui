@@ -156,6 +156,12 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     assert.equal(afterStop.messages.filter(m=>m.from==='ai').length,1);assert.equal(afterStop.messages.filter(m=>m.from==='human').length,1);
     await page.reload();await page.locator('#messages').getByText('已停止接收',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'草稿仍在');assert.equal(calls.length,5);
+    await page.locator('#message-input').fill('看看这张图');await page.locator('#image-input').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:imageBytes});
+    await page.getByRole('button',{name:'发送消息',exact:true}).click();await page.locator('#messages').getByText('第 6 次回答。',{exact:true}).waitFor();
+    const imageParts=calls.at(-1).messages.at(-1).content;
+    assert.equal(imageParts[0].text,'看看这张图');assert.equal(imageParts[1].type,'image_url');
+    assert.deepEqual(Buffer.from(imageParts[1].image_url.url.split(',')[1],'base64'),imageBytes);
+    assert.equal(JSON.stringify(calls.at(-1)).includes('integration-relay-secret'),false);
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-api-stop-real.png')});
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
     assert.deepEqual(errors,[]);await context.close();
