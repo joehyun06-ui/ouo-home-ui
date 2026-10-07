@@ -55,6 +55,8 @@ for(const engine of [chromium,webkit])test(`Codex streaming, reload and exact st
     assert.equal(stops.length,0);assert.equal(posts.length,1);
     await page.reload();await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
+    fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-active-${engine.name()}.png`)});
     await page.getByRole('button',{name:'停止生成',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('等待确认'));
     assert.deepEqual(stops,[{generation_id:generation.id}]);assert.equal(await page.locator('#send-button').isDisabled(),true);
     const stopped={id:++next,from:'ai',kind:'reply',text:progress.text,ts:new Date().toISOString(),meta:{api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id,finish_reason:'interrupted',usage:{input_tokens:8,output_tokens:6}}};

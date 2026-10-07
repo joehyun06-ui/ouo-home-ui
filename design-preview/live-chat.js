@@ -31,7 +31,7 @@
   $('#send-button').addEventListener('click',async()=>{
     if(!active||!client?.view().generationActive)return;
     const owner=client;rememberDraft();
-    try{const result=await owner.stopGeneration();if(owner===client)ui.toast(result?.generation?.status==='interrupted'?'已停止生成':result?.generation?.status==='completed'?'回复已完成':'已请求停止，正在确认…');}
+    try{await owner.stopGeneration();}
     catch{if(owner===client)ui.toast('暂时无法确认停止结果，正在核对回复状态。');}
   });
   function scheduleRender(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});}
