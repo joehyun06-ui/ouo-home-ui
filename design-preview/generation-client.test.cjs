@@ -1,0 +1,84 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {create}=require('./chat-client.js');
+const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,generation_controls:true}}}};
+const generation=(status='running',id=1)=>({id:`codex-gen-${id}`,canonical_message_id:id,status,terminal:['completed','interrupted','failed'].includes(status),can_stop:['queued','running'].includes(status),assistant_message_id:null});
+const snapshot=(text,revision=1,id=1)=>({type:'reply_snapshot',provider:'codex',api_session:'b',generation_id:`codex-gen-${id}`,canonical_message_id:id,stream_id:`codex-gen-${id}`,epoch:'epoch-1',revision,text,ts:'2026-10-07T00:00:00Z'});
+const envelope=g=>({ok:true,contract_version:1,api_session:'b',generation:g});
+function fixture(handler=()=>{},cached){
+  const calls=[],streams=[],storage={value:cached,async load(){return structuredClone(this.value);},async save(v){this.value=structuredClone(v);}};
+  const api={openStream(){const stream={close(){},addEventListener(){}};streams.push(stream);return stream;},async request(path,options={}){
+    calls.push({path,options});const value=await handler(path,options);
+    const data=value??(path==='/app/provider/capabilities'?caps:path==='/app/sessions'?{sessions:[{id:'b',provider:'codex'},{id:'a',provider:'api'}],active_session:'b',legacy_available:false}:path.endsWith('/generation')?envelope(null):{messages:[]});
+    return {ok:true,status:200,json:async()=>data};
+  }};
+  const client=create({api,storage});return {client,calls,storage,streams,async start(){await client.start();streams.at(-1).onopen();await client.refreshGeneration();}};
+}
+test('Codex snapshots replace gaps and repeated text without ever advancing the history cursor',async()=>{
+  const f=fixture(path=>path.endsWith('/generation')?envelope(generation()):undefined);
+  try{await f.start();f.client.receive(snapshot('哈哈',2));f.client.receive(snapshot('哈哈哈，继续',8));f.client.receive(snapshot('old',3));
+    assert.equal(f.client.view().messages.at(-1).text,'哈哈哈，继续');assert.equal(f.client.view().cursor,0);assert.equal(f.client.view().canSend,false);
+    f.client.receive({...snapshot('wrong'),api_session:'a'});assert.equal(f.client.view('a').messages.length,0);
+    f.client.receive({id:2,from:'ai',kind:'reply',text:'完整回复',meta:{api_session:'b',generation_id:'codex-gen-1',stream_id:'codex-gen-1'}});
+    f.client.receive(snapshot('late',9));await f.client.refreshGeneration();
+    assert.equal(f.client.view().messages.length,1);assert.equal(f.client.view().generation.status,'completed');assert.equal(f.client.view().canSend,true);
+  }finally{await f.client.close();}
+});
+test('stop binds exact generation, preserves draft, waits for confirmation and blocks a second send',async()=>{
+  let current=generation();const f=fixture((path,options)=>{
+    if(path.endsWith('/generation/stop')){assert.deepEqual(JSON.parse(options.body),{generation_id:'codex-gen-1'});current=generation('stopping');return envelope(current);}
+    if(path.endsWith('/generation'))return envelope(current);
+  });
+  try{await f.start();f.client.draft('接下来还想问的话');assert.equal(f.client.view().canStop,true);await f.client.stopGeneration();
+    assert.equal(f.client.view().generation.status,'stopping');assert.equal(f.client.view().canStop,false);assert.equal(f.client.view().draft,'接下来还想问的话');
+    await assert.rejects(f.client.send(),/send_unavailable/);await assert.rejects(f.client.prepareUpdate(),/update_busy/);
+    current=generation('interrupted');await f.client.refreshGeneration();assert.equal(f.client.view().canSend,true);await f.client.prepareUpdate();
+    assert.equal(f.calls.filter(c=>c.path.endsWith('/stop')).length,1);assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);
+  }finally{await f.client.close();}
+});
+test('human-only relay ACK blocks duplicate submission until the loop reports its job',async()=>{
+  let current=null;const f=fixture(path=>path==='/app/send'?{id:11}:path.endsWith('/generation')?envelope(current):undefined);
+  try{await f.start();f.client.draft('一个问题');await f.client.send();
+    assert.equal(f.client.view().generation.status,'starting');assert.equal(f.client.view().canStop,false);assert.equal(f.client.view().canSend,false);
+    await f.client.refreshGeneration();assert.equal(f.client.view().canSend,false);
+    current=generation('running',11);await f.client.refreshGeneration();assert.equal(f.client.view().canStop,true);
+  }finally{await f.client.close();}
+});
+test('refresh repairs missed stream text and reload keeps pending generation and draft',async()=>{
+  const f=fixture(path=>path.endsWith('/generation')?{...envelope(generation()),snapshot:snapshot('断线期间的完整增量',6)}:undefined);
+  try{await f.start();f.client.draft('草稿还在');await f.client.flush();f.client.pause();
+    const second=fixture(()=>{},f.storage.value);try{await second.client.start({offline:true});assert.equal(second.client.view().draft,'草稿还在');assert.equal(second.client.view().generation.id,'codex-gen-1');await assert.rejects(second.client.prepareUpdate(),/update_busy/);}finally{await second.client.close();}
+    await f.client.resume();await f.client.refreshGeneration();assert.equal(f.client.view().messages.at(-1).text,'断线期间的完整增量');assert.equal(f.client.view().draft,'草稿还在');
+  }finally{await f.client.close();}
+});
+test('lost stop response does not retry and late stop cannot replace a newer generation or room',async()=>{
+  let rejectStop;const hold=new Promise((_,reject)=>{rejectStop=reject;});const f=fixture(path=>path.endsWith('/generation/stop')?hold:path.endsWith('/generation')?envelope(generation()):undefined);
+  try{await f.start();const stopping=assert.rejects(f.client.stopGeneration(),/lost/);await f.client.select('a');f.client.draft('另一会话草稿');rejectStop(Error('lost'));await stopping;
+    assert.equal(f.client.state.active,'a');assert.equal(f.client.view().draft,'另一会话草稿');assert.equal(f.calls.filter(c=>c.path.endsWith('/stop')).length,1);
+    f.client.receive(snapshot('new turn',1,3));await f.client.refreshGeneration('b');assert.equal(f.client.view('b').generation.id,'codex-gen-3');
+  }finally{await f.client.close();}
+});
+test('old backend capabilities need no generation calls and continue normal API/Codex behavior',async()=>{
+  const f=fixture(path=>path==='/app/provider/capabilities'?{...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true},codex:{create:true}}}}:undefined);
+  try{await f.start();f.client.draft('旧后端仍可用');assert.equal(f.client.view().canSend,true);assert.equal(f.calls.filter(c=>c.path.endsWith('/generation')).length,0);}
+  finally{await f.client.close();}
+});
+test('ordinary API replies never manufacture a Codex generation receipt',async()=>{
+  const f=fixture();try{await f.start();await f.client.select('a');
+    f.client.receive({id:2,from:'ai',kind:'reply',text:'API reply',meta:{api_session:'a'}});
+    f.client.receive({id:3,from:'human',kind:'user',text:'next question',meta:{api_session:'a'}});
+    assert.equal(f.client.view().generation,null);await assert.rejects(f.client.prepareUpdate(),/update_busy/);
+  }finally{await f.client.close();}
+});
+test('a slow status read started before stop cannot make the stop button active again',async()=>{
+  let hold=false,resolveRead,current=generation();const delayed=new Promise(resolve=>{resolveRead=resolve;});
+  const f=fixture(path=>{
+    if(path.endsWith('/generation/stop')){current=generation('stopping');return envelope(current);}
+    if(path.endsWith('/generation'))return hold?delayed:envelope(current);
+  });
+  try{await f.start();hold=true;const read=f.client.refreshGeneration();await f.client.stopGeneration();resolveRead(envelope(generation()));await read;
+    assert.equal(f.client.view().generation.status,'stopping');assert.equal(f.client.view().canStop,false);
+    hold=false;current=generation('interrupted');await f.client.refreshGeneration();
+    current=generation();await f.client.refreshGeneration();assert.equal(f.client.view().generation.status,'interrupted');
+  }finally{resolveRead(envelope(current));await f.client.close();}
+});

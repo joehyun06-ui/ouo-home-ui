@@ -14,18 +14,19 @@
   const fileTag=file=>file ? JSON.stringify([file.name || '',file.type,file.size,file.lastModified || 0]) : '';
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
-    let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null;
+    let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null,generationTimer=null;
+    const generationReads=new Map();
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0,selectionRevision=0,navigationRevision=0;
     const pendingSelections=new Map(),selectionWrites=new Map();
     const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,loaded:false,error:'',loading:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,loaded:r.loaded}])};
+      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
@@ -59,6 +60,7 @@
       const r=room(id), value={...m,id:Number(m.id)};
       r.messages.set(value.id,value);
       if(m.meta?.stream_id)r.streams.delete(streamKey(m));
+      if(m.from==='ai' && r.generation && m.meta?.generation_id===r.generation.id){r.generation={...r.generation,status:m.meta.finish_reason==='interrupted'?'interrupted':'completed',terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
       if(r.outbox?.id===value.id)r.outbox=null;
       return true;
     }
@@ -86,7 +88,7 @@
             if(rows.length<PAGE || paused)break;
           }
         }catch(error){if(!closed && generation===epoch){r.error=error.message;notify();}throw error;}
-        finally {r.loading=false;syncing.delete(id);notify();}
+        finally {r.loading=false;syncing.delete(id);notify();if(hasGenerationControls(id))void refreshGeneration(id).catch(()=>{});}
       })();
       syncing.set(id,promise);return promise;
     }
@@ -202,7 +204,7 @@
     }
     async function selectVersion(id){
       const source=state.active,root=conversationOf(),r=room(source);
-      if(creating || r.outbox || r.streams.size || closed || state.status!=='online')throw new Error('session_busy');
+      if(creating || r.outbox || r.streams.size || generationActive(r) || closed || state.status!=='online')throw new Error('session_busy');
       if(id!==root && !state.versions.some(e=>e.root_id===root && e.version_id===id))throw new Error('version_selection_conflict');
       creating=true;notify();
       try{
@@ -217,8 +219,70 @@
       if(data.contract_version!==1 || data.web_sessions?.provider_immutable!==true)throw new Error('invalid_capabilities');
       state.capabilities=data;notify();return data;
     }
+    function hasGenerationControls(id=state.active){return state.sessions.find(s=>s.id===id)?.provider==='codex' && state.capabilities?.web_sessions?.providers?.codex?.generation_controls===true;}
+    const generationActive=r=>!!r.generation&&!r.generation.terminal;
+    function validGeneration(g){return g && Number.isSafeInteger(g.canonical_message_id)&&g.canonical_message_id>0&&g.id===`codex-gen-${g.canonical_message_id}`&&
+      ['queued','starting','running','stopping','stop_uncertain','dispatch_uncertain','callback_pending','completed','failed','interrupted'].includes(g.status)&&
+      typeof g.terminal==='boolean'&&g.terminal===['completed','failed','interrupted'].includes(g.status)&&typeof g.can_stop==='boolean';}
+    function applyGeneration(id,data){
+      const r=room(id),g=data.generation;
+      if(data.ok!==true||data.contract_version!==1||data.api_session!==id||(g!==null&&!validGeneration(g)))throw new Error('generation_response_invalid');
+      if(!g&&r.generation || g&&r.generation&&g.canonical_message_id<r.generation.canonical_message_id)return;
+      if(g&&r.generation?.id===g.id&&r.generation.terminal&&!g.terminal)return;
+      // A delayed status GET cannot undo an already committed canonical reply.
+      const canonical=g&&[...r.messages.values()].find(m=>m.from==='ai'&&m.meta?.generation_id===g.id);
+      r.generation=canonical?{...g,status:canonical.meta.finish_reason==='interrupted'?'interrupted':'completed',terminal:true,can_stop:false,assistant_message_id:canonical.id}:g;
+      r.generationChecked=true;r.generationError=false;
+      if(g?.terminal){
+        r.streams.delete(`${g.id}:reply`);
+        if(g.assistant_message_id&&!r.messages.has(g.assistant_message_id)&&(!r.generationHistoryCheckAt||now()-r.generationHistoryCheckAt>5000)){r.generationHistoryCheckAt=now();void sync(id).catch(()=>{});}
+      }else if(data.snapshot)receive(data.snapshot);
+      persist();notify();
+    }
+    async function refreshGeneration(id=state.active){
+      if(closed||paused||deletedIds.has(id)||!hasGenerationControls(id))return;
+      if(generationReads.has(id))return generationReads.get(id);
+      const r=room(id),generation=epoch,operation=r.generationOperation||0;
+      const task=(async()=>{
+        try{const data=await request(`/app/sessions/${encodeURIComponent(id)}/generation`);
+          if(closed||paused||generation!==epoch||rooms.get(id)!==r||deletedIds.has(id))return;
+          if(operation!==(r.generationOperation||0)&&!data.generation?.terminal)return;
+          applyGeneration(id,data);return data;
+        }catch(error){if(!closed&&rooms.get(id)===r){r.generationError=true;notify();}throw error;}
+        finally{generationReads.delete(id);}
+      })();generationReads.set(id,task);return task;
+    }
+    async function stopGeneration(){
+      const id=state.active,r=room(id),g=r.generation;
+      if(!view(id).canStop)throw new Error('generation_not_interruptible');
+      r.stopping=true;r.generationOperation=(r.generationOperation||0)+1;notify();
+      try{
+        const result=await request(`/app/sessions/${encodeURIComponent(id)}/generation/stop`,{generation_id:g.id});
+        if(closed||deletedIds.has(id))return;
+        if(result.generation?.id!==g.id)throw new Error('generation_response_invalid');
+        applyGeneration(id,result);return result;
+      }catch(error){
+        if(!closed&&r.generation?.id===g.id&&!r.generation.terminal){r.generation={...r.generation,status:'stop_uncertain',can_stop:false};r.generationError=true;persist();notify();}
+        throw error;
+      }finally{r.stopping=false;if(!closed){notify();void refreshGeneration(id).catch(()=>{});}}
+    }
+    function pollGenerations(){
+      for(const id of new Set([state.active,...[...rooms].filter(([,r])=>generationActive(r)).map(([id])=>id)]))void refreshGeneration(id).catch(()=>{});
+    }
     function receive(m) {
       if(closed || !m || typeof m!=='object')return;
+      if(m.type==='reply_snapshot'){
+        const id=m.api_session;if(typeof id!=='string'||!id||!hasGenerationControls(id)||deletedIds.has(id)||m.provider!=='codex'||m.stream_id!==m.generation_id||
+          !Number.isSafeInteger(m.canonical_message_id)||m.canonical_message_id<=0||m.generation_id!==`codex-gen-${m.canonical_message_id}`||
+          typeof m.text!=='string'||m.text.length>64000||typeof m.epoch!=='string'||!m.epoch||m.epoch.length>160||!Number.isSafeInteger(m.revision)||m.revision<=0)return;
+        const r=room(id),key=`${m.stream_id}:reply`,previous=r.streams.get(key);
+        if(r.generation&&m.canonical_message_id<r.generation.canonical_message_id||r.generation?.id===m.generation_id&&r.generation.terminal||
+          [...r.messages.values()].some(item=>item.meta?.generation_id===m.generation_id)||previous?.streamEpoch===m.epoch&&previous.streamRevision>=m.revision)return;
+        if(r.generation?.id!==m.generation_id)r.generation={id:m.generation_id,canonical_message_id:m.canonical_message_id,status:'running',terminal:false,can_stop:false};
+        r.streams.set(key,{id:`stream:${key}`,from:'ai',kind:'reply',text:m.text,ts:previous?.ts||m.ts,meta:{stream_id:m.stream_id,api_session:id,generation_id:m.generation_id},
+          streaming:true,incomplete:false,streamEpoch:m.epoch,streamRevision:m.revision});
+        notify();return;
+      }
       if(m.type==='reply_delta' || m.type==='thinking_delta') {
         const id=String(m.api_session || LEGACY);if(deletedIds.has(id))return;
         const r=room(id), kind=m.type.slice(0,-6), key=`${m.stream_id}:${kind}`;
@@ -237,11 +301,12 @@
       }
     }
     function markInterrupted(){for(const r of rooms.values())for(const m of r.streams.values())m.incomplete=true;}
-    function stopStream(){clearTimeout(retryTimer);clearInterval(watchdog);retryTimer=watchdog=null;if(source){source.close();source=null;}}
+    function stopStream(){clearTimeout(retryTimer);clearInterval(watchdog);clearInterval(generationTimer);retryTimer=watchdog=generationTimer=null;if(source){source.close();source=null;}}
     function reopen() {
       if(closed || paused)return;
       stopStream();
       const current=source=api.openStream();seenAt=now();
+      generationTimer=setInterval(pollGenerations,2000);
       current.onmessage=e=>{if(current!==source)return;seenAt=now();try{receive(JSON.parse(e.data));}catch{}};
       current.addEventListener?.('ping',()=>{
         if(current!==source)return;
@@ -251,6 +316,7 @@
       current.onopen=()=>{
         if(current!==source)return;
         retryCount=0;seenAt=now();setStatus('online');
+        pollGenerations();
         // No Last-Event-ID replay exists on /app/stream.
         void sync().catch(()=>{});
       };
@@ -275,6 +341,7 @@
             if(deletedIds.has(id))continue;
             const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;r.fileMissing=!!value.fileMissing;
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
+            r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
           }
@@ -349,11 +416,11 @@
         if((!message||!available())&&state.status==='online'){await refreshSessions();check();}
         check();if(!available())throw new Error('reference_missing');
         const current=room(state.active),target=room(sessionId);
-        if(current.outbox||current.streams.size||target.outbox||target.streams.size)throw new Error('reference_busy');
+        if(current.outbox||current.streams.size||generationActive(current)||target.outbox||target.streams.size||generationActive(target))throw new Error('reference_busy');
         if(!message&&state.status==='online'){await sync(sessionId);check();message=room(sessionId).messages.get(messageId);}
         if(!message)throw new Error(state.status==='online'?'reference_missing':'reference_offline');
         check();if(!available())throw new Error('reference_missing');
-        if(current.outbox||current.streams.size||target.outbox||target.streams.size)throw new Error('reference_busy');
+        if(current.outbox||current.streams.size||generationActive(current)||target.outbox||target.streams.size||generationActive(target))throw new Error('reference_busy');
         const previous=selectedVersion(conversationId);
         navigationRevision++;state.active=sessionId;
         if(state.versions.some(e=>e.root_id===conversationId)){
@@ -378,7 +445,7 @@
       if(closed || state.status!=='online')throw new Error('fork_offline');
       const source=state.active,provider=activeProvider();
       if(!state.capabilities?.web_sessions?.providers?.[activeProvider()]?.[version?'message_versions':'message_fork'])throw new Error('fork_unavailable');
-      if(creating || deleting.size || renaming.size || room(source).outbox)throw new Error('session_busy');
+      if(creating || deleting.size || renaming.size || room(source).outbox || generationActive(room(source)))throw new Error('session_busy');
       creating=true;notify();
       try {
         const result=await request(`/app/sessions/${encodeURIComponent(source)}/${version?'versions':'fork'}`,{message_id:messageId,mode,request_id:requestId});
@@ -429,7 +496,7 @@
         let target=state.sessions.find(s=>s.id===id);
         if(id!==LEGACY && (!target || providerOf(target)!==provider))throw new Error('session_missing');
         const members=state.versions.filter(e=>e.root_id===id).map(e=>e.version_id),group=members.length>0;
-        if([id,...members].some(sid=>room(sid).outbox || room(sid).streams.size))throw new Error('session_busy');
+        if([id,...members].some(sid=>room(sid).outbox || room(sid).streams.size || generationActive(room(sid))))throw new Error('session_busy');
         if(provider==='codex' && !group && target.delete_allowed!==true) {
           const result=await request(`/app/sessions/${encodeURIComponent(id)}/retire`,{});
           const row=result.retired;
@@ -457,8 +524,9 @@
     function view(id=state.active) {
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
       return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
+        generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
         session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
-        versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)};
+        versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r))};
     }
     function draft(text,file=null,id=state.active,clearMissing=false){if(deletedIds.has(id))return;const r=room(id);r.draft=text;r.file=file;if(file || clearMissing)r.fileMissing=false;persist();}
     async function send() {
@@ -480,6 +548,12 @@
         if(closed)return;
         const canonical=Number(result.id || result.canonical_message_id);
         if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');
+        if(hasGenerationControls(id)){
+          if(result.queued===true&&(result.generation_id!==`codex-gen-${canonical}`||result.api_session!==id))throw new Error('invalid_send_ack');
+          // The relay may ACK only durable human-message acceptance, before the
+          // loop has queued a turn. Do not advertise stop until status confirms it.
+          if(!r.generation||r.generation.canonical_message_id<canonical)r.generation={id:`codex-gen-${canonical}`,canonical_message_id:canonical,status:result.queued?'queued':'starting',terminal:false,can_stop:result.queued===true};
+        }
         // ACK confirms only the human message. It is never rendered as an AI reply.
         if(!r.messages.has(canonical))merge(id,{id:canonical,from:'human',kind:'user',text,ts:r.outbox.ts,meta:{api_session:id,attachments}});
         r.outbox=null;
@@ -508,8 +582,8 @@
       catch(error){if(!closed){paused=true;setStatus('offline',error.message);}}
     }
     function busyForUpdate(){
-      return creating || deleting.size>0 || renaming.size>0 || [...rooms.values()].some(r=>r.outbox?.phase==='posting'||r.streams.size>0) ||
-        (state.status==='online' && view().messages.filter(m=>m.kind!=='thinking').at(-1)?.from==='human' && !room(state.active).outbox);
+      return creating || deleting.size>0 || renaming.size>0 || [...rooms.values()].some(r=>r.outbox?.phase==='posting'||r.streams.size>0||generationActive(r)) ||
+        (state.status==='online' && view().messages.filter(m=>m.kind!=='thinking').at(-1)?.from==='human' && !room(state.active).outbox && !room(state.active).generation?.terminal);
     }
     async function prepareUpdate(){
       if(closed || busyForUpdate())throw new Error('update_busy');
@@ -526,7 +600,7 @@
       await persist(true);if(clear)await storage?.clear();
     }
     return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,searchMessages,prepareSearch,
-      receive,resume,pause,close,request,prepareUpdate,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
+      receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};
 });

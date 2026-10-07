@@ -20,7 +20,20 @@
   // selecting another row and rendering it. Never write the old text to a new ID.
   function rememberDraft(){if(client&&shownSession)client.draft(input.value,file,shownSession);}
   function inputChanged(){rememberDraft();resize();}
-  function resize(){input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;$('#send-button').disabled=!client?.view().canSend || (!input.value.trim()&&!file);}
+  function resize(){
+    input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;
+    const view=client?.view(),button=$('#send-button'),stop=!!view?.generationActive;
+    button.dataset.action=stop?'stop':'send';button.type=stop?'button':'submit';
+    button.setAttribute('aria-label',stop?'停止生成':'发送消息');button.title=stop?'停止本次回复':'发送消息';
+    button.querySelector('use').setAttribute('href',stop?'#i-stop':'#i-arrow');
+    button.disabled=stop?!view.canStop:!view?.canSend||(!input.value.trim()&&!file);
+  }
+  $('#send-button').addEventListener('click',async()=>{
+    if(!active||!client?.view().generationActive)return;
+    const owner=client;rememberDraft();
+    try{await owner.stopGeneration();}
+    catch{if(owner===client)ui.toast('暂时无法确认停止结果，正在核对回复状态。');}
+  });
   function scheduleRender(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});}
   function nearLatest(){return scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100;}
   function updateLatestButton(){
@@ -59,7 +72,7 @@
       const body=document.createElement('div');body.className='message-body';const bubble=document.createElement('div');bubble.className='bubble';body.append(bubble);article.append(avatar,body);nodes.set(String(m.id),article);
     }
     article.readingKey=readingKey(m);
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.attachments,m.meta?.api?.usage,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),view.versionBusy,view.outbox,client.state.status,window.GuitingHome.revision]);
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api?.usage,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -83,6 +96,7 @@
       parts.push(details);
     }else parts.push(text);
     if(m.streaming){const label=bubble.querySelector('.live-message-state') || document.createElement('small');label.className='live-message-state';label.textContent=m.incomplete?'连接曾中断，等待完整回复…':'正在回复…';parts.push(label);}
+    else if(m.meta?.finish_reason==='interrupted'){const label=document.createElement('small');label.className='live-message-state';label.textContent='已停止生成';parts.push(label);}
     const stamp=article.querySelector('.message-timestamp') || document.createElement('time');stamp.className='message-timestamp';stamp.textContent=window.GuitingHomeData.messageTime(m.ts);stamp.hidden=!stamp.textContent;if(stamp.textContent){stamp.dateTime=m.ts;stamp.title=new Date(m.ts).toLocaleString('zh-CN');}article.querySelector('.message-body').prepend(stamp);
     // Leave the content subtree attached during streaming so focused controls
     // and horizontal code/table scroll positions survive each delta.
@@ -105,7 +119,7 @@
     const count=document.createElement('span');count.textContent=`${versions.index+1} / ${versions.choices.length}`;count.setAttribute('aria-live','polite');
     for(const [offset,label,glyph]of [[-1,'上一个版本','‹'],[1,'下一个版本','›']]){
       const button=document.createElement('button');button.type='button';button.textContent=glyph;button.title=label;button.setAttribute('aria-label',label);
-      const target=versions.choices[versions.index+offset];button.disabled=!target||view.versionBusy||!!view.outbox||view.streams.size>0||client.state.status!=='online';
+      const target=versions.choices[versions.index+offset];button.disabled=!target||view.versionBusy||!!view.outbox||view.streams.size>0||view.generationActive||client.state.status!=='online';
       button.onclick=async()=>{const owner=client;rememberDraft();button.disabled=true;try{await owner.selectVersion(target);if(owner===client)render();}catch{ui.toast('版本暂未切换，请等回复完成或同步后再试');}};
       if(offset<0)nav.append(button,count);else nav.append(button);
     }
@@ -120,7 +134,7 @@
       if(!owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.[capability]){ui.toast('服务正在更新，请稍后同步会话再试');return;}
     }
     const view=owner.view();
-    if(view.versionBusy||view.sending||view.outbox||view.messages.some(m=>m.streaming)){ui.toast('请等当前回复结束并确认发送结果后操作');return;}
+    if(view.versionBusy||view.sending||view.outbox||view.generationActive||view.messages.some(m=>m.streaming)){ui.toast('请等当前回复结束并确认发送结果后操作');return;}
     const index=view.messages.findIndex(m=>m.id===message.id),human=mode==='regenerate'?view.messages.slice(0,index).findLast(m=>m.from==='human'):message;
     if(mode!=='branch'&&(!human||human.meta?.attachments?.length)){ui.toast('这条消息暂不支持重新发送，可以先创建分支');return;}
     if(mode==='regenerate'){
@@ -292,6 +306,8 @@
     else if(view.sending)status='正在发送…';
     else if(view.session.provider==='invalid')status='历史记录 · 新建对话即可继续';
     else if(view.session.provider==='codex' && view.session.delete_allowed===true)status='此会话已归档，请新建对话';
+    else if(view.generationError)status='正在核对回复状态，请稍候…';
+    else if(view.generation && client.state.status==='online')status=({queued:'已送达，等待生成…',starting:'正在准备回复…',running:'正在回复…',stopping:'已请求停止，等待确认…',stop_uncertain:'停止结果待确认，正在核对…',dispatch_uncertain:'连接中断，正在核对回复…',callback_pending:'正在保存回复…',interrupted:'已停止生成',failed:'本次回复未完成，可核对后重试',completed:'已连接'})[view.generation.status]||status;
     else if(view.messages.at(-1)?.from==='human' && client.state.status==='online')status='已送达，等待回复…';
     if(client.state.storageError)status+=' · 本机保存失败，请勿关闭页面';
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
@@ -349,7 +365,7 @@
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
   }
-  async function send(){if(!client || shownSession!==client.state.active)return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
+  async function send(){if(!client || shownSession!==client.state.active||client.view().generationActive)return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
   function attach(next){if(!next || !client)return;if(client.activeProvider()!=='api'){ui.toast('当前 Codex 会话支持文字消息');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
   async function openFavorite(item){
