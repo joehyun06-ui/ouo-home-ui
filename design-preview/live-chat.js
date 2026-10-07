@@ -10,7 +10,7 @@
   const errorText=error=>{
     const message=String(error?.message || error || '');
     if(message==='401')return '通行密钥无效或已过期，请重新登录。';
-    if(message==='text_only')return '当前 Codex 会话支持文字消息，请先移除图片。';
+    if(message==='text_only'||message==='image_input_unavailable')return '此连接尚未启用图片，请刷新连接后重试。';
     if(message==='provider_unavailable')return '服务器尚未启用这个连接，请先检查登录与配置。';
     if(message==='offline_cache_missing')return '此密钥下还没有离线记录，请联网后连接并同步一次。';
     return '暂时未能连接，请检查网络或稍后重新同步。';
@@ -315,7 +315,7 @@
     $('#chat-name').textContent=view.session.title || '欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
     $('#message-input').readOnly=view.sending;
     input.value=view.draft;renderAttachment(view.file,view.fileMissing);resize();renderMessages(view,changedSession,resetHistory);renderNavigation();window.GuitingHome.renderSaved();
-    $('#add-image').disabled=view.sending || client.activeProvider()!=='api';$('#add-image').title=client.activeProvider()==='codex'?'Codex 当前支持文字消息':'';
+    $('#add-image').disabled=view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
     if(uncertain)$('#send-recovery-text').textContent=view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，请先核对记录；不会自动重发。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
     $$('.composer-meta>span').forEach(el=>{el.textContent='真实聊天 · 草稿保存在本机';});
@@ -366,7 +366,7 @@
     finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
   }
   async function send(){if(!client || shownSession!==client.state.active||client.view().generationActive)return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
-  function attach(next){if(!next || !client)return;if(client.activeProvider()!=='api'){ui.toast('当前 Codex 会话支持文字消息');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
+  function attach(next){if(!next || !client)return;if(!client.view().canAttachImage){ui.toast('此连接尚未启用图片，请刷新连接后重试');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
   async function openFavorite(item){
     const owner=client,attempt=++referenceNavigation;if(!owner)throw new Error('reference_changed');rememberDraft();

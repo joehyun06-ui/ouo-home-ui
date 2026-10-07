@@ -2,6 +2,32 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {create}=require('./chat-client.js');
 const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}};
+test('Codex image-only and caption sends upload once and preserve canonical attachments',async()=>{
+  for(const text of ['', 'look at this']){
+    const file=new File(['fixture bytes'],'image.png',{type:'image/png'}),uploaded={url:'/uploads/att-abcdefghijklmn.png',name:'image.png',mime:'image/png',kind:'image',size:file.size};
+    const f=fixture((path,options)=>{
+      if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{...caps.web_sessions.providers,codex:{create:true,image_input:true,text_only:false}}}};
+      if(path.startsWith('/app/upload')){assert.equal(options.body,file);assert.equal(options.headers['Content-Type'],'image/png');return uploaded;}
+      if(path==='/app/send')return {id:9};
+    });
+    try{
+      await f.client.start();await f.client.select('b');f.streams.at(-1).onopen();assert.equal(f.client.view().canAttachImage,true);
+      f.client.draft(text,file);await f.client.send();
+      assert.deepEqual(JSON.parse(f.calls.find(c=>c.path==='/app/send').options.body),{text,session_id:'b',attachments:[uploaded]});
+      assert.deepEqual(f.client.view().messages[0].meta.attachments,[uploaded]);assert.equal(f.client.view().file,null);
+      assert.equal(f.calls.filter(c=>c.path.startsWith('/app/upload')).length,1);await f.client.flush();
+      const restored=fixture(()=>undefined,f.storage.value);try{await restored.client.start({offline:true});assert.deepEqual(restored.client.view().messages[0].meta.attachments,[uploaded]);}finally{await restored.client.close();}
+    }finally{await f.client.close();}
+  }
+});
+test('old Codex capabilities block images before upload and keep the draft',async()=>{
+  const f=fixture(),file=new File(['image'],'image.png',{type:'image/png'});
+  try{
+    await f.client.start();await f.client.select('b');f.streams.at(-1).onopen();f.client.draft('keep',file);
+    assert.equal(f.client.view().canAttachImage,false);await assert.rejects(f.client.send(),/image_input_unavailable/);
+    assert.equal(f.calls.some(c=>c.path.startsWith('/app/upload')||c.path==='/app/send'),false);assert.equal(f.client.view().file,file);assert.equal(f.client.view().draft,'keep');
+  }finally{await f.client.close();}
+});
 test('favorite navigation selects the pinned version, keeps the draft and never generates',async()=>{
   const sessions=[{id:'a',provider:'api'},{id:'v',provider:'api'}],versions=[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}];
   const f=fixture((path,options)=>{
