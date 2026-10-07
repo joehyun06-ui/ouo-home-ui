@@ -70,6 +70,26 @@ test('ordinary API replies never manufacture a Codex generation receipt',async()
     assert.equal(f.client.view().generation,null);await assert.rejects(f.client.prepareUpdate(),/update_busy/);
   }finally{await f.client.close();}
 });
+test('API capabilities use API snapshots, recover after reload and keep failure terminal',async()=>{
+  let current={...generation(),id:'api-gen-1',provider:'api'};
+  const payload=()=>({ok:true,contract_version:1,api_session:'a',generation:current,snapshot:{...snapshot('API 补回的内容',7),api_session:'a',provider:'api',generation_id:'api-gen-1',stream_id:'api-gen-1'}});
+  const f=fixture((path,options)=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{...caps.web_sessions.providers,api:{create:true,generation_controls:true}}}};
+    if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},{id:'b',provider:'codex'}],active_session:'a'};
+    if(path==='/app/sessions/a/generation/stop'){assert.deepEqual(JSON.parse(options.body),{generation_id:'api-gen-1'});current={...current,status:'stopping',can_stop:false};return payload();}
+    if(path==='/app/sessions/a/generation')return payload();
+  });
+  try{await f.start();assert.equal(f.client.view().canStop,true);
+    f.client.receive({type:'reply_delta',api_session:'a',stream_id:'api-gen-1',text:'重复旧协议帧'});
+    assert.equal(f.client.view().messages.at(-1).text,'API 补回的内容');
+    f.client.draft('下一条');await f.client.stopGeneration();assert.equal(f.client.view().draft,'下一条');
+    current={...current,status:'failed',terminal:true,can_stop:false,upstream_result_unknown:true};
+    f.client.receive({id:2,from:'ai',kind:'reply',text:'API 补回的内容',meta:{api_session:'a',generation_id:'api-gen-1',stream_id:'api-gen-1',finish_reason:'failed'}});
+    await f.client.refreshGeneration();assert.equal(f.client.view().generation.status,'failed');assert.equal(f.client.view().canSend,true);
+    await f.client.flush();assert.equal(f.storage.value.rooms.find(([id])=>id==='a')[1].generation.id,'api-gen-1');
+    assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);assert.equal(f.client.view().messages.length,1);
+  }finally{await f.client.close();}
+});
 test('a slow status read started before stop cannot make the stop button active again',async()=>{
   let hold=false,resolveRead,current=generation();const delayed=new Promise(resolve=>{resolveRead=resolve;});
   const f=fixture(path=>{

@@ -60,7 +60,7 @@
       const r=room(id), value={...m,id:Number(m.id)};
       r.messages.set(value.id,value);
       if(m.meta?.stream_id)r.streams.delete(streamKey(m));
-      if(m.from==='ai' && r.generation && m.meta?.generation_id===r.generation.id){r.generation={...r.generation,status:m.meta.finish_reason==='interrupted'?'interrupted':'completed',terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
+      if(m.from==='ai' && r.generation && m.meta?.generation_id===r.generation.id){r.generation={...r.generation,status:replyStatus(m),terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
       if(r.outbox?.id===value.id)r.outbox=null;
       return true;
     }
@@ -219,19 +219,22 @@
       if(data.contract_version!==1 || data.web_sessions?.provider_immutable!==true)throw new Error('invalid_capabilities');
       state.capabilities=data;notify();return data;
     }
-    function hasGenerationControls(id=state.active){return state.sessions.find(s=>s.id===id)?.provider==='codex' && state.capabilities?.web_sessions?.providers?.codex?.generation_controls===true;}
+    function generationProvider(id=state.active){return state.sessions.find(s=>s.id===id)?.provider;}
+    function hasGenerationControls(id=state.active){const p=generationProvider(id);return ['api','codex'].includes(p)&&state.capabilities?.web_sessions?.providers?.[p]?.generation_controls===true;}
+    function replyStatus(m){return ['interrupted','failed'].includes(m.meta?.finish_reason)?m.meta.finish_reason:'completed';}
     const generationActive=r=>!!r.generation&&!r.generation.terminal;
-    function validGeneration(g){return g && Number.isSafeInteger(g.canonical_message_id)&&g.canonical_message_id>0&&g.id===`codex-gen-${g.canonical_message_id}`&&
+    function validGeneration(g,id){return g && Number.isSafeInteger(g.canonical_message_id)&&g.canonical_message_id>0&&
+      (id?g.id===`${generationProvider(id)}-gen-${g.canonical_message_id}`:['api','codex'].some(p=>g.id===`${p}-gen-${g.canonical_message_id}`))&&
       ['queued','starting','running','stopping','stop_uncertain','dispatch_uncertain','callback_pending','completed','failed','interrupted'].includes(g.status)&&
       typeof g.terminal==='boolean'&&g.terminal===['completed','failed','interrupted'].includes(g.status)&&typeof g.can_stop==='boolean';}
     function applyGeneration(id,data){
       const r=room(id),g=data.generation;
-      if(data.ok!==true||data.contract_version!==1||data.api_session!==id||(g!==null&&!validGeneration(g)))throw new Error('generation_response_invalid');
+      if(data.ok!==true||data.contract_version!==1||data.api_session!==id||(g!==null&&!validGeneration(g,id)))throw new Error('generation_response_invalid');
       if(!g&&r.generation || g&&r.generation&&g.canonical_message_id<r.generation.canonical_message_id)return;
       if(g&&r.generation?.id===g.id&&r.generation.terminal&&!g.terminal)return;
       // A delayed status GET cannot undo an already committed canonical reply.
       const canonical=g&&[...r.messages.values()].find(m=>m.from==='ai'&&m.meta?.generation_id===g.id);
-      r.generation=canonical?{...g,status:canonical.meta.finish_reason==='interrupted'?'interrupted':'completed',terminal:true,can_stop:false,assistant_message_id:canonical.id}:g;
+      r.generation=canonical?{...g,status:replyStatus(canonical),terminal:true,can_stop:false,assistant_message_id:canonical.id}:g;
       r.generationChecked=true;r.generationError=false;
       if(g?.terminal){
         r.streams.delete(`${g.id}:reply`);
@@ -272,8 +275,8 @@
     function receive(m) {
       if(closed || !m || typeof m!=='object')return;
       if(m.type==='reply_snapshot'){
-        const id=m.api_session;if(typeof id!=='string'||!id||!hasGenerationControls(id)||deletedIds.has(id)||m.provider!=='codex'||m.stream_id!==m.generation_id||
-          !Number.isSafeInteger(m.canonical_message_id)||m.canonical_message_id<=0||m.generation_id!==`codex-gen-${m.canonical_message_id}`||
+        const id=m.api_session;if(typeof id!=='string'||!id||!hasGenerationControls(id)||deletedIds.has(id)||m.provider!==generationProvider(id)||m.stream_id!==m.generation_id||
+          !Number.isSafeInteger(m.canonical_message_id)||m.canonical_message_id<=0||m.generation_id!==`${m.provider}-gen-${m.canonical_message_id}`||
           typeof m.text!=='string'||m.text.length>64000||typeof m.epoch!=='string'||!m.epoch||m.epoch.length>160||!Number.isSafeInteger(m.revision)||m.revision<=0)return;
         const r=room(id),key=`${m.stream_id}:reply`,previous=r.streams.get(key);
         if(r.generation&&m.canonical_message_id<r.generation.canonical_message_id||r.generation?.id===m.generation_id&&r.generation.terminal||
@@ -285,6 +288,7 @@
       }
       if(m.type==='reply_delta' || m.type==='thinking_delta') {
         const id=String(m.api_session || LEGACY);if(deletedIds.has(id))return;
+        if(m.type==='reply_delta'&&hasGenerationControls(id)&&generationProvider(id)==='api'&&/^api-gen-[1-9]\d*$/.test(m.stream_id||''))return;
         const r=room(id), kind=m.type.slice(0,-6), key=`${m.stream_id}:${kind}`;
         if(!m.stream_id || typeof m.text!=='string')return;
         if([...r.messages.values()].some(item=>item.meta?.stream_id===m.stream_id && item.kind===kind))return;
@@ -550,10 +554,11 @@
         const canonical=Number(result.id || result.canonical_message_id);
         if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');
         if(hasGenerationControls(id)){
-          if(result.queued===true&&(result.generation_id!==`codex-gen-${canonical}`||result.api_session!==id))throw new Error('invalid_send_ack');
+          const generationId=`${generationProvider(id)}-gen-${canonical}`;
+          if(result.queued===true&&(result.generation_id!==generationId||result.api_session!==id))throw new Error('invalid_send_ack');
           // The relay may ACK only durable human-message acceptance, before the
           // loop has queued a turn. Do not advertise stop until status confirms it.
-          if(!r.generation||r.generation.canonical_message_id<canonical)r.generation={id:`codex-gen-${canonical}`,canonical_message_id:canonical,status:result.queued?'queued':'starting',terminal:false,can_stop:result.queued===true};
+          if(!r.generation||r.generation.canonical_message_id<canonical)r.generation={id:generationId,canonical_message_id:canonical,status:result.queued?'queued':'starting',terminal:false,can_stop:result.queued===true};
         }
         // ACK confirms only the human message. It is never rendered as an AI reply.
         if(!r.messages.has(canonical))merge(id,{id:canonical,from:'human',kind:'user',text,ts:r.outbox.ts,meta:{api_session:id,attachments}});

@@ -7,26 +7,26 @@ const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 const fixtureImage=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAMAAAACACAIAAADS5vE8AAAB6klEQVR4nO3SMRHDQADEQPMHFLep0oWCsZjBt6diZ8RAez33T4c+/68OXfND8eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4r2Ji6z0Q5a3RAAAAABJRU5ErkJggg==','base64');
 
-for(const engine of [chromium,webkit])test(`Codex streaming, reload and exact stop in ${engine.name()}`,{timeout:90000},async()=>{
+for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test(`${provider} streaming, reload and exact stop in ${engine.name()}`,{timeout:90000},async()=>{
   const staticServer=createPreview({fixture:false}),streams=new Set(),messages=[],posts=[],stops=[],errors=[],uploads=[];
   let generation=null,progress=null,next=0;
   const emit=value=>{for(const stream of streams)stream.write(`data: ${JSON.stringify(value)}\n\n`);};
   const save=value=>{messages.push(value);emit(value);};
   const envelope=()=>({ok:true,contract_version:1,api_session:'codex-chat',generation,snapshot:progress});
-  function snapshot(text,revision){progress={type:'reply_snapshot',provider:'codex',api_session:'codex-chat',generation_id:generation.id,canonical_message_id:generation.canonical_message_id,stream_id:generation.id,epoch:'browser-fixture',revision,text,ts:'2026-10-07T00:00:00Z'};emit(progress);}
+  function snapshot(text,revision){progress={type:'reply_snapshot',provider,api_session:'codex-chat',generation_id:generation.id,canonical_message_id:generation.canonical_message_id,stream_id:generation.id,epoch:'browser-fixture',revision,text,ts:'2026-10-07T00:00:00Z'};emit(progress);}
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://fixture');if(!url.pathname.startsWith('/relay/')){staticServer.emit('request',req,res);return;}
     const json=(value,status=200)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(value));
     if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!=='Bearer generation-fixture'){json({error:'unauthorized'},401);return;}
     const endpoint=url.pathname.slice(6);
     if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});res.write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
-    if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:false,image_input:true,generation_controls:true}}}});return;}
+    if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,generation_controls:true},codex:{create:true,text_only:false,image_input:true,generation_controls:true}}}});return;}
     if(endpoint==='/app/upload'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);uploads.push(Buffer.concat(chunks));
       assert.equal(req.headers['content-type'],'image/png');json({url:'/relay/uploads/att-abcdefghijklmn.png',kind:'image',mime:'image/png',name:'test.png',size:fixtureImage.length});return;
     }
     if(endpoint==='/uploads/att-abcdefghijklmn.png'){res.writeHead(200,{'Content-Type':'image/png'}).end(fixtureImage);return;}
-    if(endpoint==='/app/sessions'){json({sessions:[{id:'codex-chat',title:'阿晏',provider:'codex'}],active_session:'codex-chat',legacy_available:false});return;}
+    if(endpoint==='/app/sessions'){json({sessions:[{id:'codex-chat',title:'阿晏',provider}],active_session:'codex-chat',legacy_available:false});return;}
     if(endpoint==='/app/history'){json({messages:messages.filter(m=>m.id>Number(url.searchParams.get('since')))});return;}
     if(endpoint.endsWith('/generation')){json(envelope());return;}
     if(endpoint.endsWith('/generation/stop')){
@@ -37,7 +37,7 @@ for(const engine of [chromium,webkit])test(`Codex streaming, reload and exact st
     if(endpoint==='/app/send'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks));posts.push(body);
       const id=++next;save({id,from:'human',kind:'user',text:body.text,ts:new Date().toISOString(),meta:{api_session:'codex-chat',attachments:body.attachments||[]}});
-      generation={id:`codex-gen-${id}`,canonical_message_id:id,status:'running',terminal:false,can_stop:true,assistant_message_id:null};progress=null;
+      generation={id:`${provider}-gen-${id}`,canonical_message_id:id,status:'running',terminal:false,can_stop:true,assistant_message_id:null};progress=null;
       json({id});return;
     }
     if(endpoint==='/provider/status'){json({connected:true,login_status:'succeeded',rate_limits:[]});return;}
@@ -62,18 +62,18 @@ for(const engine of [chromium,webkit])test(`Codex streaming, reload and exact st
     await page.reload();await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
-    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-active-${engine.name()}.png`)});
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-active-${provider}-${engine.name()}.png`)});
     await page.getByRole('button',{name:'停止生成',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('等待确认'));
     assert.deepEqual(stops,[{generation_id:generation.id}]);assert.equal(await page.locator('#send-button').isDisabled(),true);
-    const stopped={id:++next,from:'ai',kind:'reply',text:progress.text,ts:new Date().toISOString(),meta:{api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id,finish_reason:'interrupted',usage:{input_tokens:8,output_tokens:6}}};
+    const stopped={id:++next,from:'ai',kind:'reply',text:progress.text,ts:new Date().toISOString(),meta:{provider,api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id,finish_reason:'interrupted',usage:{input_tokens:8,output_tokens:6}}};
     generation={...generation,status:'interrupted',terminal:true,can_stop:false,assistant_message_id:stopped.id};progress=null;save(stopped);
-    await page.locator('#messages').getByText('已停止生成',{exact:true}).waitFor();
+    await page.locator('#messages').getByText(provider==='api'?'已停止接收':'已停止生成',{exact:true}).waitFor();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='send');
     assert.equal(await page.locator('#messages .ai').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');assert.equal(posts.length,1);
     const overlap=await page.evaluate(()=>{const message=document.querySelector('#message-scroll').getBoundingClientRect(),button=document.querySelector('#send-button').getBoundingClientRect();return button.top<message.bottom;});assert.equal(overlap,false);
-    fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-${engine.name()}.png`)});
-    await page.reload();await page.locator('#messages').getByText('已停止生成',{exact:true}).waitFor();assert.equal(stops.length,1);assert.equal(posts.length,1);assert.deepEqual(errors,[]);
+    fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-${provider}-${engine.name()}.png`)});
+    await page.reload();await page.locator('#messages').getByText(provider==='api'?'已停止接收':'已停止生成',{exact:true}).waitFor();assert.equal(stops.length,1);assert.equal(posts.length,1);assert.deepEqual(errors,[]);
     // The timestamp and action row may be wider; neither stretches the bubble.
     const shortBubble=async()=>page.locator('#messages .human').first().evaluate(article=>{
       const bubble=article.querySelector('.bubble'),range=document.createRange();range.selectNodeContents(bubble.querySelector('.message-content'));
@@ -88,12 +88,12 @@ for(const engine of [chromium,webkit])test(`Codex streaming, reload and exact st
       await page.locator('#attachment-preview img').waitFor();await page.getByRole('button',{name:'发送消息',exact:true}).click();
       await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop');
       assert.equal(posts.at(-1).text,caption);assert.equal(posts.at(-1).attachments[0].kind,'image');assert.deepEqual(uploads.at(-1),fixtureImage);
-      const reply={id:++next,from:'ai',kind:'reply',text:'图片已收到',ts:new Date().toISOString(),meta:{api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id}};
+      const reply={id:++next,from:'ai',kind:'reply',text:'图片已收到',ts:new Date().toISOString(),meta:{provider,api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id}};
       generation={...generation,status:'completed',terminal:true,can_stop:false,assistant_message_id:reply.id};progress=null;save(reply);
       await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='send');
     }
     await page.reload();await page.waitForFunction(()=>[...document.querySelectorAll('#messages .human .live-attachment img')].filter(img=>img.complete&&img.naturalWidth===192).length===2);
     assert.equal(uploads.length,2);assert.equal(posts.length,3);assert.deepEqual(errors,[]);
-    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-images-layout-${engine.name()}.png`)});
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-images-layout-${provider}-${engine.name()}.png`)});
   }finally{await browser?.close();for(const stream of streams)stream.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

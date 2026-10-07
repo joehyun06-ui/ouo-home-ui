@@ -10,12 +10,17 @@ const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
 test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{timeout:90000},async()=>{
   const backendRoot=process.env.GUITING_BACKEND_ROOT;assert.ok(backendRoot,'set GUITING_BACKEND_ROOT');
-  const calls=[],frames=[],errors=[];
+  const calls=[],frames=[],errors=[];let cancelledConnection=false;
   const upstream=http.createServer(async(req,res)=>{
     if(req.url==='/v1/models'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'integration-model-a'}]}));return;}
     if(req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
     const chunks=[];for await(const chunk of req)chunks.push(chunk);calls.push(JSON.parse(Buffer.concat(chunks).toString()));
     res.writeHead(200,{'Content-Type':'text/event-stream'});
+    if(calls.at(-1).messages.at(-1).content==='停止验收'){
+      res.on('close',()=>{cancelledConnection=true;});
+      res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content:'已经收到的半段回复'},finish_reason:null}]})+'\n\n');
+      return; // Stay open until the real API runtime closes its provider request.
+    }
     for(const content of (calls.length===1?['哈','哈','，新界面真实联调完成。']:[`第 ${calls.length} 次回答。`])){res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\n');await new Promise(resolve=>setTimeout(resolve,40));}
     res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\ndata: [DONE]\n\n');
   });
@@ -129,6 +134,29 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#chat-back').click();
     await page.locator('#conversation-list').locator(`[data-delete-session="${codexId}"]`).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
     state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===codexId));assert.equal(calls.length,4);
+    // Real API request: refresh repairs the snapshot, stop closes the HTTP stream,
+    // and the partial reply persists once through the production relay and SQLite.
+    await page.locator('#page-list [data-new-chat]').click();await page.waitForFunction(()=>document.querySelector('#chat-name').textContent==='新的日常');
+    await page.locator('#message-input').fill('停止验收');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
+    await page.locator('#messages').getByText('已经收到的半段回复',{exact:true}).waitFor();
+    const apiSession=frames.filter(frame=>frame.from==='human').at(-1).meta.api_session;
+    const auth={Authorization:'Bearer integration-relay-secret','Content-Type':'application/json'};
+    const busy=await fetch(ready.relay+'/app/send',{method:'POST',headers:auth,body:JSON.stringify({session_id:apiSession,text:'并发重复'})});assert.equal(busy.status,409);
+    const unauth=await fetch(ready.relay+`/app/sessions/${apiSession}/generation/stop`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(unauth.status,401);
+    await page.locator('#message-input').fill('草稿仍在');await page.reload();await page.locator('#messages').getByText('已经收到的半段回复',{exact:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'草稿仍在');
+    await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop'&&!document.querySelector('#send-button').disabled);
+    await page.getByRole('button',{name:'停止生成',exact:true}).click();
+    await page.locator('#messages').getByText('已停止接收',{exact:true}).waitFor();
+    assert.equal(cancelledConnection,true);assert.equal(calls.length,5);
+    const apiStatus=await fetch(ready.relay+`/app/sessions/${apiSession}/generation`,{headers:auth}).then(r=>r.json());
+    assert.equal(apiStatus.generation.status,'interrupted');assert.equal(apiStatus.generation.cancel_scope,'local_request');
+    assert.equal(apiStatus.generation.model,'integration-model-a');assert.equal(apiStatus.generation.upstream_result_unknown,true);
+    const afterStop=await fetch(ready.relay+`/app/history?since=0&session_id=${apiSession}`,{headers:auth}).then(r=>r.json());
+    assert.equal(afterStop.messages.filter(m=>m.from==='ai').length,1);assert.equal(afterStop.messages.filter(m=>m.from==='human').length,1);
+    await page.reload();await page.locator('#messages').getByText('已停止接收',{exact:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'草稿仍在');assert.equal(calls.length,5);
+    await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-api-stop-real.png')});
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
