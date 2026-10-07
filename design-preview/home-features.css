@@ -2,7 +2,7 @@
 #home-mode{display:flex;align-items:center;justify-content:space-between;gap:15px;width:100%;padding:8px 4px;min-height:52px;font-size:14px;text-align:left}
 #home-mode small{display:block;color:var(--muted);font-size:11px;margin-top:5px}#home-mode-status{flex-shrink:0;padding:7px 12px;border-radius:20px;border:1px solid var(--line);font-size:11px;color:var(--muted)}
 #home-mode[aria-checked="true"] #home-mode-status{background:var(--pink);color:var(--ink)}
-html[data-home-mode="cozy"] .message-usage,html[data-home-mode="cozy"] .quota-card,html[data-home-mode="cozy"] .composer-meta>span,html[data-home-mode="cozy"] #model-label{display:none}
+html[data-home-mode="cozy"] .message-usage,html[data-home-mode="cozy"] .message-run-info,html[data-home-mode="cozy"] .quota-card,html[data-home-mode="cozy"] .composer-meta>span,html[data-home-mode="cozy"] #model-label{display:none}
 html[data-home-mode="cozy"] #model-button:after{content:"连接"}
 html[data-home-mode="cozy"] #live-toolbar[data-status="online"][data-error="false"][data-idle="true"]{display:none}
 html[data-chat-mode="live"] .day-stamp{display:none}

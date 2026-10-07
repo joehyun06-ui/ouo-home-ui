@@ -70,6 +70,7 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     assert.equal(await page.evaluate(async(base)=>(await (await window.GuitingChatStore(base,'home-fixture-secret')).loadFavorites()).length,origin+'/relay'),2);
     await page.evaluate(()=>{IDBObjectStore.prototype.delete=window.oldFavoriteDelete;delete window.oldFavoriteDelete;});
     await page.locator('#favorite-remove').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
+    await page.locator('[data-message-id="202"] .favorite-action[data-saved="false"]').waitFor();
     assert.equal(await page.locator('[data-message-id="202"] .favorite-action').getAttribute('data-saved'),'false');
     await page.locator('[data-message-id="202"] .favorite-action').click();await page.locator('#favorite-whole').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
     await page.locator('[data-message-id="202"] [aria-label="上一个版本"]').click();

@@ -72,7 +72,7 @@
       const body=document.createElement('div');body.className='message-body';const bubble=document.createElement('div');bubble.className='bubble';body.append(bubble);article.append(avatar,body);nodes.set(String(m.id),article);
     }
     article.readingKey=readingKey(m);
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api?.usage,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,client.state.status,window.GuitingHome.revision]);
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -96,13 +96,21 @@
       parts.push(details);
     }else parts.push(text);
     if(m.streaming){const label=bubble.querySelector('.live-message-state') || document.createElement('small');label.className='live-message-state';label.textContent=m.incomplete?'连接曾中断，等待完整回复…':'正在回复…';parts.push(label);}
-    else if(m.meta?.finish_reason==='interrupted'){const label=document.createElement('small');label.className='live-message-state';label.textContent='已停止生成';parts.push(label);}
+    else if(['interrupted','failed'].includes(m.meta?.finish_reason)){const label=document.createElement('small');label.className='live-message-state';label.textContent=m.meta.finish_reason==='failed'?'回复未完成，已保留收到的内容':m.meta.provider==='api'?'已停止接收':'已停止生成';parts.push(label);}
     const stamp=article.querySelector('.message-timestamp') || document.createElement('time');stamp.className='message-timestamp';stamp.textContent=window.GuitingHomeData.messageTime(m.ts);stamp.hidden=!stamp.textContent;if(stamp.textContent){stamp.dateTime=m.ts;stamp.title=new Date(m.ts).toLocaleString('zh-CN');}article.querySelector('.message-body').prepend(stamp);
     // Leave the content subtree attached during streaming so focused controls
     // and horizontal code/table scroll positions survive each delta.
     for(const node of [...bubble.childNodes])if(!parts.includes(node))node.remove();
     parts.forEach((node,i)=>{if(bubble.childNodes[i]!==node)bubble.insertBefore(node,bubble.childNodes[i] || null);});
-    let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);renderMessageActions(article,m,view);return article;
+    let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);
+    let runInfo=article.querySelector('.message-run-info');
+    const elapsed=m.meta?.generation?.elapsed_ms,model=m.meta?.api?.model;
+    if(m.from==='ai'&&Number.isFinite(elapsed)&&elapsed>=0){
+      if(!runInfo){runInfo=document.createElement('small');runInfo.className='message-run-info';article.querySelector('.message-body').append(runInfo);}
+      runInfo.textContent=[typeof model==='string'?model:'',`用时 ${(elapsed/1000).toFixed(1)} 秒`].filter(Boolean).join(' · ');
+      runInfo.title='服务端记录的请求耗时，包含等待与传输；模型名称来自实际请求。';
+    }else runInfo?.remove();
+    renderMessageActions(article,m,view);return article;
   }
   function renderMessageActions(article,m,view) {
     article.querySelector('.message-actions')?.remove();if(m.streaming)return;
@@ -309,6 +317,8 @@
     else if(view.generationError)status='正在核对回复状态，请稍候…';
     else if(view.generation && client.state.status==='online')status=({queued:'已送达，等待生成…',starting:'正在准备回复…',running:'正在回复…',stopping:'已请求停止，等待确认…',stop_uncertain:'停止结果待确认，正在核对…',dispatch_uncertain:'连接中断，正在核对回复…',callback_pending:'正在保存回复…',interrupted:'已停止生成',failed:'本次回复未完成，可核对后重试',completed:'已连接'})[view.generation.status]||status;
     else if(view.messages.at(-1)?.from==='human' && client.state.status==='online')status='已送达，等待回复…';
+    if(view.session.provider==='api'&&client.state.status==='online'&&view.generation?.status==='interrupted')status='已停止接收 · 上游计费以供应商为准';
+    if(view.session.provider==='api'&&client.state.status==='online'&&view.generation?.status==='failed'&&view.generation.upstream_result_unknown)status='本次回复未完成 · 上游结果不确定，不会自动重发';
     if(client.state.storageError)status+=' · 本机保存失败，请勿关闭页面';
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
     $('#live-toolbar').dataset.idle=String(status===labels.online);
