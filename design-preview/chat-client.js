@@ -521,10 +521,11 @@
     }
     function canCreate(provider){return state.capabilities?.web_sessions?.providers?.[provider]?.create===true;}
     function activeProvider(){return providerOf(state.sessions.find(s=>s.id===state.active));}
+    function canAttachImage(id=state.active){const s=state.sessions.find(s=>s.id===id);return providerOf(s)==='api'||providerOf(s)==='codex'&&s.delete_allowed!==true&&state.capabilities?.web_sessions?.providers?.codex?.image_input===true;}
     function view(id=state.active) {
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
       return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
-        generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
+        canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
         session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
         versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r))};
     }
@@ -532,7 +533,7 @@
     async function send() {
       const id=state.active,r=room(id), text=r.draft.trim(), file=r.file;
       if(!view().canSend || (!text&&!file))throw new Error('send_unavailable');
-      if(file && activeProvider()==='codex')throw new Error('text_only');
+      if(file && !canAttachImage(id))throw new Error('image_input_unavailable');
       r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString()};persist(true);notify();
       let posted=false;
       try {

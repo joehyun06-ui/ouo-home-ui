@@ -109,6 +109,23 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     if(purged.ok)assert.deepEqual((await purged.json()).messages,[]);
     // The fixture has an idle Codex store row, never a real account or turn.
     const codexId=ready.codexSession;assert.ok(codexId);assert.ok(state.sessions.some(s=>s.id===codexId && s.provider==='codex' && s.delete_allowed===false));
+    // Real upload, canonical image-only /app/send and durable Codex admission.
+    // The fixture's deliberately mismatched persona hash fails before any RPC.
+    const imageBytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGO4t/3YtrMHGCAUAEEWCT3AjKoyAAAAAElFTkSuQmCC','base64');
+    await page.locator('#conversation-list').locator(`[data-session-id="${codexId}"]`).click();
+    await page.waitForFunction(()=>!document.querySelector('#add-image').disabled);
+    await page.locator('#message-input').fill('');await page.locator('#image-input').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:imageBytes});
+    await page.getByRole('button',{name:'发送消息',exact:true}).click();
+    await page.waitForFunction(()=>[...document.querySelectorAll('#messages .human .live-attachment img')].some(img=>img.complete&&img.naturalWidth===2));
+    let imageGeneration=null;
+    for(let attempt=0;attempt<40;attempt++){
+      imageGeneration=await fetch(ready.relay+`/app/sessions/${codexId}/generation`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());
+      if(imageGeneration.generation?.terminal)break;await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    assert.equal(imageGeneration.generation?.status,'failed','canonical image reached the isolated worker');
+    const imageHistory=await fetch(ready.relay+`/app/history?since=0&session_id=${codexId}`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());
+    assert.ok(imageHistory.messages.some(m=>m.from==='human'&&m.text===''&&m.meta.attachments?.[0]?.kind==='image'));
+    assert.equal(calls.length,4,'Codex image never falls back to the API model');
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#chat-back').click();
     await page.locator('#conversation-list').locator(`[data-delete-session="${codexId}"]`).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
     state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===codexId));assert.equal(calls.length,4);
