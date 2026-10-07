@@ -124,6 +124,19 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
       assert.equal(await page.locator('#load-later').isVisible(),false);
       assert.equal(await page.locator('#message-input').inputValue(),'回到这里还要继续写的草稿');
     };
+    const captureReading=()=>page.evaluate(()=>{
+      const area=document.querySelector('#message-scroll').getBoundingClientRect();
+      const node=[...document.querySelectorAll('#messages .message')].find(el=>{const rect=el.getBoundingClientRect();return rect.bottom>area.top&&rect.top<area.bottom;});
+      return node?{id:node.dataset.messageId,offset:node.getBoundingClientRect().top-area.top}:null;
+    });
+    const checkReading=async anchor=>{
+      assert.ok(anchor,'a message must be visible before new content arrives');
+      const delta=await page.evaluate(anchor=>{
+        const node=[...document.querySelectorAll('#messages .message')].find(el=>el.dataset.messageId===anchor.id);
+        return node?node.getBoundingClientRect().top-document.querySelector('#message-scroll').getBoundingClientRect().top-anchor.offset:null;
+      },anchor);
+      assert.ok(delta!==null&&Math.abs(delta)<2,`reading message ${anchor.id} shifted by ${delta}px`);
+    };
     // A source-centered history window must jump to the real newest message,
     // rather than merely its own bottom. Keep the draft and composer untouched.
     await checkLatestControl();
@@ -135,17 +148,34 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await page.setViewportSize({width:320,height:844});await checkLatestControl();
     await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-latest-narrow.png`)});
     await page.setViewportSize({width:390,height:844});
-    const beforeStream=await page.locator('#message-scroll').evaluate(el=>el.scrollTop);
+    const beforeStream=await captureReading();
     const emit=data=>{for(const stream of streams)stream.write(`data: ${JSON.stringify(data)}\n\n`);};
     const delta={type:'reply_delta',stream_id:'latest-fixture',api_session:'a',ts:'2026-10-06T20:00:00Z',text:'正在读旧消息时，新回复仍继续到达。'};
     assert.ok(streams.size>0);emit(delta);
     await page.locator('[data-message-id="stream:latest-fixture:reply"]').waitFor();await checkLatestControl();
-    assert.ok(Math.abs(await page.locator('#message-scroll').evaluate(el=>el.scrollTop)-beforeStream)<2,'incoming replies must not pull the reader to the bottom');
+    await checkReading(beforeStream);
     await jump.click();await checkAtLatest();
     emit({...delta,text:'继续流式输出。'.repeat(45)});
     await page.waitForFunction(()=>document.querySelector('[data-message-id="stream:latest-fixture:reply"] .message-content')?.textContent.length>250);await checkAtLatest();
-    const completed={...row(131,delta.text+'继续流式输出。'.repeat(45),'a',delta.ts),meta:{api_session:'a',stream_id:delta.stream_id}};messages.push(completed);emit(completed);
-    await page.locator('[data-message-id="131"]').waitFor();await checkAtLatest();
+    const tail='长回复完成前继续阅读。'.repeat(140);emit({...delta,text:tail});
+    await page.waitForFunction(()=>document.querySelector('[data-message-id="stream:latest-fixture:reply"] .message-content')?.textContent.length>1000);await checkAtLatest();
+    await page.locator('[data-message-id="stream:latest-fixture:reply"]').evaluate(el=>{const area=document.querySelector('#message-scroll');area.scrollTop+=el.getBoundingClientRect().top-area.getBoundingClientRect().top+24;});await checkLatestControl();
+    const streamingAnchor=await captureReading();assert.equal(streamingAnchor.id,'stream:latest-fixture:reply');
+    const completed={...row(131,delta.text+'继续流式输出。'.repeat(45)+tail,'a',delta.ts),meta:{api_session:'a',stream_id:delta.stream_id}};messages.push(completed);emit(completed);
+    await page.locator('[data-message-id="131"]').waitFor();await checkReading({...streamingAnchor,id:'131'});await checkLatestControl();await jump.click();await checkAtLatest();
+    // More than one window of arriving messages cannot evict the oldest visible
+    // message. Check the message's position, not just the scrollbar's number.
+    await page.locator('#messages .message').first().evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));await checkLatestControl();
+    const oldest=await captureReading();assert.equal(oldest.id,'32');
+    const burst=Array.from({length:106},(_,i)=>row(132+i,`阅读位置回归：补回第 ${i+1} 条`,'a',new Date(Date.parse(delta.ts)+(i+1)*60000).toISOString()));
+    messages.push(...burst);burst.forEach(emit);
+    await page.waitForFunction(()=>document.querySelector('#conversation-list [data-session-id="a"] small')?.textContent==='阅读位置回归：补回第 106 条');
+    await checkReading(oldest);assert.ok(await page.locator('#messages .message').count()<=100);assert.equal(await page.locator('#load-later').isVisible(),true);
+    await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-reading-position.png`)});
+    await jump.click();await checkAtLatest();assert.equal(await page.locator('#messages .message').last().getAttribute('data-message-id'),'237');
+    await openSaved();await page.locator('#saved-search').fill('把这段话');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="2"].favorite-target').waitFor();
+    await page.locator('#chat-back').click();await page.locator('#conversation-search').fill('阅读位置回归：补回第 106 条');await page.locator('[data-search-message-id="237"]').click();await page.locator('[data-message-id="237"].favorite-target').waitFor();
+    assert.equal(await page.locator('#load-later').isVisible(),false);
     await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="profile"]').click();await page.locator('#home-mode').click();
     assert.equal(await page.locator('.quota-card').isVisible(),false);assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
     await page.locator('#bottom-nav [data-page="list"]').click();await page.locator('#conversation-list [data-session-id="a"]').click();
