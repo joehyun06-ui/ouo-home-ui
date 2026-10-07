@@ -49,22 +49,22 @@ for(const engine of [chromium,webkit])test(`Codex streaming, reload and exact st
     await page.locator('#message-input').fill('今晚想听你慢慢说');await page.getByRole('button',{name:'发送消息',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop'&&!document.querySelector('#send-button').disabled);
     snapshot('哈哈',2);snapshot('哈哈，慢慢说给你听。',7);emit({...progress,revision:3,text:'旧片段'});
-    await page.locator('#messages .message-content').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
+    await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#messages .ai').count(),1);
     await page.locator('#message-input').fill('下一条草稿');await page.locator('#message-input').press('Enter');
     assert.equal(stops.length,0);assert.equal(posts.length,1);
-    await page.reload();await page.locator('#messages .message-content').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
+    await page.reload();await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
     await page.getByRole('button',{name:'停止生成',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('等待确认'));
     assert.deepEqual(stops,[{generation_id:generation.id}]);assert.equal(await page.locator('#send-button').isDisabled(),true);
     const stopped={id:++next,from:'ai',kind:'reply',text:progress.text,ts:new Date().toISOString(),meta:{api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id,finish_reason:'interrupted',usage:{input_tokens:8,output_tokens:6}}};
     generation={...generation,status:'interrupted',terminal:true,can_stop:false,assistant_message_id:stopped.id};progress=null;save(stopped);
-    await page.locator('.live-message-state').getByText('已停止生成',{exact:true}).waitFor();
+    await page.locator('#messages').getByText('已停止生成',{exact:true}).waitFor();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='send');
     assert.equal(await page.locator('#messages .ai').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');assert.equal(posts.length,1);
     const overlap=await page.evaluate(()=>{const message=document.querySelector('#message-scroll').getBoundingClientRect(),button=document.querySelector('#send-button').getBoundingClientRect();return button.top<message.bottom;});assert.equal(overlap,false);
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-${engine.name()}.png`)});
-    await page.reload();await page.locator('.live-message-state').getByText('已停止生成',{exact:true}).waitFor();assert.equal(stops.length,1);assert.equal(posts.length,1);assert.deepEqual(errors,[]);
+    await page.reload();await page.locator('#messages').getByText('已停止生成',{exact:true}).waitFor();assert.equal(stops.length,1);assert.equal(posts.length,1);assert.deepEqual(errors,[]);
   }finally{await browser?.close();for(const stream of streams)stream.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

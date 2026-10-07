@@ -70,3 +70,15 @@ test('ordinary API replies never manufacture a Codex generation receipt',async()
     assert.equal(f.client.view().generation,null);await assert.rejects(f.client.prepareUpdate(),/update_busy/);
   }finally{await f.client.close();}
 });
+test('a slow status read started before stop cannot make the stop button active again',async()=>{
+  let hold=false,resolveRead,current=generation();const delayed=new Promise(resolve=>{resolveRead=resolve;});
+  const f=fixture(path=>{
+    if(path.endsWith('/generation/stop')){current=generation('stopping');return envelope(current);}
+    if(path.endsWith('/generation'))return hold?delayed:envelope(current);
+  });
+  try{await f.start();hold=true;const read=f.client.refreshGeneration();await f.client.stopGeneration();resolveRead(envelope(generation()));await read;
+    assert.equal(f.client.view().generation.status,'stopping');assert.equal(f.client.view().canStop,false);
+    hold=false;current=generation('interrupted');await f.client.refreshGeneration();
+    current=generation();await f.client.refreshGeneration();assert.equal(f.client.view().generation.status,'interrupted');
+  }finally{resolveRead(envelope(current));await f.client.close();}
+});

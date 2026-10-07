@@ -228,6 +228,7 @@
       const r=room(id),g=data.generation;
       if(data.ok!==true||data.contract_version!==1||data.api_session!==id||(g!==null&&!validGeneration(g)))throw new Error('generation_response_invalid');
       if(!g&&r.generation || g&&r.generation&&g.canonical_message_id<r.generation.canonical_message_id)return;
+      if(g&&r.generation?.id===g.id&&r.generation.terminal&&!g.terminal)return;
       // A delayed status GET cannot undo an already committed canonical reply.
       const canonical=g&&[...r.messages.values()].find(m=>m.from==='ai'&&m.meta?.generation_id===g.id);
       r.generation=canonical?{...g,status:canonical.meta.finish_reason==='interrupted'?'interrupted':'completed',terminal:true,can_stop:false,assistant_message_id:canonical.id}:g;
@@ -241,10 +242,11 @@
     async function refreshGeneration(id=state.active){
       if(closed||paused||deletedIds.has(id)||!hasGenerationControls(id))return;
       if(generationReads.has(id))return generationReads.get(id);
-      const r=room(id),generation=epoch;
+      const r=room(id),generation=epoch,operation=r.generationOperation||0;
       const task=(async()=>{
         try{const data=await request(`/app/sessions/${encodeURIComponent(id)}/generation`);
           if(closed||paused||generation!==epoch||rooms.get(id)!==r||deletedIds.has(id))return;
+          if(operation!==(r.generationOperation||0)&&!data.generation?.terminal)return;
           applyGeneration(id,data);return data;
         }catch(error){if(!closed&&rooms.get(id)===r){r.generationError=true;notify();}throw error;}
         finally{generationReads.delete(id);}
@@ -253,7 +255,7 @@
     async function stopGeneration(){
       const id=state.active,r=room(id),g=r.generation;
       if(!view(id).canStop)throw new Error('generation_not_interruptible');
-      r.stopping=true;notify();
+      r.stopping=true;r.generationOperation=(r.generationOperation||0)+1;notify();
       try{
         const result=await request(`/app/sessions/${encodeURIComponent(id)}/generation/stop`,{generation_id:g.id});
         if(closed||deletedIds.has(id))return;
