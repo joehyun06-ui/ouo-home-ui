@@ -90,6 +90,25 @@ test('API capabilities use API snapshots, recover after reload and keep failure 
     assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);assert.equal(f.client.view().messages.length,1);
   }finally{await f.client.close();}
 });
+test('edit and regeneration wait for the new API context status before sending',async()=>{
+  let created=false,resolveStatus,entered;const waiting=new Promise(r=>{resolveStatus=r;}),observed=new Promise(r=>{entered=r;});
+  const f=fixture(path=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,generation_controls:true,message_versions:true}}}};
+    if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},...(created?[{id:'v',provider:'api'}]:[])],active_session:'a',legacy_available:false};
+    if(path==='/app/conversation-versions')return {ok:true,versions:created?[{root_id:'a',version_id:'v',parent_id:'a',mode:'edit',point_key:1,prompt_key:1,message_id:1}]:[],selections:[]};
+    if(path==='/app/sessions/a/versions'){created=true;return {ok:true,created:{id:'v',provider:'api'}};}
+    if(path==='/app/sessions/a/generation')return {...envelope(null),api_session:'a'};
+    if(path==='/app/sessions/v/generation'){entered();return waiting;}
+    if(path==='/app/send')return {id:7};
+  });
+  try{await f.start();f.client.draft('旧版本草稿');
+    const operation=f.client.forkSession(1,'edit','fixture',{version:true});await observed;
+    assert.equal(f.client.view().canSend,false);assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);
+    resolveStatus({...envelope(null),api_session:'v'});await operation;
+    f.client.draft('更正后的文字');await f.client.send();assert.equal(f.client.view('a').draft,'旧版本草稿');
+    assert.equal(f.calls.filter(c=>c.path==='/app/send').length,1);assert.equal(f.client.view().generation.id,'api-gen-7');
+  }finally{resolveStatus({...envelope(null),api_session:'v'});await f.client.close();}
+});
 test('a slow status read started before stop cannot make the stop button active again',async()=>{
   let hold=false,resolveRead,current=generation();const delayed=new Promise(resolve=>{resolveRead=resolve;});
   const f=fixture(path=>{

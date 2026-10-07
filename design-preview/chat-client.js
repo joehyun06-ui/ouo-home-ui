@@ -460,6 +460,9 @@
         // Do not redirect a user who has selected another session meanwhile.
         if(state.active!==source)throw new Error('fork_selection_changed');
         await select(result.created.id,{exact:true});
+        // Editing/regenerating sends immediately after this method returns.
+        // Wait for the new context's status before enabling that explicit send.
+        await refreshGeneration(result.created.id);
         if(closed)throw new Error('fork_closed');
         if(typeof result.draft==='string'&&!room(result.created.id).draft)draft(result.draft,null,result.created.id);
         if(state.active!==result.created.id)throw new Error('fork_selection_changed');
