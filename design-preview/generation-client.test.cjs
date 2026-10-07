@@ -63,3 +63,10 @@ test('old backend capabilities need no generation calls and continue normal API/
   try{await f.start();f.client.draft('旧后端仍可用');assert.equal(f.client.view().canSend,true);assert.equal(f.calls.filter(c=>c.path.endsWith('/generation')).length,0);}
   finally{await f.client.close();}
 });
+test('ordinary API replies never manufacture a Codex generation receipt',async()=>{
+  const f=fixture();try{await f.start();await f.client.select('a');
+    f.client.receive({id:2,from:'ai',kind:'reply',text:'API reply',meta:{api_session:'a'}});
+    f.client.receive({id:3,from:'human',kind:'user',text:'next question',meta:{api_session:'a'}});
+    assert.equal(f.client.view().generation,null);await assert.rejects(f.client.prepareUpdate(),/update_busy/);
+  }finally{await f.client.close();}
+});

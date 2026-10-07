@@ -60,7 +60,7 @@
       const r=room(id), value={...m,id:Number(m.id)};
       r.messages.set(value.id,value);
       if(m.meta?.stream_id)r.streams.delete(streamKey(m));
-      if(m.from==='ai' && m.meta?.generation_id===r.generation?.id){r.generation={...r.generation,status:m.meta.finish_reason==='interrupted'?'interrupted':'completed',terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
+      if(m.from==='ai' && r.generation && m.meta?.generation_id===r.generation.id){r.generation={...r.generation,status:m.meta.finish_reason==='interrupted'?'interrupted':'completed',terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
       if(r.outbox?.id===value.id)r.outbox=null;
       return true;
     }
