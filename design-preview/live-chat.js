@@ -279,15 +279,21 @@
   }
   $('#search-more').onclick=()=>{searchLimit+=50;renderNavigation();};
   $('#search-retry').onclick=()=>{searchJob=null;renderNavigation();};
-  function sessionActions(session=client?.view().session){if(!session)return;const owner=client;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,true),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
-  function openContext(session,owner=client,budget=false){
+  function sessionActions(session=client?.view().session){if(!session)return;const owner=client;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),continuation:session.provider==='invalid'?null:()=>openContext(session,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
+  function openContext(session,owner=client,mode='settings'){
     if(!owner||owner!==client)return;const transport=relay;
-    window.GuitingContext[budget?'openBudget':'open']({id:session.id,title:session.title,request:async(path,options={})=>{
+    window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,request:async(path,options={})=>{
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
       try{const response=await transport.request(path,{cache:'no-store',...options,signal:controller.signal});
         const data=await response.json();if(!response.ok)throw Error(String(response.status));return data;
       }finally{clearTimeout(timer);}},
-      isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id)});
+      isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id),
+      continueDraft:async text=>{
+        if(owner!==client||!token||!owner.canCreate(session.provider))throw Error('unavailable');
+        rememberDraft();const created=await owner.createSession(session.provider,(session.title||'新的日常').slice(0,100)+' · 续窗');
+        if(owner!==client||!created)throw Error('changed');
+        owner.draft(text,null,created.id);render();ui.showPage('chat');ui.toast('续窗包已放入新窗草稿，确认后再发送。');
+      }});
   }
   function askDeleteSession(session) {
     const owner=client;rememberDraft();

@@ -5,6 +5,54 @@ const path=require('node:path');
 const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
+for(const engine of [chromium,webkit])test(`manual compaction confirmation and editable continuation in ${engine.name()}`,{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    await page.evaluate(()=>{
+      window.actions={posts:[],drafts:[],fail:false,operation:null,canStart:true};
+      window.actionsTarget={id:'actions-a',title:'我们的日常',isCurrent:()=>true,continueDraft:async text=>{actions.drafts.push(text);if(actions.fail)throw Error('offline');},request:async(path,options)=>{
+        if(path.endsWith('/continuation'))return {ok:true,contract_version:1,api_session:'actions-a',text:'合成聊天摘录\n关键决定：',sources:[{message_id:1}],partial:true};
+        if(path.endsWith('/context-budget'))return {ok:true,contract_version:1,api_session:'actions-a',provider:'codex',usage:{},context_window:null};
+        if(options?.method==='POST'){
+          actions.posts.push({path,body:JSON.parse(options.body)});actions.canStart=false;
+          actions.operation={request_id:JSON.parse(options.body).request_id,status:path.endsWith('/reconcile')?'reconcile_queued':'queued'};
+          if(actions.fail)throw Error('offline');
+        }
+        return {ok:true,contract_version:1,api_session:'actions-a',supported:true,can_start:actions.canStart,operation:actions.operation};
+      }};
+      GuitingContext.openBudget(actionsTarget);
+    });
+    await page.waitForFunction(()=>!document.querySelector('#compact-start').disabled);
+    await page.locator('#compact-start').click();await page.locator('#compact-cancel').click();assert.equal(await page.evaluate(()=>actions.posts.length),0);
+    await page.locator('#compact-start').click();await page.locator('#compact-submit').click();await page.getByText('压缩已排队',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>actions.posts.length),1);assert.equal(await page.locator('#compact-start').isDisabled(),true);
+    await page.locator('#budget-close').click();await page.evaluate(()=>{actions.operation.status='unknown';GuitingContext.openBudget(actionsTarget);});
+    await page.locator('#compact-reconcile').waitFor();assert.equal(await page.evaluate(()=>actions.posts.length),1);
+    await page.locator('#compact-reconcile').click();await page.getByText('已排队核对结果',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>actions.posts.map(p=>p.body.request_id)),await page.evaluate(()=>[actions.operation.request_id,actions.operation.request_id]));
+    await page.locator('#budget-close').click();await page.evaluate(()=>{actions.operation.status='completed';actions.canStart=true;GuitingContext.openBudget(actionsTarget);});
+    await page.waitForFunction(()=>!document.querySelector('#compact-start').disabled);await page.evaluate(()=>actions.fail=true);
+    await page.locator('#compact-start').click();await page.locator('#compact-submit').click();await page.getByText('提交结果尚未确认，请刷新核对。不会自动重试压缩。',{exact:true}).waitFor();
+    await page.locator('#budget-refresh').click();await page.getByText('压缩已排队',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>actions.posts.length),3);
+    await page.locator('#budget-close').click();await page.evaluate(()=>{actions.fail=false;GuitingContext.openContinuation(actionsTarget);});
+    await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);
+    await page.locator('#continuation-text').fill('我核对后的背景\n下一步：继续做归汀。');
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#continuation-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-${engine.name()}.png`)});
+    await page.locator('#continuation-create').click();await page.waitForFunction(()=>!document.querySelector('#continuation-dialog').open);
+    assert.deepEqual(await page.evaluate(()=>actions.drafts),['我核对后的背景\n下一步：继续做归汀。']);
+    await page.evaluate(()=>{actions.fail=true;GuitingContext.openContinuation(actionsTarget);});await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);
+    await page.locator('#continuation-text').fill('失败后保留的编辑');await page.locator('#continuation-create').click();await page.getByText('新窗创建结果尚未确认，请先查看会话列表。续窗包仍在这里，可以复制保存。',{exact:true}).waitFor();
+    assert.equal(await page.locator('#continuation-text').inputValue(),'失败后保留的编辑');assert.equal(await page.locator('#continuation-create').isDisabled(),true);assert.equal(await page.locator('#continuation-copy').isDisabled(),false);
+    await page.locator('#continuation-close').click();assert.deepEqual(errors,[]);await context.close();
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
 for(const engine of [chromium,webkit])test(`context budget sources, unknowns and lifecycle in ${engine.name()}`,{timeout:60000},async()=>{
   const server=createPreview({fixture:false});let browser;
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
