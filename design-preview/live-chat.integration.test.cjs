@@ -212,8 +212,11 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#continuation-text').fill('核对后的续窗背景，尚未发送。');await page.locator('#continuation-create').click();await page.waitForFunction(()=>!document.querySelector('#continuation-dialog').open);
     assert.equal(await page.locator('#message-input').inputValue(),'核对后的续窗背景，尚未发送。');assert.equal(calls.length,6,'creating continuation draft must never run inference');
     const continued=await fetch(ready.relay+'/app/sessions',{headers:auth}).then(r=>r.json());assert.ok(continued.sessions.some(s=>s.id===apiSession));
+    const newSession=continued.sessions.find(s=>s.title.endsWith(' · 续窗'));assert.ok(newSession);assert.notEqual(newSession.id,apiSession);
+    assert.equal(await page.locator('#chat-name').textContent(),newSession.title);
     const oldHistory=await fetch(ready.relay+`/app/history?since=0&session_id=${apiSession}`,{headers:auth}).then(r=>r.json());assert.equal(oldHistory.messages.some(m=>m.text==='核对后的续窗背景，尚未发送。'),false);
-    await page.reload();await page.waitForFunction(()=>document.querySelector('#message-input').value==='核对后的续窗背景，尚未发送。');assert.equal(calls.length,6);
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&document.querySelector('#chat-name').textContent.endsWith(' · 续窗'));
+    assert.equal(await page.locator('#message-input').inputValue(),'核对后的续窗背景，尚未发送。');assert.equal(calls.length,6);
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-continuation-real.png')});
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-api-stop-real.png')});
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
