@@ -26,4 +26,8 @@
 .budget-meter {display:grid;gap:8px;font-size:13px;}
 .budget-meter progress {width:100%;height:8px;accent-color:#a78b80;}
 .budget-note {font-size:12px;line-height:1.7;opacity:.75;margin:4px 0;}
+.context-card[hidden] {display:none;}
+#compact-controls {margin:16px 0;}
+#compact-controls h3 {font-size:14px;margin:0;}
+#continuation-text {line-height:1.65;}
 @media(max-width:520px){.context-panel{padding:18px;}.context-card{padding:12px;}}

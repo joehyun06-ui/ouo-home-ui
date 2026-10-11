@@ -201,7 +201,7 @@
     <p id="mcp-feedback" class="dialog-feedback" role="status" aria-live="polite"></p>
     <p class="sheet-footnote">配置不会自动同步到其他设备；清除网站数据会移除配置。</p>
   </dialog>
-  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-continuation">续窗包</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
   <dialog id="budget-dialog" class="context-panel" aria-labelledby="budget-title">
     <div class="sheet-header"><div><span id="budget-session-name" class="context-session-name"></span><h2 id="budget-title">上下文用量</h2></div><button type="button" id="budget-close" class="icon-button" aria-label="关闭上下文用量"><svg><use href="#i-close"/></svg></button></div>
     <p id="budget-feedback" class="budget-note" role="status" aria-live="polite"></p>
@@ -217,7 +217,20 @@
       <p id="budget-compaction" class="budget-note" data-budget-value></p>
       <p class="budget-note">上报时间：<span id="budget-updated" data-budget-value></span><br><span id="budget-freshness" data-budget-value></span></p>
     </div>
+    <section id="compact-controls" class="context-card" hidden>
+      <h3>整理当前上下文</h3><p id="compact-status" class="budget-note" role="status"></p>
+      <div class="dialog-actions"><button type="button" id="compact-start">压缩当前上下文</button><button type="button" id="compact-reconcile" hidden>核对压缩结果</button></div>
+      <div id="compact-confirm" hidden><p class="budget-note">将调用 Codex 压缩本窗的模型上下文，可能消耗订阅额度。原聊天记录保留，但模型上下文中的部分细节可能丢失。处理完成前，本窗暂不能发送消息或创建分支。</p><div class="dialog-actions"><button type="button" id="compact-cancel">取消</button><button type="button" id="compact-submit">开始压缩</button></div></div>
+    </section>
     <div class="dialog-actions"><button type="button" id="budget-refresh">刷新用量</button></div>
+  </dialog>
+  <dialog id="continuation-dialog" class="context-panel" aria-labelledby="continuation-title">
+    <div class="sheet-header"><div><span id="continuation-source" class="context-session-name"></span><h2 id="continuation-title">把这段对话接下去</h2></div><button type="button" id="continuation-close" class="icon-button" aria-label="关闭续窗包"><svg><use href="#i-close"/></svg></button></div>
+    <p class="budget-note">从本窗设置和最近聊天整理的可编辑摘录，不是全量历史或长期记忆。图片附件不会带入，也没有额外调用模型生成总结。</p>
+    <div class="context-form"><label for="continuation-text">核对并编辑续窗包</label><textarea id="continuation-text" rows="14" maxlength="12000" spellcheck="false"></textarea></div>
+    <p id="continuation-feedback" class="budget-note" role="status" aria-live="polite"></p>
+    <p class="budget-note">带到新窗后先保留为草稿，确认发送才会交给模型。新窗使用同类连接（API 或 Codex），模型以新窗设置为准。</p>
+    <div class="dialog-actions"><button type="button" id="continuation-copy">复制续窗包</button><button type="button" id="continuation-create" class="upload-button">带到新窗草稿</button></div>
   </dialog>
   <dialog id="context-dialog" class="context-panel" aria-labelledby="context-title">
     <div class="sheet-header"><div><span id="context-session-name" class="context-session-name"></span><h2 id="context-title">本窗状态</h2></div><button type="button" id="context-close" class="icon-button" aria-label="关闭本窗状态"><svg><use href="#i-close"/></svg></button></div>
