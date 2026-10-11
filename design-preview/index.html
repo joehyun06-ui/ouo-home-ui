@@ -182,8 +182,8 @@
   </dialog>
   <dialog id="mcp-dialog" class="mcp-panel" aria-labelledby="mcp-title">
     <div class="sheet-header"><h2 id="mcp-title">MCP 插件设置</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭 MCP 插件设置"><svg><use href="#i-close"/></svg></button></div>
-    <p class="sheet-intro">先把想用的插件收在这里。当前配置仅保存在本机，工具调用尚未接入。</p>
-    <div class="settings-toolbar"><button type="button" id="mcp-refresh">刷新本机配置</button><button type="button" id="mcp-export">导出 Codex 配置</button></div>
+    <p id="mcp-storage-note" class="sheet-intro">连接归汀后可保存到服务器。插件连接与工具调用尚未接入。</p>
+    <div class="settings-toolbar"><button type="button" id="mcp-refresh">刷新配置</button><button type="button" id="mcp-import" hidden>导入本机草稿</button><button type="button" id="mcp-export">导出 Codex 配置</button></div>
     <div id="mcp-list" class="mcp-list"></div>
     <form id="mcp-form" class="mcp-form" autocomplete="off">
       <h3 id="mcp-form-title">添加插件</h3>
@@ -199,7 +199,7 @@
       <div class="dialog-actions"><button type="button" id="mcp-cancel-edit" hidden>取消编辑</button><button type="submit" id="mcp-save" class="upload-button">保存配置</button></div>
     </form>
     <p id="mcp-feedback" class="dialog-feedback" role="status" aria-live="polite"></p>
-    <p class="sheet-footnote">配置不会自动同步到其他设备；清除网站数据会移除配置。</p>
+    <p id="mcp-storage-footnote" class="sheet-footnote">旧本机草稿保留，可在连接后手动导入。</p>
   </dialog>
   <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-continuation">续窗包</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
   <dialog id="budget-dialog" class="context-panel" aria-labelledby="budget-title">
