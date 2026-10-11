@@ -201,7 +201,24 @@
     <p id="mcp-feedback" class="dialog-feedback" role="status" aria-live="polite"></p>
     <p class="sheet-footnote">配置不会自动同步到其他设备；清除网站数据会移除配置。</p>
   </dialog>
-  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="budget-dialog" class="context-panel" aria-labelledby="budget-title">
+    <div class="sheet-header"><div><span id="budget-session-name" class="context-session-name"></span><h2 id="budget-title">上下文用量</h2></div><button type="button" id="budget-close" class="icon-button" aria-label="关闭上下文用量"><svg><use href="#i-close"/></svg></button></div>
+    <p id="budget-feedback" class="budget-note" role="status" aria-live="polite"></p>
+    <div id="budget-details" class="budget-details" hidden>
+      <section class="context-card"><h3 id="budget-source"></h3><span id="budget-model" class="budget-model"></span>
+        <dl><dt>最近输入 token</dt><dd id="budget-input" data-budget-value></dd><dt>最近输出 token</dt><dd id="budget-output" data-budget-value></dd><dt>最近合计 token</dt><dd id="budget-total" data-budget-value></dd></dl>
+      </section>
+      <section class="context-card"><h3>上下文空间</h3>
+        <div id="budget-meter" class="budget-meter" hidden><span id="budget-percentage"></span><progress id="budget-progress" max="100" value="0" aria-label="估算的上下文占用"></progress></div>
+        <dl><dt>窗口上限</dt><dd id="budget-window" data-budget-value></dd><dt>最近占用估算</dt><dd id="budget-used" data-budget-value></dd><dt>剩余估算</dt><dd id="budget-remaining" data-budget-value></dd></dl>
+        <p id="budget-explanation" class="budget-note"></p>
+      </section>
+      <p id="budget-compaction" class="budget-note" data-budget-value></p>
+      <p class="budget-note">上报时间：<span id="budget-updated" data-budget-value></span><br><span id="budget-freshness" data-budget-value></span></p>
+    </div>
+    <div class="dialog-actions"><button type="button" id="budget-refresh">刷新用量</button></div>
+  </dialog>
   <dialog id="context-dialog" class="context-panel" aria-labelledby="context-title">
     <div class="sheet-header"><div><span id="context-session-name" class="context-session-name"></span><h2 id="context-title">本窗状态</h2></div><button type="button" id="context-close" class="icon-button" aria-label="关闭本窗状态"><svg><use href="#i-close"/></svg></button></div>
     <p class="field-note">保存后用于下一条回复。本会话的消息版本共用这些设置，创建分支时会复制一份。</p>

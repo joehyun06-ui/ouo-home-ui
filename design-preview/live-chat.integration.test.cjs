@@ -76,6 +76,13 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const session=frames.find(frame=>frame.from==='human').meta.api_session;
     const contextAuth={Authorization:'Bearer integration-relay-secret','Content-Type':'application/json'};
     const contextUrl=ready.relay+`/app/sessions/${session}/context`;
+    const budgetUrl=ready.relay+`/app/sessions/${session}/context-budget`;
+    const budgetResponse=await fetch(budgetUrl,{headers:contextAuth});assert.equal(budgetResponse.status,200);assert.match(budgetResponse.headers.get('cache-control'),/no-store/);
+    const budget=await budgetResponse.json();assert.deepEqual(budget.usage,{input_tokens:12,output_tokens:6,total_tokens:18});assert.equal(budget.context_window,null);assert.equal(budget.used_percent_estimate,null);assert.equal(budget.stale,false);
+    assert.equal((await fetch(budgetUrl)).status,401);
+    assert.equal((await fetch(ready.relay+'/app/sessions/does-not-exist/context-budget',{headers:contextAuth})).status,404);
+    await page.locator('#chat-more').click();await page.locator('#session-budget').click();await page.getByText('API 回复用量',{exact:true}).waitFor();assert.equal(await page.locator('#budget-input').textContent(),'12');assert.equal(await page.locator('#budget-meter').isVisible(),false);
+    await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-budget-real.png')});await page.locator('#budget-close').click();assert.equal(calls.length,1,'budget reads must never trigger inference');
     const settingsResponse=await fetch(contextUrl,{headers:contextAuth});assert.match(settingsResponse.headers.get('cache-control'),/no-store/);
     const settings=await settingsResponse.json();assert.equal(settings.config.user_name,'测试小名');assert.equal(settings.revision,1);
     assert.equal((await fetch(contextUrl)).status,401);
@@ -137,6 +144,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const purged=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}});assert.ok(purged.ok || purged.status===409 || purged.status===410);
     if(purged.ok)assert.deepEqual((await purged.json()).messages,[]);
     assert.equal((await fetch(contextUrl,{headers:contextAuth})).status,404,'deleted conversation settings are unavailable');
+    assert.equal((await fetch(budgetUrl,{headers:contextAuth})).status,404,'deleted conversation budget is unavailable');
     // The fixture has an idle Codex store row, never a real account or turn.
     const codexId=ready.codexSession;assert.ok(codexId);assert.ok(state.sessions.some(s=>s.id===codexId && s.provider==='codex' && s.delete_allowed===false));
     // Real upload, canonical image-only /app/send and durable Codex admission.

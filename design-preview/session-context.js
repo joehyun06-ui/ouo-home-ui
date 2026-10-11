@@ -39,5 +39,52 @@
     }catch(error){if(attempt===serial){revision=null;note(String(error?.message).includes('409')?'设置已在其他页面修改；请刷新后再编辑，避免覆盖。':'保存结果尚未确认，请刷新核对。填写的内容仍在此处。',true);}}
     finally{if(attempt===serial)pending(false);}
   };
-  window.GuitingContext=Object.freeze({open});
+  const budgetDialog=$('#budget-dialog');
+  let budgetTarget=null,budgetSerial=0,budgetBusy=false,budgetTimer=null,budgetFocus=null;
+  const numeric=value=>Number.isSafeInteger(value)&&value>=0;
+  const format=value=>numeric(value)?value.toLocaleString('zh-CN'):'尚未提供';
+  function clearBudget(){
+    $('#budget-details').hidden=true;$('#budget-meter').hidden=true;$('#budget-model').textContent='';
+    for(const el of budgetDialog.querySelectorAll('[data-budget-value]'))el.textContent='';
+  }
+  function showBudget(value){
+    if(value?.ok!==true||value.contract_version!==1||value.api_session!==budgetTarget.id||!['api','codex'].includes(value.provider)||!value.usage||typeof value.usage!=='object')throw Error('invalid');
+    const codex=value.provider==='codex',usage=value.usage;
+    $('#budget-details').hidden=false;
+    $('#budget-source').textContent=codex?'Codex 实际上报':'API 回复用量';
+    $('#budget-model').textContent=typeof value.model==='string'?value.model:'尚未收到模型数据';
+    $('#budget-input').textContent=format(usage.input_tokens);$('#budget-output').textContent=format(usage.output_tokens);
+    $('#budget-total').textContent=format(usage.total_tokens);$('#budget-window').textContent=format(value.context_window);
+    const measured=codex&&numeric(value.context_tokens)&&numeric(value.context_window)&&value.context_window>0;
+    $('#budget-used').textContent=measured?format(value.context_tokens):'尚未提供';
+    $('#budget-remaining').textContent=measured?format(Math.max(0,value.context_window-value.context_tokens)):'无法计算';
+    $('#budget-meter').hidden=!measured;
+    if(measured){const percentage=Math.min(100,value.context_tokens/value.context_window*100);$('#budget-progress').value=percentage;$('#budget-percentage').textContent=`约 ${percentage.toFixed(1)}% 已用`;}
+    const date=value.observed_at?new Date(value.observed_at):null;
+    $('#budget-updated').textContent=date&&!Number.isNaN(date.getTime())?date.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'还没有上报';
+    $('#budget-freshness').textContent=value.stale?'历史观测，尚未覆盖最新消息':'最近一次观测；下一次请求可能变化';
+    const status=value.compaction?.status;
+    $('#budget-compaction').textContent=!codex?'当前 API 未提供压缩状态':status==='compacting'?'Codex 正在压缩上下文':status==='completed'?'已观察到压缩完成':status==='unknown'?'上次压缩结果待确认':'尚未观察到压缩事件';
+    $('#budget-explanation').textContent=codex?'按最近一次上报估算，包含模型上下文开销；与官端显示口径可能不同。这不是订阅额度，也不保证下一轮一定容纳得下。':'输入、输出是最近一条实际回复的用量。API 未提供上下文窗口上限，因此不推算占用百分比或剩余 token。';
+  }
+  async function refreshBudget(){
+    if(!budgetDialog.open||budgetBusy||!budgetTarget)return;
+    clearTimeout(budgetTimer);const owner=budgetTarget,attempt=++budgetSerial;
+    if(!owner.isCurrent()){clearBudget();$('#budget-feedback').textContent='会话或登录状态已变化，请重新打开。';return;}
+    budgetBusy=true;$('#budget-refresh').disabled=true;$('#budget-feedback').textContent='正在读取…';
+    try{const result=await owner.request(`/app/sessions/${encodeURIComponent(owner.id)}/context-budget`);
+      if(attempt!==budgetSerial||!budgetDialog.open||owner!==budgetTarget)return;
+      if(!owner.isCurrent())throw Error('changed');showBudget(result);$('#budget-feedback').textContent='';
+    }catch{if(attempt===budgetSerial){clearBudget();$('#budget-feedback').textContent='暂时无法读取上下文用量，请联网后刷新。';}}
+    finally{if(attempt===budgetSerial){budgetBusy=false;$('#budget-refresh').disabled=false;if(budgetDialog.open)budgetTimer=setTimeout(refreshBudget,5000);}}
+  }
+  function openBudget(next){
+    if(budgetDialog.open||!next?.isCurrent())return;
+    ++budgetSerial;budgetBusy=false;clearTimeout(budgetTimer);
+    budgetTarget=next;budgetFocus=document.activeElement;clearBudget();$('#budget-session-name').textContent=next.title||'当前会话';budgetDialog.showModal();refreshBudget();
+  }
+  $('#budget-refresh').onclick=refreshBudget;
+  $('#budget-close').onclick=()=>budgetDialog.close();
+  budgetDialog.addEventListener('close',()=>{if(budgetDialog.open)return;++budgetSerial;clearTimeout(budgetTimer);budgetTarget=null;budgetBusy=false;clearBudget();$('#budget-feedback').textContent='';if(budgetFocus?.isConnected)budgetFocus.focus({preventScroll:true});});
+  window.GuitingContext=Object.freeze({open,openBudget});
 })();
