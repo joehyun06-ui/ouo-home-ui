@@ -56,6 +56,14 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open && document.querySelector('#live-toolbar').dataset.status==='online');
     await page.locator('#chat-back').click();await page.locator('#page-list [data-new-chat]').click();
     await page.waitForFunction(()=>document.querySelector('#chat-name').textContent==='新的日常');
+    // Server-backed settings must reach actual upstream input, not just the form.
+    await page.locator('#chat-more').click();await page.locator('#session-context').click();
+    await page.waitForFunction(()=>!document.querySelector('#context-save').disabled);
+    await page.locator('[name="user_name"]').fill('测试小名');await page.locator('[name="project"]').fill('上下文联调');
+    await page.locator('[name="tone"]').fill('自然、直接');await page.locator('[name="timezone"]').fill('Asia/Shanghai');
+    await page.locator('#context-save').click();await page.getByText('已保存，从下一条消息生效。',{exact:true}).waitFor();
+    fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.locator('#context-dialog').evaluate(el=>el.scrollTop=0);
+    await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-context-real.png')});await page.locator('#context-close').click();
     await page.locator('#message-input').fill('只在隔离后端验证新界面');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
     await page.locator('#messages').getByText('哈哈，新界面真实联调完成。',{exact:true}).waitFor();
     // The last text delta already contains the complete sentence. Wait for the
@@ -65,6 +73,16 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     assert.ok(frames.some(frame=>frame.type==='reply_delta'));assert.ok(frames.some(frame=>frame.from==='ai'&&frame.text==='哈哈，新界面真实联调完成。'));
     assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
     const session=frames.find(frame=>frame.from==='human').meta.api_session;
+    const contextAuth={Authorization:'Bearer integration-relay-secret','Content-Type':'application/json'};
+    const contextUrl=ready.relay+`/app/sessions/${session}/context`;
+    const settingsResponse=await fetch(contextUrl,{headers:contextAuth});assert.match(settingsResponse.headers.get('cache-control'),/no-store/);
+    const settings=await settingsResponse.json();assert.equal(settings.config.user_name,'测试小名');assert.equal(settings.revision,1);
+    assert.equal((await fetch(contextUrl)).status,401);
+    assert.equal((await fetch(contextUrl,{method:'PATCH',headers:contextAuth,body:JSON.stringify({revision:0,config:settings.config})})).status,409);
+    assert.equal((await fetch(ready.relay+'/app/sessions/does-not-exist/context',{headers:contextAuth})).status,404);
+    assert.ok(calls[0].messages.some(m=>m.role==='user'&&m.content.includes('上下文联调')&&m.content.includes('Asia/Shanghai')));
+    assert.equal(frames.find(frame=>frame.from==='human').text,'只在隔离后端验证新界面');
+
     await page.locator('#message-input').fill('刷新后还在的草稿');await page.reload();await page.locator('#messages').getByText('哈哈，新界面真实联调完成。',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'刷新后还在的草稿');
     await context.setOffline(true);await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='offline');
@@ -89,6 +107,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const oldAnswer=await page.locator('#messages .ai').last().getAttribute('data-message-id');
     await page.locator('#messages .ai').last().getByRole('button',{name:'重新生成',exact:true}).click();
     await page.waitForFunction(old=>[...document.querySelectorAll('#messages .ai')].some(el=>Number(el.dataset.messageId)>Number(old)),oldAnswer);
+    assert.ok(calls[2].messages.some(m=>typeof m.content==='string'&&m.content.includes('上下文联调')),'regeneration inherits shared settings');
     assert.equal(calls.length,3);assert.equal(calls[2].messages.at(-1).content,'改好了错别字');assert.equal(calls[2].messages.filter(m=>m.role==='assistant').length,0);
     assert.equal(await page.locator('#message-action-dialog').evaluate(el=>el.open),false);assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),originalRows);
     assert.equal(await page.locator('#messages .ai .message-version-nav>span').textContent(),'2 / 2');
@@ -103,6 +122,10 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#messages').getByText('第 3 次回答。',{exact:true}).waitFor();assert.equal(await page.locator('#messages .ai .message-version-nav>span').textContent(),'2 / 2');
     const versionState=await fetch(ready.relay+'/app/conversation-versions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());const versionIds=versionState.versions.filter(e=>e.root_id===session).map(e=>e.version_id);assert.equal(versionIds.length,2);
     await page.locator('#messages .ai').last().getByRole('button',{name:'创建分支',exact:true}).click();await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);assert.equal(calls.length,4);assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),originalRows+1);assert.equal(await page.locator('#messages .message-usage').getByText('历史副本 · 未产生新用量',{exact:true}).count(),2);
+    await page.locator('#chat-more').click();await page.locator('#session-context').click();await page.waitForFunction(()=>!document.querySelector('#context-save').disabled);
+    assert.equal(await page.locator('[name="project"]').inputValue(),'上下文联调');
+    await page.locator('[name="project"]').fill('独立分支');await page.locator('#context-save').click();await page.getByText('已保存，从下一条消息生效。',{exact:true}).waitFor();await page.locator('#context-close').click();
+    assert.equal((await fetch(contextUrl,{headers:contextAuth}).then(r=>r.json())).config.project,'上下文联调');
     const original=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(original.messages.some(m=>m.text==='只在隔离后端验证新界面'));assert.equal(original.messages.some(m=>m.text==='改好了错别字'),false);
     await page.locator('#chat-back').click();await page.locator(`#conversation-list [data-session-id="${session}"]`).click();await page.locator('#messages .human').first().getByRole('button',{name:'上一个版本',exact:true}).click();await page.locator('#messages').getByText('只在隔离后端验证新界面',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'刷新后还在的草稿');
     // Confirm/cancel against the actual public DELETE route and durable store.
@@ -112,6 +135,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===session||versionIds.includes(s.id)));assert.equal(await remove.count(),0);
     const purged=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}});assert.ok(purged.ok || purged.status===409 || purged.status===410);
     if(purged.ok)assert.deepEqual((await purged.json()).messages,[]);
+    assert.equal((await fetch(contextUrl,{headers:contextAuth})).status,404,'deleted conversation settings are unavailable');
     // The fixture has an idle Codex store row, never a real account or turn.
     const codexId=ready.codexSession;assert.ok(codexId);assert.ok(state.sessions.some(s=>s.id===codexId && s.provider==='codex' && s.delete_allowed===false));
     // Real upload, canonical image-only /app/send and durable Codex admission.
@@ -156,8 +180,13 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     assert.equal(afterStop.messages.filter(m=>m.from==='ai').length,1);assert.equal(afterStop.messages.filter(m=>m.from==='human').length,1);
     await page.reload();await page.locator('#messages').getByText('已停止接收',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'草稿仍在');assert.equal(calls.length,5);
+    const apiContextUrl=ready.relay+`/app/sessions/${apiSession}/context`;
+    const apiContext=await fetch(apiContextUrl,{headers:auth}).then(r=>r.json());
+    const off=await fetch(apiContextUrl,{method:'PATCH',headers:auth,body:JSON.stringify({revision:apiContext.revision,config:{...apiContext.config,state_enabled:false,relationship_enabled:false,time_enabled:false,user_name:'不可发送的停用称呼'}})});assert.equal(off.status,200);
     await page.locator('#message-input').fill('看看这张图');await page.locator('#image-input').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:imageBytes});
     await page.getByRole('button',{name:'发送消息',exact:true}).click();await page.locator('#messages').getByText('第 6 次回答。',{exact:true}).waitFor();
+    assert.equal(JSON.stringify(calls.at(-1)).includes('不可发送的停用称呼'),false);
+    assert.ok(calls.at(-1).messages.some(m=>typeof m.content==='string'&&m.content.includes('"time":null')));
     const imageParts=calls.at(-1).messages.at(-1).content;
     assert.equal(imageParts[0].text,'看看这张图');assert.equal(imageParts[1].type,'image_url');
     assert.deepEqual(Buffer.from(imageParts[1].image_url.url.split(',')[1],'base64'),imageBytes);

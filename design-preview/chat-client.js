@@ -552,7 +552,7 @@
         }
         if(closed)return;
         posted=true;
-        const result=await request('/app/send',{text,session_id:id,...(attachments.length?{attachments}:{})});
+        const result=await request('/app/send',{text,session_id:id,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(attachments.length?{attachments}:{})});
         if(closed)return;
         const canonical=Number(result.id || result.canonical_message_id);
         if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');

@@ -13,7 +13,7 @@ test('Codex image-only and caption sends upload once and preserve canonical atta
     try{
       await f.client.start();await f.client.select('b');f.streams.at(-1).onopen();assert.equal(f.client.view().canAttachImage,true);
       f.client.draft(text,file);await f.client.send();
-      assert.deepEqual(JSON.parse(f.calls.find(c=>c.path==='/app/send').options.body),{text,session_id:'b',attachments:[uploaded]});
+      assert.deepEqual(JSON.parse(f.calls.find(c=>c.path==='/app/send').options.body),{text,session_id:'b',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,attachments:[uploaded]});
       assert.deepEqual(f.client.view().messages[0].meta.attachments,[uploaded]);assert.equal(f.client.view().file,null);
       assert.equal(f.calls.filter(c=>c.path.startsWith('/app/upload')).length,1);await f.client.flush();
       const restored=fixture(()=>undefined,f.storage.value);try{await restored.client.start({offline:true});assert.deepEqual(restored.client.view().messages[0].meta.attachments,[uploaded]);}finally{await restored.client.close();}
@@ -216,7 +216,7 @@ test('Codex queued ACK confirms human row only; canonical SSE echo stays single'
     assert.equal(f.client.view().messages.length,1);assert.equal(f.client.view().messages[0].from,'human');
     f.client.receive(human(9,'真实发出','b'));assert.equal(f.client.view().messages.length,1);
     f.client.receive(reply(10,'最终回复','b'));assert.equal(f.client.view().messages.length,2);
-    const body=JSON.parse(f.calls.find(c=>c.path==='/app/send').options.body);assert.deepEqual(body,{text:'真实发出',session_id:'b'});
+    const body=JSON.parse(f.calls.find(c=>c.path==='/app/send').options.body);assert.deepEqual(body,{text:'真实发出',session_id:'b',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone});
   }finally{await f.client.close();}
 });
 test('lost POST response stays uncertain and survives restart; no retry or text matching',async()=>{
