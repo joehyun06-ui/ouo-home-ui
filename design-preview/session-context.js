@@ -26,7 +26,7 @@
   }
   $('#context-close').onclick=()=>{if(!busy)dialog.close();};
   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
-  dialog.addEventListener('close',()=>{++serial;target=null;revision=null;busy=false;form.reset();note('');if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});});
+  dialog.addEventListener('close',()=>{if(dialog.open)return;++serial;target=null;revision=null;busy=false;form.reset();note('');if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});});
   $('#context-refresh').onclick=refresh;
   $('#context-reset').onclick=()=>{form.reset();note('表单已恢复默认；点击保存后才会生效。');};
   form.onsubmit=async event=>{
