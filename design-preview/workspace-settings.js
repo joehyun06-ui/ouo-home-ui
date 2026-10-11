@@ -41,8 +41,9 @@
     try{await renameAction(title);rename.close();}catch(error){$('#rename-feedback').textContent=error.message;}
     finally{rename.dataset.busy='false';$('#rename-save').disabled=false;$('#rename-cancel').disabled=false;}
   };
-  function sessionActions({rename:renameSession,remove,context}) {
+  function sessionActions({rename:renameSession,remove,context,budget}) {
     $('#session-context').disabled=!context;$('#session-context').onclick=()=>{$('#session-actions-dialog').close();context?.();};
+    $('#session-budget').disabled=!budget;$('#session-budget').onclick=()=>{$('#session-actions-dialog').close();budget?.();};
     $('#session-rename').disabled=!renameSession;$('#session-remove').disabled=!remove;
     $('#session-rename').onclick=()=>{$('#session-actions-dialog').close();renameSession?.();};
     $('#session-remove').onclick=()=>{$('#session-actions-dialog').close();remove?.();};

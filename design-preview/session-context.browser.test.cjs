@@ -5,6 +5,41 @@ const path=require('node:path');
 const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
+for(const engine of [chromium,webkit])test(`context budget sources, unknowns and lifecycle in ${engine.name()}`,{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    await page.evaluate(()=>{
+      window.budgetFixture={ok:true,contract_version:1,api_session:'budget-a',provider:'codex',model:'fixture-model',usage:{input_tokens:1200,output_tokens:300,total_tokens:1500},context_tokens:1500,context_window:10000,observed_at:'2026-10-12T00:01:00Z',stale:false,compaction:null};
+      window.budgetReads=0;window.budgetFail=false;
+      window.openBudgetFixture=()=>GuitingContext.openBudget({id:'budget-a',title:'我们的日常',isCurrent:()=>true,request:async()=>{budgetReads++;if(budgetFail)throw Error('offline');return {...budgetFixture};}});
+      openBudgetFixture();
+    });
+    await page.getByText('约 15.0% 已用',{exact:true}).waitFor();assert.equal(await page.locator('#budget-remaining').textContent(),'8,500');
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#budget-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-budget-${engine.name()}.png`)});
+    await page.evaluate(()=>{budgetFixture.compaction={status:'compacting'};budgetFixture.context_tokens=null;budgetFixture.context_window=null;});
+    await page.locator('#budget-refresh').click();await page.getByText('Codex 正在压缩上下文',{exact:true}).waitFor();assert.equal(await page.locator('#budget-meter').isVisible(),false);assert.equal(await page.locator('#budget-remaining').textContent(),'无法计算');
+    await page.evaluate(()=>{budgetFixture.provider='api';budgetFixture.usage={input_tokens:0,output_tokens:0};budgetFixture.compaction=null;});
+    await page.locator('#budget-refresh').click();await page.getByText('API 回复用量',{exact:true}).waitFor();assert.equal(await page.locator('#budget-input').textContent(),'0');assert.equal(await page.locator('#budget-total').textContent(),'尚未提供');assert.equal(await page.locator('#budget-meter').isVisible(),false);
+    await page.evaluate(()=>budgetFail=true);await page.locator('#budget-refresh').click();await page.getByText('暂时无法读取上下文用量，请联网后刷新。',{exact:true}).waitFor();assert.equal(await page.locator('#budget-details').isVisible(),false);
+    await page.locator('#budget-close').click();await page.evaluate(()=>{budgetFail=false;openBudgetFixture();});await page.getByText('API 回复用量',{exact:true}).waitFor();
+    // Close/reopen before the first delayed response: the old owner cannot paint.
+    await page.locator('#budget-close').click();
+    await page.evaluate(()=>{
+      GuitingContext.openBudget({id:'old',title:'old',isCurrent:()=>true,request:()=>new Promise(resolve=>window.resolveOldBudget=resolve)});
+      document.querySelector('#budget-dialog').close();openBudgetFixture();
+    });
+    await page.getByText('API 回复用量',{exact:true}).waitFor();
+    await page.evaluate(()=>resolveOldBudget({...budgetFixture,api_session:'old',model:'WRONG SESSION'}));
+    assert.notEqual(await page.locator('#budget-model').textContent(),'WRONG SESSION');
+    await page.locator('#budget-close').click();assert.deepEqual(errors,[]);await context.close();
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
 for(const engine of [chromium,webkit])test(`session context save, conflict and mobile layout in ${engine.name()}`,{timeout:60000},async()=>{
   const server=createPreview({fixture:false});let browser;
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
