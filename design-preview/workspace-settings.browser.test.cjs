@@ -1,7 +1,36 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {chromium}=require('playwright');
+const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
+
+for(const engine of [chromium,webkit])test(`MCP server revision, explicit import and auth isolation in ${engine.name()}`,{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    await page.evaluate(()=>{
+      const plugin={id:'local-reader',name:'本机阅读',serverId:'reader',transport:'streamable-http',enabled:true,url:'https://example.com/mcp',options:{}};
+      localStorage.setItem('guiting_mcp_drafts_v1',JSON.stringify({version:1,plugins:[plugin]}));
+      window.mcpFixture={ok:true,contract_version:1,storage:'server',execution_enabled:false,connection_status:'not_connected',revision:0,plugins:[]};window.mcpPuts=0;window.mcpOffline=false;window.mcpAuthed=true;
+      window.GuiTingProviderHost={authenticated:()=>mcpAuthed,request:async(path,options)=>{if(mcpOffline)throw Error('offline');if(options.method==='PUT'){mcpPuts++;const body=JSON.parse(options.body);if(body.revision!==mcpFixture.revision)return new Response('{}',{status:409});mcpFixture.revision++;mcpFixture.plugins=body.plugins;}return new Response(JSON.stringify(mcpFixture));}};
+    });
+    const open=async()=>{await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-mcp]').click();await page.waitForFunction(()=>!document.querySelector('#mcp-refresh').disabled);};
+    await open();assert.equal(await page.locator('.mcp-card').count(),0);assert.equal(await page.evaluate(()=>mcpPuts),0);
+    await page.locator('#mcp-import').click();await page.getByText('已导入 1 个配置，原本机草稿保留。',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('guiting_mcp_drafts_v1')).plugins.length),1);
+    await page.getByRole('button',{name:'编辑 本机阅读',exact:true}).click();await page.locator('#mcp-name').fill('保留冲突编辑');await page.evaluate(()=>{mcpFixture.revision++;mcpFixture.plugins[0].name='另一设备的更改';});await page.locator('#mcp-save').click();await page.getByText('配置已在其他设备修改；请刷新后再编辑。',{exact:true}).waitFor();
+    assert.equal(await page.locator('#mcp-name').inputValue(),'保留冲突编辑');assert.equal(await page.locator('#mcp-save').isDisabled(),true);
+    await page.locator('#mcp-refresh').click();await page.getByText('另一设备的更改',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'编辑 另一设备的更改',exact:true}).click();await page.locator('#mcp-enabled').uncheck();await page.locator('#mcp-save').click();await page.getByText('服务器已保存 · 未连接 · 计划停用',{exact:true}).waitFor();
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#mcp-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});require('node:fs').mkdirSync(require('node:path').join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:require('node:path').join(__dirname,`../test-artifacts/home-mcp-server-${engine.name()}.png`)});
+    await page.getByRole('button',{name:'移除 另一设备的更改',exact:true}).click();await page.locator('#delete-cancel').click();assert.equal(await page.locator('.mcp-card').count(),1);
+    await page.getByRole('button',{name:'移除 另一设备的更改',exact:true}).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);assert.equal(await page.evaluate(()=>mcpFixture.plugins.length),0);
+    await page.evaluate(()=>mcpOffline=true);await page.locator('#mcp-refresh').click();await page.getByText('服务器配置读取失败，请联网后刷新；不会切回本机覆盖服务器。',{exact:true}).waitFor();assert.equal(await page.locator('#mcp-save').isDisabled(),true);assert.equal(await page.locator('.mcp-card').count(),0);
+    await page.evaluate(()=>{mcpAuthed=false;dispatchEvent(new Event('guiting:auth-change'));});assert.equal(await page.locator('#mcp-dialog').isVisible(),false);assert.deepEqual(errors,[]);await context.close();
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
 
 test('MCP drafts persist and edit safely; call entry is beside send; sample deletion requires confirmation',{timeout:60000},async()=>{
   const server=createPreview({fixture:false});let browser;

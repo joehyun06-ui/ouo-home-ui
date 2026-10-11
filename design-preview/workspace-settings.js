@@ -1,5 +1,5 @@
-/* Local MCP configuration drafts and shared accessible confirmation UI.
-   No endpoint probes, credentials, microphone access or tool execution here. */
+/* Server MCP inventory, explicit local draft import and confirmation UI.
+   Saving never connects to a plugin or executes its tools. */
 (() => {
   'use strict';
   const $=s=>document.querySelector(s), ui=window.GuitingPreview;
@@ -60,21 +60,38 @@
   window.GuitingDialogs=Object.freeze({askDelete,askRename,sessionActions,copy,share});
   $('#call-button').onclick=()=>$('#call-dialog').showModal();
 
-  const KEY='guiting_mcp_drafts_v1';let entries=[],editing='',loadFailed=false;
+  const KEY='guiting_mcp_drafts_v1';let entries=[],editing='',loadFailed=false,remote=false,revision=0,busy=false,serial=0;
   const feedback=(text,error=false)=>{$('#mcp-feedback').textContent=text;$('#mcp-feedback').dataset.error=String(error);};
   const validate=window.GuitingSettingsData.plugin;
-  function load() {
-    try {const saved=JSON.parse(localStorage.getItem(KEY) || '{"version":1,"plugins":[]}');
+  function localEntries(){const saved=JSON.parse(localStorage.getItem(KEY) || '{"version":1,"plugins":[]}');
       if(saved.version!==1 || !Array.isArray(saved.plugins) || saved.plugins.length>50)throw new Error('invalid');
-      entries=saved.plugins.map(validate);loadFailed=false;
-    }catch{loadFailed=true;feedback('本机插件配置读取失败，暂时无法保存。请先保留网站数据并稍后重试。',true);}
-    $('#mcp-save').disabled=loadFailed;
+      return saved.plugins.map(validate);
   }
-  function save(next) {
-    if(loadFailed)throw new Error('本机配置尚未读取成功。');
-    try{localStorage.setItem(KEY,JSON.stringify({version:1,plugins:next}));}
-    catch{throw new Error('本机存储不可用，配置尚未保存。');}
-    entries=next;render();
+  function pending(value){busy=value;for(const el of $('#mcp-dialog').querySelectorAll('button:not([data-close-dialog]),input,select,textarea'))el.disabled=value;$('#mcp-save').disabled=value||loadFailed;$('#mcp-export').disabled=value||loadFailed;$('#mcp-import').disabled=value||loadFailed;}
+  function adopt(value){if(value?.ok!==true||value.contract_version!==1||value.storage!=='server'||value.execution_enabled!==false||!Number.isSafeInteger(value.revision)||value.revision<0||!Array.isArray(value.plugins)||value.plugins.length>50)throw Error('invalid');entries=value.plugins.map(validate);revision=value.revision;}
+  async function serverRequest(options={}){
+    const host=window.GuiTingProviderHost;if(!host?.authenticated())throw Error('请先连接归汀。');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+    try{const response=await host.request('/app/mcp/settings',{cache:'no-store',...options,signal:controller.signal});const data=await response.json();if(!response.ok)throw Error(response.status===409?'配置已在其他设备修改；请刷新后再编辑。':'暂时无法确认保存结果，请刷新服务器配置后核对。');return data;}finally{clearTimeout(timer);}
+  }
+  async function load() {
+    const attempt=++serial;remote=!!window.GuiTingProviderHost?.authenticated();pending(true);loadFailed=true;
+    $('#mcp-storage-note').textContent=remote?'配置保存在归汀服务器，可在其他设备刷新读取。保存不会连接插件或启用工具调用。':'尚未连接归汀；这里保存的是本机草稿。连接后可手动导入服务器。';
+    $('#mcp-refresh').textContent=remote?'刷新服务器配置':'刷新本机配置';$('#mcp-import').hidden=!remote;
+    $('#mcp-storage-footnote').textContent=remote?'旧本机草稿会保留为备份；导入前请核对配置。':'本机草稿在清除网站数据后会丢失。';
+    try{if(remote){const value=await serverRequest();if(attempt!==serial)return;adopt(value);}else entries=localEntries();loadFailed=false;feedback('');}
+    catch{if(attempt===serial){entries=[];feedback(remote?'服务器配置读取失败，请联网后刷新；不会切回本机覆盖服务器。':'本机插件配置读取失败，请保留网站数据并稍后重试。',true);}}
+    finally{if(attempt===serial){render();pending(false);}}
+  }
+  async function save(next) {
+    if(loadFailed||busy)throw new Error('请先刷新并成功读取配置。');
+    const attempt=serial;pending(true);
+    try{
+      if(remote){const value=await serverRequest({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,plugins:next})});if(attempt!==serial)throw Error('登录状态已变化。');adopt(value);}
+      else{localStorage.setItem(KEY,JSON.stringify({version:1,plugins:next}));entries=next;}
+      render();
+    }catch(error){if(attempt===serial&&remote)loadFailed=true;throw error;}
+    finally{if(attempt===serial)pending(false);}
   }
   function resetForm() {
     editing='';$('#mcp-form').reset();transportFields();$('#mcp-form-title').textContent='添加插件';$('#mcp-save').textContent='保存配置';$('#mcp-cancel-edit').hidden=true;
@@ -85,7 +102,7 @@
     for(const item of entries) {
       const row=document.createElement('div');row.className='mcp-card';row.dataset.pluginId=item.id;
       const title=document.createElement('strong');title.textContent=item.name;
-      const status=document.createElement('span');status.className='mcp-status';status.textContent=item.enabled?'待接入 · 计划启用':'待接入 · 计划停用';
+      const status=document.createElement('span');status.className='mcp-status';status.textContent=remote?'服务器已保存 · 未连接 · '+(item.enabled?'计划启用':'计划停用'):(item.enabled?'待接入 · 计划启用':'待接入 · 计划停用');
       const url=document.createElement('p');url.className='mcp-address';url.textContent=item.url || [item.command,...item.args].join(' ');
       const transport=document.createElement('small');transport.textContent=item.transport==='sse'?'SSE':item.transport==='stdio'?'STDIO':'Streamable HTTP';
       const actions=document.createElement('div');actions.className='dialog-actions';
@@ -93,27 +110,29 @@
       edit.onclick=()=>{editing=item.id;$('#mcp-name').value=item.name;$('#mcp-url').value=item.url || '';$('#mcp-server-id').value=item.serverId;$('#mcp-command').value=item.command||'';$('#mcp-args').value=JSON.stringify(item.args||[]);$('#mcp-options').value=JSON.stringify(item.options||{},null,2);$('#mcp-transport').value=item.transport;$('#mcp-enabled').checked=item.enabled;transportFields();
         $('#mcp-form-title').textContent='编辑插件';$('#mcp-save').textContent='保存修改';$('#mcp-cancel-edit').hidden=false;feedback('');$('#mcp-name').focus();};
       const remove=document.createElement('button');remove.type='button';remove.textContent='移除';remove.setAttribute('aria-label',`移除 ${item.name}`);
-      remove.onclick=()=>askDelete({title:'移除插件配置？',description:`将从本机移除“${item.name}”的配置。`,onDelete:()=>{save(entries.filter(value=>value.id!==item.id));if(editing===item.id)resetForm();feedback('已移除插件配置。');}});
+      remove.onclick=()=>{const owner=serial;askDelete({title:'移除插件配置？',description:`将从${remote?'归汀服务器（其他设备刷新后同步）':'本机'}移除“${item.name}”的配置。`,onDelete:async()=>{if(owner!==serial)throw Error('配置已变化，请重新打开。');await save(entries.filter(value=>value.id!==item.id));if(editing===item.id)resetForm();feedback('已移除插件配置。');}});};
       actions.append(edit,remove);row.append(title,status,url,transport,actions);list.append(row);
     }
   }
-  document.querySelectorAll('[data-open-mcp]').forEach(button=>button.addEventListener('click',()=>{feedback('');load();render();$('#mcp-dialog').showModal();}));
+  document.querySelectorAll('[data-open-mcp]').forEach(button=>button.addEventListener('click',()=>{resetForm();$('#mcp-dialog').showModal();void load();}));
   function transportFields(){const stdio=$('#mcp-transport').value==='stdio';$('#mcp-http-fields').hidden=stdio;$('#mcp-stdio-fields').hidden=!stdio;$('#mcp-url').required=!stdio;$('#mcp-command').required=stdio;}
   $('#mcp-transport').onchange=transportFields;
-  $('#mcp-refresh').onclick=()=>{load();render();if(!loadFailed)feedback('已刷新本机配置；后端工具连接尚未接入。');};
+  $('#mcp-refresh').onclick=()=>{if(!busy){resetForm();void load();}};
+  $('#mcp-import').onclick=async()=>{if(busy||loadFailed||!remote)return;try{const drafts=localEntries(),next=[...entries];let added=0;for(const draft of drafts){const same=next.find(p=>p.id===draft.id);if(same&&JSON.stringify(same)===JSON.stringify(draft))continue;if(next.some(p=>p.id===draft.id||p.serverId===draft.serverId||draft.url&&p.url===draft.url))throw Error('本机草稿与服务器配置重复，请先编辑或移除重复项再导入。');next.push(draft);added++;}if(next.length>50)throw Error('最多保存 50 个插件配置。');if(added)await save(next);feedback(added?`已导入 ${added} 个配置，原本机草稿保留。`:'没有待导入的新草稿。');}catch(error){feedback(error.message,true);}};
   $('#mcp-export').onclick=()=>{try{if(loadFailed)throw new Error('请先成功读取配置。');download(window.GuitingSettingsData.toml(entries),'guiting-mcp.toml');feedback('已导出。请在服务端核对并部署后使用。');}catch(error){feedback(error.message,true);}};
   $('#mcp-cancel-edit').onclick=()=>{resetForm();feedback('');};
-  $('#mcp-form').onsubmit=event=>{
+  $('#mcp-form').onsubmit=async event=>{
     event.preventDefault();
     try {
       if(!editing && entries.length>=50)throw new Error('最多保存 50 个插件配置。');
       const value=validate({id:editing,name:$('#mcp-name').value,url:$('#mcp-url').value,transport:$('#mcp-transport').value,enabled:$('#mcp-enabled').checked,serverId:$('#mcp-server-id').value.trim(),command:$('#mcp-command').value,args:JSON.parse($('#mcp-args').value||'[]'),options:JSON.parse($('#mcp-options').value||'{}')});
       if(entries.some(item=>item.id!==editing && (item.serverId===value.serverId || (value.url && item.url===value.url))))throw new Error('这个服务地址已经添加，可以直接编辑已有配置。');
       if(editing && !entries.some(item=>item.id===editing))throw new Error('此配置已在其他页面移除，请取消编辑后重新添加。');
-      save(editing ? entries.map(item=>item.id===editing?value:item) : [...entries,value]);resetForm();feedback('配置已保存在本机，待后端接入后生效。');
+      await save(editing ? entries.map(item=>item.id===editing?value:item) : [...entries,value]);resetForm();feedback(remote?'配置已保存在服务器；插件尚未连接。':'配置已保存在本机，待后端接入后生效。');
     }catch(error){feedback(error instanceof SyntaxError?'JSON 格式有误，请检查括号和引号。':error.message,true);}
   };
-  window.addEventListener('storage',event=>{if(event.key===KEY || event.key===null){load();render();}});
+  window.addEventListener('storage',event=>{if(!remote&&!busy&&(event.key===KEY||event.key===null))void load();});
+  window.addEventListener('guiting:auth-change',()=>{++serial;entries=[];loadFailed=true;busy=false;resetForm();render();pending(false);if($('#mcp-dialog').open)$('#mcp-dialog').close();});
   const MEMORY='guiting_memory_connection_v1';let memorySaved=null,memoryFailed=false;
   function memoryFeedback(message,error=false){$('#memory-feedback').textContent=message;$('#memory-feedback').dataset.error=String(error);}
   function loadMemory(){try{const raw=JSON.parse(localStorage.getItem(MEMORY)||'null');if(raw&&raw.version!==1)throw new Error();memorySaved=raw?window.GuitingSettingsData.memory(raw.connection):null;memoryFailed=false;

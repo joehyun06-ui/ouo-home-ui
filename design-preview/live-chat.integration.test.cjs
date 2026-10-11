@@ -218,6 +218,17 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&document.querySelector('#chat-name').textContent.endsWith(' · 续窗'));
     assert.equal(await page.locator('#message-input').inputValue(),'核对后的续窗背景，尚未发送。');assert.equal(calls.length,6);
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-continuation-real.png')});
+    const mcpUrl=ready.relay+'/app/mcp/settings';
+    assert.equal((await fetch(mcpUrl)).status,401);assert.equal((await fetch(mcpUrl,{method:'PUT',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
+    const mcpPreflight=await fetch(mcpUrl,{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'PUT','Access-Control-Request-Headers':'authorization,content-type'}});assert.equal(mcpPreflight.status,200);
+    const inventoryResponse=await fetch(mcpUrl,{headers:auth});assert.match(inventoryResponse.headers.get('cache-control'),/no-store/);const inventory=await inventoryResponse.json();assert.equal(inventory.revision,0);
+    const plugin={id:'integration-reader',name:'联调阅读',serverId:'reader',transport:'streamable-http',enabled:true,url:'https://example.com/mcp',options:{bearer_token_env_var:'READER_KEY'}};
+    assert.equal((await fetch(mcpUrl,{method:'PUT',headers:auth,body:JSON.stringify({revision:0,plugins:[plugin]})})).status,200);
+    assert.equal((await fetch(mcpUrl,{method:'PUT',headers:auth,body:JSON.stringify({revision:0,plugins:[]})})).status,409);
+    assert.equal((await fetch(mcpUrl,{method:'PUT',headers:auth,body:JSON.stringify({revision:1,plugins:[{...plugin,options:{http_headers:{Authorization:'forbidden'}}}]})})).status,400);
+    await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-mcp]').click();await page.getByRole('button',{name:'编辑 联调阅读',exact:true}).click();await page.locator('#mcp-name').fill('多设备保存');await page.locator('#mcp-save').click();await page.getByText('配置已保存在服务器；插件尚未连接。',{exact:true}).waitFor();
+    const savedMcp=await fetch(mcpUrl,{headers:auth}).then(r=>r.json());assert.equal(savedMcp.plugins[0].name,'多设备保存');assert.equal(savedMcp.execution_enabled,false);assert.equal(savedMcp.revision,2);assert.equal(calls.length,6);
+    await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-mcp-server-real.png')});await page.getByRole('button',{name:'关闭 MCP 插件设置',exact:true}).click();
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-api-stop-real.png')});
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
     assert.deepEqual(errors,[]);await context.close();

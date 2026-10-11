@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: 9d5735eecb967e4a3a873efa5b5d596e69f47534
+          ref: 87c23d470d6331cae0ada0bb23ca0e9157c84f0e
           path: .integration/backend
           persist-credentials: false
       - uses: actions/setup-python@v5
