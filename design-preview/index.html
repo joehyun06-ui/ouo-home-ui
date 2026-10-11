@@ -29,6 +29,8 @@
   <script src="preview.js" defer></script>
   <script src="settings-data.js" defer></script>
   <script src="workspace-settings.js" defer></script>
+  <script src="session-context.js" defer></script>
+  <link rel="stylesheet" href="session-context.css">
   <script src="usage-data.js" defer></script>
   <script src="chat-store.js" defer></script>
   <script src="chat-client.js" defer></script>
@@ -199,7 +201,36 @@
     <p id="mcp-feedback" class="dialog-feedback" role="status" aria-live="polite"></p>
     <p class="sheet-footnote">配置不会自动同步到其他设备；清除网站数据会移除配置。</p>
   </dialog>
-  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="context-dialog" class="context-panel" aria-labelledby="context-title">
+    <div class="sheet-header"><div><span id="context-session-name" class="context-session-name"></span><h2 id="context-title">本窗状态</h2></div><button type="button" id="context-close" class="icon-button" aria-label="关闭本窗状态"><svg><use href="#i-close"/></svg></button></div>
+    <p class="field-note">保存后用于下一条回复。本会话的消息版本共用这些设置，创建分支时会复制一份。</p>
+    <form id="context-form" class="context-form" autocomplete="off">
+      <fieldset class="context-card"><legend>此刻想怎么聊</legend>
+        <label class="context-toggle"><input name="state_enabled" type="checkbox" checked>启用本窗状态</label>
+        <label>当前模式<input name="mode" maxlength="80" list="context-modes" placeholder="自然聊天"><datalist id="context-modes"><option value="安慰 / 抱抱"><option value="正经讨论"><option value="技术工作"><option value="玩闹"><option value="安静陪着"><option value="写作 / AU"></datalist></label>
+        <label>最近的事<textarea name="recent" maxlength="1000" rows="2" placeholder="想让这段对话接着记得的近况"></textarea></label>
+        <label>当前项目<textarea name="project" maxlength="1000" rows="2" placeholder="正在做什么，进展到哪里"></textarea></label>
+        <label>临时约定<textarea name="agreements" maxlength="1000" rows="2" placeholder="这段对话里想保持的小约定"></textarea></label>
+      </fieldset>
+      <fieldset class="context-card"><legend>称呼与语气</legend>
+        <label class="context-toggle"><input name="relationship_enabled" type="checkbox" checked>启用关系与语气配置</label>
+        <label>怎么称呼你<input name="user_name" maxlength="80" placeholder="你喜欢的称呼"></label>
+        <label>怎么称呼对方<input name="assistant_name" maxlength="80" placeholder="例如 阿晏"></label>
+        <label>关系称谓<input name="relationship" maxlength="500" placeholder="由你填写的关系设定"></label>
+        <label>语气偏好<textarea name="tone" maxlength="500" rows="2" placeholder="例如 自然、直接，偶尔开个小玩笑"></textarea></label>
+        <label>不喜欢的表达<textarea name="avoid" maxlength="500" rows="2" placeholder="希望避免的词句或表达方式"></textarea></label>
+      </fieldset>
+      <fieldset class="context-card"><legend>时间上下文</legend>
+        <label class="context-toggle"><input name="time_enabled" type="checkbox" checked>告知消息时间与间隔</label>
+        <label>时区<input name="timezone" maxlength="80" placeholder="留空跟随发送设备，例如 Asia/Shanghai" spellcheck="false"></label>
+        <p class="field-note">使用服务器接收时间和上一条消息时间计算间隔。关闭后，后续回复不再附带时间上下文。</p>
+      </fieldset>
+      <p class="field-note">这些是你填写的本窗配置。关闭某一项会保留填写内容，之后可重新启用；已有聊天记录仍会保留。</p>
+      <p id="context-feedback" role="status" aria-live="polite"></p>
+      <div class="dialog-actions"><button type="button" id="context-refresh">刷新</button><button type="button" id="context-reset">恢复默认</button><button type="submit" id="context-save" class="upload-button">保存</button></div>
+    </form>
+  </dialog>
   <dialog id="rename-dialog" class="confirm-panel" aria-labelledby="rename-title"><h2 id="rename-title">重命名会话</h2><form id="rename-form"><label class="field-label" for="rename-input">会话名称</label><input id="rename-input" required maxlength="240" autocomplete="off"><p id="rename-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="rename-cancel">取消</button><button type="submit" id="rename-save">保存</button></div></form></dialog>
   <dialog id="memory-dialog" class="mcp-panel" aria-labelledby="memory-title"><div class="sheet-header"><h2 id="memory-title">记忆库连接</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭记忆库连接"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">先保存连接信息，等你的记忆库完成后接入。当前不会读取、写入或改变已有记忆。</p><span class="mcp-status">待接入 · 本机配置</span><form id="memory-form" class="mcp-form" autocomplete="off"><label for="memory-name">记忆库名称</label><input id="memory-name" maxlength="60" required placeholder="我们的记忆库"><label for="memory-url">服务地址</label><input id="memory-url" type="url" required maxlength="2048" placeholder="https://example.com/memory" spellcheck="false"><label for="memory-kind">连接协议</label><select id="memory-kind"><option value="http">HTTP API（之后核对接口）</option><option value="mcp">MCP Streamable HTTP</option></select><label for="memory-namespace">记忆空间（可选）</label><input id="memory-namespace" maxlength="120" placeholder="例如 our-home"><label for="memory-auth">服务端密钥环境变量（可选）</label><input id="memory-auth" maxlength="120" placeholder="MEMORY_API_KEY" spellcheck="false"><label class="mcp-preference"><input id="memory-enabled" type="checkbox" checked>接入后启用记忆召回</label><div class="dialog-actions"><button type="button" id="memory-refresh">刷新配置</button><button type="button" id="memory-delete">删除配置</button><button type="submit" id="memory-save">保存配置</button></div></form><p class="field-note">这里只存环境变量名称，请勿填写真实密钥。接口适配完成后再验证召回和写入。</p><p id="memory-feedback" class="dialog-feedback" role="status"></p></dialog>
   <dialog id="message-action-dialog" class="mcp-panel" aria-labelledby="message-action-title"><h2 id="message-action-title">编辑消息</h2><form id="message-action-form"><p id="message-action-description" class="field-note"></p><label class="field-label" for="message-action-text">消息内容</label><textarea id="message-action-text" rows="7" maxlength="12000"></textarea><p id="message-action-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="message-action-cancel">取消</button><button type="submit" id="message-action-confirm">保存并发送</button></div></form></dialog>
