@@ -228,6 +228,12 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     assert.equal((await fetch(mcpUrl,{method:'PUT',headers:auth,body:JSON.stringify({revision:1,plugins:[{...plugin,options:{http_headers:{Authorization:'forbidden'}}}]})})).status,400);
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-mcp]').click();await page.getByRole('button',{name:'编辑 联调阅读',exact:true}).click();await page.locator('#mcp-name').fill('多设备保存');await page.locator('#mcp-save').click();await page.getByText('配置已保存在服务器；插件尚未连接。',{exact:true}).waitFor();
     const savedMcp=await fetch(mcpUrl,{headers:auth}).then(r=>r.json());assert.equal(savedMcp.plugins[0].name,'多设备保存');assert.equal(savedMcp.execution_enabled,false);assert.equal(savedMcp.revision,2);assert.equal(calls.length,6);
+    const inspectUrl=ready.relay+'/app/mcp/plugins/integration-reader/inspect';
+    assert.equal((await fetch(inspectUrl,{method:'POST',body:'{}'})).status,401);
+    assert.equal((await fetch(inspectUrl,{method:'POST',headers:auth,body:JSON.stringify({revision:1})})).status,409);
+    assert.equal((await fetch(inspectUrl,{method:'POST',headers:auth,body:JSON.stringify({revision:2,method:'tools/call'})})).status,400);
+    await page.getByRole('button',{name:'检测 多设备保存',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.mcp-status').textContent.includes('凭据尚未接入'));
+    assert.equal(calls.length,6,'inspection never invokes a model');
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-mcp-server-real.png')});await page.getByRole('button',{name:'关闭 MCP 插件设置',exact:true}).click();
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-api-stop-real.png')});
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
