@@ -61,6 +61,8 @@
   $('#call-button').onclick=()=>$('#call-dialog').showModal();
 
   const KEY='guiting_mcp_drafts_v1';let entries=[],editing='',loadFailed=false,remote=false,revision=0,busy=false,serial=0;
+  const inspections=new Map();
+  const inspectionLabels={reachable:'检测通过',transport_not_supported:'此传输方式暂不支持检测',public_https_required:'检测需要公网 HTTPS 地址（443 端口）',credentials_not_connected:'凭据尚未接入',authentication_required:'服务要求授权',rate_limited:'服务请求过于频繁',server_unavailable:'插件服务暂时不可用',redirect_not_allowed:'请填写最终服务地址，不支持跳转',protocol_not_supported:'暂不支持此协议版本',protocol_error:'插件协议返回错误',invalid_response:'插件响应格式不正确',response_too_large:'工具列表超过响应大小限制',timeout:'检测超时',connection_failed:'连接失败，请核对地址后重试'};
   const feedback=(text,error=false)=>{$('#mcp-feedback').textContent=text;$('#mcp-feedback').dataset.error=String(error);};
   const validate=window.GuitingSettingsData.plugin;
   function localEntries(){const saved=JSON.parse(localStorage.getItem(KEY) || '{"version":1,"plugins":[]}');
@@ -69,13 +71,13 @@
   }
   function pending(value){busy=value;for(const el of $('#mcp-dialog').querySelectorAll('button:not([data-close-dialog]),input,select,textarea'))el.disabled=value;$('#mcp-save').disabled=value||loadFailed;$('#mcp-export').disabled=value||loadFailed;$('#mcp-import').disabled=value||loadFailed;}
   function adopt(value){if(value?.ok!==true||value.contract_version!==1||value.storage!=='server'||value.execution_enabled!==false||!Number.isSafeInteger(value.revision)||value.revision<0||!Array.isArray(value.plugins)||value.plugins.length>50)throw Error('invalid');entries=value.plugins.map(validate);revision=value.revision;}
-  async function serverRequest(options={}){
+  async function serverRequest(options={},path='/app/mcp/settings'){
     const host=window.GuiTingProviderHost;if(!host?.authenticated())throw Error('请先连接归汀。');
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
-    try{const response=await host.request('/app/mcp/settings',{cache:'no-store',...options,signal:controller.signal});const data=await response.json();if(!response.ok)throw Error(response.status===409?'配置已在其他设备修改；请刷新后再编辑。':'暂时无法确认保存结果，请刷新服务器配置后核对。');return data;}finally{clearTimeout(timer);}
+    try{const response=await host.request(path,{cache:'no-store',...options,signal:controller.signal});const data=await response.json();if(!response.ok)throw Error(response.status===409?'配置已在其他设备修改；请刷新后再编辑。':path.endsWith('/inspect')?'检测暂时无法完成，请稍后重试。':'暂时无法确认保存结果，请刷新服务器配置后核对。');return data;}finally{clearTimeout(timer);}
   }
   async function load() {
-    const attempt=++serial;remote=!!window.GuiTingProviderHost?.authenticated();pending(true);loadFailed=true;
+    const attempt=++serial;inspections.clear();remote=!!window.GuiTingProviderHost?.authenticated();pending(true);loadFailed=true;
     $('#mcp-storage-note').textContent=remote?'配置保存在归汀服务器，可在其他设备刷新读取。保存不会连接插件或启用工具调用。':'尚未连接归汀；这里保存的是本机草稿。连接后可手动导入服务器。';
     $('#mcp-refresh').textContent=remote?'刷新服务器配置':'刷新本机配置';$('#mcp-import').hidden=!remote;
     $('#mcp-storage-footnote').textContent=remote?'旧本机草稿会保留为备份；导入前请核对配置。':'本机草稿在清除网站数据后会丢失。';
@@ -89,7 +91,7 @@
     try{
       if(remote){const value=await serverRequest({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,plugins:next})});if(attempt!==serial)throw Error('登录状态已变化。');adopt(value);}
       else{localStorage.setItem(KEY,JSON.stringify({version:1,plugins:next}));entries=next;}
-      render();
+      inspections.clear();render();
     }catch(error){if(attempt===serial&&remote)loadFailed=true;throw error;}
     finally{if(attempt===serial)pending(false);}
   }
@@ -112,6 +114,29 @@
       const remove=document.createElement('button');remove.type='button';remove.textContent='移除';remove.setAttribute('aria-label',`移除 ${item.name}`);
       remove.onclick=()=>{const owner=serial;askDelete({title:'移除插件配置？',description:`将从${remote?'归汀服务器（其他设备刷新后同步）':'本机'}移除“${item.name}”的配置。`,onDelete:async()=>{if(owner!==serial)throw Error('配置已变化，请重新打开。');await save(entries.filter(value=>value.id!==item.id));if(editing===item.id)resetForm();feedback('已移除插件配置。');}});};
       actions.append(edit,remove);row.append(title,status,url,transport,actions);list.append(row);
+      if(remote){
+        const check=document.createElement('button');check.type='button';check.textContent='检测连接';check.setAttribute('aria-label',`检测 ${item.name}`);actions.prepend(check);
+        check.onclick=async()=>{
+          if(busy||loadFailed)return;
+          const owner=serial,expectedRevision=revision;inspections.delete(item.id);render();pending(true);feedback('正在检测连接并读取工具列表…');
+          try{
+            const value=await serverRequest({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:expectedRevision})},`/app/mcp/plugins/${encodeURIComponent(item.id)}/inspect`);
+            if(owner!==serial)return;
+            if(value?.ok!==true||value.plugin_id!==item.id||value.revision!==expectedRevision||value.execution_enabled!==false||!Object.hasOwn(inspectionLabels,value.status)||!Array.isArray(value.tools)||value.tools.length>100||value.tools.some(t=>typeof t?.name!=='string'||typeof t.description!=='string')||!Number.isFinite(Date.parse(value.checked_at)))throw Error('检测结果格式不正确，请稍后重试。');
+            inspections.set(item.id,value);feedback('检测结束；未启用工具调用。');
+          }catch(error){if(owner===serial)feedback(error.name==='AbortError'?'检测超时，请稍后重试。':error.message,true);}
+          finally{if(owner===serial){render();pending(false);}}
+        };
+        const observed=inspections.get(item.id);
+        if(observed){
+          status.textContent=`${inspectionLabels[observed.status]} · ${new Date(observed.checked_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} 检测`;
+          const details=document.createElement('details');details.className='mcp-tools';
+          const summary=document.createElement('summary');summary.textContent=`可用工具 ${observed.tools.length}${observed.truncated?'（部分）':''} · 仅预览`;details.append(summary);
+          const note=document.createElement('p');note.textContent=observed.status==='reachable'?`本次检测结果${observed.protocol_version?' · 协议 '+observed.protocol_version:''}。不会持续连接；工具名称和说明由插件提供。`:'检测未完成，暂时没有工具列表。';details.append(note);
+          for(const tool of observed.tools){const entry=document.createElement('div'),name=document.createElement('strong'),description=document.createElement('p');name.textContent=tool.name;description.textContent=tool.description;entry.append(name,description);details.append(entry);}
+          row.append(details);
+        }
+      }
     }
   }
   document.querySelectorAll('[data-open-mcp]').forEach(button=>button.addEventListener('click',()=>{resetForm();$('#mcp-dialog').showModal();void load();}));
@@ -132,7 +157,7 @@
     }catch(error){feedback(error instanceof SyntaxError?'JSON 格式有误，请检查括号和引号。':error.message,true);}
   };
   window.addEventListener('storage',event=>{if(!remote&&!busy&&(event.key===KEY||event.key===null))void load();});
-  window.addEventListener('guiting:auth-change',()=>{++serial;entries=[];loadFailed=true;busy=false;resetForm();render();pending(false);if($('#mcp-dialog').open)$('#mcp-dialog').close();});
+  window.addEventListener('guiting:auth-change',()=>{++serial;inspections.clear();entries=[];loadFailed=true;busy=false;resetForm();render();pending(false);if($('#mcp-dialog').open)$('#mcp-dialog').close();});
   const MEMORY='guiting_memory_connection_v1';let memorySaved=null,memoryFailed=false;
   function memoryFeedback(message,error=false){$('#memory-feedback').textContent=message;$('#memory-feedback').dataset.error=String(error);}
   function loadMemory(){try{const raw=JSON.parse(localStorage.getItem(MEMORY)||'null');if(raw&&raw.version!==1)throw new Error();memorySaved=raw?window.GuitingSettingsData.memory(raw.connection):null;memoryFailed=false;
