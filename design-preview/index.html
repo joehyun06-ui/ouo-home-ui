@@ -180,6 +180,18 @@
     <p id="delete-feedback" class="dialog-feedback" role="alert" hidden></p>
     <div class="dialog-actions"><button type="button" id="delete-cancel" autofocus>取消</button><button type="button" id="delete-confirm" class="danger-button">删除</button></div>
   </dialog>
+  <dialog id="mcp-credentials-dialog" class="mcp-panel" aria-labelledby="mcp-credentials-title">
+    <div class="sheet-header"><h2 id="mcp-credentials-title">插件密钥</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭插件密钥"><svg><use href="#i-close"/></svg></button></div>
+    <p id="mcp-credentials-name" class="sheet-intro"></p>
+    <p id="mcp-credentials-status" class="dialog-feedback" role="status"></p>
+    <form id="mcp-credentials-form" class="mcp-form" autocomplete="off">
+      <label for="mcp-credentials-token">Bearer token</label>
+      <input id="mcp-credentials-token" type="password" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入新密钥以保存或更换" required>
+      <p class="field-note">密钥加密保存在归汀服务器，不会回显。仅用于此插件地址的连接检测；工具调用仍暂停。更改地址或认证配置后需重新绑定。</p>
+      <p id="mcp-credentials-feedback" class="dialog-feedback" role="status"></p>
+      <div class="dialog-actions"><button type="button" id="mcp-credentials-refresh">刷新状态</button><button type="button" id="mcp-credentials-remove">移除密钥</button><button type="submit" id="mcp-credentials-save">保存密钥</button></div>
+    </form>
+  </dialog>
   <dialog id="mcp-dialog" class="mcp-panel" aria-labelledby="mcp-title">
     <div class="sheet-header"><h2 id="mcp-title">MCP 插件设置</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭 MCP 插件设置"><svg><use href="#i-close"/></svg></button></div>
     <p id="mcp-storage-note" class="sheet-intro">连接归汀后可保存到服务器。插件连接与工具调用尚未接入。</p>
@@ -283,3 +295,4 @@
   </dialog>
 </body>
 </html>
+
