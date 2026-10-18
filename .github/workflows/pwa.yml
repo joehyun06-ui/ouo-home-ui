@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: bada3682d94c424b8da9ef8fb69c61554181f4f9
+          ref: 70c26674ca81225ebe7e998886989cdf50957ff8
           path: .integration/backend
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -55,3 +55,4 @@ jobs:
           path: test-artifacts/home-*.png
           if-no-files-found: ignore
           retention-days: 7
+

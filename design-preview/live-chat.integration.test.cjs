@@ -234,9 +234,17 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     assert.equal((await fetch(inspectUrl,{method:'POST',headers:auth,body:JSON.stringify({revision:2,method:'tools/call'})})).status,400);
     await page.getByRole('button',{name:'检测 多设备保存',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.mcp-status').textContent.includes('凭据尚未接入'));
     assert.equal(calls.length,6,'inspection never invokes a model');
+    const credentialUrl=ready.relay+'/app/mcp/plugins/integration-reader/credentials';
+    for(const method of ['GET','PUT','DELETE'])assert.equal((await fetch(credentialUrl,{method})).status,401);
+    const credentialBefore=await fetch(credentialUrl,{headers:auth}).then(r=>r.json());assert.equal(credentialBefore.configured,false);
+    await page.getByRole('button',{name:'管理密钥 多设备保存',exact:true}).click();await page.getByText('尚未配置密钥 · 工具调用暂停',{exact:true}).waitFor();await page.locator('#mcp-credentials-token').fill('synthetic-integration-key-12345');await page.locator('#mcp-credentials-save').click();await page.getByText('密钥已保存，可返回检测连接。',{exact:true}).waitFor();
+    const credentialResponse=await fetch(credentialUrl,{headers:auth}),credentialText=await credentialResponse.text();assert.match(credentialResponse.headers.get('cache-control'),/no-store/);assert.equal(credentialText.includes('synthetic-integration-key-12345'),false);const credentialSaved=JSON.parse(credentialText);assert.equal(credentialSaved.configured,true);assert.equal(credentialSaved.execution_enabled,false);
+    assert.equal((await fetch(credentialUrl,{method:'PUT',headers:auth,body:JSON.stringify({revision:2,credential_revision:0,bearer_token:'stale'})})).status,409);
+    await page.locator('#mcp-credentials-remove').click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);await page.getByText('尚未配置密钥 · 工具调用暂停',{exact:true}).waitFor();await page.getByRole('button',{name:'关闭插件密钥',exact:true}).click();assert.equal(calls.length,6);
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-mcp-server-real.png')});await page.getByRole('button',{name:'关闭 MCP 插件设置',exact:true}).click();
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-api-stop-real.png')});
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
 });
+

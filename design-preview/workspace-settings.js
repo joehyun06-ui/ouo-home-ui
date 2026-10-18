@@ -65,6 +65,31 @@
   const inspectionLabels={reachable:'检测通过',transport_not_supported:'此传输方式暂不支持检测',public_https_required:'检测需要公网 HTTPS 地址（443 端口）',credentials_not_connected:'凭据尚未接入',authentication_required:'服务要求授权',rate_limited:'服务请求过于频繁',server_unavailable:'插件服务暂时不可用',redirect_not_allowed:'请填写最终服务地址，不支持跳转',protocol_not_supported:'暂不支持此协议版本',protocol_error:'插件协议返回错误',invalid_response:'插件响应格式不正确',response_too_large:'工具列表超过响应大小限制',timeout:'检测超时',connection_failed:'连接失败，请核对地址后重试'};
   const feedback=(text,error=false)=>{$('#mcp-feedback').textContent=text;$('#mcp-feedback').dataset.error=String(error);};
   const validate=window.GuitingSettingsData.plugin;
+  let credentialItem=null,credentialOwner=0,credentialRevision=0,credentialConfigRevision=0,credentialReady=false,credentialBusy=false;
+  const credentialDialog=$('#mcp-credentials-dialog');
+  function credentialFeedback(text,error=false){$('#mcp-credentials-feedback').textContent=text;$('#mcp-credentials-feedback').dataset.error=String(error);}
+  function credentialPending(value){credentialBusy=value;for(const el of credentialDialog.querySelectorAll('input,button:not([data-close-dialog])'))el.disabled=value||!credentialReady;$('#mcp-credentials-refresh').disabled=value;}
+  function adoptCredential(value){if(value?.ok!==true||value.plugin_id!==credentialItem?.id||value.revision!==credentialConfigRevision||!Number.isSafeInteger(value.credential_revision)||value.credential_revision<0||typeof value.configured!=='boolean'||value.execution_enabled!==false)throw Error('密钥状态格式不正确，请刷新后重试。');credentialRevision=value.credential_revision;credentialReady=true;$('#mcp-credentials-status').textContent=value.configured?'已配置密钥 · 工具调用暂停':'尚未配置密钥 · 工具调用暂停';$('#mcp-credentials-remove').hidden=!value.configured;}
+  async function loadCredential(){
+    const owner=++credentialOwner;credentialReady=false;credentialPending(true);$('#mcp-credentials-token').value='';credentialFeedback('');
+    try{const value=await serverRequest({},`/app/mcp/plugins/${encodeURIComponent(credentialItem.id)}/credentials`);if(owner!==credentialOwner)return;adoptCredential(value);}
+    catch(error){if(owner===credentialOwner){$('#mcp-credentials-status').textContent='暂时无法读取密钥状态';credentialFeedback(error.message,true);}}
+    finally{if(owner===credentialOwner)credentialPending(false);}
+  }
+  function openCredentials(item){credentialItem=item;credentialConfigRevision=revision;$('#mcp-credentials-name').textContent=item.name+' · '+item.url;credentialDialog.showModal();void loadCredential();}
+  credentialDialog.addEventListener('close',()=>{++credentialOwner;credentialItem=null;credentialReady=false;credentialBusy=false;$('#mcp-credentials-token').value='';});
+  $('#mcp-credentials-refresh').onclick=()=>{if(!credentialBusy)void loadCredential();};
+  async function changeCredential(remove=false){
+    if(!credentialReady||credentialBusy||!credentialItem)throw Error('请先刷新密钥状态。');
+    const owner=credentialOwner,body={revision:credentialConfigRevision,credential_revision:credentialRevision};
+    if(!remove)body.bearer_token=$('#mcp-credentials-token').value;
+    $('#mcp-credentials-token').value='';credentialPending(true);credentialFeedback('');
+    try{const value=await serverRequest({method:remove?'DELETE':'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},`/app/mcp/plugins/${encodeURIComponent(credentialItem.id)}/credentials`);if(owner!==credentialOwner)return;adoptCredential(value);inspections.delete(credentialItem.id);render();credentialFeedback(remove?'已移除密钥。':'密钥已保存，可返回检测连接。');}
+    catch(error){if(owner===credentialOwner){credentialReady=false;credentialFeedback(error.message,true);}throw error;}
+    finally{if(owner===credentialOwner)credentialPending(false);}
+  }
+  $('#mcp-credentials-form').onsubmit=async event=>{event.preventDefault();try{await changeCredential();}catch{}};
+  $('#mcp-credentials-remove').onclick=()=>{const owner=credentialOwner;askDelete({title:'移除插件密钥？',description:'移除后，此插件的连接检测将不再携带此密钥。',onDelete:async()=>{if(owner!==credentialOwner)throw Error('密钥页面已变化，请重新打开。');await changeCredential(true);}});};
   function localEntries(){const saved=JSON.parse(localStorage.getItem(KEY) || '{"version":1,"plugins":[]}');
       if(saved.version!==1 || !Array.isArray(saved.plugins) || saved.plugins.length>50)throw new Error('invalid');
       return saved.plugins.map(validate);
@@ -74,7 +99,7 @@
   async function serverRequest(options={},path='/app/mcp/settings'){
     const host=window.GuiTingProviderHost;if(!host?.authenticated())throw Error('请先连接归汀。');
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
-    try{const response=await host.request(path,{cache:'no-store',...options,signal:controller.signal});const data=await response.json();if(!response.ok)throw Error(response.status===409?'配置已在其他设备修改；请刷新后再编辑。':path.endsWith('/inspect')?'检测暂时无法完成，请稍后重试。':'暂时无法确认保存结果，请刷新服务器配置后核对。');return data;}finally{clearTimeout(timer);}
+    try{const response=await host.request(path,{cache:'no-store',...options,signal:controller.signal});const data=await response.json();if(!response.ok)throw Error(response.status===409?'配置已在其他设备修改；请刷新后再编辑。':path.endsWith('/credentials')?'暂时无法确认密钥状态，请刷新后核对；新密钥需要重新输入。':path.endsWith('/inspect')?'检测暂时无法完成，请稍后重试。':'暂时无法确认保存结果，请刷新服务器配置后核对。');return data;}finally{clearTimeout(timer);}
   }
   async function load() {
     const attempt=++serial;inspections.clear();remote=!!window.GuiTingProviderHost?.authenticated();pending(true);loadFailed=true;
@@ -115,6 +140,7 @@
       remove.onclick=()=>{const owner=serial;askDelete({title:'移除插件配置？',description:`将从${remote?'归汀服务器（其他设备刷新后同步）':'本机'}移除“${item.name}”的配置。`,onDelete:async()=>{if(owner!==serial)throw Error('配置已变化，请重新打开。');await save(entries.filter(value=>value.id!==item.id));if(editing===item.id)resetForm();feedback('已移除插件配置。');}});};
       actions.append(edit,remove);row.append(title,status,url,transport,actions);list.append(row);
       if(remote){
+        if(item.transport==='streamable-http'&&!Object.keys(item.options.env_http_headers||{}).length){const key=document.createElement('button');key.type='button';key.textContent='密钥';key.setAttribute('aria-label',`管理密钥 ${item.name}`);key.onclick=()=>{if(!busy&&!loadFailed)openCredentials(item);};actions.prepend(key);}
         const check=document.createElement('button');check.type='button';check.textContent='检测连接';check.setAttribute('aria-label',`检测 ${item.name}`);actions.prepend(check);
         check.onclick=async()=>{
           if(busy||loadFailed)return;
@@ -157,7 +183,7 @@
     }catch(error){feedback(error instanceof SyntaxError?'JSON 格式有误，请检查括号和引号。':error.message,true);}
   };
   window.addEventListener('storage',event=>{if(!remote&&!busy&&(event.key===KEY||event.key===null))void load();});
-  window.addEventListener('guiting:auth-change',()=>{++serial;inspections.clear();entries=[];loadFailed=true;busy=false;resetForm();render();pending(false);if($('#mcp-dialog').open)$('#mcp-dialog').close();});
+  window.addEventListener('guiting:auth-change',()=>{++serial;++credentialOwner;$('#mcp-credentials-token').value='';if(credentialDialog.open)credentialDialog.close();inspections.clear();entries=[];loadFailed=true;busy=false;resetForm();render();pending(false);if($('#mcp-dialog').open)$('#mcp-dialog').close();});
   const MEMORY='guiting_memory_connection_v1';let memorySaved=null,memoryFailed=false;
   function memoryFeedback(message,error=false){$('#memory-feedback').textContent=message;$('#memory-feedback').dataset.error=String(error);}
   function loadMemory(){try{const raw=JSON.parse(localStorage.getItem(MEMORY)||'null');if(raw&&raw.version!==1)throw new Error();memorySaved=raw?window.GuitingSettingsData.memory(raw.connection):null;memoryFailed=false;
@@ -170,3 +196,4 @@
   $('#memory-delete').onclick=()=>askDelete({title:'删除记忆库连接配置？',description:'只删除此浏览器保存的连接信息。记忆库中的内容不会删除。',onDelete:()=>{localStorage.removeItem(MEMORY);loadMemory();memoryFeedback('已删除连接配置。');}});
   window.addEventListener('storage',event=>{if((event.key===MEMORY||event.key===null)&&$('#memory-dialog').open){loadMemory();if(!memoryFailed)memoryFeedback('配置已在其他页面更新。');}});
 })();
+

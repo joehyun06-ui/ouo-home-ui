@@ -33,3 +33,5 @@ html[data-chat-mode="live"] .sample-label{display:none}html[data-chat-mode="live
 /* Keep phone conversations close to the composer without shrinking actions. */
 @media(max-width:760px){.live-toolbar{padding:3px 12px}.live-toolbar button{min-height:32px;padding:5px 9px}html[data-chat-mode="live"] .day-stamp{margin-bottom:12px}.message-usage{margin-top:4px;line-height:1.5}.message-actions{margin-top:1px}.input-shell textarea{max-height:min(126px,calc(var(--visible-height,100dvh) * .28))}}
 .mcp-tools{margin-top:12px;font-size:12px;overflow-wrap:anywhere}.mcp-tools summary{cursor:pointer;line-height:1.8}.mcp-tools p{font-size:11px;color:var(--muted);line-height:1.7;white-space:pre-wrap}.mcp-tools>div{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.mcp-card .dialog-actions{flex-wrap:wrap}.mcp-form>div>input{width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;background:var(--page);color:var(--ink);padding:10px;font:inherit;font-size:16px}
+
+#mcp-credentials-name{overflow-wrap:anywhere}#mcp-credentials-dialog .dialog-actions{flex-wrap:wrap}
