@@ -12,6 +12,10 @@ permissions:
 jobs:
   pwa:
     runs-on: ubuntu-latest
+    # Match package-lock's Playwright version; avoid slow apt mirrors on runners.
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      options: --init --shm-size=1gb
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +24,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
       - name: API and session contracts
         run: npm test
       - name: API settings, Codex login and model selection
