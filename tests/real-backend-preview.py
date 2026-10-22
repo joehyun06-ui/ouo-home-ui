@@ -33,6 +33,10 @@ def main():
         relay_socket.close()
         loop_socket.close()
         env = {key: value for key, value in os.environ.items() if key in {"PATH", "LANG", "SYSTEMROOT", "TMPDIR"}}
+        # setup-python's container binary needs its own shared library directory.
+        # Derive it from this interpreter; do not inherit arbitrary host settings.
+        if sys.platform.startswith("linux"):
+            env["LD_LIBRARY_PATH"] = str(Path(sys.base_prefix) / "lib")
         env.update({
             "PYTHONPATH": str(backend), "PYTHONUNBUFFERED": "1",
             "RENDER_TELEGRAM_MVP": "false", "RENDER_PERSISTENT_ROOT": str(root),
@@ -115,3 +119,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
