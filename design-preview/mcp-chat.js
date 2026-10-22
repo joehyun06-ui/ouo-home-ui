@@ -61,7 +61,7 @@
   async function readActions(){
     if(reading||busy||!scope?.online||scope.provider!=='api')return;
     const owner=epoch;reading=true;
-    try{const value=await request(path()+'/actions');if(current(owner)){renderActions(value.actions);if(dialog.open&&ready)feedback('');}}
+    try{const value=await request(path()+'/actions');if(current(owner))renderActions(value.actions);}
     catch(error){if(current(owner)){ready=false;controls();$('#mcp-chat-notice').hidden=true;$('#mcp-chat-button').textContent='插件 · 需刷新';if(dialog.open)feedback(error.message);}}
     finally{if(owner===epoch)reading=false;}
   }
