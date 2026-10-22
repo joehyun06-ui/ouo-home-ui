@@ -316,6 +316,7 @@
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
     const view=client.view(), changedSession=shownSession!==client.state.active;
+    window.GuitingMcpChat?.update({sid:client.state.active,provider:view.session.provider,online:client.state.status==='online',generationActive:view.generationActive});
     const latest=view.messages.filter(m=>m.from==='ai'&&!m.streaming).at(-1);if(latest&&Number(latest.id)>lastReplyId){lastReplyId=Number(latest.id);window.dispatchEvent(new Event('guiting:reply-complete'));}
     if(token && client.state.status==='online') {
       $('#live-login').hidden=true;$('#live-settings').hidden=false;
@@ -334,6 +335,7 @@
     else if(view.messages.at(-1)?.from==='human' && client.state.status==='online')status='已送达，等待回复…';
     if(view.session.provider==='api'&&client.state.status==='online'&&view.generation?.status==='interrupted')status='已停止接收 · 上游计费以供应商为准';
     if(view.session.provider==='api'&&client.state.status==='online'&&view.generation?.status==='failed'&&view.generation.upstream_result_unknown)status='本次回复未完成 · 上游结果不确定，不会自动重发';
+    if(view.session.provider==='api'&&view.generation?.error==='api_mcp_unavailable')status='插件准备未完成，请在本窗插件中核对配置与连接';
     if(client.state.storageError)status+=' · 本机保存失败，请勿关闭页面';
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
     $('#live-toolbar').dataset.idle=String(status===labels.online);
@@ -439,3 +441,4 @@
   // The three-page design board embeds this page; its iframes always stay sample-only.
   if(window.top===window)try{const base=window.GuiTingApi.create({apiBase:chatApiBase(),getToken:()=>''}).baseUrl,saved=login.saved(base);if(saved)void connect(saved.token,{automatic:true});}catch{}
 })();
+

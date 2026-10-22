@@ -38,6 +38,8 @@
   <script src="home-data.js" defer></script>
   <script src="home-features.js" defer></script>
   <script src="live-chat.js" defer></script>
+  <script src="mcp-chat.js" defer></script>
+  <link rel="stylesheet" href="mcp-chat.css">
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
   <script src="pwa.js" defer></script>
@@ -87,7 +89,7 @@
         <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg><div><h1 id="chat-name">欧欧</h1><p>always with you</p></div><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg></div><div class="chat-header-actions"><button type="button" id="jump-latest" class="jump-latest glass-control" aria-label="回到会话内最新消息" aria-controls="message-scroll" title="回到最新消息" hidden>回到最新</button><button class="icon-button glass-control" id="chat-more" aria-label="会话选项" aria-haspopup="dialog"><svg><use href="#i-more"/></svg></button></div></header>
         <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-refresh">重新同步</button></div>
         <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p><button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><button type="button" id="load-later" class="load-earlier" hidden>查看后续消息</button><p class="chat-endmark" aria-hidden="true">♡ &nbsp; the little things, with you.</p></main>
-        <div class="composer-area"><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div><div class="composer-line"><button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><div class="input-shell"><label class="sr-only" for="message-input">写给阿晏</label><textarea id="message-input" rows="1" maxlength="12000" placeholder="写给阿晏" enterkeyhint="send"></textarea></div><button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button><button type="button" class="call-button glass-control" id="call-button" aria-label="语音通话" aria-haspopup="dialog" title="语音通话"><svg><use href="#i-phone"/></svg></button></div><div class="composer-meta"><button type="button" class="model-button" id="model-button" data-open-connection aria-label="预览模型与连接入口"><span>✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button><span>外观预览 · 消息仅在本页显示</span><button type="button" class="tiny-theme" data-open-appearance aria-label="调整聊天外观"><svg><use href="#i-palette"/></svg></button></div><input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden></form></div>
+        <div class="composer-area"><button type="button" id="mcp-chat-notice" hidden></button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div><div class="composer-line"><button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><div class="input-shell"><label class="sr-only" for="message-input">写给阿晏</label><textarea id="message-input" rows="1" maxlength="12000" placeholder="写给阿晏" enterkeyhint="send"></textarea></div><button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button><button type="button" class="call-button glass-control" id="call-button" aria-label="语音通话" aria-haspopup="dialog" title="语音通话"><svg><use href="#i-phone"/></svg></button></div><div class="composer-meta"><button type="button" class="model-button" id="model-button" data-open-connection aria-label="预览模型与连接入口"><span>✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button><button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog">插件</button><span>外观预览 · 消息仅在本页显示</span><button type="button" class="tiny-theme" data-open-appearance aria-label="调整聊天外观"><svg><use href="#i-palette"/></svg></button></div><input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden></form></div>
       </section>
 
       <section class="page paper overview-page" id="page-list" aria-labelledby="list-title" hidden>
@@ -180,6 +182,15 @@
     <p id="delete-feedback" class="dialog-feedback" role="alert" hidden></p>
     <div class="dialog-actions"><button type="button" id="delete-cancel" autofocus>取消</button><button type="button" id="delete-confirm" class="danger-button">删除</button></div>
   </dialog>
+  <dialog id="mcp-chat-dialog" class="mcp-panel" aria-labelledby="mcp-chat-title">
+    <div class="sheet-header"><h2 id="mcp-chat-title">本窗插件与调用</h2><button type="button" id="mcp-chat-close" class="icon-button" aria-label="关闭本窗插件"><svg><use href="#i-close"/></svg></button></div>
+    <p class="sheet-intro">选择本窗可用的插件。模型能看到工具说明；确认调用时，所列参数会发送给插件。工具返回内容会用于继续回复。</p>
+    <details><summary>本窗可用插件</summary><div id="mcp-chat-plugins"></div><div class="dialog-actions"><button type="button" id="mcp-chat-save" disabled>保存选择</button></div></details>
+    <div class="settings-toolbar"><button type="button" id="mcp-chat-refresh">刷新状态</button></div>
+    <p id="mcp-chat-feedback" class="dialog-feedback" role="status"></p>
+    <div id="mcp-chat-actions"></div>
+    <p class="sheet-footnote">等待确认最多保留 10 分钟。关闭窗口不会同意调用；已发出的操作不会自动重试。</p>
+  </dialog>
   <dialog id="mcp-credentials-dialog" class="mcp-panel" aria-labelledby="mcp-credentials-title">
     <div class="sheet-header"><h2 id="mcp-credentials-title">插件密钥</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭插件密钥"><svg><use href="#i-close"/></svg></button></div>
     <p id="mcp-credentials-name" class="sheet-intro"></p>
@@ -203,7 +214,7 @@
       <label for="mcp-server-id">配置 ID</label><input id="mcp-server-id" maxlength="64" placeholder="例如 reading（留空自动生成）" spellcheck="false">
       <label for="mcp-transport">连接方式</label><select id="mcp-transport"><option value="streamable-http">Streamable HTTP</option><option value="stdio">STDIO（服务端进程）</option><option value="sse">SSE（兼容配置）</option></select>
       <div id="mcp-http-fields"><label for="mcp-url">服务地址</label><input id="mcp-url" type="url" required maxlength="2048" inputmode="url" spellcheck="false" autocapitalize="none" placeholder="https://example.com/mcp" aria-describedby="mcp-url-note">
-      <p class="field-note" id="mcp-url-note">只填写服务地址，请勿包含密钥或登录参数。认证将在后端接入时配置。</p>
+      <p class="field-note" id="mcp-url-note">只填写服务地址，请勿包含密钥或登录参数。需要 Bearer token 时，在插件卡片中打开「密钥」配置。</p>
       </div>
       <div id="mcp-stdio-fields" hidden><label for="mcp-command">启动命令</label><input id="mcp-command" maxlength="300" placeholder="npx" spellcheck="false"><label for="mcp-args">参数（JSON 数组）</label><textarea id="mcp-args" rows="3" spellcheck="false">[]</textarea><p class="field-note">命令由未来接入的服务端执行，浏览器不会运行它。不要在参数里填写密钥。</p></div>
       <details><summary>高级配置</summary><label for="mcp-options">官方字段（JSON 对象）</label><textarea id="mcp-options" rows="7" maxlength="12000" spellcheck="false" aria-describedby="mcp-options-note">{}</textarea><p id="mcp-options-note" class="field-note">支持 env_vars、cwd、bearer_token_env_var、env_http_headers、startup_timeout_sec、tool_timeout_sec、required、enabled_tools、disabled_tools。密钥留在服务端，这里只填环境变量名称。</p></details>
