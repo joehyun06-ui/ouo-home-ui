@@ -21,7 +21,7 @@
     if(output!==null)parts.push(`输出 ${format(output)}`);
     if(cached!==null)parts.push(`含缓存 ${format(cached)}`);
     if(reasoning!==null)parts.push(`含推理 ${format(reasoning)}`);
-    return parts.length?parts.join(' · '):'Token · 服务未提供';
+    return (parts.length?parts.join(' · '):'Token · 服务未提供')+(message.meta?.api?.usage_complete===false?' · 用量未完整返回':'');
   }
   function windows(status) {
     const result=[];
@@ -40,3 +40,4 @@
   }
   return {count,format,messageUsage,windows};
 });
+

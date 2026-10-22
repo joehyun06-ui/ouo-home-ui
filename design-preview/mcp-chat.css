@@ -1,0 +1,12 @@
+#mcp-chat-dialog{max-height:85dvh;overflow-y:auto}
+#mcp-chat-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace;max-height:260px;overflow-y:auto;margin:10px 0}
+#mcp-chat-dialog details{margin:12px 0}
+#mcp-chat-dialog .mcp-preference{align-items:flex-start}
+#mcp-chat-dialog .mcp-preference span{min-width:0;overflow-wrap:anywhere}
+#mcp-chat-dialog h3{overflow-wrap:anywhere}
+#mcp-chat-plugins{display:grid;gap:12px;margin:16px 0}
+#mcp-chat-actions{display:grid;gap:12px}
+#mcp-chat-notice{display:block;width:100%;border:0;border-radius:14px;padding:9px 14px;margin-bottom:8px;background:var(--paper,#fff8f2);color:var(--ink,#594e4a);font:inherit;font-size:12px}
+#mcp-chat-notice[hidden]{display:none}
+#mcp-chat-button{flex-shrink:0;border:0;background:transparent;color:inherit;font:inherit;font-size:12px;padding:5px 7px;border-radius:10px}
+.composer-meta>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
