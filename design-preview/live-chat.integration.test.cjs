@@ -147,6 +147,10 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     assert.equal((await fetch(budgetUrl,{headers:contextAuth})).status,404,'deleted conversation budget is unavailable');
     // The fixture has an idle Codex store row, never a real account or turn.
     const codexId=ready.codexSession;assert.ok(codexId);assert.ok(state.sessions.some(s=>s.id===codexId && s.provider==='codex' && s.delete_allowed===false));
+    const nativeMcp=await fetch(ready.relay+`/app/sessions/${codexId}/mcp`,{headers:{Authorization:'Bearer integration-relay-secret'}});
+    assert.equal(nativeMcp.status,200);assert.match(nativeMcp.headers.get('cache-control'),/no-store/);
+    const nativeSelection=await nativeMcp.json();assert.equal(nativeSelection.supported,true);assert.deepEqual(nativeSelection.plugin_ids,[]);
+    assert.equal((await fetch(ready.relay+`/app/sessions/${codexId}/mcp/actions`)).status,401);
     // Real upload, canonical image-only /app/send and durable Codex admission.
     // The fixture's deliberately mismatched persona hash fails before any RPC.
     const imageBytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGO4t/3YtrMHGCAUAEEWCT3AjKoyAAAAAElFTkSuQmCC','base64');

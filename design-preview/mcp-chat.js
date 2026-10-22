@@ -62,7 +62,7 @@
     controls();
   }
   async function readActions(){
-    if(reading||busy||!scope?.online||scope.provider!=='api')return;
+    if(reading||busy||!scope?.online)return;
     const owner=epoch;reading=true;
     try{const value=await request(path()+'/actions');if(current(owner))renderActions(value.actions);}
     catch(error){if(current(owner)){ready=false;controls();$('#mcp-chat-notice').hidden=true;$('#mcp-chat-button').textContent='插件 · 需刷新';if(dialog.open)feedback(error.message);}}
@@ -71,9 +71,9 @@
   async function load(){
     if(!scope||busy)return;
     const owner=epoch;ready=false;controls();feedback('正在读取…');
-    if(scope.provider!=='api'){feedback('Codex 会话的原生工具调用还在接入中。');$('#mcp-chat-plugins').replaceChildren();return;}
     try{
       const value=await request(path());if(!current(owner))return;
+      if(value.supported===false){$('#mcp-chat-plugins').replaceChildren();feedback(value.reason==='codex_new_session_required'?'此旧 Codex 会话尚未注册插件工具，请新建 Codex 会话后选择插件。':'此会话暂不支持插件调用。');return;}
       if(value.supported!==true||!Number.isSafeInteger(value.revision)||!Number.isSafeInteger(value.config_revision)||!Array.isArray(value.plugin_ids)||!Array.isArray(value.plugins))throw Error('插件选择格式不正确。');
       settings=value;ready=true;const container=$('#mcp-chat-plugins');container.replaceChildren();
       for(const plugin of value.plugins){
@@ -111,7 +111,7 @@
   function update(next){
     const changed=scope?.sid!==next.sid||scope?.provider!==next.provider;
     scope=next;
-    if(changed){epoch++;settings=null;busy=reading=ready=false;fingerprint='';actions=[];list.replaceChildren();$('#mcp-chat-notice').hidden=true;$('#mcp-chat-button').textContent='插件';if(dialog.open)dialog.close();if(next.provider==='api'&&next.online)void readActions();}
+    if(changed){epoch++;settings=null;busy=reading=ready=false;fingerprint='';actions=[];list.replaceChildren();$('#mcp-chat-notice').hidden=true;$('#mcp-chat-button').textContent='插件';if(dialog.open)dialog.close();if(next.online)void readActions();}
     $('#mcp-chat-button').disabled=!next.sid||!next.online;
     controls();
     if(next.online&&(next.generationActive||dialog.open)){
