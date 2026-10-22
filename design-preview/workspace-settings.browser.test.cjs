@@ -15,8 +15,26 @@ for(const engine of [chromium,webkit])test(`MCP server revision, explicit import
       localStorage.setItem('guiting_mcp_drafts_v1',JSON.stringify({version:1,plugins:[plugin]}));
       window.mcpFixture={ok:true,contract_version:1,storage:'server',execution_enabled:false,connection_status:'not_connected',revision:0,plugins:[]};window.mcpPuts=0;window.mcpOffline=false;window.mcpAuthed=true;
       window.mcpChecks=0;window.mcpCheckStatus='reachable';
-      window.mcpCredential={ok:true,plugin_id:'local-reader',revision:1,credential_revision:0,configured:false,execution_enabled:false};
-      window.GuiTingProviderHost={authenticated:()=>mcpAuthed,request:async(path,options)=>{if(mcpOffline)throw Error('offline');if(path.endsWith('/credentials')){if(options.method==='PUT'||options.method==='DELETE'){const body=JSON.parse(options.body);if(body.revision!==mcpFixture.revision||body.credential_revision!==mcpCredential.credential_revision)return new Response('{}',{status:409});mcpCredential.credential_revision++;mcpCredential.configured=options.method==='PUT';}return new Response(JSON.stringify({...mcpCredential,revision:mcpFixture.revision}));}if(path.endsWith('/inspect')){mcpChecks++;return new Response(JSON.stringify({ok:true,plugin_id:'local-reader',revision:mcpFixture.revision,execution_enabled:false,status:mcpCheckStatus,checked_at:new Date().toISOString(),protocol_version:'2026-07-28',tools:mcpCheckStatus==='reachable'?[{name:'阅读摘录',description:'<img src=x onerror=alert(1)> 仅合成测试工具'}]:[]}));}if(options.method==='PUT'){mcpPuts++;const body=JSON.parse(options.body);if(body.revision!==mcpFixture.revision)return new Response('{}',{status:409});mcpFixture.revision++;mcpFixture.plugins=body.plugins;}return new Response(JSON.stringify(mcpFixture));}};
+      window.mcpCredential={ok:true,plugin_id:'local-reader',revision:1,credential_revision:0,configured:false,bearer_configured:false,header_names:[],execution_enabled:false};
+      window.mcpCredentialWrites=[];
+      window.GuiTingProviderHost={authenticated:()=>mcpAuthed,request:async(path,options)=>{if(mcpOffline)throw Error('offline');
+        if(path.endsWith('/credentials')){
+          if(options.method==='PUT'||options.method==='DELETE'){
+            const body=JSON.parse(options.body);mcpCredentialWrites.push(body);
+            if(body.revision!==mcpFixture.revision||body.credential_revision!==mcpCredential.credential_revision)return new Response('{}',{status:409});
+            if(options.method==='DELETE'){mcpCredential.bearer_configured=false;mcpCredential.header_names=[];}
+            else{
+              if(Object.hasOwn(body,'bearer_token'))mcpCredential.bearer_configured=!!body.bearer_token;
+              for(const [name,value] of Object.entries(body.http_headers||{})){
+                const lower=name.toLowerCase();if(value===null)mcpCredential.header_names=mcpCredential.header_names.filter(n=>n!==lower);
+                else if(!mcpCredential.header_names.includes(lower))mcpCredential.header_names.push(lower);
+              }
+            }
+            mcpCredential.credential_revision++;mcpCredential.configured=mcpCredential.bearer_configured||mcpCredential.header_names.length>0;
+          }
+          return new Response(JSON.stringify({...mcpCredential,revision:mcpFixture.revision}));
+        }
+        if(path.endsWith('/inspect')){mcpChecks++;return new Response(JSON.stringify({ok:true,plugin_id:'local-reader',revision:mcpFixture.revision,execution_enabled:false,status:mcpCheckStatus,checked_at:new Date().toISOString(),protocol_version:'2026-07-28',tools:mcpCheckStatus==='reachable'?[{name:'阅读摘录',description:'<img src=x onerror=alert(1)> 仅合成测试工具'}]:[]}));}if(options.method==='PUT'){mcpPuts++;const body=JSON.parse(options.body);if(body.revision!==mcpFixture.revision)return new Response('{}',{status:409});mcpFixture.revision++;mcpFixture.plugins=body.plugins;}return new Response(JSON.stringify(mcpFixture));}};
     });
     const open=async()=>{await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-mcp]').click();await page.waitForFunction(()=>!document.querySelector('#mcp-refresh').disabled);};
     await open();assert.equal(await page.locator('.mcp-card').count(),0);assert.equal(await page.evaluate(()=>mcpPuts),0);
@@ -24,11 +42,22 @@ for(const engine of [chromium,webkit])test(`MCP server revision, explicit import
     await page.getByRole('button',{name:'管理密钥 本机阅读',exact:true}).click();await page.getByText('尚未配置密钥',{exact:true}).waitFor();
     await page.locator('#mcp-credentials-token').fill('synthetic-browser-secret-123');await page.locator('#mcp-credentials-save').click();await page.getByText('密钥已保存，可返回检测连接。',{exact:true}).waitFor();
     assert.equal(await page.locator('#mcp-credentials-token').inputValue(),'');assert.equal(await page.evaluate(()=>JSON.stringify({...localStorage}).includes('synthetic-browser-secret-123')),false);
+    await page.locator('#mcp-credentials-header-name').fill('X-Api-Key');await page.locator('#mcp-credentials-save').click();await page.getByText('请同时填写请求头名称和密钥。',{exact:true}).waitFor();
+    await page.locator('#mcp-credentials-header-value').fill('synthetic-header-secret-456');await page.locator('#mcp-credentials-save').click();await page.getByText('x-api-key · 已配置',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>mcpCredential.bearer_configured),true);assert.equal(await page.locator('#mcp-credentials-header-value').inputValue(),'');assert.equal(await page.locator('#mcp-credentials-header-name').inputValue(),'');
+    assert.equal(await page.evaluate(()=>JSON.stringify({...localStorage}).includes('synthetic-header-secret-456')),false);
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#mcp-credentials-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});await page.locator('#mcp-credentials-dialog').evaluate(el=>el.scrollTop=0);
     require('node:fs').mkdirSync(require('node:path').join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:require('node:path').join(__dirname,`../test-artifacts/home-mcp-credentials-${engine.name()}.png`)});
     await page.getByRole('button',{name:'关闭插件密钥',exact:true}).click();await page.getByRole('button',{name:'管理密钥 本机阅读',exact:true}).click();await page.getByText('已配置密钥 · 本窗插件中选择后可请求调用',{exact:true}).waitFor();assert.equal(await page.locator('#mcp-credentials-token').inputValue(),'');
+    assert.equal(await page.locator('#mcp-credentials-header-value').inputValue(),'');
+    await page.locator('#mcp-credentials-header-name').fill('x-API-key');await page.locator('#mcp-credentials-header-value').fill('synthetic-replacement-header');await page.locator('#mcp-credentials-save').click();await page.getByText('密钥已保存，可返回检测连接。',{exact:true}).waitFor();assert.deepEqual(await page.evaluate(()=>mcpCredential.header_names),['x-api-key']);
+    await page.getByRole('button',{name:'移除认证 x-api-key',exact:true}).click();await page.locator('#delete-cancel').click();assert.deepEqual(await page.evaluate(()=>mcpCredential.header_names),['x-api-key']);
+    await page.getByRole('button',{name:'移除认证 x-api-key',exact:true}).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);assert.deepEqual(await page.evaluate(()=>mcpCredential.header_names),[]);assert.equal(await page.evaluate(()=>mcpCredential.bearer_configured),true);
     await page.evaluate(()=>mcpCredential.credential_revision++);await page.locator('#mcp-credentials-token').fill('synthetic-replacement');await page.locator('#mcp-credentials-save').click();await page.locator('#mcp-credentials-feedback').getByText('配置已在其他设备修改；请刷新后再编辑。',{exact:true}).waitFor();assert.equal(await page.locator('#mcp-credentials-save').isDisabled(),true);
     await page.locator('#mcp-credentials-refresh').click();await page.waitForFunction(()=>!document.querySelector('#mcp-credentials-remove').disabled);await page.locator('#mcp-credentials-remove').click();await page.locator('#delete-cancel').click();assert.equal(await page.evaluate(()=>mcpCredential.configured),true);
     await page.locator('#mcp-credentials-remove').click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);assert.equal(await page.evaluate(()=>mcpCredential.configured),false);await page.getByRole('button',{name:'关闭插件密钥',exact:true}).click();
+    const download=page.waitForEvent('download');await page.locator('#mcp-export').click();const exported=require('node:fs').readFileSync(await (await download).path(),'utf8');assert.doesNotMatch(exported,/synthetic-header|synthetic-browser|synthetic-replacement/);
     await page.getByRole('button',{name:'编辑 本机阅读',exact:true}).click();await page.locator('#mcp-name').fill('保留冲突编辑');await page.evaluate(()=>{mcpFixture.revision++;mcpFixture.plugins[0].name='另一设备的更改';});await page.locator('#mcp-save').click();await page.getByText('配置已在其他设备修改；请刷新后再编辑。',{exact:true}).waitFor();
     assert.equal(await page.locator('#mcp-name').inputValue(),'保留冲突编辑');assert.equal(await page.locator('#mcp-save').isDisabled(),true);
     await page.locator('#mcp-refresh').click();await page.getByText('另一设备的更改',{exact:true}).waitFor();

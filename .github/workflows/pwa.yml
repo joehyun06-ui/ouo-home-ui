@@ -12,6 +12,10 @@ permissions:
 jobs:
   pwa:
     runs-on: ubuntu-latest
+    # Match package-lock's Playwright version; avoid slow apt mirrors on runners.
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      options: --init --shm-size=1gb
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -20,10 +24,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
       - name: API and session contracts
         run: npm test
       - name: API settings, Codex login and model selection
+        env:
+          TEST_FONT: /usr/share/fonts/truetype/freefont/FreeSans.ttf
         run: npm run test:browser
       - name: PWA install, offline, update and resume
         run: npm run test:pwa
@@ -31,14 +36,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: 41e2d6e04b09c87e7ea1033cff7290eafa7e7e83
+          ref: a0c008553ed1ad36f0def60d5c2bc90935f71245
           path: .integration/backend
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .integration/backend/backend/requirements.txt
+          # setup-python's pip cache requires lsb_release, absent in this image.
       - name: Install backend runtime and pinned Codex CLI
         run: python -m pip install -r .integration/backend/backend/requirements.txt
       - name: Real P3 relay, CORS, SQLite and SSE
