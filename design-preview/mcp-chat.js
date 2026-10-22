@@ -22,6 +22,9 @@
       const data=await response.json();
       if(data?.ok!==true||data.contract_version!==1||data.api_session!==scope?.sid)throw Error('插件状态格式不正确，请刷新核对。');
       return data;
+    }catch(error){
+      if(['状态已变化，请刷新后核对。','插件状态格式不正确，请刷新核对。'].includes(error?.message))throw error;
+      throw Error('暂时无法确认结果，请刷新核对。');
     }finally{clearTimeout(timeout);}
   }
   function path(){return '/app/sessions/'+encodeURIComponent(scope.sid)+'/mcp';}
