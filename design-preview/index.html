@@ -197,10 +197,17 @@
     <p id="mcp-credentials-status" class="dialog-feedback" role="status"></p>
     <form id="mcp-credentials-form" class="mcp-form" autocomplete="off">
       <label for="mcp-credentials-token">Bearer token</label>
-      <input id="mcp-credentials-token" type="password" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入新密钥以保存或更换" required>
-      <p class="field-note">密钥加密保存在归汀服务器，不会回显。仅用于此插件地址的连接检测；工具调用仍暂停。更改地址或认证配置后需重新绑定。</p>
+      <input id="mcp-credentials-token" type="password" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入新密钥以保存或更换；留空保留">
+      <div id="mcp-credentials-bound" aria-label="已保存的认证信息"></div>
+      <h3>自定义认证头</h3>
+      <p class="field-note">按插件说明填写，例如 x-api-key。已有请求头可直接填写同名项更换；每个插件最多 8 个。</p>
+      <label for="mcp-credentials-header-name">请求头名称</label>
+      <input id="mcp-credentials-header-name" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="例如 x-api-key">
+      <label for="mcp-credentials-header-value">请求头密钥</label>
+      <input id="mcp-credentials-header-value" type="password" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入新的密钥值">
+      <p class="field-note">密钥加密保存，不会回显或导出。用于此插件的连接检测和经你确认的 API／Codex 调用。更改地址或认证配置后需重新绑定。</p>
       <p id="mcp-credentials-feedback" class="dialog-feedback" role="status"></p>
-      <div class="dialog-actions"><button type="button" id="mcp-credentials-refresh">刷新状态</button><button type="button" id="mcp-credentials-remove">移除密钥</button><button type="submit" id="mcp-credentials-save">保存密钥</button></div>
+      <div class="dialog-actions"><button type="button" id="mcp-credentials-refresh">刷新状态</button><button type="button" id="mcp-credentials-remove">移除全部</button><button type="submit" id="mcp-credentials-save">保存密钥</button></div>
     </form>
   </dialog>
   <dialog id="mcp-dialog" class="mcp-panel" aria-labelledby="mcp-title">

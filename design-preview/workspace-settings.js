@@ -69,27 +69,45 @@
   const credentialDialog=$('#mcp-credentials-dialog');
   function credentialFeedback(text,error=false){$('#mcp-credentials-feedback').textContent=text;$('#mcp-credentials-feedback').dataset.error=String(error);}
   function credentialPending(value){credentialBusy=value;for(const el of credentialDialog.querySelectorAll('input,button:not([data-close-dialog])'))el.disabled=value||!credentialReady;$('#mcp-credentials-refresh').disabled=value;}
-  function adoptCredential(value){if(value?.ok!==true||value.plugin_id!==credentialItem?.id||value.revision!==credentialConfigRevision||!Number.isSafeInteger(value.credential_revision)||value.credential_revision<0||typeof value.configured!=='boolean'||value.execution_enabled!==false)throw Error('密钥状态格式不正确，请刷新后重试。');credentialRevision=value.credential_revision;credentialReady=true;$('#mcp-credentials-status').textContent=value.configured?'已配置密钥 · 本窗插件中选择后可请求调用':'尚未配置密钥';$('#mcp-credentials-remove').hidden=!value.configured;}
+  function clearCredentialInputs(){for(const id of ['token','header-name','header-value'])$('#mcp-credentials-'+id).value='';}
+  function adoptCredential(value){
+    if(value?.ok!==true||value.plugin_id!==credentialItem?.id||value.revision!==credentialConfigRevision||!Number.isSafeInteger(value.credential_revision)||value.credential_revision<0||typeof value.configured!=='boolean'||typeof value.bearer_configured!=='boolean'||!Array.isArray(value.header_names)||value.header_names.length>8||value.header_names.some(n=>typeof n!=='string'||!/^[a-z0-9][a-z0-9-]{0,79}$/.test(n))||new Set(value.header_names).size!==value.header_names.length||value.execution_enabled!==false)throw Error('密钥状态格式不正确，请刷新后重试。');
+    credentialRevision=value.credential_revision;credentialReady=true;$('#mcp-credentials-status').textContent=value.configured?'已配置密钥 · 本窗插件中选择后可请求调用':'尚未配置密钥';$('#mcp-credentials-remove').hidden=!value.configured;
+    const list=$('#mcp-credentials-bound');list.replaceChildren();
+    for(const name of [...(value.bearer_configured?['Bearer token']:[]),...value.header_names]){
+      const row=document.createElement('div'),label=document.createElement('span'),remove=document.createElement('button');row.className='mcp-credential-row';label.textContent=name+' · 已配置';remove.type='button';remove.textContent='移除';remove.setAttribute('aria-label','移除认证 '+name);
+      remove.onclick=()=>{if(credentialBusy||!credentialReady)return;const owner=credentialOwner;askDelete({title:'移除此认证信息？',description:`将移除 ${name}，其他认证信息保留。`,onDelete:async()=>{if(owner!==credentialOwner)throw Error('密钥页面已变化，请重新打开。');await changeCredential(false,name==='Bearer token'?{bearer_token:null}:{http_headers:{[name]:null}});}});};
+      row.append(label,remove);list.append(row);
+    }
+  }
   async function loadCredential(){
-    const owner=++credentialOwner;credentialReady=false;credentialPending(true);$('#mcp-credentials-token').value='';credentialFeedback('');
+    const owner=++credentialOwner;credentialReady=false;credentialPending(true);clearCredentialInputs();$('#mcp-credentials-bound').replaceChildren();credentialFeedback('');
     try{const value=await serverRequest({},`/app/mcp/plugins/${encodeURIComponent(credentialItem.id)}/credentials`);if(owner!==credentialOwner)return;adoptCredential(value);}
     catch(error){if(owner===credentialOwner){$('#mcp-credentials-status').textContent='暂时无法读取密钥状态';credentialFeedback(error.message,true);}}
     finally{if(owner===credentialOwner)credentialPending(false);}
   }
   function openCredentials(item){credentialItem=item;credentialConfigRevision=revision;$('#mcp-credentials-name').textContent=item.name+' · '+item.url;credentialDialog.showModal();void loadCredential();}
-  credentialDialog.addEventListener('close',()=>{++credentialOwner;credentialItem=null;credentialReady=false;credentialBusy=false;$('#mcp-credentials-token').value='';});
+  credentialDialog.addEventListener('close',()=>{++credentialOwner;credentialItem=null;credentialReady=false;credentialBusy=false;clearCredentialInputs();$('#mcp-credentials-bound').replaceChildren();$('#mcp-credentials-name').textContent='';$('#mcp-credentials-status').textContent='';credentialFeedback('');});
   $('#mcp-credentials-refresh').onclick=()=>{if(!credentialBusy)void loadCredential();};
-  async function changeCredential(remove=false){
+  async function changeCredential(remove=false,patch=null){
     if(!credentialReady||credentialBusy||!credentialItem)throw Error('请先刷新密钥状态。');
     const owner=credentialOwner,body={revision:credentialConfigRevision,credential_revision:credentialRevision};
-    if(!remove)body.bearer_token=$('#mcp-credentials-token').value;
-    $('#mcp-credentials-token').value='';credentialPending(true);credentialFeedback('');
+    if(!remove){
+      if(patch)Object.assign(body,patch);
+      else{
+        const token=$('#mcp-credentials-token').value,name=$('#mcp-credentials-header-name').value.trim(),secret=$('#mcp-credentials-header-value').value;
+        if(token)body.bearer_token=token;
+        if(name||secret){if(!name||!secret)throw Error('请同时填写请求头名称和密钥。');body.http_headers={[name]:secret};}
+        if(!token&&!name)throw Error('请填写新的 Bearer token 或自定义认证头。');
+      }
+    }
+    clearCredentialInputs();credentialPending(true);credentialFeedback('');
     try{const value=await serverRequest({method:remove?'DELETE':'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},`/app/mcp/plugins/${encodeURIComponent(credentialItem.id)}/credentials`);if(owner!==credentialOwner)return;adoptCredential(value);inspections.delete(credentialItem.id);render();credentialFeedback(remove?'已移除密钥。':'密钥已保存，可返回检测连接。');}
     catch(error){if(owner===credentialOwner){credentialReady=false;credentialFeedback(error.message,true);}throw error;}
     finally{if(owner===credentialOwner)credentialPending(false);}
   }
-  $('#mcp-credentials-form').onsubmit=async event=>{event.preventDefault();try{await changeCredential();}catch{}};
-  $('#mcp-credentials-remove').onclick=()=>{const owner=credentialOwner;askDelete({title:'移除插件密钥？',description:'移除后，此插件的连接检测将不再携带此密钥。',onDelete:async()=>{if(owner!==credentialOwner)throw Error('密钥页面已变化，请重新打开。');await changeCredential(true);}});};
+  $('#mcp-credentials-form').onsubmit=async event=>{event.preventDefault();const owner=credentialOwner;try{await changeCredential();}catch(error){if(owner===credentialOwner)credentialFeedback(error.message,true);}};
+  $('#mcp-credentials-remove').onclick=()=>{const owner=credentialOwner;askDelete({title:'移除全部插件密钥？',description:'移除后，连接检测和后续调用都不再携带此插件的 Bearer token 和自定义认证头。',onDelete:async()=>{if(owner!==credentialOwner)throw Error('密钥页面已变化，请重新打开。');await changeCredential(true);}});};
   function localEntries(){const saved=JSON.parse(localStorage.getItem(KEY) || '{"version":1,"plugins":[]}');
       if(saved.version!==1 || !Array.isArray(saved.plugins) || saved.plugins.length>50)throw new Error('invalid');
       return saved.plugins.map(validate);
@@ -99,7 +117,9 @@
   async function serverRequest(options={},path='/app/mcp/settings'){
     const host=window.GuiTingProviderHost;if(!host?.authenticated())throw Error('请先连接归汀。');
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
-    try{const response=await host.request(path,{cache:'no-store',...options,signal:controller.signal});const data=await response.json();if(!response.ok)throw Error(response.status===409?'配置已在其他设备修改；请刷新后再编辑。':path.endsWith('/credentials')?'暂时无法确认密钥状态，请刷新后核对；新密钥需要重新输入。':path.endsWith('/inspect')?'检测暂时无法完成，请稍后重试。':'暂时无法确认保存结果，请刷新服务器配置后核对。');return data;}finally{clearTimeout(timer);}
+    try{const response=await host.request(path,{cache:'no-store',...options,signal:controller.signal});const data=await response.json();
+      const credentialErrors={mcp_header_invalid:'请求头名称只能包含英文字母、数字和短横线。',mcp_header_reserved:'此请求头由连接协议管理，不能自定义。Authorization 请使用 Bearer token 栏。',mcp_header_value_invalid:'密钥需为可打印的英文字符，不能含换行或首尾空格。',mcp_headers_invalid:'最多保存 8 个请求头，名称不能重复，内容合计不能超过 16 KB。',mcp_bearer_invalid:'Bearer token 不能含空格、换行或非英文字符。'};
+      if(!response.ok)throw Error(path.endsWith('/credentials')&&Object.hasOwn(credentialErrors,data.error)?credentialErrors[data.error]:response.status===409?'配置已在其他设备修改；请刷新后再编辑。':path.endsWith('/credentials')?'暂时无法确认密钥状态，请刷新后核对；新密钥需要重新输入。':path.endsWith('/inspect')?'检测暂时无法完成，请稍后重试。':'暂时无法确认保存结果，请刷新服务器配置后核对。');return data;}finally{clearTimeout(timer);}
   }
   async function load() {
     const attempt=++serial;inspections.clear();remote=!!window.GuiTingProviderHost?.authenticated();pending(true);loadFailed=true;
@@ -140,7 +160,7 @@
       remove.onclick=()=>{const owner=serial;askDelete({title:'移除插件配置？',description:`将从${remote?'归汀服务器（其他设备刷新后同步）':'本机'}移除“${item.name}”的配置。`,onDelete:async()=>{if(owner!==serial)throw Error('配置已变化，请重新打开。');await save(entries.filter(value=>value.id!==item.id));if(editing===item.id)resetForm();feedback('已移除插件配置。');}});};
       actions.append(edit,remove);row.append(title,status,url,transport,actions);list.append(row);
       if(remote){
-        if(item.transport==='streamable-http'&&!Object.keys(item.options.env_http_headers||{}).length){const key=document.createElement('button');key.type='button';key.textContent='密钥';key.setAttribute('aria-label',`管理密钥 ${item.name}`);key.onclick=()=>{if(!busy&&!loadFailed)openCredentials(item);};actions.prepend(key);}
+        if(item.transport==='streamable-http'){const key=document.createElement('button');key.type='button';key.textContent='密钥';key.setAttribute('aria-label',`管理密钥 ${item.name}`);key.onclick=()=>{if(!busy&&!loadFailed)openCredentials(item);};actions.prepend(key);}
         const check=document.createElement('button');check.type='button';check.textContent='检测连接';check.setAttribute('aria-label',`检测 ${item.name}`);actions.prepend(check);
         check.onclick=async()=>{
           if(busy||loadFailed)return;
@@ -183,7 +203,7 @@
     }catch(error){feedback(error instanceof SyntaxError?'JSON 格式有误，请检查括号和引号。':error.message,true);}
   };
   window.addEventListener('storage',event=>{if(!remote&&!busy&&(event.key===KEY||event.key===null))void load();});
-  window.addEventListener('guiting:auth-change',()=>{++serial;++credentialOwner;$('#mcp-credentials-token').value='';if(credentialDialog.open)credentialDialog.close();inspections.clear();entries=[];loadFailed=true;busy=false;resetForm();render();pending(false);if($('#mcp-dialog').open)$('#mcp-dialog').close();});
+  window.addEventListener('guiting:auth-change',()=>{++serial;++credentialOwner;clearCredentialInputs();if(credentialDialog.open)credentialDialog.close();inspections.clear();entries=[];loadFailed=true;busy=false;resetForm();render();pending(false);if($('#mcp-dialog').open)$('#mcp-dialog').close();});
   const MEMORY='guiting_memory_connection_v1';let memorySaved=null,memoryFailed=false;
   function memoryFeedback(message,error=false){$('#memory-feedback').textContent=message;$('#memory-feedback').dataset.error=String(error);}
   function loadMemory(){try{const raw=JSON.parse(localStorage.getItem(MEMORY)||'null');if(raw&&raw.version!==1)throw new Error();memorySaved=raw?window.GuitingSettingsData.memory(raw.connection):null;memoryFailed=false;
