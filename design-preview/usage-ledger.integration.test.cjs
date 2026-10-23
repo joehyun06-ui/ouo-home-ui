@@ -26,7 +26,12 @@ for(const engine of [chromium,webkit])test(`offline ledger, actual SQLite routes
     },{backend});
     await page.getByRole('button',{name:'用量账本',exact:true}).click();await page.locator('#ledger-body').waitFor({state:'visible'});
     assert.equal(await page.locator('#session-actions-dialog').isVisible(),false);assert.equal(await page.locator('#ledger-context-percent').textContent(),'49.0%');assert.match(await page.locator('#ledger-threshold').textContent(),/31,900/);
-    assert.match(await page.locator('#ledger-cards').textContent(),/95.6%/);assert.match(await page.locator('#ledger-events').textContent(),/重要记忆：不可用/);assert.match(await page.locator('#ledger-cards').textContent(),/7,171/);
+    assert.match(await page.locator('#ledger-cards').textContent(),/95.6%/);assert.match(await page.locator('#ledger-events').textContent(),/重要记忆：不可用/);
+    const card=label=>page.locator('#ledger-cards .ledger-stat').filter({has:page.getByText(label,{exact:true})});
+    assert.equal(await card('总轮数').locator('dd').textContent(),'3');assert.equal(await card('总消息数').locator('dd').textContent(),'6');
+    assert.equal(await card('可见消息').locator('dd').textContent(),'6');assert.equal(await card('已折叠消息').locator('dd').textContent(),'不可用');assert.equal(await card('已归档消息').locator('dd').textContent(),'不可用');
+    assert.match(await card('总消息数').textContent(),/含 2 条历史副本/);
+    assert.match(await page.locator('#ledger-events').textContent(),/新窗已创建，尚未确认发送/);assert.match(await page.locator('#ledger-events').textContent(),/首条回复已完成，续窗成功/);
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#ledger-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
     await page.setViewportSize({width:390,height:844});await page.locator('#ledger-dialog').evaluate(el=>el.scrollTop=0);
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-${engine.name()}.png`)});
@@ -35,12 +40,14 @@ for(const engine of [chromium,webkit])test(`offline ledger, actual SQLite routes
     const saved=await download.path(),json=JSON.parse(fs.readFileSync(saved,'utf8'));assert.equal(json.records.length,1);assert.equal(json.records[0].raw_usage.input_tokens_details.cached_tokens,6692);assert.equal(json.records[0].mode,'api');
     const csvDownload=page.waitForEvent('download');await page.locator('#ledger-export-csv').click();assert.match((await csvDownload).suggestedFilename(),/\.csv$/);
     await page.locator('#ledger-scope').selectOption('all');await page.locator('#ledger-body').waitFor({state:'visible'});assert.match(await page.locator('#ledger-coverage').textContent(),/2 次/);assert.equal(await page.locator('#ledger-context-percent').textContent(),'不可用');
+    assert.equal(await card('总消息数').locator('dd').textContent(),'不可用');
     await page.locator('#ledger-model').selectOption('mock-a');await page.locator('#ledger-body').waitFor({state:'visible'});assert.match(await page.locator('#ledger-coverage').textContent(),/1 次/);
     await page.locator('#ledger-mode').selectOption('codex');await page.locator('#ledger-body').waitFor({state:'visible'});assert.match(await page.locator('#ledger-cost-note').textContent(),/Codex/);assert.match(await page.locator('#ledger-cards').textContent(),/不适用/);assert.doesNotMatch(await page.locator('#ledger-cards').textContent(),/USD/);
     assert.match(await page.locator('#ledger-coverage').textContent(),/2 轮/);assert.match(await page.locator('#ledger-cost-note').textContent(),/线程累计差值/);
     const inputCard=page.locator('#ledger-cards .ledger-stat').filter({has:page.locator('dt',{hasText:'上一轮输入'})});assert.equal(await inputCard.locator('dd').textContent(),'5,000');
     assert.match(await page.locator('#ledger-context-count').textContent(),/不可用/);
     await page.locator('#ledger-scope').selectOption('session');await page.locator('#ledger-body').waitFor({state:'visible'});
+    assert.equal(await card('总消息数').locator('dd').textContent(),'不可用');
     assert.match(await page.locator('#ledger-context-count').textContent(),/6,200/);
     await page.locator('#ledger-dialog').evaluate(el=>el.scrollTop=0);await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-codex-${engine.name()}.png`)});
     const codexDownload=page.waitForEvent('download');await page.locator('#ledger-export-json').click();const codex=JSON.parse(fs.readFileSync(await (await codexDownload).path(),'utf8'));

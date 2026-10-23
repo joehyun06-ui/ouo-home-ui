@@ -40,11 +40,20 @@
     stat('今日估算费用',codex?'不适用':money(value.daily.costs),'此模式全部会话');stat('本月估算费用',codex?'不适用':money(value.monthly.costs),'此模式全部会话');
     const saved=s.costs.filter(c=>typeof c.savings==='string').map(c=>c.savings+' '+c.currency).join(' / ');stat('缓存净节省',codex?'不适用':saved||'不可用','相对普通输入计价；可能为负值');
     for(const [label,key]of [['缓存读取','cache_read'],['缓存写入','cache_write'],['缓存未命中','cache_miss']]){if(codex)stat(label,'不适用');else metric(label,s.metrics[key]);}
-    const counts=value.message_counts;for(const [label,key]of [['总轮数','turns'],['总消息数','total'],['可见消息','visible'],['已折叠消息','folded'],['已归档消息','archived']])stat(label,n(counts[key]),'来自会话计数快照');
+    const counts=value.message_counts,provenance=value.message_counts_provenance;
+    const historyNote=provenance?.status==='available'?`当前选中版本 · 含 ${n(provenance.copied_messages)} 条历史副本`:'会话计数来源未接通或不适用于当前范围';
+    for(const [label,key]of [['总轮数','turns'],['总消息数','total'],['可见消息','visible'],['已折叠消息','folded'],['已归档消息','archived']])stat(label,n(counts[key]),key==='turns'&&provenance?.status==='available'?'当前选中版本的用户消息数':key==='folded'||key==='archived'?'暂无独立存储来源；屏幕外消息不算折叠或归档':key==='visible'&&provenance?.status==='available'?'当前历史中可读取的消息；包括屏幕外消息':historyNote);
     stat('已记录轮数',n(s.observed_turns),'不代表全部历史轮数');stat('平均请求延迟',codex?'不适用':typeof s.latency_ms==='number'?s.latency_ms.toFixed(0)+' ms':'不可用',codex?'原生轮次耗时不冒充 API 延迟':`${s.latency_requests} 次请求有耗时`);stat(codex?'轮次失败率':'请求错误率',pct(s.error_rate),`${s.status_requests} ${codex?'轮':'次请求'}有结果`);stat('超时 / 限流',codex?'不可用':`${n(s.timeouts)} / ${n(s.rate_limited)}`,codex?'原生结果未提供独立请求状态':'已记录请求');stat('重试次数',codex?'不可用':n(s.retries),'缺失时不推测为 0');
     $('ledger-cost-note').textContent=codex?'归汀独占绑定线程时，Codex 单轮消耗来自已核对的线程累计差值；上下文来自最近一次原生观测，两者不相加。首次基线缺失、重启、漏轮或压缩时显示不可用；不代表官方订阅账单。订阅额度仍在“我的”中查看，此处不计算 API 缓存或 API 账单。':'费用仅按请求当时保存的价格估算 Token 部分，不含未记录的工具费等项目；价格或用量不完整时不可计算，未换算不同币种。';
     records('ledger-budgets',value.budgets,b=>`${b.period==='day'?'每日':'每月'}预算 ${b.limit} ${b.currency} · 已知支出 ${b.known_spend??'不可用'} · 剩余 ${b.remaining??'不可用'}${b.exceeded===true?' · 已达到预算':''}${b.complete?'':' · 费用记录不完整'}`,'尚未设置预算。');
-    records('ledger-events',value.events,e=>`${e.at} · ${{compaction:'上下文压缩',continuation:'续窗',model_switch:'模型切换'}[e.kind]||e.kind} · ${{completed:'已完成',failed:'失败',unknown:'结果不可用',observed:'已观察'}[e.status]||e.status} · 压缩前 ${n(e.before_tokens)} / 压缩后 ${n(e.after_tokens)} · 重要记忆：${e.memory_preserved===true?'经独立验证保留':e.memory_preserved===false?'独立验证未通过':'不可用'}`,'尚无压缩或续窗记录；完成状态不等于记忆已保留。');
+    records('ledger-events',value.events,e=>{
+      const memory=`重要记忆：${e.memory_preserved===true?'经独立验证保留':e.memory_preserved===false?'独立验证未通过':'不可用'}`;
+      if(e.kind==='continuation'){
+        const stages={target_created:'新窗已创建，尚未确认发送',message_received:'续窗内容已由后端接收，等待首条回复',reply_completed:'首条回复已完成，续窗成功',reply_failed:'首条回复失败',content_unverified:'新窗首条消息与登记内容不一致，续窗结果不可用'};
+        return `${e.at} · 续窗 · ${stages[e.snapshot?.stage]||'缺少权威回执，续窗结果不可用'} · ${memory}`;
+      }
+      return `${e.at} · ${{compaction:'上下文压缩',model_switch:'模型切换'}[e.kind]||e.kind} · ${{completed:'已完成',failed:'失败',unknown:'结果不可用',observed:'已观察'}[e.status]||e.status}${e.kind==='compaction'?` · 压缩前 ${n(e.before_tokens)} / 压缩后 ${n(e.after_tokens)}`:''} · ${memory}`;
+    },'尚无压缩或续窗记录；完成状态不等于记忆已保留。');
     records('ledger-changes',[...value.configuration_changes,...value.events.filter(e=>e.kind==='model_switch')],r=>`${r.at} · ${r.before_model||''} → ${r.model||r.snapshot?.model||'不可用'} · 变化：${r.changed?.join('、')||'服务端记录'} · 上限 ${n(r.context_limit??r.snapshot?.context_limit)}`,'尚无模型、价格或缓存策略变化记录。');
     const reasons={stable_prefix_changed:'稳定前缀变化',model:'模型变化',price:'价格快照变化',cache_policy:'缓存策略变化',config_revision:'配置版本变化',context_limit:'上下文上限变化',provider_cache_expiry_or_routing_unknown:'可能过期或路由变化，原因未确认'};
     records('ledger-diagnostics',value.cache_diagnostics,r=>`${r.at} · 命中率 ${pct(r.from_rate)} → ${pct(r.to_rate)} · 待核对：${r.possible_causes.map(k=>reasons[k]||k).join('、')}（诊断线索，尚未证实因果）`,'尚无可比较的缓存异常；保持稳定提示词与工具前缀，动态内容放在后段，并核对服务商缓存机制。');

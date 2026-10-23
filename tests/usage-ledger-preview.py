@@ -11,6 +11,8 @@ import tempfile
 sys.path.insert(0,str(Path(sys.argv[1]).resolve()))
 from backend.usage_ledger import Ledger
 from backend.usage_ledger_codex import CodexCollector
+from backend.usage_ledger_sources import MessageCounts
+from backend.usage_ledger_continuation import Continuations
 from backend.usage_ledger_routes import install
 from fastapi import FastAPI,HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -45,7 +47,28 @@ with tempfile.TemporaryDirectory(prefix='guiting-ledger-offline-') as tmp:
         collector.reconcile(epoch=1)
     ledger.append({**base,'session_id':'other-session','request_id':'other-1','model':'mock-b','raw_usage':None,'usage_complete':False,'status':'timeout','at':'2026-10-23T03:00:00Z'})
     ledger.save_settings('api',0,{'threshold_tokens':130000,'warning_margin_tokens':32000,'timezone':'Asia/Shanghai','budgets':[{'period':'day','currency':'USD','limit':'5'},{'period':'month','currency':'USD','limit':'50'}]})
-    ledger.event({'event_id':'counts','session_id':'mock-session','mode':'api','at':'2026-10-23T02:00:00Z','kind':'message_counts','status':'observed','snapshot':{'total':7171,'visible':50,'folded':7121,'archived':0,'turns':3000}})
+    # Exercise authoritative selected history and continuation receipts, not
+    # hand-entered counters. Copies remain visible; tools are not chat turns.
+    history=Path(tmp)/'selected-history.sqlite'
+    rows={sid:{'id':sid,'provider':'api'} for sid in ('mock-session','mock-alt','mock-target')}
+    with sqlite3.connect(history) as conn:
+        conn.executescript('''CREATE TABLE messages(id INTEGER PRIMARY KEY,direction TEXT,kind TEXT,text TEXT,meta TEXT);
+            CREATE TABLE web_message_versions(version_id TEXT PRIMARY KEY,root_id TEXT,parent_id TEXT,mode TEXT);
+            CREATE TABLE web_version_selections(root_id TEXT PRIMARY KEY,version_id TEXT);
+            CREATE TABLE api_web_generations(message_id INTEGER PRIMARY KEY,session_id TEXT,status TEXT,reply_id INTEGER,upstream_unknown INTEGER);
+            INSERT INTO web_message_versions VALUES ('mock-alt','mock-session','mock-session','regenerate');
+            INSERT INTO web_version_selections VALUES ('mock-session','mock-alt');''')
+        for n in range(6):
+            meta={'api_session':'mock-alt',**({'version_copy':True} if n<2 else {})}
+            conn.execute('INSERT INTO messages VALUES (?,?,?,?,?)',(n+10,'in' if n%2==0 else 'out','user' if n%2==0 else 'reply','synthetic mock history',json.dumps(meta)))
+        conn.execute('INSERT INTO messages VALUES (99,?,?,?,?)',('out','tool','synthetic tool result',json.dumps({'api_session':'mock-alt'})))
+    continuations=Continuations(ledger,relay_db=history,session_row=rows.get,digest_key=b'synthetic-offline-digest-key-only-32')
+    continuations.register(source_id='mock-session',target_id='mock-target',mode='api',request_id='11111111-1111-4111-8111-111111111111',expected_text='synthetic continuation draft')
+    with sqlite3.connect(history) as conn:
+        conn.execute('INSERT INTO messages VALUES (100,?,?,?,?)',('in','user','synthetic continuation draft',json.dumps({'api_session':'mock-target','channel':'web','source':'relay'})))
+        meta={'api_session':'mock-target','channel':'web','source':'api_generation','provider':'api','reply_to':'100','generation_id':'api-gen-100','finish_reason':'completed'}
+        conn.execute('INSERT INTO messages VALUES (101,?,?,?,?)',('out','reply','synthetic continuation reply',json.dumps(meta)))
+        conn.execute("INSERT INTO api_web_generations VALUES (100,'mock-target','completed',101,0)")
     ledger.event({'event_id':'compact','session_id':'mock-session','mode':'api','at':'2026-10-23T01:30:00Z','kind':'compaction','status':'completed','before_tokens':150000,'after_tokens':98100})
     sock=socket.socket();sock.bind(('127.0.0.1',0));sock.listen(128)
     port=sock.getsockname()[1]
@@ -57,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix='guiting-ledger-offline-') as tmp:
     app.add_middleware(CORSMiddleware,allow_origins=[sys.argv[2]],allow_methods=['GET','PUT'],allow_headers=['Authorization','Content-Type'])
     def auth(request):
         if request.headers.get('authorization')!='Bearer ledger-offline-fixture':raise HTTPException(401)
-    install(app,ledger=ledger,check_auth=auth,session_provider=lambda sid:'api' if sid=='mock-session' else None)
+    install(app,ledger=ledger,check_auth=auth,session_provider=lambda sid:(rows.get(sid) or {}).get('provider'),message_source=MessageCounts(history,session_row=rows.get),continuations=continuations)
     def forbidden(*args,**kwargs):raise AssertionError('fixture forbids outbound networking')
     socket.create_connection=forbidden;socket.socket.connect=forbidden;socket.getaddrinfo=forbidden
     uvicorn.Server(uvicorn.Config(app,log_level='critical',access_log=False,loop='asyncio')).run(sockets=[sock])
