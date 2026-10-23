@@ -4,11 +4,13 @@ import contextlib
 import json
 from pathlib import Path
 import socket
+import sqlite3
 import sys
 import tempfile
 
 sys.path.insert(0,str(Path(sys.argv[1]).resolve()))
 from backend.usage_ledger import Ledger
+from backend.usage_ledger_codex import CodexCollector
 from backend.usage_ledger_routes import install
 from fastapi import FastAPI,HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,7 +23,26 @@ with tempfile.TemporaryDirectory(prefix='guiting-ledger-offline-') as tmp:
           'raw_usage':{'input_tokens':7000,'output_tokens':1800,'total_tokens':8800,'input_tokens_details':{'cached_tokens':6692,'cache_write_tokens':308},'output_tokens_details':{'reasoning_tokens':300}},
           'context':{'tokens':98100,'limit':200000,'source':'offline_mock','observed_at':'2026-10-23T02:00:00Z','stale':False},'prefix_fingerprint':'a'*64}
     ledger.append(base)
-    ledger.append({**base,'mode':'codex','dialect':'codex','provider_id':'mock-subscription','request_id':'codex-1','price':None,'raw_usage':{'inputTokens':5000,'outputTokens':1200,'reasoningOutputTokens':200,'cachedInputTokens':4500,'totalTokens':6200},'model':'mock-codex'})
+    # Actual passive collector -> native identities -> SQLite -> browser contract.
+    # Every event and database below is synthetic and disposable.
+    relay,native=Path(tmp)/'native-relay.sqlite',Path(tmp)/'native-jobs.sqlite'
+    with sqlite3.connect(relay) as conn:
+        conn.execute('CREATE TABLE messages(id INTEGER PRIMARY KEY,direction TEXT,kind TEXT,meta TEXT)')
+    with sqlite3.connect(native) as conn:
+        conn.execute('CREATE TABLE codex_sessions(api_session TEXT PRIMARY KEY,thread_id TEXT,model TEXT)')
+        conn.execute('CREATE TABLE codex_generation_jobs(id INTEGER PRIMARY KEY,api_session TEXT,canonical_message_id INTEGER,thread_id TEXT,turn_id TEXT,status TEXT)')
+        conn.execute("INSERT INTO codex_sessions VALUES ('mock-session','mock-thread','mock-codex')")
+    collector=CodexCollector(ledger,relay_db=relay,store_path=native,provider_id='mock-subscription',exclusive_threads=True)
+    def counters(inp,out,reasoning):return {'inputTokens':inp,'outputTokens':out,'totalTokens':inp+out,'reasoningOutputTokens':reasoning,'cachedInputTokens':0}
+    for n,inp,out,reasoning in [(1,1000,200,50),(2,6000,1400,250)]:
+        turn='mock-turn-'+str(n)
+        with sqlite3.connect(native) as conn:conn.execute('INSERT INTO codex_generation_jobs VALUES (?,?,?,?,?,?)',(n,'mock-session',n,'mock-thread',turn,'completed'))
+        with sqlite3.connect(relay) as conn:conn.execute('INSERT INTO messages VALUES (?,?,?,?)',(n,'in','user',json.dumps({'api_session':'mock-session'})))
+        collector.receive('turn/started',{'threadId':'mock-thread','turn':{'id':turn,'status':'inProgress'}},epoch=1)
+        raw={'total':counters(inp,out,reasoning),'last':counters(5000,1200,200) if n==2 else counters(inp,out,reasoning),'modelContextWindow':200000}
+        collector.receive('thread/tokenUsage/updated',{'threadId':'mock-thread','turnId':turn,'tokenUsage':raw},epoch=1)
+        collector.receive('turn/completed',{'threadId':'mock-thread','turn':{'id':turn,'status':'completed'}},epoch=1)
+        collector.reconcile(epoch=1)
     ledger.append({**base,'session_id':'other-session','request_id':'other-1','model':'mock-b','raw_usage':None,'usage_complete':False,'status':'timeout','at':'2026-10-23T03:00:00Z'})
     ledger.save_settings('api',0,{'threshold_tokens':130000,'warning_margin_tokens':32000,'timezone':'Asia/Shanghai','budgets':[{'period':'day','currency':'USD','limit':'5'},{'period':'month','currency':'USD','limit':'50'}]})
     ledger.event({'event_id':'counts','session_id':'mock-session','mode':'api','at':'2026-10-23T02:00:00Z','kind':'message_counts','status':'observed','snapshot':{'total':7171,'visible':50,'folded':7121,'archived':0,'turns':3000}})
