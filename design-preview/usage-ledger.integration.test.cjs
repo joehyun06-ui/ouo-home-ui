@@ -35,6 +35,8 @@ for(const engine of [chromium,webkit])test(`offline ledger, actual SQLite routes
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#ledger-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
     await page.setViewportSize({width:390,height:844});await page.locator('#ledger-dialog').evaluate(el=>el.scrollTop=0);
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-${engine.name()}.png`)});
+    await card('总轮数').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-counts-${engine.name()}.png`)});
+    await page.locator('#ledger-events').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-continuation-${engine.name()}.png`)});
     // Export uses the real backend and preserves raw provider usage and mode.
     const jsonDownload=page.waitForEvent('download');await page.locator('#ledger-export-json').click();const download=await jsonDownload;
     const saved=await download.path(),json=JSON.parse(fs.readFileSync(saved,'utf8'));assert.equal(json.records.length,1);assert.equal(json.records[0].raw_usage.input_tokens_details.cached_tokens,6692);assert.equal(json.records[0].mode,'api');
