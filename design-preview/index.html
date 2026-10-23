@@ -31,6 +31,8 @@
   <script src="workspace-settings.js" defer></script>
   <script src="session-context.js" defer></script>
   <link rel="stylesheet" href="session-context.css">
+  <script src="usage-ledger.js" defer></script>
+  <link rel="stylesheet" href="usage-ledger.css">
   <script src="usage-data.js" defer></script>
   <script src="chat-store.js" defer></script>
   <script src="chat-client.js" defer></script>
@@ -242,7 +244,31 @@
     <p id="mcp-feedback" class="dialog-feedback" role="status" aria-live="polite"></p>
     <p id="mcp-storage-footnote" class="sheet-footnote">旧本机草稿保留，可在连接后手动导入。</p>
   </dialog>
-  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-continuation">续窗包</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-ledger">用量账本</button><button type="button" id="session-continuation">续窗包</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="ledger-dialog" class="ledger-panel" aria-labelledby="ledger-title">
+    <header class="sheet-header"><div><p id="ledger-session" class="ledger-note"></p><h2 id="ledger-title">归汀 · 用量账本</h2></div><button type="button" id="ledger-close" class="ledger-back">回到会话</button></header>
+    <div class="ledger-filters"><label>范围<select id="ledger-scope"><option value="session">当前会话</option><option value="all">全部会话</option></select></label><label>运行模式<select id="ledger-mode"><option value="api">API</option><option value="codex">Codex</option></select></label><label>模型<select id="ledger-model"><option value="">全部模型</option></select></label><button type="button" id="ledger-refresh">刷新</button></div>
+    <p id="ledger-feedback" class="ledger-note" role="status" aria-live="polite"></p>
+    <div id="ledger-body" hidden>
+      <p id="ledger-coverage" class="ledger-note"></p>
+      <section class="ledger-context" aria-labelledby="ledger-context-title"><div><h3 id="ledger-context-title">上下文占用</h3><strong id="ledger-context-percent"></strong><p id="ledger-context-count"></p></div><div><p id="ledger-threshold" role="status"></p><p id="ledger-context-source" class="ledger-note"></p><p class="ledger-note">预警使用最近一次观测。本页不会自动换窗或发送消息。</p></div><progress id="ledger-context-meter" max="100" aria-label="上下文占用"></progress></section>
+      <section id="ledger-cards" class="ledger-grid" aria-label="用量概览"></section>
+      <p id="ledger-cost-note" class="ledger-note"></p>
+      <section class="ledger-section"><h3>费用与预算</h3><div id="ledger-budgets"></div><details><summary>阈值与预算设置</summary><form id="ledger-policy-form" class="ledger-policy">
+        <label>换窗预警阈值（Token）<input id="ledger-policy-threshold" inputmode="numeric" type="number" min="1" max="9007199254740991" step="1" placeholder="未设置"></label>
+        <label>提前预警空间（Token）<input id="ledger-policy-margin" inputmode="numeric" type="number" min="0" max="9007199254740991" step="1" placeholder="未设置"></label>
+        <label>统计时区<input id="ledger-policy-zone" maxlength="80" placeholder="Asia/Shanghai" required></label>
+        <label>币种<input id="ledger-policy-currency" maxlength="3" pattern="[A-Z]{3}" value="USD" required></label>
+        <label>每日预算<input id="ledger-policy-day" inputmode="decimal" placeholder="未设置"></label><label>每月预算<input id="ledger-policy-month" inputmode="decimal" placeholder="未设置"></label>
+        <p class="ledger-note">预算按此模式全部会话计算，筛选模型不会隐藏已花费用量。当前只预警；未完整获取费用时无法保证预算上限。保存保留其他币种的预算。</p><button type="submit" id="ledger-policy-save">保存设置</button>
+      </form></details></section>
+      <section class="ledger-section"><h3>压缩与续窗记录</h3><div id="ledger-events"></div></section>
+      <section class="ledger-section"><h3>模型与配置变化</h3><div id="ledger-changes"></div></section>
+      <section class="ledger-section"><h3>缓存诊断</h3><div id="ledger-diagnostics"></div></section>
+      <section class="ledger-section"><div class="ledger-row"><h3>历史用量</h3><label>粒度<select id="ledger-period"><option value="day">按日期</option><option value="hour">按小时</option></select></label></div><div id="ledger-trends" class="ledger-table-wrap"></div></section>
+      <footer class="ledger-row"><p class="ledger-note">导出包含原始用量，空白表示不可用。</p><div><button type="button" id="ledger-export-json">导出 JSON</button><button type="button" id="ledger-export-csv">导出 CSV</button></div></footer>
+    </div>
+  </dialog>
   <dialog id="budget-dialog" class="context-panel" aria-labelledby="budget-title">
     <div class="sheet-header"><div><span id="budget-session-name" class="context-session-name"></span><h2 id="budget-title">上下文用量</h2></div><button type="button" id="budget-close" class="icon-button" aria-label="关闭上下文用量"><svg><use href="#i-close"/></svg></button></div>
     <p id="budget-feedback" class="budget-note" role="status" aria-live="polite"></p>

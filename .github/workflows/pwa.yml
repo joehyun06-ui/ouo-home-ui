@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: 2d9a89b945cecb89a6356533b5ac1981501177c3
+          ref: 3f626997124d29e05c254619605865b7c7e68be2
           path: .integration/backend
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -45,7 +45,7 @@ jobs:
           # setup-python's pip cache requires lsb_release, absent in this image.
       - name: Install backend runtime and pinned Codex CLI
         run: python -m pip install -r .integration/backend/backend/requirements.txt
-      - name: Real P3 relay, CORS, SQLite and SSE
+      - name: Offline ledger and mock P3 relay, CORS, SQLite and SSE
         env:
           GUITING_BACKEND_ROOT: ${{ github.workspace }}/.integration/backend
           TEST_PYTHON: python
