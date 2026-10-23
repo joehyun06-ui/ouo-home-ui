@@ -67,12 +67,19 @@
   const validate=window.GuitingSettingsData.plugin;
   let credentialItem=null,credentialOwner=0,credentialRevision=0,credentialConfigRevision=0,credentialReady=false,credentialBusy=false;
   const credentialDialog=$('#mcp-credentials-dialog');
+  let oauthReview=null,oauthCompleting=false;
+  const OAUTH_PENDING='guiting_mcp_oauth_pending',OAUTH_CALLBACK='guiting_mcp_oauth_callback';
+  function clearOAuthReview(){oauthReview=null;$('#mcp-oauth-review').hidden=true;$('#mcp-oauth-review-text').textContent='';}
   function credentialFeedback(text,error=false){$('#mcp-credentials-feedback').textContent=text;$('#mcp-credentials-feedback').dataset.error=String(error);}
   function credentialPending(value){credentialBusy=value;for(const el of credentialDialog.querySelectorAll('input,button:not([data-close-dialog])'))el.disabled=value||!credentialReady;$('#mcp-credentials-refresh').disabled=value;}
-  function clearCredentialInputs(){for(const id of ['token','header-name','header-value'])$('#mcp-credentials-'+id).value='';}
+  function clearCredentialInputs(){for(const id of ['token','header-name','header-value'])$('#mcp-credentials-'+id).value='';for(const id of ['issuer','client-id'])$('#mcp-oauth-'+id).value='';clearOAuthReview();}
   function adoptCredential(value){
     if(value?.ok!==true||value.plugin_id!==credentialItem?.id||value.revision!==credentialConfigRevision||!Number.isSafeInteger(value.credential_revision)||value.credential_revision<0||typeof value.configured!=='boolean'||typeof value.bearer_configured!=='boolean'||!Array.isArray(value.header_names)||value.header_names.length>8||value.header_names.some(n=>typeof n!=='string'||!/^[a-z0-9][a-z0-9-]{0,79}$/.test(n))||new Set(value.header_names).size!==value.header_names.length||value.execution_enabled!==false)throw Error('密钥状态格式不正确，请刷新后重试。');
     credentialRevision=value.credential_revision;credentialReady=true;$('#mcp-credentials-status').textContent=value.configured?'已配置密钥 · 本窗插件中选择后可请求调用':'尚未配置密钥';$('#mcp-credentials-remove').hidden=!value.configured;
+    const oauth=value.oauth;
+    if(oauth&&(oauth.connected!==true||typeof oauth.issuer!=='string'||!Array.isArray(oauth.scopes)||oauth.scopes.some(s=>typeof s!=='string')))throw Error('授权状态格式不正确，请刷新后重试。');
+    $('#mcp-oauth-status').textContent=oauth?`${oauth.reauthorization_required?'需要重新授权':'已连接'} · ${oauth.issuer}${oauth.scopes.length?' · 权限：'+oauth.scopes.join('、'):''}`:'支持 OAuth 的插件可以在服务商页面登录。';
+    $('#mcp-oauth-login').textContent=oauth?'重新授权':'登录授权';$('#mcp-oauth-logout').hidden=!oauth;
     const list=$('#mcp-credentials-bound');list.replaceChildren();
     for(const name of [...(value.bearer_configured?['Bearer token']:[]),...value.header_names]){
       const row=document.createElement('div'),label=document.createElement('span'),remove=document.createElement('button');row.className='mcp-credential-row';label.textContent=name+' · 已配置';remove.type='button';remove.textContent='移除';remove.setAttribute('aria-label','移除认证 '+name);
@@ -89,6 +96,62 @@
   function openCredentials(item){credentialItem=item;credentialConfigRevision=revision;$('#mcp-credentials-name').textContent=item.name+' · '+item.url;credentialDialog.showModal();void loadCredential();}
   credentialDialog.addEventListener('close',()=>{++credentialOwner;credentialItem=null;credentialReady=false;credentialBusy=false;clearCredentialInputs();$('#mcp-credentials-bound').replaceChildren();$('#mcp-credentials-name').textContent='';$('#mcp-credentials-status').textContent='';credentialFeedback('');});
   $('#mcp-credentials-refresh').onclick=()=>{if(!credentialBusy)void loadCredential();};
+  $('#mcp-oauth-cancel').onclick=clearOAuthReview;
+  $('#mcp-oauth-login').onclick=async()=>{
+    if(credentialBusy||!credentialReady||!credentialItem)return;
+    const owner=credentialOwner,id=credentialItem.id;
+    const body={revision:credentialConfigRevision,credential_revision:credentialRevision};
+    const clientId=$('#mcp-oauth-client-id').value.trim(),issuer=$('#mcp-oauth-issuer').value.trim();
+    if(clientId||issuer){if(!clientId||!issuer){credentialFeedback('请同时填写服务商提供的 Issuer 和 Client ID。',true);return;}body.client_id=clientId;body.issuer=issuer;}
+    credentialPending(true);clearOAuthReview();credentialFeedback('正在读取服务商授权信息…');
+    try{
+      const value=await serverRequest({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},`/app/mcp/plugins/${encodeURIComponent(id)}/oauth/start`);
+      if(owner!==credentialOwner)return;
+      const target=new URL(value.authorization_url);
+      if(value.ok!==true||!/^[-_A-Za-z0-9]{43}$/.test(value.state)||!Number.isFinite(value.expires_at)||value.expires_at*1000<=Date.now()||target.protocol!=='https:'||target.username||target.password||typeof value.issuer!=='string'||!Array.isArray(value.scopes)||value.scopes.some(s=>typeof s!=='string'))throw Error('授权信息不完整，请重新发起登录。');
+      oauthReview={...value,plugin_id:id};$('#mcp-oauth-review-text').textContent=`即将前往 ${target.origin}。授权来源：${value.issuer}。请求权限：${value.scopes.join('、')||'由服务商确认'}。授权成功会替换当前 Bearer token，自定义认证头保留。`;
+      $('#mcp-oauth-review').hidden=false;credentialFeedback('请核对授权来源和权限。');
+    }catch(error){if(owner===credentialOwner)credentialFeedback(error.message,true);}
+    finally{if(owner===credentialOwner)credentialPending(false);}
+  };
+  $('#mcp-oauth-continue').onclick=async()=>{
+    if(!oauthReview||credentialBusy)return;const owner=credentialOwner,flow=oauthReview;credentialPending(true);
+    try{
+      if(flow.expires_at*1000<=Date.now())throw Error('授权已过期，请重新发起登录。');
+      await window.GuitingLive?.prepareUpdate();if(owner!==credentialOwner)return;
+      sessionStorage.setItem(OAUTH_PENDING,JSON.stringify({state:flow.state,plugin_id:flow.plugin_id,expires_at:flow.expires_at}));sessionStorage.removeItem(OAUTH_CALLBACK);
+      location.assign(flow.authorization_url);
+    }catch(error){if(owner===credentialOwner){credentialFeedback(error.message||'无法保存授权进度，请检查浏览器存储后重试。',true);credentialPending(false);}}
+  };
+  $('#mcp-oauth-logout').onclick=()=>{
+    if(!credentialReady||credentialBusy)return;const owner=credentialOwner;
+    askDelete({title:'退出插件授权？',description:'归汀会删除此插件的 OAuth 令牌并停止使用授权，自定义认证头保留。服务商账户中的授权记录需要到服务商网站撤销。',onDelete:async()=>{
+      if(owner!==credentialOwner||!credentialItem)throw Error('页面已变化，请重新打开。');
+      credentialPending(true);clearOAuthReview();
+      try{const value=await serverRequest({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:credentialConfigRevision,credential_revision:credentialRevision})},`/app/mcp/plugins/${encodeURIComponent(credentialItem.id)}/oauth/logout`);if(owner!==credentialOwner)return;adoptCredential(value);inspections.delete(credentialItem.id);render();credentialFeedback('已退出授权。');}
+      catch(error){if(owner===credentialOwner){credentialReady=false;credentialFeedback(error.message,true);}throw error;}
+      finally{if(owner===credentialOwner)credentialPending(false);}
+    }});
+  };
+  async function finishOAuth(){
+    if(oauthCompleting||!window.GuiTingProviderHost?.authenticated())return;
+    let pending,response;
+    try{pending=JSON.parse(sessionStorage.getItem(OAUTH_PENDING)||'null');response=JSON.parse(sessionStorage.getItem(OAUTH_CALLBACK)||'null');}catch{return;}
+    if(!response)return;oauthCompleting=true;const attempt=serial;
+    // Never automatically resend an authorization code after an uncertain reply.
+    sessionStorage.removeItem(OAUTH_CALLBACK);sessionStorage.removeItem(OAUTH_PENDING);
+    try{
+      if(!pending||response.state!==pending.state||pending.expires_at*1000<Date.now())throw Error('授权已过期，请重新登录插件。');
+      await serverRequest({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(response)},'/app/mcp/oauth/complete');
+      if(attempt!==serial||!window.GuiTingProviderHost?.authenticated())return;
+      ui.showPage('profile');if(!$('#mcp-dialog').open)$('#mcp-dialog').showModal();await load();
+      const item=entries.find(p=>p.id===pending.plugin_id);if(item)openCredentials(item);
+      ui.toast('插件授权已保存。可以刷新状态或检测连接。');
+    }catch(error){ui.toast(error.message||'授权结果暂时无法确认，请刷新插件密钥状态后核对。');}
+    finally{oauthCompleting=false;}
+  }
+  window.addEventListener('guiting:auth-change',()=>{if(window.GuiTingProviderHost?.authenticated())setTimeout(()=>void finishOAuth(),0);else{sessionStorage.removeItem(OAUTH_PENDING);sessionStorage.removeItem(OAUTH_CALLBACK);}});
+  setTimeout(()=>void finishOAuth(),0);
   async function changeCredential(remove=false,patch=null){
     if(!credentialReady||credentialBusy||!credentialItem)throw Error('请先刷新密钥状态。');
     const owner=credentialOwner,body={revision:credentialConfigRevision,credential_revision:credentialRevision};
@@ -119,6 +182,8 @@
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
     try{const response=await host.request(path,{cache:'no-store',...options,signal:controller.signal});const data=await response.json();
       const credentialErrors={mcp_header_invalid:'请求头名称只能包含英文字母、数字和短横线。',mcp_header_reserved:'此请求头由连接协议管理，不能自定义。Authorization 请使用 Bearer token 栏。',mcp_header_value_invalid:'密钥需为可打印的英文字符，不能含换行或首尾空格。',mcp_headers_invalid:'最多保存 8 个请求头，名称不能重复，内容合计不能超过 16 KB。',mcp_bearer_invalid:'Bearer token 不能含空格、换行或非英文字符。'};
+      const oauthErrors={mcp_oauth_client_registration_required:'此服务暂不支持自动识别归汀。请先在服务商注册公开客户端，并填写 Issuer 和 Client ID。',mcp_oauth_public_client_required:'此服务要求 Client Secret；归汀目前仅支持公开客户端的 PKCE 授权。',mcp_oauth_pkce_required:'此服务未声明支持 PKCE S256，暂时不能安全登录。',mcp_oauth_issuer_mismatch:'授权来源不匹配，请核对 Issuer 后重新登录。',mcp_oauth_authorization_denied:'授权已取消或被服务商拒绝。',mcp_oauth_flow_expired:'这次授权已过期或已使用，请重新登录。',mcp_oauth_reauthorization_required:'授权需要更新，请重新授权。'};
+      if(!response.ok&&path.includes('/oauth/'))throw Error(oauthErrors[data.error]||(response.status===409?'配置已变化，请刷新后重新授权。':'无法确认授权结果，请刷新密钥状态后核对；需要时重新发起授权。'));
       if(!response.ok)throw Error(path.endsWith('/credentials')&&Object.hasOwn(credentialErrors,data.error)?credentialErrors[data.error]:response.status===409?'配置已在其他设备修改；请刷新后再编辑。':path.endsWith('/credentials')?'暂时无法确认密钥状态，请刷新后核对；新密钥需要重新输入。':path.endsWith('/inspect')?'检测暂时无法完成，请稍后重试。':'暂时无法确认保存结果，请刷新服务器配置后核对。');return data;}finally{clearTimeout(timer);}
   }
   async function load() {
