@@ -1,6 +1,6 @@
 # 归汀开发清单 · 2026-10-23
 
-新增优先事项：会话选项 → 用量账本。独立分支 `codex/usage-ledger-offline-20261023` 的离线首版，暂不合并或部署生产。包含真实/缺失值契约、API/Codex 分离、上下文观测与阈值、压缩/续窗事件、原始用量、价格快照与预算预警、趋势和导出。只用合成数据和临时数据库验证；生产采集、实际缓存优化、自动换窗和硬预算拦截仍待后续接入。完整 P0/P1/P2 对照表见 [后端离线账本说明](https://github.com/joehyun06-ui/Tidal_Echo/blob/codex/usage-ledger-offline-20261023/docs/usage-ledger-offline.md)。v48、36/36、108/108 保持冻结。
+新增优先事项：会话选项 → 用量账本。独立分支 `codex/usage-ledger-offline-20261023` 的离线首版，暂不合并或部署生产。包含真实/缺失值契约、API/Codex 分离、上下文观测与阈值、压缩/续窗事件、原始用量、价格快照与预算预警、趋势和导出。API 普通聊天与 MCP 工具循环已增加显式注入的逐请求采集、流式快照去重、失败/超时/限流/取消记录和按服务商配置的缓存参数，默认全部关闭，仅用合成用量、HTTP Mock 和临时数据库验证。下一项是 Codex 累计计数与终态关联、实际生命周期与权威计数；持久化采集缺口、生产启用、自动换窗和硬预算拦截仍待后续接入。完整 P0/P1/P2 对照表见 [后端离线账本说明](https://github.com/joehyun06-ui/Tidal_Echo/blob/codex/usage-ledger-offline-20261023/docs/usage-ledger-offline.md)。v48、36/36、108/108 保持冻结。
 
 依据：[功能愿望总表](https://app.notion.com/p/3f00975b2892817b8222dd8a23536df1?pvs=204) 与 2026-10-05 的分阶段审阅。保留全部目标，以下只记录当前推进位置。
 
