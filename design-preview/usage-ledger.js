@@ -75,8 +75,11 @@
     }catch{if(attempt===serial&&alive(owner))feedback('导出暂时不可用，请重试。',true);}}
   $('ledger-export-json').onclick=()=>void download('json');$('ledger-export-csv').onclick=()=>void download('csv');
   for(const id of ['ledger-scope','ledger-mode','ledger-model'])$(id).onchange=()=>{if(id!=='ledger-model')$('ledger-model').replaceChildren(new Option('全部模型',''));void load();};
-  $('ledger-period').onchange=trends;$('ledger-policy-currency').onchange=currencyFields;$('ledger-refresh').onclick=()=>void load();$('ledger-close').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{++serial;target=null;saving=false;clear();feedback('');$('ledger-session').textContent='';if(focus?.isConnected)focus.focus({preventScroll:true});});
-  window.addEventListener('guiting:auth-change',()=>{if(dialog.open)dialog.close();});
+  function reset(){++serial;target=null;saving=false;clear();feedback('');$('ledger-session').textContent='';$('ledger-policy-form').reset();for(const id of ['ledger-context-percent','ledger-context-count','ledger-threshold','ledger-context-source','ledger-cost-note','ledger-coverage'])$(id).textContent='';}
+  function close(){reset();if(dialog.open)dialog.close();if(focus?.isConnected)focus.focus({preventScroll:true});}
+  $('ledger-period').onchange=trends;$('ledger-policy-currency').onchange=currencyFields;$('ledger-refresh').onclick=()=>void load();$('ledger-close').onclick=close;
+  // A queued close event from an old view must not erase a newly opened view.
+  dialog.addEventListener('close',()=>{if(!dialog.open)reset();});
+  window.addEventListener('guiting:auth-change',close);
   window.GuitingLedger=Object.freeze({open(next){if(!next?.isCurrent()||dialog.open)return;target=next;focus=document.activeElement;$('ledger-session').textContent=next.title||'当前会话';$('ledger-mode').value=next.provider==='codex'?'codex':'api';$('ledger-scope').value='session';$('ledger-model').replaceChildren(new Option('全部模型',''));clear();dialog.showModal();void load();}});
 })();
