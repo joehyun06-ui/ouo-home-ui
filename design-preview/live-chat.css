@@ -36,3 +36,7 @@ html[data-chat-mode="live"] .sample-label{display:none}html[data-chat-mode="live
 
 #mcp-credentials-name{overflow-wrap:anywhere}#mcp-credentials-dialog .dialog-actions{flex-wrap:wrap}
 .mcp-credential-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;background:var(--control);border-radius:10px;font-size:12px}.mcp-credential-row span{min-width:0;overflow-wrap:anywhere}.mcp-credential-row button{flex-shrink:0;min-height:36px;padding:7px 10px;border-radius:8px;background:var(--page);font:inherit;color:var(--ink)}
+/* OAuth issuer URLs and scopes must wrap on narrow installed-PWA screens. */
+#mcp-oauth-status,#mcp-oauth-review-text,#mcp-credentials-dialog details {overflow-wrap:anywhere;}
+#mcp-credentials-dialog details input {display:block;width:100%;box-sizing:border-box;margin:8px 0 12px;}
+#mcp-oauth-review button {margin:4px;}

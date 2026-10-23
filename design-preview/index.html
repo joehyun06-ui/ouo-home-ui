@@ -195,6 +195,17 @@
     <div class="sheet-header"><h2 id="mcp-credentials-title">插件密钥</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭插件密钥"><svg><use href="#i-close"/></svg></button></div>
     <p id="mcp-credentials-name" class="sheet-intro"></p>
     <p id="mcp-credentials-status" class="dialog-feedback" role="status"></p>
+    <section class="mcp-form" aria-label="OAuth 账号授权">
+      <h3>账号授权</h3>
+      <p id="mcp-oauth-status" class="sheet-intro">支持 OAuth 的插件可以在服务商页面登录。</p>
+      <details><summary>已注册的客户端（可选）</summary>
+        <label for="mcp-oauth-issuer">授权服务 Issuer</label><input id="mcp-oauth-issuer" type="url" maxlength="4096" placeholder="服务商提供的完整 Issuer 地址" autocomplete="off">
+        <label for="mcp-oauth-client-id">Client ID</label><input id="mcp-oauth-client-id" maxlength="2048" placeholder="仅支持无需 Client Secret 的公开客户端" autocomplete="off">
+        <p class="sheet-intro">回调地址：https://www.ouoalways.com/design-preview/mcp-oauth-callback.html</p>
+      </details>
+      <div class="dialog-actions"><button type="button" id="mcp-oauth-login">登录授权</button><button type="button" id="mcp-oauth-logout" hidden>退出授权</button></div>
+      <div id="mcp-oauth-review" hidden><p id="mcp-oauth-review-text" class="sheet-intro"></p><button type="button" id="mcp-oauth-continue">前往服务商授权</button><button type="button" id="mcp-oauth-cancel">取消</button></div>
+    </section>
     <form id="mcp-credentials-form" class="mcp-form" autocomplete="off">
       <label for="mcp-credentials-token">Bearer token</label>
       <input id="mcp-credentials-token" type="password" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入新密钥以保存或更换；留空保留">

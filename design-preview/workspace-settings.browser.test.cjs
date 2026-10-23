@@ -3,6 +3,50 @@ const assert=require('node:assert/strict');
 const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
+for(const engine of [chromium,webkit])test(`MCP OAuth review, callback isolation and logout in ${engine.name()}`,{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const setup=async()=>page.evaluate(()=>{
+      const plugin={id:'oauth-reader',name:'授权阅读',serverId:'reader',transport:'streamable-http',enabled:true,url:'https://example.com/mcp',options:{}};
+      window.oauthCalls=[];window.oauthConnected=false;window.oauthRevision=0;window.oauthAuthed=true;
+      const credential=()=>({ok:true,plugin_id:plugin.id,revision:1,credential_revision:oauthRevision,configured:oauthConnected,bearer_configured:oauthConnected,header_names:[],execution_enabled:false,oauth:oauthConnected?{connected:true,issuer:'https://auth.example',scopes:['read'],reauthorization_required:false}:null});
+      window.GuiTingProviderHost={authenticated:()=>oauthAuthed,request:async(path,options={})=>{
+        oauthCalls.push({path,body:options.body?JSON.parse(options.body):null});
+        if(path.endsWith('/oauth/start'))return new Response(JSON.stringify({ok:true,state:'s'.repeat(43),expires_at:Date.now()/1000+600,issuer:'https://auth.example',scopes:['read'],authorization_url:'https://auth.example/authorize?state='+'s'.repeat(43)}));
+        if(path.endsWith('/oauth/complete')){oauthConnected=true;oauthRevision++;return new Response(JSON.stringify(credential()));}
+        if(path.endsWith('/oauth/logout')){oauthConnected=false;oauthRevision++;return new Response(JSON.stringify(credential()));}
+        if(path.endsWith('/credentials'))return new Response(JSON.stringify(credential()));
+        return new Response(JSON.stringify({ok:true,contract_version:1,storage:'server',execution_enabled:false,revision:1,plugins:[plugin]}));
+      }};
+      window.dispatchEvent(new Event('guiting:auth-change'));
+    });
+    await setup();await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-mcp]').click();await page.getByRole('button',{name:'管理密钥 授权阅读',exact:true}).click();await page.getByText('尚未配置密钥',{exact:true}).waitFor();
+    await page.locator('#mcp-oauth-login').click();await page.locator('#mcp-oauth-review').waitFor({state:'visible'});
+    assert.match(await page.locator('#mcp-oauth-review-text').textContent(),/https:\/\/auth.example/);assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_mcp_oauth_pending')),null);
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#mcp-credentials-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});require('node:fs').mkdirSync(require('node:path').join(__dirname,'../test-artifacts'),{recursive:true});
+    await page.locator('#mcp-credentials-dialog').evaluate(el=>el.scrollTop=0);await page.screenshot({path:require('node:path').join(__dirname,`../test-artifacts/home-mcp-oauth-${engine.name()}.png`)});
+    await page.locator('#mcp-oauth-cancel').click();assert.equal(await page.locator('#mcp-oauth-review').isVisible(),false);
+    await page.locator('#mcp-oauth-issuer').evaluate(el=>el.closest('details').open=true);await page.locator('#mcp-oauth-issuer').fill('https://auth.example');await page.locator('#mcp-oauth-client-id').fill('registered-public-client');await page.locator('#mcp-oauth-login').click();await page.locator('#mcp-oauth-review').waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>oauthCalls.filter(c=>c.path.endsWith('/oauth/start')).at(-1).body.client_id),'registered-public-client');
+    // Return through the real callback page; only the original session's state is accepted.
+    await page.evaluate(()=>sessionStorage.setItem('guiting_mcp_oauth_pending',JSON.stringify({state:'s'.repeat(43),plugin_id:'oauth-reader',expires_at:Date.now()/1000+600})));
+    await page.goto(origin+'/design-preview/mcp-oauth-callback.html?state=wrong&code=synthetic-code');
+    await page.getByText('授权未能返回原来的归汀窗口，或已过期。请回到归汀重新发起登录。',{exact:true}).waitFor();assert.equal(new URL(page.url()).search,'');assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_mcp_oauth_callback')),null);
+    await page.goto(origin+'/design-preview/mcp-oauth-callback.html?state='+'s'.repeat(43)+'&code=synthetic-code&iss=https%3A%2F%2Fauth.example');
+    await page.waitForURL('**/design-preview/?page=profile');await setup();
+    await page.getByText('已连接 · https://auth.example · 权限：read',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>oauthCalls.filter(c=>c.path.endsWith('/oauth/complete')).length),1);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_mcp_oauth_callback')),null);assert.equal(await page.evaluate(()=>JSON.stringify({...localStorage}).includes('synthetic-code')),false);
+    await page.locator('#mcp-oauth-logout').click();await page.locator('#delete-cancel').click();assert.equal(await page.evaluate(()=>oauthConnected),true);
+    await page.locator('#mcp-oauth-logout').click();await page.locator('#delete-confirm').click();await page.getByText('已退出授权。',{exact:true}).waitFor();assert.equal(await page.locator('#mcp-oauth-logout').isVisible(),false);
+    assert.deepEqual(errors,[]);
+  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
+});
+
 for(const engine of [chromium,webkit])test(`MCP server revision, explicit import and auth isolation in ${engine.name()}`,{timeout:60000},async()=>{
   const server=createPreview({fixture:false});let browser;
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
