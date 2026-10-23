@@ -39,6 +39,8 @@ for(const engine of [chromium,webkit])test(`offline ledger, actual SQLite routes
     await page.locator('#ledger-mode').selectOption('codex');await page.locator('#ledger-body').waitFor({state:'visible'});assert.match(await page.locator('#ledger-cost-note').textContent(),/Codex/);assert.match(await page.locator('#ledger-cards').textContent(),/不适用/);assert.doesNotMatch(await page.locator('#ledger-cards').textContent(),/USD/);
     assert.match(await page.locator('#ledger-coverage').textContent(),/2 轮/);assert.match(await page.locator('#ledger-cost-note').textContent(),/线程累计差值/);
     const inputCard=page.locator('#ledger-cards .ledger-stat').filter({has:page.locator('dt',{hasText:'上一轮输入'})});assert.equal(await inputCard.locator('dd').textContent(),'5,000');
+    assert.match(await page.locator('#ledger-context-count').textContent(),/不可用/);
+    await page.locator('#ledger-scope').selectOption('session');await page.locator('#ledger-body').waitFor({state:'visible'});
     assert.match(await page.locator('#ledger-context-count').textContent(),/6,200/);
     await page.locator('#ledger-dialog').evaluate(el=>el.scrollTop=0);await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-codex-${engine.name()}.png`)});
     const codexDownload=page.waitForEvent('download');await page.locator('#ledger-export-json').click();const codex=JSON.parse(fs.readFileSync(await (await codexDownload).path(),'utf8'));
