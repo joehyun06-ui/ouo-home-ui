@@ -16,7 +16,7 @@
     return payload.views.map((view)=>{
       if(!view||!allowed.has(view.retrieval_status)||!safeText(view.answer,4000)||
          !safeText(view.case,120)||!safeText(view.as_of,10)||!isoDate.test(view.as_of)||
-         !Number.isFinite(Date.parse(view.as_of+'T00:00:00Z'))||
+         (!Number.isFinite(Date.parse(view.as_of+'T00:00:00Z'))||new Date(view.as_of+'T00:00:00Z').toISOString().slice(0,10)!==view.as_of)||
          !Array.isArray(view.source_ids)||view.source_ids.length>20||
          !view.source_ids.every(id=>safeText(id,160)&&id.length>0)||
          (view.retrieval_status==='found'&&view.source_ids.length===0)||
@@ -51,7 +51,7 @@
         const item=make('li','memory-evidence-item','');
         item.append(make('strong','memory-evidence-status',labels[row.status]),
           make('p','memory-evidence-answer',row.answer),
-          make('p','memory-evidence-date','截至 '+row.asOf));
+          make('p','memory-evidence-date','证据最后确认：'+row.asOf));
         const sources=make('p','memory-evidence-sources',row.sources.length?
           '来源 ID：'+row.sources.join('、'):'来源：未提供');
         item.append(sources);
