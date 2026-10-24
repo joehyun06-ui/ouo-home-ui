@@ -46,7 +46,7 @@
   function render(value){
     if(value?.ok!==true||value.contract_version!==1||value.session_id!==target.id||value.mode!==$('ledger-mode').value||value.scope!==$('ledger-scope').value||!value.summary?.metrics||!value.last_round?.metrics||!Array.isArray(value.events)||!Array.isArray(value.trends)||!value.settings?.policy)throw Error('invalid');
     state=value;const s=value.summary,last=value.last_round,ctx=value.context,codex=value.mode==='codex';$('ledger-body').hidden=false;
-    $('ledger-coverage').textContent=`仅统计已记录${codex?'原生轮次':'请求'} · ${s.requests} ${codex?'轮':'次'} · 时区 ${value.timezone}。未提供的数据标为“不可用”，不补零。`;
+    $('ledger-coverage').textContent=`仅统计已记录${codex?'原生轮次':'请求'} · ${s.requests} ${codex?'轮':'次'} · 时区 ${value.timezone}。“全部会话”仅指本账本保留的记录，不代表账户全部用量。未提供的数据标为“不可用”，不补零。`;
     const health=value.collection_health,retention=health?.retention;
     $('ledger-data-health').textContent=health?`采集状态：${n(health.unconfirmed)} 条尚未确认入账，${n(Object.values(health.issues||{}).reduce((a,b)=>a+b,0))} 条已知采集异常${health.unassigned_issues?'；另有 '+n(health.unassigned_issues)+' 条连接层异常无法归属会话':''}。${health.budget_has_observed_gaps?'此模式存在采集缺口，预算剩余无法完整确认。':''}${retention?.raw_before?'部分原始用量已按策略清理，归一化统计保留。':''}${retention?.records_removed?'历史记录已清理或删除，统计仅代表保留范围。':'默认保留全部账本记录，未开启自动清理。'}`:'此后端尚未提供持久化采集状态。';
     $('ledger-context-percent').textContent=typeof ctx.used_percent==='number'&&Number.isFinite(ctx.used_percent)?ctx.used_percent.toFixed(1)+'%':'不可用';$('ledger-context-count').textContent=`${n(ctx.tokens)} / ${n(ctx.limit)} Token · 剩余 ${n(ctx.remaining)}`;
