@@ -51,6 +51,20 @@ jobs:
           TEST_PYTHON: python
         run: npm run test:integration
 
+      - name: Checkout read-only Memory evidence backend review commit
+        uses: actions/checkout@v4
+        with:
+          repository: joehyun06-ui/Tidal_Echo
+          ref: deef63883a796375fb49580ced5aa3a9fae07286
+          path: .integration/memory-backend
+          persist-credentials: false
+
+      - name: Cross-repository memory evidence contract (offline, synthetic)
+        env:
+          GUITTING_MEMORY_BACKEND_ROOT: ${{ github.workspace }}/.integration/memory-backend
+          TEST_PYTHON: python
+        run: node --test design-preview/memory-evidence.backend-contract.test.cjs
+
       - name: Save home feature screenshots
         if: always()
         uses: actions/upload-artifact@v4
