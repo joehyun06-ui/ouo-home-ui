@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: c3e158adceff024d6e07e0e282894acbfbc5805b
+          ref: cd910c6aa26329106d6698de39f769582a357c45
           path: .integration/memory-backend
           persist-credentials: false
 
