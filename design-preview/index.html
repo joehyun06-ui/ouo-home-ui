@@ -251,6 +251,7 @@
     <p id="ledger-feedback" class="ledger-note" role="status" aria-live="polite"></p>
     <div id="ledger-body" hidden>
       <p id="ledger-coverage" class="ledger-note"></p>
+      <p id="ledger-data-health" class="ledger-note" role="status"></p>
       <section class="ledger-context" aria-labelledby="ledger-context-title"><div><h3 id="ledger-context-title">上下文占用</h3><strong id="ledger-context-percent"></strong><p id="ledger-context-count"></p></div><div><p id="ledger-threshold" role="status"></p><p id="ledger-context-source" class="ledger-note"></p><p class="ledger-note">预警使用最近一次观测。本页不会自动换窗或发送消息。</p></div><progress id="ledger-context-meter" max="100" aria-label="上下文占用"></progress></section>
       <section id="ledger-cards" class="ledger-grid" aria-label="用量概览"></section>
       <p id="ledger-cost-note" class="ledger-note"></p>
@@ -262,6 +263,7 @@
         <label>每日预算<input id="ledger-policy-day" inputmode="decimal" placeholder="未设置"></label><label>每月预算<input id="ledger-policy-month" inputmode="decimal" placeholder="未设置"></label>
         <p class="ledger-note">预算按此模式全部会话计算，筛选模型不会隐藏已花费用量。当前只预警；未完整获取费用时无法保证预算上限。保存保留其他币种的预算。</p><button type="submit" id="ledger-policy-save">保存设置</button>
       </form></details></section>
+      <section class="ledger-section"><h3>用量明细</h3><p id="ledger-record-status" class="ledger-note" role="status"></p><div id="ledger-record-list"></div><div class="ledger-row"><button type="button" id="ledger-record-prev" disabled>上一页</button><button type="button" id="ledger-record-next" disabled>下一页</button></div></section>
       <section class="ledger-section"><h3>压缩与续窗记录</h3><div id="ledger-events"></div></section>
       <section class="ledger-section"><h3>模型与配置变化</h3><div id="ledger-changes"></div></section>
       <section class="ledger-section"><h3>缓存诊断</h3><div id="ledger-diagnostics"></div></section>

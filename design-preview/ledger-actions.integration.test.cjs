@@ -17,7 +17,7 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     const unexpected=[];await context.route('**/*',route=>[origin,backend].includes(new URL(route.request().url()).origin)?route.continue():(unexpected.push(route.request().url()),route.abort()));
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
     await page.evaluate(async({backend})=>{
-      window.actionCalls=[];window.actionRequest=async(p,options={})=>{actionCalls.push(p);const r=await fetch(backend+p,{...options,headers:{Authorization:'Bearer actions-offline-fixture',...options.headers},cache:'no-store',credentials:'omit'});const body=await r.json();if(!r.ok)throw Error(String(r.status));return body;};
+      window.actionCalls=[];window.actionRequest=async(p,options={},format='json')=>{actionCalls.push(p);const r=await fetch(backend+p,{...options,headers:{Authorization:'Bearer actions-offline-fixture',...options.headers},cache:'no-store',credentials:'omit'});if(!r.ok)throw Error(String(r.status));return format==='text'?await r.text():await r.json();};
       window.actionClient=GuitingChat.create({api:{request:async(p,o)=>{const body=await actionRequest(p,o);return {ok:true,status:200,json:async()=>body};},openStream:()=>({close(){},addEventListener(){}})}});
       await actionClient.start();actionClient.draft('保留原窗草稿');
       window.openActionContinuation=sid=>GuitingContext.openContinuation({id:sid,title:'离线 Mock · 合成数据',isCurrent:()=>true,request:actionRequest,
@@ -38,6 +38,19 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#ledger-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
     await page.setViewportSize({width:390,height:844});await page.locator('#ledger-events').scrollIntoViewIfNeeded();fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-ledger-manual-actions-${engine.name()}.png`)});
     assert.deepEqual((await page.evaluate(()=>actionRequest('/fixture/stats'))).calls,['thread/compact/start']);assert.equal(await page.evaluate(()=>actionCalls.some(p=>p==='/app/send')),false);
+    await page.locator('#ledger-close').click();
+    await page.evaluate(()=>GuitingLedger.open({id:'storage-api',provider:'api',title:'离线 Mock · 分页与保留策略',isCurrent:()=>true,request:actionRequest}));
+    await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 1 页'));
+    assert.match(await page.locator('#ledger-coverage').textContent(),/27 次/);assert.match(await page.locator('#ledger-data-health').textContent(),/1 条尚未确认入账/);assert.match(await page.locator('#ledger-data-health').textContent(),/原始用量已按策略清理/);
+    assert.equal(await page.locator('#ledger-record-list .ledger-record').count(),25);assert.match(await page.locator('#ledger-record-list').textContent(),/原始用量已清理，统计保留/);
+    await page.locator('#ledger-record-next').click();await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 2 页'));
+    assert.equal(await page.locator('#ledger-record-list .ledger-record').count(),2);assert.equal(await page.locator('#ledger-record-next').isDisabled(),true);assert.match(await page.locator('#ledger-coverage').textContent(),/27 次/);
+    await page.locator('#ledger-record-status').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-ledger-storage-${engine.name()}.png`)});
+    await page.locator('#ledger-record-prev').click();await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 1 页'));assert.equal(await page.locator('#ledger-record-list .ledger-record').count(),25);
+    const downloadEvent=page.waitForEvent('download');await page.locator('#ledger-export-json').click();const data=JSON.parse(fs.readFileSync(await (await downloadEvent).path(),'utf8'));
+    assert.equal(data.records.length,27);assert.equal(data.records.filter(r=>r._retention?.raw_removed&&r.raw_usage===null).length,8);
+    await page.evaluate(()=>actionRequest('/fixture/delete-storage',{method:'POST'}));assert.equal((await page.evaluate(()=>actionRequest('/fixture/late-storage',{method:'POST'}))).inserted,false);assert.equal((await page.evaluate(()=>actionRequest('/fixture/stats'))).storage_records,0);
+    await page.locator('#ledger-refresh').click();await page.waitForFunction(()=>document.querySelector('#ledger-body').hidden);assert.equal(await page.locator('#ledger-record-list').textContent(),'');
     await page.evaluate(()=>actionClient.close());assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   }finally{await browser?.close();if(child&&!child.killed){child.kill('SIGTERM');await new Promise(resolve=>{child.once('exit',resolve);setTimeout(()=>{child.kill('SIGKILL');resolve();},2000).unref();});}server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

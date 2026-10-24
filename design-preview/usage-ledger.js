@@ -3,6 +3,7 @@
   'use strict';
   const $=id=>document.getElementById(id),dialog=$('ledger-dialog');
   let target=null,serial=0,state=null,saving=false,focus=null;
+  let entrySerial=0,entryCursor=null,entryNext=null,entryBack=[],entryBusy=false;
   const numeric=v=>Number.isSafeInteger(v)&&v>=0;
   const n=v=>numeric(v)?v.toLocaleString('zh-CN'):'不可用';
   const pct=v=>typeof v==='number'&&Number.isFinite(v)?(v*100).toFixed(1)+'%':'不可用';
@@ -11,7 +12,23 @@
   const path=()=>`/app/sessions/${encodeURIComponent(target.id)}/usage-ledger`;
   const alive=owner=>dialog.open&&owner===target&&owner?.isCurrent();
   const money=costs=>Array.isArray(costs)&&costs.some(c=>typeof c.amount==='string')?costs.filter(c=>typeof c.amount==='string').map(c=>`${c.amount} ${c.currency}${c.complete?'':'（部分）'}`).join(' / '):'不可用';
-  function clear(){state=null;$('ledger-body').hidden=true;for(const id of ['ledger-cards','ledger-events','ledger-changes','ledger-diagnostics','ledger-trends','ledger-budgets'])$(id).replaceChildren();}
+  function clear(){state=null;++entrySerial;entryCursor=null;entryNext=null;entryBack=[];entryBusy=false;$('ledger-record-prev').disabled=true;$('ledger-record-next').disabled=true;$('ledger-record-status').textContent='';$('ledger-data-health').textContent='';$('ledger-body').hidden=true;for(const id of ['ledger-cards','ledger-events','ledger-changes','ledger-diagnostics','ledger-trends','ledger-budgets','ledger-record-list'])$(id).replaceChildren();}
+  async function entries(cursor=null,back=false){
+    if(!state||!alive(target)||entryBusy)return;const owner=target,attempt=serial,job=++entrySerial;
+    entryBusy=true;$('ledger-record-prev').disabled=true;$('ledger-record-next').disabled=true;$('ledger-record-status').textContent='正在读取明细…';
+    try{
+      const q=new URLSearchParams(query());q.set('limit','25');if(cursor)q.set('cursor',cursor);
+      const data=await owner.request(path()+'/records?'+q);
+      if(attempt!==serial||job!==entrySerial||!alive(owner))return;
+      if(data?.ok!==true||!Array.isArray(data.records)||data.mode!==$('ledger-mode').value||data.scope!==$('ledger-scope').value||data.scope==='session'&&data.session_id!==owner.id||data.model!==($('ledger-model').value||null)||data.records.some(r=>r.mode!==data.mode||data.scope==='session'&&r.session_id!==owner.id)||data.records.length>25||data.next_cursor!==null&&typeof data.next_cursor!=='string')throw Error('invalid');
+      if(back)entryBack.pop();else if(cursor)entryBack.push(entryCursor);
+      entryCursor=cursor;entryNext=data.next_cursor;
+      const status={completed:'完成',error:'错误',timeout:'超时',rate_limited:'限流',interrupted:'中断',unknown:'结果不可用'};
+      records('ledger-record-list',data.records,r=>`${r.at} · ${r.model} · ${status[r.status]||'结果不可用'} · 输入 ${n(r.normalized?.metrics?.input)} / 输出 ${n(r.normalized?.metrics?.output)} · ${r.mode==='codex'?'订阅模式，API 费用不适用':typeof r.cost?.amount==='string'?r.cost.amount+' '+r.cost.currency:'费用不可用'}${r._retention?.raw_removed?' · 原始用量已清理，统计保留':''}`,'当前范围没有已入账明细。');
+      $('ledger-record-status').textContent=`第 ${entryBack.length+1} 页 · 本页 ${data.records.length} 条；上方汇总包含全部保留记录。`;
+    }catch(error){if(attempt===serial&&job===entrySerial&&alive(owner))$('ledger-record-status').textContent=error.message==='404'?'当前后端尚未提供分页明细。':'明细暂时不可用或已发生清理，请点击刷新后重试。';}
+    finally{if(job===entrySerial){entryBusy=false;$('ledger-record-prev').disabled=!entryBack.length;$('ledger-record-next').disabled=!entryNext;}}
+  }
   function stat(label,value,note=''){
     const card=document.createElement('dl');card.className='ledger-stat';const title=document.createElement('dt'),number=document.createElement('dd'),detail=document.createElement('small');title.textContent=label;number.textContent=value;detail.textContent=note;card.append(title,number,detail);$('ledger-cards').append(card);
   }
@@ -19,6 +36,7 @@
   function records(id,values,format,empty){const root=$(id);root.replaceChildren();if(!values.length){const p=document.createElement('p');p.className='ledger-note';p.textContent=empty;root.append(p);return;}for(const v of values){const item=document.createElement('p');item.className='ledger-record';item.textContent=format(v);root.append(item);}}
   function trends(){
     if(!state)return;const rows=state.trends.filter(r=>r.period===$('ledger-period').value),root=$('ledger-trends');root.replaceChildren();
+    if(state.trends_complete===false){root.textContent='趋势分组较多，请缩小会话或模型范围；上方汇总仍包含全部保留记录。';return;}
     if(!rows.length){root.textContent='尚无已记录的用量。';return;}
     const table=document.createElement('table'),head=document.createElement('thead'),tr=document.createElement('tr');for(const label of ['时段','服务 / 模型','输入','输出','缓存命中','估算费用']){const th=document.createElement('th');th.scope='col';th.textContent=label;tr.append(th);}head.append(tr);table.append(head);
     const body=document.createElement('tbody');for(const row of rows){const tr=document.createElement('tr');for(const text of [row.at,row.provider_id+' / '+row.model,n(row.summary.metrics.input.value),n(row.summary.metrics.output.value),state.mode==='codex'?'不适用':pct(row.summary.cache_hit_rate),state.mode==='codex'?'不适用':money(row.summary.costs)]){const td=document.createElement('td');td.textContent=text;tr.append(td);}body.append(tr);}table.append(body);root.append(table);
@@ -29,6 +47,8 @@
     if(value?.ok!==true||value.contract_version!==1||value.session_id!==target.id||value.mode!==$('ledger-mode').value||value.scope!==$('ledger-scope').value||!value.summary?.metrics||!value.last_round?.metrics||!Array.isArray(value.events)||!Array.isArray(value.trends)||!value.settings?.policy)throw Error('invalid');
     state=value;const s=value.summary,last=value.last_round,ctx=value.context,codex=value.mode==='codex';$('ledger-body').hidden=false;
     $('ledger-coverage').textContent=`仅统计已记录${codex?'原生轮次':'请求'} · ${s.requests} ${codex?'轮':'次'} · 时区 ${value.timezone}。未提供的数据标为“不可用”，不补零。`;
+    const health=value.collection_health,retention=health?.retention;
+    $('ledger-data-health').textContent=health?`采集状态：${n(health.unconfirmed)} 条尚未确认入账，${n(Object.values(health.issues||{}).reduce((a,b)=>a+b,0))} 条已知采集异常${health.unassigned_issues?'；另有 '+n(health.unassigned_issues)+' 条连接层异常无法归属会话':''}。${health.budget_has_observed_gaps?'此模式存在采集缺口，预算剩余无法完整确认。':''}${retention?.raw_before?'部分原始用量已按策略清理，归一化统计保留。':''}${retention?.records_removed?'历史记录已清理或删除，统计仅代表保留范围。':'默认保留全部账本记录，未开启自动清理。'}`:'此后端尚未提供持久化采集状态。';
     $('ledger-context-percent').textContent=typeof ctx.used_percent==='number'&&Number.isFinite(ctx.used_percent)?ctx.used_percent.toFixed(1)+'%':'不可用';$('ledger-context-count').textContent=`${n(ctx.tokens)} / ${n(ctx.limit)} Token · 剩余 ${n(ctx.remaining)}`;
     $('ledger-context-meter').hidden=!Number.isFinite(ctx.used_percent);if(Number.isFinite(ctx.used_percent))$('ledger-context-meter').value=Math.min(100,ctx.used_percent);
     $('ledger-threshold').textContent=numeric(ctx.distance_to_threshold)?`距离换窗预警阈值还有 ${n(ctx.distance_to_threshold)} Token${ctx.warning?' · 已接近阈值':''}`:'未设置换窗阈值或缺少上下文观测';$('ledger-threshold').dataset.warning=String(ctx.warning);
@@ -66,7 +86,7 @@
   }
   async function load(){
     if(!target)return;const owner=target,attempt=++serial;clear();feedback('正在读取账本…');$('ledger-policy-save').disabled=true;
-    try{if(!alive(owner))throw Error('changed');const value=await owner.request(path()+'?'+query());if(attempt!==serial||!alive(owner))return;render(value);feedback('');}
+    try{if(!alive(owner))throw Error('changed');const value=await owner.request(path()+'?'+query());if(attempt!==serial||!alive(owner))return;render(value);feedback('');await entries();}
     catch(error){if(attempt===serial){clear();feedback(error.message==='404'?'账本采集尚未接入此后端；当前没有可展示的统计。':'账本暂时不可用，请刷新。不会用示例数值代替真实记录。',true);}}
     finally{if(attempt===serial)$('ledger-policy-save').disabled=!state;}
   }
@@ -87,6 +107,7 @@
       const blob=new Blob([format==='csv'?'\ufeff'+text:text],{type:format==='csv'?'text/csv':'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`归汀-${$('ledger-mode').value}-用量账本.${format}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch{if(attempt===serial&&alive(owner))feedback('导出暂时不可用，请重试。',true);}}
   $('ledger-export-json').onclick=()=>void download('json');$('ledger-export-csv').onclick=()=>void download('csv');
+  $('ledger-record-next').onclick=()=>{if(entryNext&&!entryBusy)void entries(entryNext);};$('ledger-record-prev').onclick=()=>{if(entryBack.length&&!entryBusy)void entries(entryBack.at(-1),true);};
   for(const id of ['ledger-scope','ledger-mode','ledger-model'])$(id).onchange=()=>{if(id!=='ledger-model')$('ledger-model').replaceChildren(new Option('全部模型',''));void load();};
   function reset(){++serial;target=null;saving=false;clear();feedback('');$('ledger-session').textContent='';$('ledger-policy-form').reset();for(const id of ['ledger-context-percent','ledger-context-count','ledger-threshold','ledger-context-source','ledger-cost-note','ledger-coverage'])$(id).textContent='';}
   function close(){if(!dialog.open&&!target)return;reset();if(dialog.open)dialog.close();if(focus?.isConnected)focus.focus({preventScroll:true});}

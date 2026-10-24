@@ -29,11 +29,14 @@ from backend.usage_ledger_routes import install as install_ledger
 from backend.usage_ledger_continuation import Continuations
 from backend.usage_ledger_creation import ContinuationCreation
 from backend.usage_ledger_compaction import ManualCompactionReceipts
+from backend.usage_ledger_journal import CollectionJournal
+from backend.usage_ledger_storage import maintain
+from backend.web_session_delete import delete_conversation
 
 
 with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
     root=Path(tmp);relay=root/'relay.sqlite';native=root/'native.sqlite';ledger=Ledger(root/'ledger.sqlite')
-    cfg={'active_session':'actions-api','sessions':[{'id':sid,'title':'离线 Mock · 合成数据','provider':mode,'since_id':0,'created_at':''} for sid,mode in [('actions-api','api'),('actions-codex','codex')]]}
+    cfg={'active_session':'actions-api','sessions':[{'id':sid,'title':'离线 Mock · 合成数据','provider':mode,'since_id':0,'created_at':''} for sid,mode in [('actions-api','api'),('actions-codex','codex'),('storage-api','api')]]}
     def auth(request):
         if request.headers.get('authorization')!='Bearer actions-offline-fixture':raise HTTPException(401)
     legacy=SimpleNamespace(load_config=lambda:copy.deepcopy(cfg),save_config=lambda value:cfg.update(copy.deepcopy(value)),now_iso=lambda:datetime.now(timezone.utc).isoformat(),RELAY_DB=relay,check_internal_auth=auth)
@@ -71,6 +74,12 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
         conn.execute("UPDATE codex_generation_jobs SET status='completed',thread_id='actions-thread',turn_id='mock-seed-turn' WHERE id=?",(job['id'],))
     integration=object.__new__(CodexCanaryLoopIntegration);integration.session_authority=authority;integration._session_lock=lock;integration.runtime=runtime
     creator=ContinuationCreation(receipts,authority=authority,session_lock=lock,create_session=integration.create_web_session)
+    storage_base={'mode':'api','provider_id':'mock-storage','session_id':'storage-api','model':'mock-storage','dialect':'openai_responses','usage_complete':True,'status':'completed',
+        'raw_usage':{'input_tokens':10,'output_tokens':2,'total_tokens':12,'input_tokens_details':{'cached_tokens':8}},
+        'price':{'currency':'USD','price_id':'synthetic-only','per_million':{'input':'1','output':'2','cache_read':'0.1'},'write_in_input_rate':True}}
+    for i in range(27):ledger.append({**storage_base,'request_id':'storage-'+str(i),'turn_id':'storage-turn-'+str(i),'at':'2026-10-22T02:00:00Z' if i<8 else '2026-10-24T02:00:00Z'})
+    journal=CollectionJournal(ledger,'api');journal.start({**storage_base,'request_id':'pending-storage','at':'2026-10-24T02:00:00Z'})
+    maintain(ledger,'api',raw_before='2026-10-23T00:00:00Z')
     sock=socket.socket();sock.bind(('127.0.0.1',0));sock.listen(128);port=sock.getsockname()[1]
     @contextlib.asynccontextmanager
     async def lifespan(app):
@@ -104,7 +113,15 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
         auth(request)
         with sqlite3.connect(relay) as conn:messages=conn.execute('SELECT COUNT(*) FROM messages').fetchone()[0]
         with contextlib.closing(ledger.connect()) as conn:registrations=conn.execute('SELECT COUNT(*) FROM usage_ledger_continuations').fetchone()[0]
-        return {'messages':messages,'registrations':registrations,'calls':calls}
+        return {'messages':messages,'registrations':registrations,'calls':calls,'storage_records':len(ledger.records('api','storage-api'))}
+    @app.post('/fixture/delete-storage')
+    def delete_storage(request:Request):
+        auth(request)
+        with lock:return delete_conversation(authority,'storage-api',relay_db=relay,upload_dir=None,codex_store=native,usage_ledger=ledger)
+    @app.post('/fixture/late-storage')
+    def late_storage(request:Request):
+        auth(request)
+        return {'inserted':ledger.append({**storage_base,'request_id':'late-storage','turn_id':'late-turn','at':datetime.now(timezone.utc).isoformat()})}
     def forbidden(*args,**kwargs):raise AssertionError('fixture forbids outbound networking')
     socket.create_connection=forbidden;socket.socket.connect=forbidden;socket.getaddrinfo=forbidden
     uvicorn.Server(uvicorn.Config(app,log_level='critical',access_log=False,loop='asyncio')).run(sockets=[sock])
