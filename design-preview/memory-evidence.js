@@ -3,7 +3,7 @@
 ((root,factory)=>{
   const api=factory();
   if(typeof module==='object'&&module.exports)module.exports=api;
-  else {root.GuitingMemoryEvidence=api;api.mount(root.document);}
+  else root.GuitingMemoryEvidence=api;
 })(globalThis,()=> {
   'use strict';
   const allowed=new Set(['found','conflict_abstain','not_found','ambiguous_or_unsupported_question']);
