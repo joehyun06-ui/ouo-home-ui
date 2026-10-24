@@ -52,6 +52,10 @@
         const stages={target_created:'新窗已创建，尚未确认发送',message_received:'续窗内容已由后端接收，等待首条回复',reply_completed:'首条回复已完成，续窗成功',reply_failed:'首条回复失败',content_unverified:'新窗首条消息与登记内容不一致，续窗结果不可用'};
         return `${e.at} · 续窗 · ${stages[e.snapshot?.stage]||'缺少权威回执，续窗结果不可用'} · ${memory}`;
       }
+      if(e.kind==='compaction'&&e.source==='codex_manual_task'){
+        const stages={queued:'压缩已排队',preparing:'正在准备压缩',dispatching:'已请求压缩，等待回执',running:'正在压缩',unknown:'压缩结果待确认',reconcile_queued:'已排队核对结果',reconciling:'正在核对结果',completed:'压缩任务已确认完成',failed:'压缩任务失败'};
+        return `${e.at} · 手动压缩 · ${stages[e.snapshot?.stage]||'状态不可用'}${e.snapshot?.after_usage_observed?' · 压缩后用量已观测':''} · 压缩前 ${n(e.before_tokens)} / 压缩后 ${n(e.after_tokens)} · ${memory}`;
+      }
       return `${e.at} · ${{compaction:'上下文压缩',model_switch:'模型切换'}[e.kind]||e.kind} · ${{completed:'已完成',failed:'失败',unknown:'结果不可用',observed:'已观察'}[e.status]||e.status}${e.kind==='compaction'?` · 压缩前 ${n(e.before_tokens)} / 压缩后 ${n(e.after_tokens)}`:''} · ${memory}`;
     },'尚无压缩或续窗记录；完成状态不等于记忆已保留。');
     records('ledger-changes',[...value.configuration_changes,...value.events.filter(e=>e.kind==='model_switch')],r=>`${r.at} · ${r.before_model||''} → ${r.model||r.snapshot?.model||'不可用'} · 变化：${r.changed?.join('、')||'服务端记录'} · 上限 ${n(r.context_limit??r.snapshot?.context_limit)}`,'尚无模型、价格或缓存策略变化记录。');

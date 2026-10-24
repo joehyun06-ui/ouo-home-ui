@@ -298,9 +298,11 @@
         const data=await response.json();if(!response.ok)throw Error(String(response.status));return data;
       }finally{clearTimeout(timer);}},
       isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id),
-      continueDraft:async text=>{
+      continueDraft:async(text,registration)=>{
         if(owner!==client||!token||!owner.canCreate(session.provider))throw Error('unavailable');
-        rememberDraft();const created=await owner.createSession(session.provider,(session.title||'新的日常').slice(0,100)+' · 续窗');
+        rememberDraft();const created=registration?.supported===true
+          ?await owner.createContinuation(session.id,text,registration.source_version_id,registration.request_id)
+          :await owner.createSession(session.provider,(session.title||'新的日常').slice(0,100)+' · 续窗');
         if(owner!==client||!created)throw Error('changed');
         owner.draft(text,null,created.id);render();ui.showPage('chat');ui.toast('续窗包已放入新窗草稿，确认后再发送。');
       }});

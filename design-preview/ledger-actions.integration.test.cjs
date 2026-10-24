@@ -1,0 +1,43 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),{spawn,execFileSync}=require('node:child_process');
+const {chromium,webkit}=require('playwright');
+const {createPreview}=require('../scripts/provider-settings-preview.cjs');
+
+for(const engine of [chromium,webkit])test(`offline real continuation factory and manual compaction receipts in ${engine.name()}`,{timeout:60000},async()=>{
+  const root=process.env.GUITING_BACKEND_ROOT;assert.ok(root);
+  const server=createPreview({fixture:false});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  let browser,child;
+  try{
+    const python=process.env.TEST_PYTHON||'python',env={PATH:process.env.PATH,LANG:'C.UTF-8',PYTHONUNBUFFERED:'1'};
+    if(process.platform==='linux')env.LD_LIBRARY_PATH=path.join(execFileSync(python,['-c','import sys; print(sys.base_prefix)'],{encoding:'utf8'}).trim(),'lib');
+    child=spawn(python,[path.join(__dirname,'../tests/ledger-actions-preview.py'),root,origin],{env,stdio:['ignore','pipe','pipe']});
+    const ready=await new Promise((resolve,reject)=>{let text='';const timer=setTimeout(()=>reject(Error('offline actions startup timeout')),15000);child.once('exit',code=>{clearTimeout(timer);reject(Error('offline actions fixture exited '+code));});child.stdout.on('data',chunk=>{text+=chunk;const line=text.split('\n').find(l=>l.startsWith('{'));if(line){clearTimeout(timer);resolve(JSON.parse(line));}});child.stderr.on('data',()=>{});});
+    const backend=`http://127.0.0.1:${ready.port}`;browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    const unexpected=[];await context.route('**/*',route=>[origin,backend].includes(new URL(route.request().url()).origin)?route.continue():(unexpected.push(route.request().url()),route.abort()));
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    await page.evaluate(async({backend})=>{
+      window.actionCalls=[];window.actionRequest=async(p,options={})=>{actionCalls.push(p);const r=await fetch(backend+p,{...options,headers:{Authorization:'Bearer actions-offline-fixture',...options.headers},cache:'no-store',credentials:'omit'});const body=await r.json();if(!r.ok)throw Error(String(r.status));return body;};
+      window.actionClient=GuitingChat.create({api:{request:async(p,o)=>{const body=await actionRequest(p,o);return {ok:true,status:200,json:async()=>body};},openStream:()=>({close(){},addEventListener(){}})}});
+      await actionClient.start();actionClient.draft('保留原窗草稿');
+      window.openActionContinuation=sid=>GuitingContext.openContinuation({id:sid,title:'离线 Mock · 合成数据',isCurrent:()=>true,request:actionRequest,
+        continueDraft:async(text,registration)=>{const target=await actionClient.createContinuation(sid,text,registration.source_version_id,registration.request_id);actionClient.draft(text,null,target.id);window.actionCreated=target;}});
+      openActionContinuation('actions-api');
+    },{backend});
+    await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);await page.locator('#continuation-text').fill('合成续窗草稿，等待本人确认发送。');
+    await page.locator('#continuation-create').click();await page.waitForFunction(()=>!document.querySelector('#continuation-dialog').open);
+    assert.equal(await page.evaluate(()=>actionCreated.provider),'api');assert.equal(await page.evaluate(()=>actionClient.view().draft),'合成续窗草稿，等待本人确认发送。');assert.equal(await page.evaluate(()=>actionClient.view('actions-api').draft),'保留原窗草稿');
+    await page.evaluate(()=>openActionContinuation('actions-codex'));await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);await page.locator('#continuation-text').fill('合成 Codex 草稿');await page.locator('#continuation-create').click();await page.waitForFunction(()=>!document.querySelector('#continuation-dialog').open);assert.equal(await page.evaluate(()=>actionCreated.provider),'codex');
+    const stats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(stats.registrations,2);assert.equal(stats.messages,1);assert.deepEqual(stats.calls,[]);
+    await page.evaluate(()=>GuitingContext.openBudget({id:'actions-codex',title:'离线 Mock · 手动压缩',isCurrent:()=>true,request:actionRequest}));
+    await page.waitForFunction(()=>!document.querySelector('#compact-start').disabled);await page.locator('#compact-start').click();await page.locator('#compact-cancel').click();assert.deepEqual((await page.evaluate(()=>actionRequest('/fixture/stats'))).calls,[]);
+    await page.locator('#compact-start').click();await page.locator('#compact-submit').click();
+    await page.waitForFunction(async()=>{const value=await actionRequest('/app/sessions/actions-codex/compact');return value.operation?.status==='completed';});await page.locator('#budget-close').click();
+    await page.evaluate(()=>GuitingLedger.open({id:'actions-codex',provider:'codex',title:'离线 Mock · 合成压缩回执',isCurrent:()=>true,request:actionRequest}));await page.locator('#ledger-body').waitFor({state:'visible'});
+    assert.match(await page.locator('#ledger-events').textContent(),/手动压缩/);assert.match(await page.locator('#ledger-events').textContent(),/压缩后用量已观测/);assert.match(await page.locator('#ledger-events').textContent(),/180,000/);assert.match(await page.locator('#ledger-events').textContent(),/6,000/);assert.match(await page.locator('#ledger-events').textContent(),/重要记忆：不可用/);
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#ledger-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});await page.locator('#ledger-events').scrollIntoViewIfNeeded();fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-ledger-manual-actions-${engine.name()}.png`)});
+    assert.deepEqual((await page.evaluate(()=>actionRequest('/fixture/stats'))).calls,['thread/compact/start']);assert.equal(await page.evaluate(()=>actionCalls.some(p=>p==='/app/send')),false);
+    await page.evaluate(()=>actionClient.close());assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+  }finally{await browser?.close();if(child&&!child.killed){child.kill('SIGTERM');await new Promise(resolve=>{child.once('exit',resolve);setTimeout(()=>{child.kill('SIGKILL');resolve();},2000).unref();});}server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

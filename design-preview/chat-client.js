@@ -406,6 +406,18 @@
         await refreshSessions();await select(data.created.id);return data.created;
       } finally {creating=false;}
     }
+    async function createContinuation(sourceId,text,sourceVersionId,requestId) {
+      if(creating||closed)throw new Error('session_busy');
+      const source=state.sessions.find(row=>row.id===sourceId),provider=providerOf(source);
+      if(!source||!canCreate(provider))throw new Error('provider_unavailable');
+      creating=true;
+      try{
+        const data=await request(`/app/sessions/${encodeURIComponent(sourceId)}/continuation`,{request_id:requestId,source_version_id:sourceVersionId,text});
+        if(closed)return;
+        if(data.ok!==true||data.contract_version!==1||data.api_session!==sourceId||data.registered!==true||providerOf(data.created)!==provider||data.created.id===sourceId)throw new Error('invalid_sessions');
+        await refreshSessions();if(closed)return;await select(data.created.id);return data.created;
+      }finally{creating=false;}
+    }
     async function openReference(reference,{isCurrent=()=>true}={}){
       if(closed||creating||deleting.size||renaming.size)throw new Error('reference_busy');
       const {sessionId,conversationId,messageId}=reference||{};
@@ -608,7 +620,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

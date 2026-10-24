@@ -1,0 +1,110 @@
+"""Disposable real action routes/factories with a synthetic native transport."""
+import asyncio
+import contextlib
+import copy
+from datetime import datetime,timezone
+import hashlib
+import json
+from pathlib import Path
+import socket
+import sqlite3
+import sys
+import tempfile
+from threading import RLock
+from types import SimpleNamespace
+
+sys.path.insert(0,str(Path(sys.argv[1]).resolve()))
+from fastapi import FastAPI,HTTPException,Request
+from fastapi.middleware.cors import CORSMiddleware
+import uvicorn
+from backend import codex_generation_store as store
+from backend.codex_canary_loop_integration import CodexCanaryLoopIntegration
+from backend.codex_generation_protocol import CodexProcessActivityGate
+from backend.web_session_provider_authority import WebSessionProviderAuthority
+from backend.web_codex_compaction import Compactions
+from backend.web_context_actions_routes import install_loop
+from backend.web_context_budget import read as budget_read
+from backend.usage_ledger import Ledger
+from backend.usage_ledger_routes import install as install_ledger
+from backend.usage_ledger_continuation import Continuations
+from backend.usage_ledger_creation import ContinuationCreation
+from backend.usage_ledger_compaction import ManualCompactionReceipts
+
+
+with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
+    root=Path(tmp);relay=root/'relay.sqlite';native=root/'native.sqlite';ledger=Ledger(root/'ledger.sqlite')
+    cfg={'active_session':'actions-api','sessions':[{'id':sid,'title':'离线 Mock · 合成数据','provider':mode,'since_id':0,'created_at':''} for sid,mode in [('actions-api','api'),('actions-codex','codex')]]}
+    def auth(request):
+        if request.headers.get('authorization')!='Bearer actions-offline-fixture':raise HTTPException(401)
+    legacy=SimpleNamespace(load_config=lambda:copy.deepcopy(cfg),save_config=lambda value:cfg.update(copy.deepcopy(value)),now_iso=lambda:datetime.now(timezone.utc).isoformat(),RELAY_DB=relay,check_internal_auth=auth)
+    async def internal_json(request):return await request.json()
+    legacy.read_internal_json=internal_json
+    authority=WebSessionProviderAuthority(legacy);lock=RLock();persona='synthetic offline persona'
+    store.initialize(native)
+    def pin(sid):store.pin_session(native,api_session=sid,model='mock-native',model_provider='openai',reasoning_effort=None,persona_hash=hashlib.sha256(persona.encode()).hexdigest())
+    pin('actions-codex')
+    with contextlib.closing(store.connect(native)) as conn:
+        conn.execute("UPDATE codex_sessions SET thread_id='actions-thread',thread_attempt_id='mock-attempt',cwd=? WHERE api_session='actions-codex'",(str(root),))
+    with sqlite3.connect(relay) as conn:
+        conn.executescript('''CREATE TABLE messages(id INTEGER PRIMARY KEY,ts TEXT,direction TEXT,kind TEXT,text TEXT,meta TEXT);
+            CREATE TABLE web_context_observations(session_id TEXT PRIMARY KEY,payload TEXT);''')
+        conn.execute('INSERT INTO messages VALUES (1,?,?,?,?,?)',(datetime.now(timezone.utc).isoformat(),'in','user','synthetic source message',json.dumps({'api_session':'actions-codex'})))
+        conn.execute('INSERT INTO web_context_observations VALUES (?,?)',('actions-codex',json.dumps({'model':'mock-native','canonical_message_id':1,'context_tokens':180000,'context_window':200000,'usage':{},'observed_at':datetime.now(timezone.utc).isoformat()})))
+    receipts=Continuations(ledger,relay_db=relay,native_db=native,session_row=authority.row_for_session,digest_key=b'synthetic-only-actions-fixture-hmac-key')
+    compaction_receipts=ManualCompactionReceipts(ledger,native_db=native,relay_db=relay,session_row=authority.row_for_session)
+    calls=[]
+    async def resume(**kwargs):return {'data':[]}
+    async def compact_request(method,params):
+        calls.append(method)
+        manager.receive('turn/started',{'threadId':'actions-thread','turn':{'id':'actions-compact-turn','status':'inProgress'}})
+        manager.receive('item/completed',{'threadId':'actions-thread','turnId':'actions-compact-turn','item':{'type':'contextCompaction'}})
+        manager.receive('thread/tokenUsage/updated',{'threadId':'actions-thread','turnId':'actions-compact-turn','tokenUsage':{'last':{'totalTokens':6000},'total':{'totalTokens':990000},'modelContextWindow':200000}})
+        manager.receive('turn/completed',{'threadId':'actions-thread','turn':{'id':'actions-compact-turn','status':'completed'}})
+        return {}
+    async def pin_mock(sid):pin(sid)
+    runtime=SimpleNamespace(config=SimpleNamespace(store_path=native),relay_db=relay,persona_loader=lambda:persona,generation_enabled=True,
+        controller=SimpleNamespace(pin_session=pin_mock,retire_session=lambda sid:None),
+        foundation=SimpleNamespace(runtime=SimpleNamespace(scope=lambda **kw:SimpleNamespace(request=compact_request)),generation=SimpleNamespace(resume_thread=resume),activity_gate=CodexProcessActivityGate()))
+    manager=Compactions(runtime,usage_collector=compaction_receipts);manager.initialize();runtime.compactions=manager
+    job=store.enqueue_job(native,api_session='actions-codex',canonical_message_id=1,input_digest='a'*64,generation_id='mock-seed-generation',client_message_id='mock-seed-client',callback_identity='mock-seed-callback')
+    with contextlib.closing(store.connect(native)) as conn:
+        conn.execute("UPDATE codex_generation_jobs SET status='completed',thread_id='actions-thread',turn_id='mock-seed-turn' WHERE id=?",(job['id'],))
+    integration=object.__new__(CodexCanaryLoopIntegration);integration.session_authority=authority;integration._session_lock=lock;integration.runtime=runtime
+    creator=ContinuationCreation(receipts,authority=authority,session_lock=lock,create_session=integration.create_web_session)
+    sock=socket.socket();sock.bind(('127.0.0.1',0));sock.listen(128);port=sock.getsockname()[1]
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        async def work():
+            while True:
+                await manager.run_once();await asyncio.sleep(.01)
+        task=asyncio.create_task(work());print(json.dumps({'port':port,'fixture':'offline_mock'}),flush=True)
+        try:yield
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):await task
+    app=FastAPI(lifespan=lifespan);app.add_middleware(CORSMiddleware,allow_origins=[sys.argv[2]],allow_methods=['GET','POST','PUT'],allow_headers=['Authorization','Content-Type'])
+    install_loop(app,legacy,integration,runtime,continuation_creator=creator)
+    install_ledger(app,ledger=ledger,check_auth=auth,session_provider=lambda sid:(authority.row_for_session(sid) or {}).get('provider'),continuations=receipts,manual_compactions=compaction_receipts)
+    # Aliases only for this fixture: same real action endpoint functions, no
+    # additional relay/SDK process or production entrypoint is started.
+    for route in list(app.routes):
+        if getattr(route,'path','').startswith('/loop/'):
+            app.add_api_route(route.path.replace('/loop/','/app/',1),route.endpoint,methods=list(route.methods))
+    @app.get('/app/sessions')
+    def sessions(request:Request):auth(request);return authority.sessions_public()
+    @app.get('/app/provider/capabilities')
+    def capabilities(request:Request):
+        auth(request);return {'contract_version':1,'web_sessions':{'provider_immutable':True,'providers':{'api':{'create':True},'codex':{'create':True}}}}
+    @app.get('/app/history')
+    def history(request:Request):auth(request);return {'messages':[]}
+    @app.get('/app/sessions/{sid}/context-budget')
+    def budget(sid:str,request:Request):auth(request);return budget_read(relay,sid,authority.provider_for_session(sid))
+    @app.get('/fixture/stats')
+    def stats(request:Request):
+        auth(request)
+        with sqlite3.connect(relay) as conn:messages=conn.execute('SELECT COUNT(*) FROM messages').fetchone()[0]
+        with contextlib.closing(ledger.connect()) as conn:registrations=conn.execute('SELECT COUNT(*) FROM usage_ledger_continuations').fetchone()[0]
+        return {'messages':messages,'registrations':registrations,'calls':calls}
+    def forbidden(*args,**kwargs):raise AssertionError('fixture forbids outbound networking')
+    socket.create_connection=forbidden;socket.socket.connect=forbidden;socket.getaddrinfo=forbidden
+    uvicorn.Server(uvicorn.Config(app,log_level='critical',access_log=False,loop='asyncio')).run(sockets=[sock])

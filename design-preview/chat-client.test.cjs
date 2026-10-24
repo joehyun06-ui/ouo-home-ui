@@ -2,6 +2,26 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {create}=require('./chat-client.js');
 const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}};
+test('registered continuation uses one server request, preserves provider and never sends',async()=>{
+  for(const [sourceId,provider]of [['a','api'],['b','codex']]){
+    let created=false;const target={id:'continuation-target',provider,title:'registered draft'};
+    const f=fixture((path,options)=>{
+      if(path.endsWith('/continuation')){created=true;assert.deepEqual(JSON.parse(options.body),{request_id:'uuid-for-fixture',source_version_id:sourceId,text:'edited draft'});return {ok:true,contract_version:1,api_session:sourceId,registered:true,created:target};}
+      if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},{id:'b',provider:'codex'},...(created?[target]:[])],active_session:sourceId};
+    });
+    try{
+      await f.client.start();f.client.draft('source draft',null,sourceId);
+      const row=await f.client.createContinuation(sourceId,'edited draft',sourceId,'uuid-for-fixture');
+      f.client.draft('edited draft',null,row.id);
+      assert.equal(f.client.state.active,target.id);assert.equal(f.client.view(sourceId).draft,'source draft');assert.equal(f.client.view().draft,'edited draft');
+      assert.equal(f.calls.filter(c=>c.path.endsWith('/continuation')).length,1);assert.equal(f.calls.filter(c=>c.path==='/app/send'||c.path==='/app/sessions'&&c.options.method==='POST').length,0);
+    }finally{await f.client.close();}
+  }
+});
+test('uncertain continuation registration cannot fall back to creating or sending another window',async()=>{
+  const f=fixture(path=>{if(path.endsWith('/continuation'))throw Error('lost response');});
+  try{await f.client.start();f.client.draft('keep source');await assert.rejects(f.client.createContinuation('a','draft','a','request'),/lost response/);assert.equal(f.client.view().draft,'keep source');assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);}finally{await f.client.close();}
+});
 test('Codex image-only and caption sends upload once and preserve canonical attachments',async()=>{
   for(const text of ['', 'look at this']){
     const file=new File(['fixture bytes'],'image.png',{type:'image/png'}),uploaded={url:'/uploads/att-abcdefghijklmn.png',name:'image.png',mime:'image/png',kind:'image',size:file.size};
