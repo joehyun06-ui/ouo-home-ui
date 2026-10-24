@@ -13,3 +13,5 @@ test('reject absent session',()=>assert.throws(()=>normalize({...baseline,api_se
 test('ignore untrusted markup by retaining literal text',()=>assert.equal(normalize({...baseline,views:[{...baseline.views[0],answer:'<img src=x onerror=alert(1)>'}]},'s1')[0].answer,'<img src=x onerror=alert(1)>'));
 test('conflict always abstains even when malicious answer present',()=>assert.equal(normalize({...baseline,views:[{...baseline.views[0],retrieval_status:'conflict_abstain',answer:'Pick source A'}]},'s1')[0].answer,'证据不足，暂不作答'));
 test('reject more than 50 items',()=>assert.throws(()=>normalize({...baseline,views:Array(51).fill(baseline.views[0])},'s1')));
+
+test('reject impossible date',()=>assert.throws(()=>normalize({...baseline,views:[{...baseline.views[0],as_of:'2026-02-31'}]},'s1')));
