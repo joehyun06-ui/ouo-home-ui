@@ -31,8 +31,13 @@ JSON/CSV 导出覆盖全部保留记录；新增/回填不挤动已打开的页�
 检查精确路由/备用模型、持久路径声明、鉴权与删除钩子、固定 Codex schema 和线程独占
 前提；配置声明一致仍不等于生产通过。工具不读生产配置或数据库，不创建采集器。
 审阅说明见 [启用前覆盖与配置核对](https://github.com/joehyun06-ui/Tidal_Echo/blob/codex/usage-ledger-offline-20261023/docs/usage-ledger-enabling-review.md)。
-下一项是部署组合方案与连续性验收准备；真实部署环境、物理存储和通知连续性尚未核验，
-仍不自动合并、上线或调用真实模型。
+部署组合与连续性离线验收已补齐：已有采集器、读取路由、权威来源、续窗/压缩及删除
+钩子整理为显式 `LedgerServices`，默认不创建采集器。真实动作 fixture 改用独立采集/
+读取组合实例，共用临时 SQLite；后端另以两个实际 Python 子进程验证重启、待确认标记、
+Codex 首轮无基线和配置替换期间的旧价格快照。真实部署环境、物理存储和正式 CLI
+通知连续性仍未核验，生产入口没有挂载。详见
+[组合与连续性离线验收](https://github.com/joehyun06-ui/Tidal_Echo/blob/codex/usage-ledger-offline-20261023/docs/usage-ledger-composition.md)。
+下一项是可审阅的生产接线与启停方案；仍不自动合并、上线或调用真实模型。
 
 本批推进阶段 5：OAuth 登录、重新授权和退出归汀授权；跳转前显示服务商来源与权限，授权返回原窗口后保存至后端加密凭据库，API/Codex 共用。支持 CIMD 或手动注册的公开 Client ID、PKCE S256、到期刷新；刷新结果不确定时要求重新授权，不自动重放。退出保留自定义认证头，服务商账户里的授权记录需到服务商处撤销。只在正式域名同一浏览器窗口发起；Client Secret、动态客户端注册、STDIO 与旧 SSE 执行仍待支持。
 

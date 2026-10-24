@@ -24,18 +24,13 @@ from backend.web_session_provider_authority import WebSessionProviderAuthority
 from backend.web_codex_compaction import Compactions
 from backend.web_context_actions_routes import install_loop
 from backend.web_context_budget import read as budget_read
-from backend.usage_ledger import Ledger
-from backend.usage_ledger_routes import install as install_ledger
-from backend.usage_ledger_continuation import Continuations
-from backend.usage_ledger_creation import ContinuationCreation
-from backend.usage_ledger_compaction import ManualCompactionReceipts
+from backend.usage_ledger_composition import LedgerServices
 from backend.usage_ledger_journal import CollectionJournal
 from backend.usage_ledger_storage import maintain
-from backend.web_session_delete import delete_conversation
 
 
 with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
-    root=Path(tmp);relay=root/'relay.sqlite';native=root/'native.sqlite';ledger=Ledger(root/'ledger.sqlite')
+    root=Path(tmp);relay=root/'relay.sqlite';native=root/'native.sqlite'
     cfg={'active_session':'actions-api','sessions':[{'id':sid,'title':'离线 Mock · 合成数据','provider':mode,'since_id':0,'created_at':''} for sid,mode in [('actions-api','api'),('actions-codex','codex'),('storage-api','api')]]}
     def auth(request):
         if request.headers.get('authorization')!='Bearer actions-offline-fixture':raise HTTPException(401)
@@ -53,8 +48,9 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
             CREATE TABLE web_context_observations(session_id TEXT PRIMARY KEY,payload TEXT);''')
         conn.execute('INSERT INTO messages VALUES (1,?,?,?,?,?)',(datetime.now(timezone.utc).isoformat(),'in','user','synthetic source message',json.dumps({'api_session':'actions-codex'})))
         conn.execute('INSERT INTO web_context_observations VALUES (?,?)',('actions-codex',json.dumps({'model':'mock-native','canonical_message_id':1,'context_tokens':180000,'context_window':200000,'usage':{},'observed_at':datetime.now(timezone.utc).isoformat()})))
-    receipts=Continuations(ledger,relay_db=relay,native_db=native,session_row=authority.row_for_session,digest_key=b'synthetic-only-actions-fixture-hmac-key')
-    compaction_receipts=ManualCompactionReceipts(ledger,native_db=native,relay_db=relay,session_row=authority.row_for_session)
+    services=LedgerServices(ledger_path=root/'ledger.sqlite',relay_db=relay,native_db=native,
+                           continuation_key=b'synthetic-only-actions-fixture-hmac-key')
+    ledger=services.ledger;compaction_receipts=services.manual_compactions
     calls=[]
     async def resume(**kwargs):return {'data':[]}
     async def compact_request(method,params):
@@ -73,7 +69,12 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
     with contextlib.closing(store.connect(native)) as conn:
         conn.execute("UPDATE codex_generation_jobs SET status='completed',thread_id='actions-thread',turn_id='mock-seed-turn' WHERE id=?",(job['id'],))
     integration=object.__new__(CodexCanaryLoopIntegration);integration.session_authority=authority;integration._session_lock=lock;integration.runtime=runtime
-    creator=ContinuationCreation(receipts,authority=authority,session_lock=lock,create_session=integration.create_web_session)
+    services.bind_authority(authority,lock,create_session=integration.create_web_session)
+    # Independent read-side services use the same dedicated SQLite, not a shared
+    # collector/global. Real relay/loop processes must supply their own authority.
+    reader=LedgerServices(ledger_path=root/'ledger.sqlite',relay_db=relay,native_db=native,
+                          continuation_key=b'synthetic-only-actions-fixture-hmac-key')
+    reader.bind_authority(authority,lock)
     storage_base={'mode':'api','provider_id':'mock-storage','session_id':'storage-api','model':'mock-storage','dialect':'openai_responses','usage_complete':True,'status':'completed',
         'raw_usage':{'input_tokens':10,'output_tokens':2,'total_tokens':12,'input_tokens_details':{'cached_tokens':8}},
         'price':{'currency':'USD','price_id':'synthetic-only','per_million':{'input':'1','output':'2','cache_read':'0.1'},'write_in_input_rate':True}}
@@ -92,8 +93,8 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):await task
     app=FastAPI(lifespan=lifespan);app.add_middleware(CORSMiddleware,allow_origins=[sys.argv[2]],allow_methods=['GET','POST','PUT'],allow_headers=['Authorization','Content-Type'])
-    install_loop(app,legacy,integration,runtime,continuation_creator=creator)
-    install_ledger(app,ledger=ledger,check_auth=auth,session_provider=lambda sid:(authority.row_for_session(sid) or {}).get('provider'),continuations=receipts,manual_compactions=compaction_receipts)
+    install_loop(app,legacy,integration,runtime,**services.action_kwargs())
+    reader.install_reader(app,check_auth=auth)
     # Aliases only for this fixture: same real action endpoint functions, no
     # additional relay/SDK process or production entrypoint is started.
     for route in list(app.routes):
@@ -117,7 +118,7 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
     @app.post('/fixture/delete-storage')
     def delete_storage(request:Request):
         auth(request)
-        with lock:return delete_conversation(authority,'storage-api',relay_db=relay,upload_dir=None,codex_store=native,usage_ledger=ledger)
+        return reader.delete_session('storage-api')
     @app.post('/fixture/late-storage')
     def late_storage(request:Request):
         auth(request)
