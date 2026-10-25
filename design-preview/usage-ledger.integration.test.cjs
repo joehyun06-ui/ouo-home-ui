@@ -51,6 +51,8 @@ for(const engine of [chromium,webkit])test(`offline ledger, actual SQLite routes
     await page.locator('#ledger-scope').selectOption('session');await page.locator('#ledger-body').waitFor({state:'visible'});
     assert.equal(await card('总消息数').locator('dd').textContent(),'不可用');
     assert.match(await page.locator('#ledger-context-count').textContent(),/6,200/);
+    assert.match(await page.locator('#ledger-data-health').textContent(),/1 条采集异常无法归属会话/);
+    assert.match(await page.locator('#ledger-data-health').textContent(),/此模式存在采集缺口/);
     await page.locator('#ledger-dialog').evaluate(el=>el.scrollTop=0);await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-codex-${engine.name()}.png`)});
     const codexDownload=page.waitForEvent('download');await page.locator('#ledger-export-json').click();const codex=JSON.parse(fs.readFileSync(await (await codexDownload).path(),'utf8'));
     assert.equal(codex.records.length,2);assert.equal(codex.records[0].normalized.metrics.input,null);assert.equal(codex.records[1].normalized.metrics.input,5000);

@@ -45,6 +45,18 @@ with tempfile.TemporaryDirectory(prefix='guiting-ledger-offline-') as tmp:
         collector.receive('thread/tokenUsage/updated',{'threadId':'mock-thread','turnId':turn,'tokenUsage':raw},epoch=1)
         collector.receive('turn/completed',{'threadId':'mock-thread','turn':{'id':turn,'status':'completed'}},epoch=1)
         collector.reconcile(epoch=1)
+    # Actual ambiguous native binding -> durable unassigned gap. The two valid
+    # turns above remain unchanged; these synthetic events must not add a third.
+    with sqlite3.connect(native) as conn:
+        conn.executemany('INSERT INTO codex_sessions VALUES (?,?,?)',
+                         [(sid,'conflicting-thread','mock-codex') for sid in ('conflict-a','conflict-b')])
+        conn.execute('INSERT INTO codex_generation_jobs VALUES (?,?,?,?,?,?)',
+                     (3,'conflict-a',3,'conflicting-thread','conflicting-turn','completed'))
+    for method,params in [('turn/started',{'turn':{'id':'conflicting-turn'}}),
+                          ('thread/tokenUsage/updated',{'turnId':'conflicting-turn','tokenUsage':raw}),
+                          ('turn/completed',{'turn':{'id':'conflicting-turn','status':'completed'}})]:
+        collector.receive(method,{'threadId':'conflicting-thread',**params},epoch=1)
+    collector.reconcile(epoch=1)
     ledger.append({**base,'session_id':'other-session','request_id':'other-1','model':'mock-b','raw_usage':None,'usage_complete':False,'status':'timeout','at':'2026-10-23T03:00:00Z'})
     ledger.save_settings('api',0,{'threshold_tokens':130000,'warning_margin_tokens':32000,'timezone':'Asia/Shanghai','budgets':[{'period':'day','currency':'USD','limit':'5'},{'period':'month','currency':'USD','limit':'50'}]})
     # Exercise authoritative selected history and continuation receipts, not
