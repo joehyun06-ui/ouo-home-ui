@@ -121,3 +121,27 @@ test('untrusted markup stays text, wrong phrase and cancel discard pending confi
     assert.equal(c.errors.length,0);
   }finally{await cleanup(c);}
 });
+
+test('expired preview and hidden-content mutation cannot complete confirmation',async()=>{
+  const c=await pageFixture();
+  try{
+    await open(c);
+    await c.page.locator('#memory-confirm-review-content').fill('Original synthetic preview');
+    await c.page.locator('#memory-confirm-review-next').click();
+    await c.page.locator('#memory-confirm-review-understood').check();
+    await c.page.locator('#memory-confirm-review-phrase').fill('确认演练');
+    assert.equal(await c.page.locator('#memory-confirm-review-submit').isEnabled(),true);
+    await c.page.locator('#memory-confirm-review-content').evaluate(el=>{el.value='Tampered synthetic content';});
+    await c.page.locator('#memory-confirm-review-submit').evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+    assert.match(await c.page.locator('#memory-confirm-review-feedback').innerText(),/确认条件不满足/);
+    await c.page.locator('#memory-confirm-review-back').click();
+    await c.page.locator('#memory-confirm-review-content').fill('Second synthetic preview');
+    await c.page.locator('#memory-confirm-review-next').click();
+    await c.page.locator('#memory-confirm-review-understood').check();
+    await c.page.locator('#memory-confirm-review-phrase').fill('确认演练');
+    await c.page.evaluate(()=>{const now=Date.now();Date.now=()=>now+121000;});
+    await c.page.locator('#memory-confirm-review-submit').evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+    assert.match(await c.page.locator('#memory-confirm-review-feedback').innerText(),/超过两分钟/);
+    assert.equal(c.visited.length,1,'review must not issue a network request');
+  }finally{await cleanup(c);}
+});
