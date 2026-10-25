@@ -44,7 +44,7 @@
     };
     function render(rows){
       clear();
-      if(!rows.length){feedback('当前会话没有可显示的记忆证据。');return;}
+      if(!rows.length){feedback('当前会话没有符合来源及会话绑定要求的可展示记录；不代表记忆库为空。');return;}
       const labels={found:'已找到',conflict_abstain:'来源冲突 · 暂不作答',
         not_found:'未找到',ambiguous_or_unsupported_question:'问题不明确 · 暂不作答'};
       for(const row of rows){
