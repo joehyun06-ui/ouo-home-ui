@@ -111,6 +111,27 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     assert.ok(requests.includes('/relay/app/sessions/a/memory/evidence'),'source request bound to current session');
     await page.locator('#memory-evidence-close').click();
 
+    // Actual signed-in session options: local review is OFF by default.
+    await page.evaluate(()=>window.GuitingLive.sessionActions());
+    assert.equal(await page.locator('#session-memory-review').isHidden(),true);
+    await page.locator('#session-actions-dialog [data-close-dialog]').click();
+    // Opt-in is permitted only for localhost, and never grants a real write.
+    await page.evaluate(()=>history.replaceState(null,'',location.pathname+'?memory_confirm_review=1'));
+    await page.evaluate(()=>window.GuitingLive.sessionActions());
+    assert.equal(await page.locator('#session-memory-review').isVisible(),true);
+    await page.locator('#session-memory-review').click();
+    assert.equal(await page.locator('#memory-confirm-review-dialog').evaluate(el=>el.open),true);
+    await page.locator('#memory-confirm-review-content').fill('Synthetic offline session confirmation');
+    await page.locator('#memory-confirm-review-next').click();
+    await page.locator('#memory-confirm-review-understood').check();
+    await page.locator('#memory-confirm-review-phrase').fill('确认演练');
+    await page.locator('#memory-confirm-review-submit').click();
+    assert.match(await page.locator('#memory-confirm-review-feedback').innerText(),/没有向服务器发送请求/);
+    assert.equal(requests.filter(uri=>/memory\/session-write|session\/memory\/remember/.test(uri)).length,0);
+    await page.locator('#memory-confirm-review-close').click();
+    assert.equal(await page.locator('#memory-confirm-review-content').inputValue(),'');
+    await page.evaluate(()=>history.replaceState(null,'',location.pathname));
+
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();
     await page.locator('#quota-windows').getByText('每周额度 · codex',{exact:true}).waitFor();await page.locator('#quota-tokens').getByText('2,048',{exact:true}).waitFor();
     assert.equal(await page.locator('#quota-weekly').isHidden(),true);weeklyUsed=75;await page.locator('#quota-refresh').click();await page.locator('#quota-windows').getByText('已用 75% · 剩余 25%',{exact:true}).waitFor();
