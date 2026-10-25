@@ -43,7 +43,7 @@ jobs:
       - name: Browser panel, fail-closed rendering, and real session actions
         timeout-minutes: 6
         run: |
-          node --test design-preview/memory-evidence.browser.test.cjs design-preview/live-chat.browser.test.cjs
+          node --test design-preview/memory-evidence.browser.test.cjs design-preview/memory-confirm-review.browser.test.cjs design-preview/live-chat.browser.test.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Checkout pinned backend contract
         uses: actions/checkout@v4
