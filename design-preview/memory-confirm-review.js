@@ -98,5 +98,15 @@
     if(!ui&&typeof document!=='undefined')ui=mount(document);
     ui?.open(session);
   }
-  return Object.freeze({isEnabled,validateContent,open});
+  return Object.freeze({
+    isEnabled,validateContent,open,
+    reviewContract:Object.freeze({
+      reviewPhrase:CONFIRM,
+      previewTtlSeconds:TTL_MS/1000,
+      previewMaxChars:1000,
+      writesMemory:false,
+      sendsMemoryContentToServer:false,
+      generatesRealTicket:false,
+    }),
+  });
 });

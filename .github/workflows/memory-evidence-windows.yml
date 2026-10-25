@@ -63,6 +63,19 @@ jobs:
         run: |
           node --test design-preview/memory-evidence.backend-contract.test.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Checkout frozen confirmation review contract
+        uses: actions/checkout@v4
+        with:
+          repository: joehyun06-ui/Tidal_Echo
+          ref: ed7f898cda090c2c20d79ae82a4c2e86885a4ca3
+          path: .integration/confirmation-backend
+          persist-credentials: false
+      - name: Verify backend/frontend design-only confirmation compatibility
+        env:
+          GUITTING_CONFIRMATION_BACKEND_ROOT: ${{ github.workspace }}\.integration\confirmation-backend
+        run: |
+          node --test design-preview/memory-confirm-review.contract.test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify canonical frontend sources unchanged
         run: |
           $changes = git status --porcelain -- design-preview
