@@ -279,7 +279,14 @@
   }
   $('#search-more').onclick=()=>{searchLimit+=50;renderNavigation();};
   $('#search-retry').onclick=()=>{searchJob=null;renderNavigation();};
-  function sessionActions(session=client?.view().session){if(!session)return;const owner=client;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),continuation:session.provider==='invalid'?null:()=>openContext(session,owner,'continuation'),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
+  function sessionActions(session=client?.view().session){if(!session)return;const owner=client;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),continuation:session.provider==='invalid'?null:()=>openContext(session,owner,'continuation'),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
+  function openMemoryReview(session,owner=client){
+    if(!owner||owner!==client||!token||!window.GuitingMemoryConfirmReview?.isEnabled())return;
+    window.GuitingMemoryConfirmReview.open({
+      id:session.id,title:session.title,
+      isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id),
+    });
+  }
   function openMemory(session,owner=client){
     if(!owner||owner!==client)return;
     const transport=relay;
