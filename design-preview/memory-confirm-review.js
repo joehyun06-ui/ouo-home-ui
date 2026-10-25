@@ -42,7 +42,7 @@
       phrase.value='';understood.checked=false;feedback.textContent='';
       before.hidden=false;after.hidden=true;final.disabled=true;proceed.disabled=false;
     }
-    function validOwner(){return !!owner&&typeof owner.isCurrent==='function'&&owner.isCurrent()===true;}
+    function validOwner(){try{return !!owner&&typeof owner.isCurrent==='function'&&owner.isCurrent()===true;}catch{return false;}}
     function refreshFinal(){
       final.disabled=complete||!validOwner()||Date.now()>=expiry||
         field.value!==original||!understood.checked||phrase.value!==CONFIRM;
