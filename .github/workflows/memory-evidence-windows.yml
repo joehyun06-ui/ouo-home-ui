@@ -55,7 +55,7 @@ jobs:
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12.11"
+          python-version: "3.12"
       - name: Cross-repository real SQLite projection contract on Windows
         env:
           GUITTING_MEMORY_BACKEND_ROOT: ${{ github.workspace }}\.integration\memory-backend
