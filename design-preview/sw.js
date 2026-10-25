@@ -1,13 +1,13 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261024-31';
+const CACHE = 'guiting-preview-shell-20261025-32';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
 const ASSETS = [
   'index.html','manifest.webmanifest','preview.css','appearance.css','live-chat.css','pwa.css',
-  'mcp-chat.js','mcp-chat.css','home-data.js','home-features.js','home-features.css','session-context.js','session-context.css','memory-evidence.js',
+  'mcp-chat.js','mcp-chat.css','home-data.js','home-features.js','home-features.css','session-context.js','session-context.css','memory-evidence.js','memory-confirm-review.js',
   'message-markdown.js','message-markdown.css','vendor/markdown-it-15.0.2.min.js',
   'preview.js','appearance.js','settings-data.js','workspace-settings.js','usage-data.js',
   'login-store.js','chat-store.js','chat-client.js','live-chat.js','account-usage.js','pwa.js',
