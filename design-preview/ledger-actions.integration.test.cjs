@@ -42,6 +42,7 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     await page.evaluate(()=>GuitingLedger.open({id:'storage-api',provider:'api',title:'离线 Mock · 分页与保留策略',isCurrent:()=>true,request:actionRequest}));
     await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 1 页'));
     assert.match(await page.locator('#ledger-coverage').textContent(),/27 次/);assert.match(await page.locator('#ledger-data-health').textContent(),/1 条尚未确认入账/);assert.match(await page.locator('#ledger-data-health').textContent(),/原始用量已按策略清理/);
+    assert.match(await page.locator('#ledger-data-health').textContent(),/曾主动停采 1 次/);
     assert.equal(await page.locator('#ledger-record-list .ledger-record').count(),25);assert.match(await page.locator('#ledger-record-list').textContent(),/原始用量已清理，统计保留/);
     await page.locator('#ledger-record-next').click();await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 2 页'));
     assert.equal(await page.locator('#ledger-record-list .ledger-record').count(),2);assert.equal(await page.locator('#ledger-record-next').isDisabled(),true);assert.match(await page.locator('#ledger-coverage').textContent(),/27 次/);

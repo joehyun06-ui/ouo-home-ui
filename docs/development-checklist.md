@@ -37,7 +37,13 @@ JSON/CSV 导出覆盖全部保留记录；新增/回填不挤动已打开的页�
 Codex 首轮无基线和配置替换期间的旧价格快照。真实部署环境、物理存储和正式 CLI
 通知连续性仍未核验，生产入口没有挂载。详见
 [组合与连续性离线验收](https://github.com/joehyun06-ui/Tidal_Echo/blob/codex/usage-ledger-offline-20261023/docs/usage-ledger-composition.md)。
-下一项是可审阅的生产接线与启停方案；仍不自动合并、上线或调用真实模型。
+候选生产接线与启停方案已补齐：loop 保留唯一会话权威，relay 用服务端内部鉴权转发
+汇总、分页、设置和分块导出；默认完全关闭。增加“停采保留历史”模式，停采记录与异常
+计数分开，未知消耗使预算剩余不可完整确认。恢复采集保留原统计/价格/删除证据，仍不
+承诺在途请求无损；没有运行时热切换、自动模型重试或自动清库。
+真实动作 fixture 已改走 relay → loop 双应用 ASGI 链路，出站网络仍被禁止。接线步骤与
+回滚边界见 [候选接线与回滚](https://github.com/joehyun06-ui/Tidal_Echo/blob/codex/usage-ledger-offline-20261023/docs/usage-ledger-startup.md)。
+生产入口实际安装、物理存储和真实 CLI 通知仍未验收；不自动合并、上线或调用真实模型。
 
 本批推进阶段 5：OAuth 登录、重新授权和退出归汀授权；跳转前显示服务商来源与权限，授权返回原窗口后保存至后端加密凭据库，API/Codex 共用。支持 CIMD 或手动注册的公开 Client ID、PKCE S256、到期刷新；刷新结果不确定时要求重新授权，不自动重放。退出保留自定义认证头，服务商账户里的授权记录需到服务商处撤销。只在正式域名同一浏览器窗口发起；Client Secret、动态客户端注册、STDIO 与旧 SSE 执行仍待支持。
 

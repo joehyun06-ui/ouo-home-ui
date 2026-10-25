@@ -17,6 +17,7 @@ sys.path.insert(0,str(Path(sys.argv[1]).resolve()))
 from fastapi import FastAPI,HTTPException,Request
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
+import httpx
 from backend import codex_generation_store as store
 from backend.codex_canary_loop_integration import CodexCanaryLoopIntegration
 from backend.codex_generation_protocol import CodexProcessActivityGate
@@ -25,6 +26,8 @@ from backend.web_codex_compaction import Compactions
 from backend.web_context_actions_routes import install_loop
 from backend.web_context_budget import read as budget_read
 from backend.usage_ledger_composition import LedgerServices
+from backend.usage_ledger_startup import prepare as prepare_ledger
+from backend.usage_ledger_proxy import install as install_ledger_proxy
 from backend.usage_ledger_journal import CollectionJournal
 from backend.usage_ledger_storage import maintain
 
@@ -70,10 +73,11 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
         conn.execute("UPDATE codex_generation_jobs SET status='completed',thread_id='actions-thread',turn_id='mock-seed-turn' WHERE id=?",(job['id'],))
     integration=object.__new__(CodexCanaryLoopIntegration);integration.session_authority=authority;integration._session_lock=lock;integration.runtime=runtime
     services.bind_authority(authority,lock,create_session=integration.create_web_session)
-    # Independent read-side services use the same dedicated SQLite, not a shared
-    # collector/global. Real relay/loop processes must supply their own authority.
-    reader=LedgerServices(ledger_path=root/'ledger.sqlite',relay_db=relay,native_db=native,
-                          continuation_key=b'synthetic-only-actions-fixture-hmac-key')
+    # Explicit history mode records the intentional unobserved interval; the
+    # loop remains authoritative while the public app only forwards ledger calls.
+    reader=prepare_ledger(mode='history',activation_id='11111111-1111-4111-8111-111111111111',
+        service_options={'ledger_path':root/'ledger.sqlite','relay_db':relay,'native_db':native,
+                         'continuation_key':b'synthetic-only-actions-fixture-hmac-key'})
     reader.bind_authority(authority,lock)
     storage_base={'mode':'api','provider_id':'mock-storage','session_id':'storage-api','model':'mock-storage','dialect':'openai_responses','usage_complete':True,'status':'completed',
         'raw_usage':{'input_tokens':10,'output_tokens':2,'total_tokens':12,'input_tokens_details':{'cached_tokens':8}},
@@ -94,7 +98,13 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
             with contextlib.suppress(asyncio.CancelledError):await task
     app=FastAPI(lifespan=lifespan);app.add_middleware(CORSMiddleware,allow_origins=[sys.argv[2]],allow_methods=['GET','POST','PUT'],allow_headers=['Authorization','Content-Type'])
     install_loop(app,legacy,integration,runtime,**services.action_kwargs())
-    reader.install_reader(app,check_auth=auth)
+    loop_app=FastAPI();internal_token='synthetic-only-ledger-internal-token-12345'
+    def internal_auth(request):
+        if request.headers.get('x-api-loop-internal-token')!=internal_token:raise HTTPException(401)
+    reader.install_reader(loop_app,check_auth=internal_auth,prefix='/loop')
+    def proxy_client(**kwargs):return httpx.AsyncClient(transport=httpx.ASGITransport(app=loop_app),**kwargs)
+    install_ledger_proxy(app,enabled=True,check_auth=auth,base_url='http://127.0.0.1:3020',
+                         internal_token=internal_token,client_factory=proxy_client)
     # Aliases only for this fixture: same real action endpoint functions, no
     # additional relay/SDK process or production entrypoint is started.
     for route in list(app.routes):
