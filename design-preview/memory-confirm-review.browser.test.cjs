@@ -97,7 +97,7 @@ test('no trusted session means no preview, and session change blocks confirmatio
     await c.page.locator('#memory-confirm-review-understood').check();
     await c.page.locator('#memory-confirm-review-phrase').fill('确认演练');
     await c.page.evaluate(()=>window._testSessionCurrent=false);
-    await c.page.locator('#memory-confirm-review-submit').click({force:true});
+    await c.page.locator('#memory-confirm-review-submit').evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
     assert.match(await c.page.locator('#memory-confirm-review-feedback').innerText(),/确认条件不满足/);
     assert.equal(c.visited.length,1);
   }finally{await cleanup(c);}
