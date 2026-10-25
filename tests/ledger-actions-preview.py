@@ -25,9 +25,8 @@ from backend.web_session_provider_authority import WebSessionProviderAuthority
 from backend.web_codex_compaction import Compactions
 from backend.web_context_actions_routes import install_loop
 from backend.web_context_budget import read as budget_read
-from backend.usage_ledger_composition import LedgerServices
-from backend.usage_ledger_startup import prepare as prepare_ledger
-from backend.usage_ledger_proxy import install as install_ledger_proxy
+from backend.usage_ledger_entrypoint import load_loop as load_ledger_services, install_relay as install_ledger_relay
+from backend.usage_ledger_preflight import mock_plan
 from backend.usage_ledger_journal import CollectionJournal
 from backend.usage_ledger_storage import maintain
 
@@ -51,8 +50,13 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
             CREATE TABLE web_context_observations(session_id TEXT PRIMARY KEY,payload TEXT);''')
         conn.execute('INSERT INTO messages VALUES (1,?,?,?,?,?)',(datetime.now(timezone.utc).isoformat(),'in','user','synthetic source message',json.dumps({'api_session':'actions-codex'})))
         conn.execute('INSERT INTO web_context_observations VALUES (?,?)',('actions-codex',json.dumps({'model':'mock-native','canonical_message_id':1,'context_tokens':180000,'context_window':200000,'usage':{},'observed_at':datetime.now(timezone.utc).isoformat()})))
-    services=LedgerServices(ledger_path=root/'ledger.sqlite',relay_db=relay,native_db=native,
-                           continuation_key=b'synthetic-only-actions-fixture-hmac-key')
+    plan=mock_plan();plan['storage']={'persistent_root':str(root),'ledger_db':str(root/'ledger.sqlite'),
+                                    'relay_db':str(relay),'codex_db':str(native)}
+    plan_path=root/'ledger-plan.json';plan_path.write_text(json.dumps(plan))
+    ledger_env={'GUITING_LEDGER_MODE':'history','GUITING_LEDGER_PLAN':str(plan_path),
+                'GUITING_LEDGER_ACTIVATION_ID':'11111111-1111-4111-8111-111111111111',
+                'GUITING_LEDGER_CONTINUATION_KEY':'synthetic-only-actions-fixture-hmac-key'}
+    services=load_ledger_services(ledger_env,persistent_root=root,relay_db=relay,native_db=native)
     ledger=services.ledger;compaction_receipts=services.manual_compactions
     calls=[]
     async def resume(**kwargs):return {'data':[]}
@@ -75,9 +79,7 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
     services.bind_authority(authority,lock,create_session=integration.create_web_session)
     # Explicit history mode records the intentional unobserved interval; the
     # loop remains authoritative while the public app only forwards ledger calls.
-    reader=prepare_ledger(mode='history',activation_id='11111111-1111-4111-8111-111111111111',
-        service_options={'ledger_path':root/'ledger.sqlite','relay_db':relay,'native_db':native,
-                         'continuation_key':b'synthetic-only-actions-fixture-hmac-key'})
+    reader=load_ledger_services(ledger_env,persistent_root=root,relay_db=relay,native_db=native)
     reader.bind_authority(authority,lock)
     storage_base={'mode':'api','provider_id':'mock-storage','session_id':'storage-api','model':'mock-storage','dialect':'openai_responses','usage_complete':True,'status':'completed',
         'raw_usage':{'input_tokens':10,'output_tokens':2,'total_tokens':12,'input_tokens_details':{'cached_tokens':8}},
@@ -103,8 +105,9 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
         if request.headers.get('x-api-loop-internal-token')!=internal_token:raise HTTPException(401)
     reader.install_reader(loop_app,check_auth=internal_auth,prefix='/loop')
     def proxy_client(**kwargs):return httpx.AsyncClient(transport=httpx.ASGITransport(app=loop_app),**kwargs)
-    install_ledger_proxy(app,enabled=True,check_auth=auth,base_url='http://127.0.0.1:3020',
-                         internal_token=internal_token,client_factory=proxy_client)
+    relay_side=SimpleNamespace(app=app,check_auth=auth,loop_base_url=lambda:'http://127.0.0.1:3020',
+                               API_LOOP_INTERNAL_TOKEN=internal_token)
+    install_ledger_relay(relay_side,ledger_env,client_factory=proxy_client)
     # Aliases only for this fixture: same real action endpoint functions, no
     # additional relay/SDK process or production entrypoint is started.
     for route in list(app.routes):
