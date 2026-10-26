@@ -1,0 +1,128 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const {chromium,webkit}=require('playwright');
+const {createPreview}=require('../scripts/provider-settings-preview.cjs');
+
+async function fixture(page){
+  await page.evaluate(()=>{
+    const metrics=Object.fromEntries(['input','output','reasoning','total','cache_read','cache_write','cache_miss'].map(k=>[k,{value:null,reported_requests:0,requests:1,complete:false}]));
+    const summary={requests:1,observed_turns:1,metrics,costs:[],cache_hit_rate:null,cache_rate_complete:false,latency_ms:null,latency_requests:0,status_requests:1,error_rate:0,timeouts:0,rate_limited:0,retries:0};
+    window.ledgerMock={reads:0,recordReads:0,puts:[],pending:[],holdNext:false,fail:null,current:'session-a',tokens:50000,
+      settings:{revision:1,policy:{threshold_tokens:130000,warning_margin_tokens:32000,timezone:'Asia/Shanghai',budgets:[]}}};
+    const report=(id,q)=>{
+      const mode=q.get('mode'),scope=q.get('scope'),tokens=mode==='codex'?1000:ledgerMock.tokens,threshold=ledgerMock.settings.policy.threshold_tokens;
+      return structuredClone({ok:true,contract_version:1,session_id:id,mode,scope,timezone:'Asia/Shanghai',summary,daily:summary,monthly:summary,last_round:summary,
+        context:{tokens,limit:200000,remaining:200000-tokens,used_percent:tokens/2000,distance_to_threshold:Math.max(0,threshold-tokens),warning:threshold-tokens<=32000,stale:false,source:'offline_mock'},
+        collection_health:{unconfirmed:0,issues:{},retention:{}},message_counts:{total:null,visible:null,turns:null,folded:null,archived:null},
+        settings:ledgerMock.settings,models:['mock-model'],events:[],configuration_changes:[],cache_diagnostics:[],trends:[]});
+    };
+    window.ledgerOpen=(id='session-a',provider='api')=>{
+      ledgerMock.current=id;
+      GuitingLedger.open({id,provider,title:'合成数据 · 自动更新验收',isCurrent:()=>ledgerMock.current===id,
+        request:async(p,options={})=>{
+          const q=new URL('https://synthetic.invalid'+p).searchParams;
+          if(options.method==='PUT'){
+            const body=JSON.parse(options.body);ledgerMock.puts.push(body);
+            if(body.revision!==ledgerMock.settings.revision)throw Error('409');
+            ledgerMock.settings={revision:body.revision+1,policy:body.policy};return structuredClone(ledgerMock.settings);
+          }
+          if(p.includes('/records?')){
+            ledgerMock.recordReads++;const second=q.has('cursor'),mode=q.get('mode'),scope=q.get('scope');
+            return {ok:true,mode,scope,session_id:scope==='session'?id:null,model:q.get('model')||null,next_cursor:second?null:'synthetic-page-2',
+              records:Array.from({length:second?2:25},(_,n)=>({mode,session_id:id,at:'2026-10-26T02:00:00Z',model:'mock-model',status:'completed',normalized:{metrics:{input:n+1,output:1}},cost:{amount:null}}))};
+          }
+          ledgerMock.reads++;
+          if(ledgerMock.fail)throw Error(ledgerMock.fail);
+          const data=report(id,q);
+          if(ledgerMock.holdNext){ledgerMock.holdNext=false;return new Promise(resolve=>ledgerMock.pending.push(()=>resolve(data)));}
+          return data;
+        }});
+    };
+    ledgerOpen();
+  });
+  await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 1 页'));
+}
+
+async function run(engine,body){
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    const unexpected=[];await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();unexpected.push(route.request().url());return route.abort();});
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.clock.install({time:new Date('2026-10-26T08:00:00Z')});await page.goto(origin+'/design-preview/');
+    await page.clock.pauseAt(new Date('2026-10-26T10:00:00Z'));await fixture(page);
+    await body(page);
+    assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+}
+
+for(const engine of [chromium,webkit]){
+  test(`ledger live refresh preserves edits, paging, CAS and pauses in ${engine.name()}`,{timeout:60000},async()=>run(engine,async page=>{
+    assert.equal(await page.locator('#ledger-context-percent').textContent(),'25.0%');
+    await page.locator('#ledger-record-next').click();await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 2 页'));
+    const entries=await page.locator('#ledger-record-list').textContent();
+    await page.locator('#ledger-policy-form').evaluate(el=>el.closest('details').open=true);
+    await page.locator('#ledger-policy-threshold').fill('140000');await page.locator('#ledger-policy-threshold').focus();
+    await page.evaluate(()=>{ledgerMock.tokens=129000;ledgerMock.settings.revision=2;ledgerMock.settings.policy.threshold_tokens=150000;});
+    await page.clock.runFor(15000);await page.waitForFunction(()=>document.querySelector('#ledger-context-percent').textContent==='64.5%');
+    assert.equal(await page.locator('#ledger-threshold').getAttribute('data-warning'),'true');
+    assert.equal(await page.locator('#ledger-policy-threshold').inputValue(),'140000');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'ledger-policy-threshold');
+    assert.match(await page.locator('#ledger-policy-changed').textContent(),/其他页面已更新/);
+    assert.match(await page.locator('#ledger-record-status').textContent(),/第 2 页/);
+    assert.equal(await page.locator('#ledger-record-list').textContent(),entries);assert.equal(await page.evaluate(()=>ledgerMock.recordReads),2);
+    await page.locator('#ledger-policy-save').click();await page.getByText('设置已在其他页面修改，请刷新后再保存。',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>ledgerMock.puts[0].revision),1);
+    await page.clock.runFor(15000);assert.equal(await page.locator('#ledger-policy-save').isDisabled(),true);
+    assert.equal(await page.locator('#ledger-policy-threshold').inputValue(),'140000');
+    await page.locator('#ledger-refresh').click();await page.waitForFunction(()=>!document.querySelector('#ledger-policy-save').disabled);
+    assert.equal(await page.locator('#ledger-policy-threshold').inputValue(),'150000');
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#ledger-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});await page.locator('#ledger-dialog').evaluate(el=>el.scrollTop=0);
+    fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-ledger-live-${engine.name()}.png`)});
+    await page.locator('#ledger-auto-refresh').uncheck();let reads=await page.evaluate(()=>ledgerMock.reads);
+    await page.clock.runFor(60000);assert.equal(await page.evaluate(()=>ledgerMock.reads),reads);
+    await page.locator('#ledger-auto-refresh').check();await page.waitForFunction(n=>ledgerMock.reads>n,reads);
+    await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
+    reads=await page.evaluate(()=>ledgerMock.reads);await page.clock.runFor(60000);assert.equal(await page.evaluate(()=>ledgerMock.reads),reads);
+    await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});document.dispatchEvent(new Event('visibilitychange'));});
+    await page.waitForFunction(n=>ledgerMock.reads>n,reads);
+    await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));reads=await page.evaluate(()=>ledgerMock.reads);
+    await page.clock.runFor(60000);assert.equal(await page.evaluate(()=>ledgerMock.reads),reads);
+    await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));await page.waitForFunction(n=>ledgerMock.reads>n,reads);
+    await page.evaluate(()=>ledgerMock.fail='503');await page.clock.runFor(15000);
+    await page.waitForFunction(()=>document.querySelector('#ledger-live-status').dataset.stale==='true');
+    assert.equal(await page.locator('#ledger-threshold').getAttribute('data-warning'),'false');assert.match(await page.locator('#ledger-threshold').textContent(),/不可用/);
+    assert.equal(await page.locator('#ledger-context-percent').textContent(),'64.5%');
+    await page.evaluate(()=>ledgerMock.fail=null);await page.clock.runFor(15000);
+    await page.waitForFunction(()=>document.querySelector('#ledger-live-status').dataset.stale==='false');
+    await page.evaluate(()=>ledgerMock.fail='404');await page.clock.runFor(15000);
+    await page.getByText(/此后端暂不支持自动更新/).waitFor();reads=await page.evaluate(()=>ledgerMock.reads);
+    await page.clock.runFor(60000);assert.equal(await page.evaluate(()=>ledgerMock.reads),reads);
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
+    assert.equal(await page.locator('#ledger-dialog').isVisible(),false);assert.equal(await page.locator('#ledger-cards').textContent(),'');
+  }));
+
+  test(`ledger live refresh rejects stale mode, session, save and auth results in ${engine.name()}`,{timeout:60000},async()=>run(engine,async page=>{
+    const hold=async()=>{await page.evaluate(()=>ledgerMock.holdNext=true);await page.clock.runFor(15000);await page.waitForFunction(()=>ledgerMock.pending.length===1);};
+    const release=()=>page.evaluate(()=>ledgerMock.pending.shift()());
+    await hold();await page.locator('#ledger-mode').selectOption('codex');
+    await page.waitForFunction(()=>document.querySelector('#ledger-context-percent').textContent==='0.5%');await release();
+    assert.equal(await page.locator('#ledger-mode').inputValue(),'codex');assert.equal(await page.locator('#ledger-context-percent').textContent(),'0.5%');
+    await hold();await page.locator('#ledger-close').click();await page.evaluate(()=>ledgerOpen('session-b'));await release();
+    await page.waitForFunction(()=>document.querySelector('#ledger-context-percent').textContent==='25.0%');
+    await hold();await page.locator('#ledger-policy-form').evaluate(el=>el.closest('details').open=true);
+    await page.locator('#ledger-policy-threshold').fill('141000');await page.evaluate(()=>ledgerMock.tokens=70000);
+    await page.locator('#ledger-policy-save').click();await page.getByText('阈值与预算已保存。',{exact:true}).waitFor();await release();
+    assert.equal(await page.locator('#ledger-context-percent').textContent(),'35.0%');assert.equal(await page.locator('#ledger-policy-threshold').inputValue(),'141000');
+    await hold();await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));await release();
+    assert.equal(await page.locator('#ledger-dialog').isVisible(),false);assert.equal(await page.locator('#ledger-cards').textContent(),'');
+    let reads=await page.evaluate(()=>ledgerMock.reads);await page.clock.runFor(60000);assert.equal(await page.evaluate(()=>ledgerMock.reads),reads);
+    await page.evaluate(()=>ledgerOpen('session-c'));await page.waitForFunction(()=>document.querySelector('#ledger-body').hidden===false);
+    await hold();await page.evaluate(()=>ledgerMock.current='different-session');await release();
+    await page.waitForFunction(()=>!document.querySelector('#ledger-dialog').open);assert.equal(await page.locator('#ledger-cards').textContent(),'');
+    reads=await page.evaluate(()=>ledgerMock.reads);await page.clock.runFor(60000);assert.equal(await page.evaluate(()=>ledgerMock.reads),reads);
+  }));
+}

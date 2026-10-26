@@ -248,6 +248,7 @@
   <dialog id="ledger-dialog" class="ledger-panel" aria-labelledby="ledger-title">
     <header class="sheet-header"><div><p id="ledger-session" class="ledger-note"></p><h2 id="ledger-title">归汀 · 用量账本</h2></div><button type="button" id="ledger-close" class="ledger-back">回到会话</button></header>
     <div class="ledger-filters"><label>范围<select id="ledger-scope"><option value="session">当前会话</option><option value="all">全部会话</option></select></label><label>运行模式<select id="ledger-mode"><option value="api">API</option><option value="codex">Codex</option></select></label><label>模型<select id="ledger-model"><option value="">全部模型</option></select></label><button type="button" id="ledger-refresh">刷新</button></div>
+    <div class="ledger-live"><label><input type="checkbox" id="ledger-auto-refresh" checked>每 15 秒自动更新</label><p id="ledger-live-status" class="ledger-note" role="status" aria-live="polite"></p></div>
     <p id="ledger-feedback" class="ledger-note" role="status" aria-live="polite"></p>
     <div id="ledger-body" hidden>
       <p id="ledger-coverage" class="ledger-note"></p>
@@ -261,7 +262,7 @@
         <label>统计时区<input id="ledger-policy-zone" maxlength="80" placeholder="Asia/Shanghai" required></label>
         <label>币种<input id="ledger-policy-currency" maxlength="3" pattern="[A-Z]{3}" value="USD" required></label>
         <label>每日预算<input id="ledger-policy-day" inputmode="decimal" placeholder="未设置"></label><label>每月预算<input id="ledger-policy-month" inputmode="decimal" placeholder="未设置"></label>
-        <p class="ledger-note">预算按此模式全部会话计算，筛选模型不会隐藏已花费用量。当前只预警；未完整获取费用时无法保证预算上限。保存保留其他币种的预算。</p><button type="submit" id="ledger-policy-save">保存设置</button>
+        <p class="ledger-note">预算按此模式全部会话计算，筛选模型不会隐藏已花费用量。当前只预警；未完整获取费用时无法保证预算上限。保存保留其他币种的预算。</p><p id="ledger-policy-changed" class="ledger-note" role="status"></p><button type="submit" id="ledger-policy-save">保存设置</button>
       </form></details></section>
       <section class="ledger-section"><h3>用量明细</h3><p id="ledger-record-status" class="ledger-note" role="status"></p><div id="ledger-record-list"></div><div class="ledger-row"><button type="button" id="ledger-record-prev" disabled>上一页</button><button type="button" id="ledger-record-next" disabled>下一页</button></div></section>
       <section class="ledger-section"><h3>压缩与续窗记录</h3><div id="ledger-events"></div></section>
