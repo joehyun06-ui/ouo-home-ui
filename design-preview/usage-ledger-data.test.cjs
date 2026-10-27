@@ -15,7 +15,7 @@ test('ledger accepts unavailable observations without mutation or fabricated zer
   value.summary.metrics.input={value:0,reported_requests:1,requests:1,complete:true};assert.equal(validReport(value,owner),true);
 });
 test('ledger rejects a response whose later collection is absent or malformed',()=>{
-  for(const mutate of [v=>delete v.budgets,v=>v.budgets=[null],v=>v.monthly.costs=null,v=>v.events=[null],v=>v.models=[{}],v=>v.message_counts=null]){
+  for(const mutate of [v=>delete v.budgets,v=>v.budgets=[null],v=>v.settings.policy.budgets=null,v=>v.monthly.costs=null,v=>v.events=[null],v=>v.models=[{}],v=>v.message_counts=null]){
     const v=report();mutate(v);assert.equal(validReport(v,owner),false);
   }
 });
@@ -47,6 +47,6 @@ test('historical, missing and malformed context cannot raise a current warning',
 });
 test('ledger accepts extensions while rejecting malformed collection health and metrics',()=>{
   const v=report();v.extension={synthetic:true};assert.equal(validReport(v,owner),true);
-  for(const health of [[],{unconfirmed:0,issues:{bad:'unknown'}},{unconfirmed:false}])assert.equal(validReport({...v,collection_health:health},owner),false);
+  for(const health of [[],{unconfirmed:0},{unconfirmed:0,issues:null},{unconfirmed:0,issues:{bad:'unknown'}},{unconfirmed:false}])assert.equal(validReport({...v,collection_health:health},owner),false);
   v.summary.metrics.input.value='0';assert.equal(validReport(v,owner),false);
 });

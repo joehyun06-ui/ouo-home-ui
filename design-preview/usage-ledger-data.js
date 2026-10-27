@@ -33,13 +33,13 @@
       ||!nullable(c.used_percent,finite)||!nullable(c.source,text)||!nullable(c.stale,v=>typeof v==='boolean')||typeof c.warning!=='boolean'
       ||c.warning&&(c.stale!==false||c.tokens==null||c.distance_to_threshold==null))return false;
     if(!object(p)||!count(v.settings.revision)||!nullable(p.threshold_tokens,count)||!nullable(p.warning_margin_tokens,count)
-      ||!nullable(p.timezone,text)||!nullable(p.budgets,b=>list(b,budget)))return false;
+      ||!nullable(p.timezone,text)||p.budgets!==undefined&&!list(p.budgets,budget))return false;
     if(!object(v.message_counts)||!['turns','total','visible','folded','archived'].every(k=>nullable(v.message_counts[k],count)))return false;
     if(!list(v.models,text)||!list(v.budgets,budgetView)||!list(v.events,event)||!list(v.configuration_changes,change)
       ||!list(v.cache_diagnostics,d=>object(d)&&text(d.at)&&list(d.possible_causes,text)&&nullable(d.from_rate,finite)&&nullable(d.to_rate,finite))
       ||!list(v.trends,t=>object(t)&&text(t.period)&&text(t.at)&&text(t.provider_id)&&text(t.model)&&summary(t.summary)))return false;
     const h=v.collection_health;
-    if(h!=null&&(!object(h)||!count(h.unconfirmed)||!nullable(h.issues,i=>object(i)&&Object.values(i).every(count))
+    if(h!=null&&(!object(h)||!count(h.unconfirmed)||!object(h.issues)||!Object.values(h.issues).every(count)
       ||!nullable(h.retention,object)||!nullable(h.unassigned_issues,count)||!nullable(h.capture_pauses,count)))return false;
     return true;
   }
