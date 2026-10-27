@@ -15,7 +15,7 @@ async function fixture(page){
       return structuredClone({ok:true,contract_version:1,session_id:id,mode,scope,timezone:'Asia/Shanghai',summary,daily:summary,monthly:summary,last_round:summary,
         context:{tokens,limit:200000,remaining:200000-tokens,used_percent:tokens/2000,distance_to_threshold:Math.max(0,threshold-tokens),warning:threshold-tokens<=32000,stale:false,source:'offline_mock'},
         collection_health:{unconfirmed:0,issues:{},retention:{}},message_counts:{total:null,visible:null,turns:null,folded:null,archived:null},
-        settings:ledgerMock.settings,models:['mock-model'],events:[],configuration_changes:[],cache_diagnostics:[],trends:[]});
+        settings:ledgerMock.settings,models:['mock-model'],events:[],configuration_changes:[],cache_diagnostics:[],trends:[],budgets:[]});
     };
     window.ledgerOpen=(id='session-a',provider='api')=>{
       ledgerMock.current=id;
@@ -41,7 +41,8 @@ async function fixture(page){
     };
     ledgerOpen();
   });
-  await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 1 页'));
+  await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 1 页')||document.querySelector('#ledger-feedback').dataset.error==='true');
+  assert.match(await page.locator('#ledger-record-status').textContent(),/第 1 页/,await page.locator('#ledger-feedback').textContent());
 }
 
 async function run(engine,body){
