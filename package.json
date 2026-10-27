@@ -4,7 +4,7 @@
   "private": true,
   "description": "归汀 PWA 与网页端",
   "scripts": {
-    "test": "node --test phase4e_frontend_contract.test.js provider_switch_contract.test.js lifecycle_delete_contract.test.js api-client.test.cjs design-preview/chat-client.test.cjs design-preview/settings-data.test.cjs design-preview/login-store.test.cjs design-preview/home-data.test.cjs design-preview/generation-client.test.cjs",
+    "test": "node --test phase4e_frontend_contract.test.js provider_switch_contract.test.js lifecycle_delete_contract.test.js api-client.test.cjs design-preview/chat-client.test.cjs design-preview/settings-data.test.cjs design-preview/login-store.test.cjs design-preview/home-data.test.cjs design-preview/generation-client.test.cjs design-preview/usage-ledger-data.test.cjs",
     "android:web": "node scripts/build-web.mjs && node scripts/audit-android-build.mjs",
     "android:audit": "node scripts/audit-android-build.mjs --native",
     "android:sync": "npm run android:web && npx cap sync android && npm run android:audit",

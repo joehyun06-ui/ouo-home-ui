@@ -13,7 +13,7 @@
   const path=()=>`/app/sessions/${encodeURIComponent(target.id)}/usage-ledger`;
   const alive=owner=>dialog.open&&owner===target&&owner?.isCurrent();
   const liveNote=(text,stale=false)=>{$('ledger-live-status').textContent=text;$('ledger-live-status').dataset.stale=String(stale);};
-  const readTime=()=>lastRead?'最近读取 '+lastRead.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'尚未读取';
+  const readTime=()=>lastRead?'最近读取 '+lastRead.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'尚未读取';
   function stopLive(){clearTimeout(liveTimer);liveTimer=null;++liveEpoch;liveBusy=false;}
   function canLive(){return pageActive&&document.visibilityState==='visible'&&$('ledger-auto-refresh').checked&&liveSupported&&state&&!saving&&alive(target);}
   function scheduleLive(){clearTimeout(liveTimer);liveTimer=null;if(canLive()&&!liveBusy)liveTimer=setTimeout(()=>void refreshLive(),15000);}
@@ -65,10 +65,13 @@
     const table=document.createElement('table'),head=document.createElement('thead'),tr=document.createElement('tr');for(const label of ['时段','服务 / 模型','输入','输出','缓存命中','估算费用']){const th=document.createElement('th');th.scope='col';th.textContent=label;tr.append(th);}head.append(tr);table.append(head);
     const body=document.createElement('tbody');for(const row of rows){const tr=document.createElement('tr');for(const text of [row.at,row.provider_id+' / '+row.model,n(row.summary.metrics.input.value),n(row.summary.metrics.output.value),state.mode==='codex'?'不适用':pct(row.summary.cache_hit_rate),state.mode==='codex'?'不适用':money(row.summary.costs)]){const td=document.createElement('td');td.textContent=text;tr.append(td);}body.append(tr);}table.append(body);root.append(table);
   }
-  function policyFields(){const p=state.settings.policy;$('ledger-policy-threshold').value=p.threshold_tokens??'';$('ledger-policy-margin').value=p.warning_margin_tokens??'';$('ledger-policy-zone').value=p.timezone||'Asia/Shanghai';currencyFields();}
-  function currencyFields(){if(!state)return;const p=(policyBase||state.settings).policy,c=$('ledger-policy-currency').value;for(const period of ['day','month'])$('ledger-policy-'+period).value=p.budgets?.find(b=>b.currency===c&&b.period===period)?.limit??'';}
+  function policyFields(){const p=state.settings.policy,codex=state.mode==='codex';$('ledger-policy-threshold').value=p.threshold_tokens??'';$('ledger-policy-margin').value=p.warning_margin_tokens??'';$('ledger-policy-zone').value=p.timezone||'Asia/Shanghai';
+    for(const id of ['currency','day','month'])$('ledger-policy-'+id).disabled=codex;
+    if(codex)$('ledger-policy-currency').value='';else if(!/^[A-Z]{3}$/.test($('ledger-policy-currency').value))$('ledger-policy-currency').value='USD';
+    currencyFields();}
+  function currencyFields(){if(!state)return;const p=(policyBase||state.settings).policy,c=$('ledger-policy-currency').value;for(const period of ['day','month']){$('ledger-policy-'+period).value=state.mode==='codex'?'':p.budgets?.find(b=>b.currency===c&&b.period===period)?.limit??'';$('ledger-policy-'+period).placeholder=state.mode==='codex'?'订阅模式不适用':'未设置';}}
   function render(value,passive=false){
-    if(value?.ok!==true||value.contract_version!==1||value.session_id!==target.id||value.mode!==$('ledger-mode').value||value.scope!==$('ledger-scope').value||!value.summary?.metrics||!value.last_round?.metrics||!Array.isArray(value.events)||!Array.isArray(value.trends)||!value.settings?.policy)throw Error('invalid');
+    if(!window.GuitingLedgerData.validReport(value,{id:target.id,mode:$('ledger-mode').value,scope:$('ledger-scope').value}))throw Error('invalid');
     state=value;const s=value.summary,last=value.last_round,ctx=value.context,codex=value.mode==='codex';$('ledger-body').hidden=false;
     $('ledger-coverage').textContent=`仅统计已记录${codex?'原生轮次':'请求'} · ${s.requests} ${codex?'轮':'次'} · 时区 ${value.timezone}。“全部会话”仅指本账本保留的记录，不代表账户全部用量。未提供的数据标为“不可用”，不补零。`;
     const health=value.collection_health,retention=health?.retention;
@@ -89,7 +92,8 @@
     for(const [label,key]of [['总轮数','turns'],['总消息数','total'],['可见消息','visible'],['已折叠消息','folded'],['已归档消息','archived']])stat(label,n(counts[key]),key==='turns'&&provenance?.status==='available'?'当前选中版本的用户消息数':key==='folded'||key==='archived'?'暂无独立存储来源；屏幕外消息不算折叠或归档':key==='visible'&&provenance?.status==='available'?'当前历史中可读取的消息；包括屏幕外消息':historyNote);
     stat('已记录轮数',n(s.observed_turns),'不代表全部历史轮数');stat('平均请求延迟',codex?'不适用':typeof s.latency_ms==='number'?s.latency_ms.toFixed(0)+' ms':'不可用',codex?'原生轮次耗时不冒充 API 延迟':`${s.latency_requests} 次请求有耗时`);stat(codex?'轮次失败率':'请求错误率',pct(s.error_rate),`${s.status_requests} ${codex?'轮':'次请求'}有结果`);stat('超时 / 限流',codex?'不可用':`${n(s.timeouts)} / ${n(s.rate_limited)}`,codex?'原生结果未提供独立请求状态':'已记录请求');stat('重试次数',codex?'不可用':n(s.retries),'缺失时不推测为 0');
     $('ledger-cost-note').textContent=codex?'归汀独占绑定线程时，Codex 单轮消耗来自已核对的线程累计差值；上下文来自最近一次原生观测，两者不相加。首次基线缺失、重启、漏轮或压缩时显示不可用；不代表官方订阅账单。订阅额度仍在“我的”中查看，此处不计算 API 缓存或 API 账单。':'费用仅按请求当时保存的价格估算 Token 部分，不含未记录的工具费等项目；价格或用量不完整时不可计算，未换算不同币种。';
-    records('ledger-budgets',value.budgets,b=>`${b.period==='day'?'每日':'每月'}预算 ${b.limit} ${b.currency} · 已知支出 ${b.known_spend??'不可用'} · 剩余 ${b.remaining??'不可用'}${b.exceeded===true?' · 已达到预算':''}${b.complete?'':' · 费用记录不完整'}`,'尚未设置预算。');
+    records('ledger-budgets',codex?[]:value.budgets,b=>`${b.period==='day'?'每日':'每月'}预算 ${b.limit} ${b.currency} · 已知支出 ${b.known_spend??'不可用'} · 剩余 ${b.remaining??'不可用'}${b.exceeded===true?' · 已知支出已达到预算':''}${b.complete?'':' · 完整费用待确认'}`,codex?'不适用 · Codex 订阅不计入 API 金额预算；官方额度请到“我的”查看。':'尚未设置预算。');
+    $('ledger-budget-policy-note').textContent=codex?'Codex 仅保存换窗预警阈值与统计时区，不修改已有的 API 金额预算配置。':'预算按此模式全部会话计算，筛选模型不会隐藏已花费用量。当前只预警；未完整获取费用时无法保证预算上限。保存保留其他币种的预算。';
     records('ledger-events',value.events,e=>{
       const memory=`重要记忆：${e.memory_preserved===true?'经独立验证保留':e.memory_preserved===false?'独立验证未通过':'不可用'}`;
       if(e.kind==='continuation'){
@@ -120,8 +124,8 @@
     event.preventDefault();if(!state||!policyBase||policyConflict||saving||!alive(target))return;const owner=target,attempt=serial,mode=$('ledger-mode').value,old=policyBase;
     try{
       const integer=id=>{const v=$(id).value;if(v==='')return null;const parsed=Number(v);if(!numeric(parsed))throw Error('请填写有效的整数 Token。');return parsed;};
-      const currency=$('ledger-policy-currency').value;if(!/^[A-Z]{3}$/.test(currency))throw Error('币种请填写三位大写字母。');
-      const budgets=(old.policy.budgets||[]).filter(b=>b.currency!==currency);for(const period of ['day','month']){const limit=$('ledger-policy-'+period).value.trim();if(limit){if(!/^\d+(?:\.\d{1,12})?$/.test(limit))throw Error('预算请填写非负金额。');budgets.push({period,currency,limit});}}
+      const currency=$('ledger-policy-currency').value;if(mode==='api'&&!/^[A-Z]{3}$/.test(currency))throw Error('币种请填写三位大写字母。');
+      const budgets=mode==='codex'?structuredClone(old.policy.budgets||[]):(old.policy.budgets||[]).filter(b=>b.currency!==currency);if(mode==='api')for(const period of ['day','month']){const limit=$('ledger-policy-'+period).value.trim();if(limit){if(!/^\d+(?:\.\d{1,12})?$/.test(limit))throw Error('预算请填写非负金额。');budgets.push({period,currency,limit});}}
       saving=true;stopLive();$('ledger-policy-save').disabled=true;feedback('正在保存阈值与预算…');
       await owner.request(`/app/usage-ledger/settings/${mode}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:old.revision,policy:{threshold_tokens:integer('ledger-policy-threshold'),warning_margin_tokens:integer('ledger-policy-margin'),timezone:$('ledger-policy-zone').value,budgets}})});
       if(attempt===serial&&alive(owner)){await load();if(alive(owner))feedback('阈值与预算已保存。');}

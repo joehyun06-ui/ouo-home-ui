@@ -31,6 +31,7 @@
   <script src="workspace-settings.js" defer></script>
   <script src="session-context.js" defer></script>
   <link rel="stylesheet" href="session-context.css">
+  <script src="usage-ledger-data.js" defer></script>
   <script src="usage-ledger.js" defer></script>
   <link rel="stylesheet" href="usage-ledger.css">
   <script src="usage-data.js" defer></script>
@@ -262,7 +263,7 @@
         <label>统计时区<input id="ledger-policy-zone" maxlength="80" placeholder="Asia/Shanghai" required></label>
         <label>币种<input id="ledger-policy-currency" maxlength="3" pattern="[A-Z]{3}" value="USD" required></label>
         <label>每日预算<input id="ledger-policy-day" inputmode="decimal" placeholder="未设置"></label><label>每月预算<input id="ledger-policy-month" inputmode="decimal" placeholder="未设置"></label>
-        <p class="ledger-note">预算按此模式全部会话计算，筛选模型不会隐藏已花费用量。当前只预警；未完整获取费用时无法保证预算上限。保存保留其他币种的预算。</p><p id="ledger-policy-changed" class="ledger-note" role="status"></p><button type="submit" id="ledger-policy-save">保存设置</button>
+        <p id="ledger-budget-policy-note" class="ledger-note"></p><p id="ledger-policy-changed" class="ledger-note" role="status"></p><button type="submit" id="ledger-policy-save">保存设置</button>
       </form></details></section>
       <section class="ledger-section"><h3>用量明细</h3><p id="ledger-record-status" class="ledger-note" role="status"></p><div id="ledger-record-list"></div><div class="ledger-row"><button type="button" id="ledger-record-prev" disabled>上一页</button><button type="button" id="ledger-record-next" disabled>下一页</button></div></section>
       <section class="ledger-section"><h3>压缩与续窗记录</h3><div id="ledger-events"></div></section>

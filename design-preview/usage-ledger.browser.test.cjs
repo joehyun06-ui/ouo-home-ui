@@ -8,14 +8,14 @@ async function fixture(page){
   await page.evaluate(()=>{
     const metrics=Object.fromEntries(['input','output','reasoning','total','cache_read','cache_write','cache_miss'].map(k=>[k,{value:null,reported_requests:0,requests:1,complete:false}]));
     const summary={requests:1,observed_turns:1,metrics,costs:[],cache_hit_rate:null,cache_rate_complete:false,latency_ms:null,latency_requests:0,status_requests:1,error_rate:0,timeouts:0,rate_limited:0,retries:0};
-    window.ledgerMock={reads:0,recordReads:0,puts:[],pending:[],holdNext:false,fail:null,current:'session-a',tokens:50000,
+    window.ledgerMock={reads:0,recordReads:0,puts:[],pending:[],holdNext:false,fail:null,corrupt:false,budgets:[],current:'session-a',tokens:50000,
       settings:{revision:1,policy:{threshold_tokens:130000,warning_margin_tokens:32000,timezone:'Asia/Shanghai',budgets:[]}}};
     const report=(id,q)=>{
       const mode=q.get('mode'),scope=q.get('scope'),tokens=mode==='codex'?1000:ledgerMock.tokens,threshold=ledgerMock.settings.policy.threshold_tokens;
       return structuredClone({ok:true,contract_version:1,session_id:id,mode,scope,timezone:'Asia/Shanghai',summary,daily:summary,monthly:summary,last_round:summary,
         context:{tokens,limit:200000,remaining:200000-tokens,used_percent:tokens/2000,distance_to_threshold:Math.max(0,threshold-tokens),warning:threshold-tokens<=32000,stale:false,source:'offline_mock'},
         collection_health:{unconfirmed:0,issues:{},retention:{}},message_counts:{total:null,visible:null,turns:null,folded:null,archived:null},
-        settings:ledgerMock.settings,models:['mock-model'],events:[],configuration_changes:[],cache_diagnostics:[],trends:[],budgets:[]});
+        settings:ledgerMock.settings,models:['mock-model'],events:[],configuration_changes:[],cache_diagnostics:[],trends:[],budgets:ledgerMock.budgets});
     };
     window.ledgerOpen=(id='session-a',provider='api')=>{
       ledgerMock.current=id;
@@ -35,6 +35,7 @@ async function fixture(page){
           ledgerMock.reads++;
           if(ledgerMock.fail)throw Error(ledgerMock.fail);
           const data=report(id,q);
+          if(ledgerMock.corrupt){data.context.tokens=180000;data.context.used_percent=90;data.budgets=[null];}
           if(ledgerMock.holdNext){ledgerMock.holdNext=false;return new Promise(resolve=>ledgerMock.pending.push(()=>resolve(data)));}
           return data;
         }});
@@ -60,6 +61,35 @@ async function run(engine,body){
 }
 
 for(const engine of [chromium,webkit]){
+  test(`ledger rejects mixed snapshots and separates subscription budgets in ${engine.name()}`,{timeout:60000},async()=>run(engine,async page=>{
+    const cards=await page.locator('#ledger-cards').textContent();
+    await page.evaluate(()=>ledgerMock.corrupt=true);await page.clock.runFor(15000);
+    await page.waitForFunction(()=>document.querySelector('#ledger-live-status').dataset.stale==='true');
+    assert.equal(await page.locator('#ledger-context-percent').textContent(),'25.0%');
+    assert.equal(await page.locator('#ledger-context-count').textContent(),'50,000 / 200,000 Token · 剩余 150,000');
+    assert.equal(await page.locator('#ledger-cards').textContent(),cards);
+    await page.evaluate(()=>{ledgerMock.corrupt=false;ledgerMock.tokens=70000;
+      ledgerMock.budgets=[{period:'day',currency:'USD',limit:'5',known_spend:'6',remaining:null,complete:false,exceeded:true}];
+      ledgerMock.settings.policy.budgets=[{period:'day',currency:'USD',limit:'5'}];});
+    await page.clock.runFor(15000);await page.waitForFunction(()=>document.querySelector('#ledger-context-percent').textContent==='35.0%');
+    assert.match(await page.locator('#ledger-budgets').textContent(),/剩余 不可用/);
+    assert.match(await page.locator('#ledger-budgets').textContent(),/已知支出已达到预算/);
+    assert.match(await page.locator('#ledger-live-status').textContent(),/10\/26|10月26/);
+    await page.locator('#ledger-mode').selectOption('codex');await page.waitForFunction(()=>document.querySelector('#ledger-context-percent').textContent==='0.5%');
+    assert.match(await page.locator('#ledger-budgets').textContent(),/不适用.*Codex 订阅/);
+    assert.doesNotMatch(await page.locator('#ledger-budgets').textContent(),/预算 5/);
+    await page.locator('#ledger-policy-form').evaluate(el=>el.closest('details').open=true);
+    for(const id of ['currency','day','month'])assert.equal(await page.locator('#ledger-policy-'+id).isDisabled(),true);
+    assert.equal(await page.locator('#ledger-policy-threshold').isDisabled(),false);
+    await page.locator('#ledger-policy-threshold').fill('140000');await page.locator('#ledger-policy-save').click();
+    await page.getByText('阈值与预算已保存。',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>ledgerMock.puts.at(-1).policy.budgets),[{period:'day',currency:'USD',limit:'5'}]);
+    await page.locator('#ledger-mode').selectOption('api');await page.waitForFunction(()=>!document.querySelector('#ledger-policy-currency').disabled);
+    assert.equal(await page.locator('#ledger-policy-day').inputValue(),'5');
+    await page.locator('#ledger-dialog').evaluate(el=>el.scrollTop=0);
+    fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-ledger-snapshot-${engine.name()}.png`)});
+  }));
+
   test(`ledger live refresh preserves edits, paging, CAS and pauses in ${engine.name()}`,{timeout:60000},async()=>run(engine,async page=>{
     assert.equal(await page.locator('#ledger-context-percent').textContent(),'25.0%');
     await page.locator('#ledger-record-next').click();await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 2 页'));
