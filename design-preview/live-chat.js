@@ -279,7 +279,33 @@
   }
   $('#search-more').onclick=()=>{searchLimit+=50;renderNavigation();};
   $('#search-retry').onclick=()=>{searchJob=null;renderNavigation();};
-  function sessionActions(session=client?.view().session){if(!session)return;const owner=client;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),continuation:session.provider==='invalid'?null:()=>openContext(session,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
+  function sessionActions(session=client?.view().session){if(!session)return;const owner=client;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),ledger:session.provider==='invalid'?null:()=>openLedger(session,owner),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),continuation:session.provider==='invalid'?null:()=>openContext(session,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
+  function openMemoryReview(session,owner=client){
+    if(!owner||owner!==client||!token||!window.GuitingMemoryConfirmReview?.isEnabled())return;
+    window.GuitingMemoryConfirmReview.open({
+      id:session.id,title:session.title,
+      isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id),
+    });
+  }
+  function openMemory(session,owner=client){
+    if(!owner||owner!==client)return;
+    const transport=relay;
+    window.GuitingMemoryEvidence?.open({id:session.id,title:session.title,isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id),request:async path=>{
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+      try{const response=await transport.request(path,{cache:'no-store',redirect:'error',signal:controller.signal});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(String(response.status));return data;}
+      finally{clearTimeout(timer);}
+    }});
+  }
+  function openLedger(session,owner=client){
+    if(!owner||owner!==client)return;const transport=relay;
+    window.GuitingLedger.open({id:session.id,title:session.title,provider:session.provider,
+      isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(s=>s.id===session.id),
+      request:async(path,options={},format='json')=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+        try{const response=await transport.request(path,{cache:'no-store',...options,signal:controller.signal});
+          if(!response.ok)throw Error(String(response.status));return format==='text'?await response.text():await response.json();
+        }finally{clearTimeout(timer);}}
+    });
+  }
   function openContext(session,owner=client,mode='settings'){
     if(!owner||owner!==client)return;const transport=relay;
     window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,request:async(path,options={})=>{
@@ -288,9 +314,11 @@
         const data=await response.json();if(!response.ok)throw Error(String(response.status));return data;
       }finally{clearTimeout(timer);}},
       isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id),
-      continueDraft:async text=>{
+      continueDraft:async(text,registration)=>{
         if(owner!==client||!token||!owner.canCreate(session.provider))throw Error('unavailable');
-        rememberDraft();const created=await owner.createSession(session.provider,(session.title||'新的日常').slice(0,100)+' · 续窗');
+        rememberDraft();const created=registration?.supported===true
+          ?await owner.createContinuation(session.id,text,registration.source_version_id,registration.request_id)
+          :await owner.createSession(session.provider,(session.title||'新的日常').slice(0,100)+' · 续窗');
         if(owner!==client||!created)throw Error('changed');
         owner.draft(text,null,created.id);render();ui.showPage('chat');ui.toast('续窗包已放入新窗草稿，确认后再发送。');
       }});

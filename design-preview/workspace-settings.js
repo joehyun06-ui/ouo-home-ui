@@ -41,9 +41,15 @@
     try{await renameAction(title);rename.close();}catch(error){$('#rename-feedback').textContent=error.message;}
     finally{rename.dataset.busy='false';$('#rename-save').disabled=false;$('#rename-cancel').disabled=false;}
   };
-  function sessionActions({rename:renameSession,remove,context,budget,continuation}) {
+  function sessionActions({rename:renameSession,remove,context,budget,ledger,continuation,memory,memoryReview}) {
     $('#session-context').disabled=!context;$('#session-context').onclick=()=>{$('#session-actions-dialog').close();context?.();};
     $('#session-budget').disabled=!budget;$('#session-budget').onclick=()=>{$('#session-actions-dialog').close();budget?.();};
+    $('#session-ledger').disabled=!ledger;$('#session-ledger').onclick=()=>{$('#session-actions-dialog').close();ledger?.();};
+    $('#session-memory').disabled=!memory;$('#session-memory').onclick=()=>{$('#session-actions-dialog').close();memory?.();};
+    const reviewButton=$('#session-memory-review');
+    reviewButton.hidden=!memoryReview;
+    reviewButton.disabled=!memoryReview;
+    reviewButton.onclick=()=>{$('#session-actions-dialog').close();memoryReview?.();};
     $('#session-continuation').disabled=!continuation;$('#session-continuation').onclick=()=>{$('#session-actions-dialog').close();continuation?.();};
     $('#session-rename').disabled=!renameSession;$('#session-remove').disabled=!remove;
     $('#session-rename').onclick=()=>{$('#session-actions-dialog').close();renameSession?.();};

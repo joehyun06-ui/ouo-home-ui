@@ -40,3 +40,13 @@ html[data-chat-mode="live"] .sample-label{display:none}html[data-chat-mode="live
 #mcp-oauth-status,#mcp-oauth-review-text,#mcp-credentials-dialog details {overflow-wrap:anywhere;}
 #mcp-credentials-dialog details input {display:block;width:100%;box-sizing:border-box;margin:8px 0 12px;}
 #mcp-oauth-review button {margin:4px;}
+
+/* Local-only session-memory confirmation UX review. No production write control. */
+#memory-confirm-review-dialog [hidden]{display:none!important}
+#memory-confirm-review-dialog textarea,#memory-confirm-review-phrase{display:block;width:100%;box-sizing:border-box;margin:7px 0 13px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--page);color:var(--ink);font:inherit;font-size:16px}
+#memory-confirm-review-dialog label{font-size:13px;line-height:1.7}
+#memory-confirm-review-dialog .dialog-actions{flex-wrap:wrap}
+#memory-confirm-review-dialog #memory-confirm-review-feedback{font-size:12px;line-height:1.65;color:var(--muted);overflow-wrap:anywhere}
+#memory-confirm-review-dialog .memory-confirm-review-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:35dvh;overflow-y:auto;background:var(--control);border-radius:12px;padding:12px;font-size:14px;line-height:1.7}
+#memory-confirm-review-dialog .memory-confirm-review-check{display:flex;gap:8px;align-items:flex-start;margin:10px 0}
+#memory-confirm-review-dialog button:disabled{opacity:.55;cursor:not-allowed}

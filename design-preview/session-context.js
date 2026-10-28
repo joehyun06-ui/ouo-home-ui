@@ -116,15 +116,19 @@
   $('#compact-submit').onclick=()=>compact();$('#compact-reconcile').onclick=()=>compact(true);
 
   const continuationDialog=$('#continuation-dialog');
-  let continuationTarget=null,continuationSerial=0,continuationBusy=false,continuationFocus=null,transferUncertain=false;
+  let continuationTarget=null,continuationSerial=0,continuationBusy=false,continuationFocus=null,transferUncertain=false,continuationRegistration=null;
   function continuationPending(value){continuationBusy=value;for(const el of continuationDialog.querySelectorAll('button,textarea'))el.disabled=value;$('#continuation-create').disabled=value||transferUncertain||!$('#continuation-text').value.trim();$('#continuation-copy').disabled=value||!$('#continuation-text').value.trim();}
   async function openContinuation(next){
     if(continuationDialog.open||!next?.isCurrent())return;
-    const attempt=++continuationSerial;continuationTarget=next;continuationFocus=document.activeElement;transferUncertain=false;
+    const attempt=++continuationSerial;continuationTarget=next;continuationFocus=document.activeElement;transferUncertain=false;continuationRegistration=null;
     $('#continuation-text').value='';$('#continuation-source').textContent=next.title||'当前会话';$('#continuation-feedback').textContent='正在整理最近的记录…';continuationDialog.showModal();continuationPending(true);
     try{const value=await next.request(`/app/sessions/${encodeURIComponent(next.id)}/continuation`);
       if(attempt!==continuationSerial||next!==continuationTarget||!next.isCurrent())return;
       if(value?.ok!==true||value.contract_version!==1||value.api_session!==next.id||typeof value.text!=='string'||value.text.length>12000||!Array.isArray(value.sources))throw Error('invalid');
+      if(value.registration?.supported===true){
+        if(typeof value.registration.source_version_id!=='string'||!value.registration.source_version_id)throw Error('invalid');
+        continuationRegistration={supported:true,source_version_id:value.registration.source_version_id,request_id:crypto.randomUUID()};
+      }
       $('#continuation-text').value=value.text;$('#continuation-feedback').textContent=`已整理 ${value.sources.length} 条聊天摘录${value.partial?'，部分历史或长消息未带入':''}。请检查并补充关键决定、未解决的问题和下一步。`;
     }catch{if(attempt===continuationSerial)$('#continuation-feedback').textContent='暂时无法读取，请关闭后联网再试。';}
     finally{if(attempt===continuationSerial)continuationPending(false);}
@@ -132,13 +136,13 @@
   $('#continuation-text').oninput=()=>continuationPending(false);
   $('#continuation-close').onclick=()=>{if(!continuationBusy)continuationDialog.close();};
   continuationDialog.addEventListener('cancel',event=>{if(continuationBusy)event.preventDefault();});
-  continuationDialog.addEventListener('close',()=>{if(continuationDialog.open)return;++continuationSerial;continuationTarget=null;$('#continuation-text').value='';if(continuationFocus?.isConnected)continuationFocus.focus({preventScroll:true});});
+  continuationDialog.addEventListener('close',()=>{if(continuationDialog.open)return;++continuationSerial;continuationTarget=null;continuationRegistration=null;$('#continuation-text').value='';if(continuationFocus?.isConnected)continuationFocus.focus({preventScroll:true});});
   $('#continuation-copy').onclick=()=>window.GuitingDialogs.copy($('#continuation-text').value);
   $('#continuation-create').onclick=async()=>{
     if(continuationBusy||transferUncertain||!continuationTarget?.isCurrent())return;
     const text=$('#continuation-text').value.trim();if(!text||text.length>12000)return;
     const owner=continuationTarget,attempt=continuationSerial;continuationPending(true);
-    try{await owner.continueDraft(text);if(attempt===continuationSerial)continuationDialog.close();}
+    try{await owner.continueDraft(text,continuationRegistration);if(attempt===continuationSerial)continuationDialog.close();}
     catch{if(attempt===continuationSerial){transferUncertain=true;$('#continuation-feedback').textContent='新窗创建结果尚未确认，请先查看会话列表。续窗包仍在这里，可以复制保存。';}}
     finally{if(attempt===continuationSerial)continuationPending(false);}
   };

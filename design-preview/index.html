@@ -30,7 +30,12 @@
   <script src="settings-data.js" defer></script>
   <script src="workspace-settings.js" defer></script>
   <script src="session-context.js" defer></script>
+  <script src="memory-evidence.js" defer></script>
+  <script src="memory-confirm-review.js" defer></script>
   <link rel="stylesheet" href="session-context.css">
+  <script src="usage-ledger-data.js" defer></script>
+  <script src="usage-ledger.js" defer></script>
+  <link rel="stylesheet" href="usage-ledger.css">
   <script src="usage-data.js" defer></script>
   <script src="chat-store.js" defer></script>
   <script src="chat-client.js" defer></script>
@@ -242,7 +247,41 @@
     <p id="mcp-feedback" class="dialog-feedback" role="status" aria-live="polite"></p>
     <p id="mcp-storage-footnote" class="sheet-footnote">旧本机草稿保留，可在连接后手动导入。</p>
   </dialog>
-  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-continuation">续窗包</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-ledger">使用量</button><button type="button" id="session-memory">记忆证据</button><button type="button" id="session-memory-review" hidden>记忆确认预览（离线）</button><button type="button" id="session-continuation">续窗包</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="ledger-dialog" class="ledger-panel" aria-labelledby="ledger-title">
+    <header class="sheet-header"><div><p id="ledger-session" class="ledger-note"></p><h2 id="ledger-title">归汀 · 使用量</h2></div><button type="button" id="ledger-close" class="ledger-back">回到会话</button></header>
+    <div class="ledger-filters"><label>范围<select id="ledger-scope"><option value="session">当前会话</option><option value="all">全部会话</option></select></label><label>运行模式<select id="ledger-mode"><option value="api">API</option><option value="codex">Codex</option></select></label><label>模型<select id="ledger-model"><option value="">全部模型</option></select></label><button type="button" id="ledger-refresh">刷新</button></div>
+    <div class="ledger-live"><label><input type="checkbox" id="ledger-auto-refresh" checked>每 15 秒自动更新</label><p id="ledger-live-status" class="ledger-note" role="status" aria-live="polite"></p></div>
+    <p id="ledger-feedback" class="ledger-note" role="status" aria-live="polite"></p>
+    <div id="ledger-body" hidden>
+      <p id="ledger-coverage" class="ledger-note"></p>
+      <p id="ledger-data-health" class="ledger-note" role="status"></p>
+      <section class="ledger-context" aria-labelledby="ledger-context-title"><div><h3 id="ledger-context-title">上下文占用</h3><strong id="ledger-context-percent"></strong><p id="ledger-context-count"></p></div><div><p id="ledger-threshold" role="status"></p><p id="ledger-context-source" class="ledger-note"></p><p class="ledger-note">预警使用最近一次观测。本页不会自动换窗或发送消息。</p></div><progress id="ledger-context-meter" max="100" aria-label="上下文占用"></progress></section>
+      <section class="ledger-section ledger-rollover" aria-labelledby="ledger-rollover-title">
+        <h3 id="ledger-rollover-title">换窗阶段 · 参考方案</h3>
+        <p class="ledger-note">1,000K 容量方案：500K 准备 · 600K 建议换窗 · 700K 优先换窗 · 800K 特殊应急。</p>
+        <p id="ledger-rollover-stage" role="status" aria-live="polite" data-stage="unavailable">不可用</p>
+        <p id="ledger-rollover-distance" class="ledger-note"></p><p id="ledger-rollover-source" class="ledger-note"></p>
+        <p class="ledger-note">仅展示最近观测的参考阶段。自动准备与自动换窗尚未启用；上方已保存的预警阈值仍独立生效。</p>
+      </section>
+      <section id="ledger-cards" class="ledger-grid" aria-label="用量概览"></section>
+      <p id="ledger-cost-note" class="ledger-note"></p>
+      <section class="ledger-section"><h3>费用与预算</h3><div id="ledger-budgets"></div><details><summary>阈值与预算设置</summary><form id="ledger-policy-form" class="ledger-policy">
+        <label>换窗预警阈值（Token）<input id="ledger-policy-threshold" inputmode="numeric" type="number" min="1" max="9007199254740991" step="1" placeholder="未设置"></label>
+        <label>提前预警空间（Token）<input id="ledger-policy-margin" inputmode="numeric" type="number" min="0" max="9007199254740991" step="1" placeholder="未设置"></label>
+        <label>统计时区<input id="ledger-policy-zone" maxlength="80" placeholder="Asia/Shanghai" required></label>
+        <label>币种<input id="ledger-policy-currency" maxlength="3" pattern="[A-Z]{3}" value="USD" required></label>
+        <label>每日预算<input id="ledger-policy-day" inputmode="decimal" placeholder="未设置"></label><label>每月预算<input id="ledger-policy-month" inputmode="decimal" placeholder="未设置"></label>
+        <p id="ledger-budget-policy-note" class="ledger-note"></p><p id="ledger-policy-changed" class="ledger-note" role="status"></p><button type="submit" id="ledger-policy-save">保存设置</button>
+      </form></details></section>
+      <section class="ledger-section"><h3>用量明细</h3><p id="ledger-record-status" class="ledger-note" role="status"></p><div id="ledger-record-list"></div><div class="ledger-row"><button type="button" id="ledger-record-prev" disabled>上一页</button><button type="button" id="ledger-record-next" disabled>下一页</button></div></section>
+      <section class="ledger-section"><h3>压缩与续窗记录</h3><div id="ledger-events"></div></section>
+      <section class="ledger-section"><h3>模型与配置变化</h3><div id="ledger-changes"></div></section>
+      <section class="ledger-section"><h3>缓存诊断</h3><div id="ledger-diagnostics"></div></section>
+      <section class="ledger-section"><div class="ledger-row"><h3>历史用量</h3><label>粒度<select id="ledger-period"><option value="day">按日期</option><option value="hour">按小时</option></select></label></div><div id="ledger-trends" class="ledger-table-wrap"></div></section>
+      <footer class="ledger-row"><p class="ledger-note">导出包含原始用量，空白表示不可用。</p><div><button type="button" id="ledger-export-json">导出 JSON</button><button type="button" id="ledger-export-csv">导出 CSV</button></div></footer>
+    </div>
+  </dialog>
   <dialog id="budget-dialog" class="context-panel" aria-labelledby="budget-title">
     <div class="sheet-header"><div><span id="budget-session-name" class="context-session-name"></span><h2 id="budget-title">上下文用量</h2></div><button type="button" id="budget-close" class="icon-button" aria-label="关闭上下文用量"><svg><use href="#i-close"/></svg></button></div>
     <p id="budget-feedback" class="budget-note" role="status" aria-live="polite"></p>
@@ -303,6 +342,27 @@
     </form>
   </dialog>
   <dialog id="rename-dialog" class="confirm-panel" aria-labelledby="rename-title"><h2 id="rename-title">重命名会话</h2><form id="rename-form"><label class="field-label" for="rename-input">会话名称</label><input id="rename-input" required maxlength="240" autocomplete="off"><p id="rename-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="rename-cancel">取消</button><button type="submit" id="rename-save">保存</button></div></form></dialog>
+  <dialog id="memory-evidence-dialog" class="context-panel" aria-labelledby="memory-evidence-title"><div class="sheet-header"><h2 id="memory-evidence-title">会话记忆证据</h2><button type="button" id="memory-evidence-close" class="icon-button" aria-label="关闭记忆证据">×</button></div><p id="memory-evidence-session"></p><p id="memory-evidence-feedback" role="status">尚未读取</p><ul id="memory-evidence-list" aria-label="记忆检索结果"></ul><div class="dialog-actions"><button type="button" id="memory-evidence-refresh">刷新</button></div></dialog>
+  <dialog id="memory-confirm-review-dialog" class="context-panel" aria-labelledby="memory-confirm-review-title">
+    <div class="sheet-header"><h2 id="memory-confirm-review-title">记忆确认 · 离线交互预览</h2>
+      <button type="button" class="icon-button" id="memory-confirm-review-close" aria-label="关闭记忆确认预览">×</button></div>
+    <p class="field-note" id="memory-confirm-review-session"></p>
+    <p class="field-note"><strong>开发评审模式：没有保存能力。</strong>输入的文字仅停留在当前弹窗内，不发送到服务端，关闭后清空。</p>
+    <section id="memory-confirm-review-compose">
+      <label for="memory-confirm-review-content">准备保存的记忆（演练输入）</label>
+      <textarea id="memory-confirm-review-content" rows="5" maxlength="1000" autocomplete="off" spellcheck="false" aria-describedby="memory-confirm-review-feedback"></textarea>
+      <div class="dialog-actions"><button type="button" id="memory-confirm-review-next">预览确认内容</button></div>
+    </section>
+    <section id="memory-confirm-review-confirm" hidden>
+      <p class="field-note">请核对下面的内容。确认预览最多有效两分钟；会话变更后不能完成演练。</p>
+      <p class="memory-confirm-review-preview" id="memory-confirm-review-preview"></p>
+      <label class="memory-confirm-review-check"><input type="checkbox" id="memory-confirm-review-understood">我知道这里只是演练，不会写入记忆库</label>
+      <label for="memory-confirm-review-phrase">输入「确认演练」</label>
+      <input id="memory-confirm-review-phrase" type="text" maxlength="10" autocomplete="off" spellcheck="false">
+      <div class="dialog-actions"><button type="button" id="memory-confirm-review-back">返回编辑</button><button type="button" id="memory-confirm-review-submit" disabled>完成离线演练（不保存）</button></div>
+    </section>
+    <p role="status" aria-live="polite" id="memory-confirm-review-feedback"></p>
+  </dialog>
   <dialog id="memory-dialog" class="mcp-panel" aria-labelledby="memory-title"><div class="sheet-header"><h2 id="memory-title">记忆库连接</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭记忆库连接"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">先保存连接信息，等你的记忆库完成后接入。当前不会读取、写入或改变已有记忆。</p><span class="mcp-status">待接入 · 本机配置</span><form id="memory-form" class="mcp-form" autocomplete="off"><label for="memory-name">记忆库名称</label><input id="memory-name" maxlength="60" required placeholder="我们的记忆库"><label for="memory-url">服务地址</label><input id="memory-url" type="url" required maxlength="2048" placeholder="https://example.com/memory" spellcheck="false"><label for="memory-kind">连接协议</label><select id="memory-kind"><option value="http">HTTP API（之后核对接口）</option><option value="mcp">MCP Streamable HTTP</option></select><label for="memory-namespace">记忆空间（可选）</label><input id="memory-namespace" maxlength="120" placeholder="例如 our-home"><label for="memory-auth">服务端密钥环境变量（可选）</label><input id="memory-auth" maxlength="120" placeholder="MEMORY_API_KEY" spellcheck="false"><label class="mcp-preference"><input id="memory-enabled" type="checkbox" checked>接入后启用记忆召回</label><div class="dialog-actions"><button type="button" id="memory-refresh">刷新配置</button><button type="button" id="memory-delete">删除配置</button><button type="submit" id="memory-save">保存配置</button></div></form><p class="field-note">这里只存环境变量名称，请勿填写真实密钥。接口适配完成后再验证召回和写入。</p><p id="memory-feedback" class="dialog-feedback" role="status"></p></dialog>
   <dialog id="message-action-dialog" class="mcp-panel" aria-labelledby="message-action-title"><h2 id="message-action-title">编辑消息</h2><form id="message-action-form"><p id="message-action-description" class="field-note"></p><label class="field-label" for="message-action-text">消息内容</label><textarea id="message-action-text" rows="7" maxlength="12000"></textarea><p id="message-action-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="message-action-cancel">取消</button><button type="submit" id="message-action-confirm">保存并发送</button></div></form></dialog>
   <dialog id="favorite-dialog" class="mcp-panel" aria-labelledby="favorite-title"><h2 id="favorite-title">把这段话收好</h2><p class="field-note">保存这次看到的文字版本，也可以只收藏其中一段。图片与其他附件请回到原文查看。</p><details id="favorite-snippet"><summary>选择文字片段</summary><label class="sr-only" for="favorite-text">选中想收藏的文字</label><textarea id="favorite-text" rows="8" readonly></textarea><div class="dialog-actions"><button type="button" id="favorite-selection" disabled>收藏选中片段</button></div></details><p id="favorite-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="favorite-remove" class="danger-button" hidden>删除收藏</button><button type="button" id="favorite-cancel">取消</button><button type="button" id="favorite-whole">收藏整条</button></div></dialog>

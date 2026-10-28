@@ -1,0 +1,83 @@
+name: Memory evidence Windows browser acceptance (offline)
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  memory-windows-browser:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CI: "true"
+      OPENAI_API_KEY: ""
+    steps:
+      - name: Checkout frontend development branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install pinned dependencies
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Offline frontend contract suite
+        run: |
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install Chromium for local-only UI acceptance
+        run: |
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Browser panel, fail-closed rendering, and real session actions
+        timeout-minutes: 6
+        run: |
+          node --test design-preview/memory-evidence.browser.test.cjs design-preview/memory-confirm-review.browser.test.cjs design-preview/live-chat.browser.test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Checkout pinned backend contract
+        uses: actions/checkout@v4
+        with:
+          repository: joehyun06-ui/Tidal_Echo
+          ref: d8237560e8fe045a1c94f773be4dff7fd40c4fae
+          path: .integration/memory-backend
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cross-repository real SQLite projection contract on Windows
+        env:
+          GUITTING_MEMORY_BACKEND_ROOT: ${{ github.workspace }}\.integration\memory-backend
+          TEST_PYTHON: python
+        run: |
+          node --test design-preview/memory-evidence.backend-contract.test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Checkout frozen confirmation review contract
+        uses: actions/checkout@v4
+        with:
+          repository: joehyun06-ui/Tidal_Echo
+          ref: d8237560e8fe045a1c94f773be4dff7fd40c4fae
+          path: .integration/confirmation-backend
+          persist-credentials: false
+      - name: Verify backend/frontend design-only confirmation compatibility
+        env:
+          GUITTING_CONFIRMATION_BACKEND_ROOT: ${{ github.workspace }}\.integration\confirmation-backend
+        run: |
+          node --test design-preview/memory-confirm-review.contract.test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify canonical frontend sources unchanged
+        run: |
+          $changes = git status --porcelain -- design-preview
+          if ($changes) { Write-Error "Windows browser acceptance changed source files"; exit 1 }
+          Write-Output "MEMORY_EVIDENCE_WINDOWS_BROWSER_PASS"

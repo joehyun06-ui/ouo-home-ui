@@ -23,6 +23,15 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(token!=='Bearer browser-fixture-secret' || rejectAuth){json({error:'unauthorized'},401);return;}
       const endpoint=url.pathname.slice(6);
       if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});res.write('retry: 3000\n: connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
+      if(endpoint.endsWith('/memory/evidence')&&req.method==='GET'){
+        const sid=decodeURIComponent(endpoint.split('/')[3]);
+        if(sid!=='a'){json({error:'not_found'},404);return;}
+        json({schema:'guitting-memory-retrieval-ui-v1',mode:'server_readonly',
+          ready_for_live_frontend:true,api_session:sid,
+          views:[{case:'m'.repeat(32),retrieval_status:'found',
+            answer:'<img src=x onerror=alert(1)>',as_of:'2026-10-24',
+            source_ids:['memory-source-1']}]});return;
+      }
       if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true,message_versions:true},codex:{create:true,text_only:true,message_fork:true,message_versions:true}}}});return;}
       if(endpoint==='/app/conversation-versions'){json({ok:true,versions,selections:Object.entries(selections).map(([root_id,version_id])=>({root_id,version_id}))});return;}
       if(endpoint.endsWith('/version-selection')){const chunks=[];for await(const chunk of req)chunks.push(chunk);const {version_id}=JSON.parse(Buffer.concat(chunks).toString()),root_id=decodeURIComponent(endpoint.split('/')[3]);selections[root_id]=version_id;json({ok:true,root_id,version_id});return;}
@@ -93,6 +102,36 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#relay-secret').fill('browser-fixture-secret');await page.locator('#live-connect').click();
     await page.locator('#messages').getByText('来自服务器的日常',{exact:true}).waitFor();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
+    // Real logged-in session actions use the same authenticated relay transport.
+    await page.evaluate(()=>window.GuitingLive.sessionActions());
+    await page.locator('#session-memory').click();
+    await page.locator('#memory-evidence-list li').waitFor();
+    assert.equal(await page.locator('#memory-evidence-list img').count(),0,'evidence never executes HTML');
+    assert.match(await page.locator('#memory-evidence-list').innerText(),/memory-source-1/);
+    assert.ok(requests.includes('/relay/app/sessions/a/memory/evidence'),'source request bound to current session');
+    await page.locator('#memory-evidence-close').click();
+
+    // Actual signed-in session options: local review is OFF by default.
+    await page.evaluate(()=>window.GuitingLive.sessionActions());
+    assert.equal(await page.locator('#session-memory-review').isHidden(),true);
+    await page.locator('#session-actions-dialog [data-close-dialog]').click();
+    // Opt-in is permitted only for localhost, and never grants a real write.
+    await page.evaluate(()=>history.replaceState(null,'',location.pathname+'?memory_confirm_review=1'));
+    await page.evaluate(()=>window.GuitingLive.sessionActions());
+    assert.equal(await page.locator('#session-memory-review').isVisible(),true);
+    await page.locator('#session-memory-review').click();
+    assert.equal(await page.locator('#memory-confirm-review-dialog').evaluate(el=>el.open),true);
+    await page.locator('#memory-confirm-review-content').fill('Synthetic offline session confirmation');
+    await page.locator('#memory-confirm-review-next').click();
+    await page.locator('#memory-confirm-review-understood').check();
+    await page.locator('#memory-confirm-review-phrase').fill('确认演练');
+    await page.locator('#memory-confirm-review-submit').click();
+    assert.match(await page.locator('#memory-confirm-review-feedback').innerText(),/没有向服务器发送请求/);
+    assert.equal(requests.filter(uri=>/memory\/session-write|session\/memory\/remember/.test(uri)).length,0);
+    await page.locator('#memory-confirm-review-close').click();
+    assert.equal(await page.locator('#memory-confirm-review-content').inputValue(),'');
+    await page.evaluate(()=>history.replaceState(null,'',location.pathname));
+
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();
     await page.locator('#quota-windows').getByText('每周额度 · codex',{exact:true}).waitFor();await page.locator('#quota-tokens').getByText('2,048',{exact:true}).waitFor();
     assert.equal(await page.locator('#quota-weekly').isHidden(),true);weeklyUsed=75;await page.locator('#quota-refresh').click();await page.locator('#quota-windows').getByText('已用 75% · 剩余 25%',{exact:true}).waitFor();
