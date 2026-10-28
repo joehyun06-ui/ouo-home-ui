@@ -45,7 +45,7 @@
   function renderRollover(p){
     if(p?.status!=='observed'){
       const reasons={single_session_required:'请选择单个会话；累计消耗不能作为当前上下文占用。',unconfirmed_work:'有未确认工作，当前阶段暂不可判断。',pending_state_unavailable:'工作状态尚未确认。',context_unavailable:'缺少当前上下文观测。',capacity_unavailable:'模型有效容量尚不可用。',context_exceeds_capacity:'上下文观测与容量不一致，请刷新核对。',capacity_below_profile:'观测容量小于 1,000K，此参考方案不适用。',observation_not_current:'当前仅有历史观测，请等待新的用量上报。',source_unavailable:'观测来源尚不可用。',observation_time_unavailable:'观测时间尚不可用。'};
-      rolloverUnavailable(p?reasons[p.reason]||'缺少可核对的当前阶段观测。':'当前后端尚未提供换窗阶段观测。');return;
+      rolloverUnavailable(p?(Object.hasOwn(reasons,p.reason)?reasons[p.reason]:'缺少可核对的当前阶段观测。'):'当前后端尚未提供换窗阶段观测。');return;
     }
     const labels={normal:'尚未达到准备线',prepare:'已达到接续包准备线',switch:'已达到建议换窗线',priority:'已达到优先换窗线',emergency:'已进入特殊应急区间',capacity_reached:'已达到观测容量上限'};
     $('ledger-rollover-stage').textContent=labels[p.stage];$('ledger-rollover-stage').dataset.stage=p.stage;

@@ -73,6 +73,8 @@ for(const engine of [chromium,webkit]){
       await apply(stage);await page.waitForFunction(s=>document.querySelector('#ledger-rollover-stage').dataset.stage===s,stage);
     }
     for(const key of ['stale','small','missing']){await apply(key);await page.waitForFunction(()=>document.querySelector('#ledger-rollover-stage').dataset.stage==='unavailable');assert.equal(await page.locator('#ledger-rollover-source').textContent(),'');}
+    await page.evaluate(()=>ledgerMock.preview.reason='toString');await page.clock.runFor(15000);
+    await page.waitForFunction(()=>document.querySelector('#ledger-rollover-distance').textContent==='缺少可核对的当前阶段观测。');
     await apply('emergency');await page.waitForFunction(()=>document.querySelector('#ledger-rollover-stage').dataset.stage==='emergency');
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#ledger-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
     await page.setViewportSize({width:390,height:844});await page.locator('#ledger-rollover-title').scrollIntoViewIfNeeded();

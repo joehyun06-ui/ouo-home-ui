@@ -96,5 +96,5 @@ test('unavailable rollover data cannot carry an actionable phase or a fabricated
     v=>v.rollover_preview.next_threshold_tokens=600000,v=>v.rollover_preview.reason=null]){
     const value=withPreview('missing');mutate(value);assert.equal(validReport(value,owner),false);
   }
-  const value=withPreview('missing');value.rollover_preview.reason='future_unavailable_reason';assert.equal(validReport(value,owner),true);
+  for(const reason of ['future_unavailable_reason','toString','constructor']){const value=withPreview('missing');value.rollover_preview.reason=reason;assert.equal(validReport(value,owner),true);}
 });
