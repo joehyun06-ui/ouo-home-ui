@@ -1,0 +1,570 @@
+{
+  "backend_commit": "197e608991bf63e0ddd0f3631d66e276cafc5205",
+  "synthetic_only": true,
+  "samples": {
+    "zero": {
+      "context": {
+        "tokens": 0,
+        "limit": 1000000,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 0.0,
+        "remaining": 1000000,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": 650000,
+        "warning": false,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "observed",
+        "reason": null,
+        "stage": "normal",
+        "next_threshold_tokens": 500000,
+        "distance_to_next_tokens": 500000,
+        "distance_to_switch_tokens": 600000,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 0,
+          "limit": 1000000,
+          "source": "offline_mock",
+          "observed_at": "2026-10-26T10:00:00+00:00"
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "normal": {
+      "context": {
+        "tokens": 499999,
+        "limit": 1000000,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 50.0,
+        "remaining": 500001,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": 150001,
+        "warning": false,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "observed",
+        "reason": null,
+        "stage": "normal",
+        "next_threshold_tokens": 500000,
+        "distance_to_next_tokens": 1,
+        "distance_to_switch_tokens": 100001,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 499999,
+          "limit": 1000000,
+          "source": "offline_mock",
+          "observed_at": "2026-10-26T10:00:00+00:00"
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "prepare": {
+      "context": {
+        "tokens": 500000,
+        "limit": 1000000,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 50.0,
+        "remaining": 500000,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": 150000,
+        "warning": false,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "observed",
+        "reason": null,
+        "stage": "prepare",
+        "next_threshold_tokens": 600000,
+        "distance_to_next_tokens": 100000,
+        "distance_to_switch_tokens": 100000,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 500000,
+          "limit": 1000000,
+          "source": "offline_mock",
+          "observed_at": "2026-10-26T10:00:00+00:00"
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "switch": {
+      "context": {
+        "tokens": 600000,
+        "limit": 1000000,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 60.0,
+        "remaining": 400000,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": 50000,
+        "warning": true,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "observed",
+        "reason": null,
+        "stage": "switch",
+        "next_threshold_tokens": 700000,
+        "distance_to_next_tokens": 100000,
+        "distance_to_switch_tokens": 0,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 600000,
+          "limit": 1000000,
+          "source": "offline_mock",
+          "observed_at": "2026-10-26T10:00:00+00:00"
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "priority": {
+      "context": {
+        "tokens": 700000,
+        "limit": 1000000,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 70.0,
+        "remaining": 300000,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": 0,
+        "warning": true,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "observed",
+        "reason": null,
+        "stage": "priority",
+        "next_threshold_tokens": 800000,
+        "distance_to_next_tokens": 100000,
+        "distance_to_switch_tokens": 0,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 700000,
+          "limit": 1000000,
+          "source": "offline_mock",
+          "observed_at": "2026-10-26T10:00:00+00:00"
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "emergency": {
+      "context": {
+        "tokens": 800000,
+        "limit": 1000000,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 80.0,
+        "remaining": 200000,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": 0,
+        "warning": true,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "observed",
+        "reason": null,
+        "stage": "emergency",
+        "next_threshold_tokens": 1000000,
+        "distance_to_next_tokens": 200000,
+        "distance_to_switch_tokens": 0,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 800000,
+          "limit": 1000000,
+          "source": "offline_mock",
+          "observed_at": "2026-10-26T10:00:00+00:00"
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "capacity_reached": {
+      "context": {
+        "tokens": 1000000,
+        "limit": 1000000,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 100.0,
+        "remaining": 0,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": 0,
+        "warning": true,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "observed",
+        "reason": null,
+        "stage": "capacity_reached",
+        "next_threshold_tokens": null,
+        "distance_to_next_tokens": null,
+        "distance_to_switch_tokens": 0,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 1000000,
+          "limit": 1000000,
+          "source": "offline_mock",
+          "observed_at": "2026-10-26T10:00:00+00:00"
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "missing": {
+      "context": {
+        "tokens": null,
+        "limit": null,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": null,
+        "remaining": null,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": null,
+        "warning": false,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "unavailable",
+        "reason": "context_unavailable",
+        "stage": null,
+        "next_threshold_tokens": null,
+        "distance_to_next_tokens": null,
+        "distance_to_switch_tokens": null,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": null,
+          "limit": null,
+          "source": null,
+          "observed_at": null
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "small": {
+      "context": {
+        "tokens": 50000,
+        "limit": 200000,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 25.0,
+        "remaining": 150000,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": null,
+        "warning": false,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "unavailable",
+        "reason": "capacity_below_profile",
+        "stage": null,
+        "next_threshold_tokens": null,
+        "distance_to_next_tokens": null,
+        "distance_to_switch_tokens": null,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 50000,
+          "limit": 200000,
+          "source": null,
+          "observed_at": null
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "stale": {
+      "context": {
+        "tokens": 600000,
+        "limit": 1000000,
+        "stale": true,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 60.0,
+        "remaining": 400000,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": 50000,
+        "warning": false,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "unavailable",
+        "reason": "observation_not_current",
+        "stage": null,
+        "next_threshold_tokens": null,
+        "distance_to_next_tokens": null,
+        "distance_to_switch_tokens": null,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 600000,
+          "limit": 1000000,
+          "source": null,
+          "observed_at": null
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "pending": {
+      "context": {
+        "tokens": 600000,
+        "limit": 1000000,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": 60.0,
+        "remaining": 400000,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": 50000,
+        "warning": true,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "unavailable",
+        "reason": "unconfirmed_work",
+        "stage": null,
+        "next_threshold_tokens": null,
+        "distance_to_next_tokens": null,
+        "distance_to_switch_tokens": null,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": 600000,
+          "limit": 1000000,
+          "source": null,
+          "observed_at": null
+        }
+      },
+      "scope": "session",
+      "collection_health": {
+        "unconfirmed": 1,
+        "issues": {},
+        "retention": {}
+      }
+    },
+    "all": {
+      "context": {
+        "tokens": null,
+        "limit": null,
+        "stale": false,
+        "source": "offline_mock",
+        "observed_at": "2026-10-26T10:00:00Z",
+        "used_percent": null,
+        "remaining": null,
+        "threshold_tokens": 650000,
+        "distance_to_threshold": null,
+        "warning": false,
+        "warning_margin_tokens": 50000,
+        "automatic_switch_enabled": false
+      },
+      "rollover_preview": {
+        "profile": "1m_500k_600k_700k_800k",
+        "profile_capacity_tokens": 1000000,
+        "thresholds": {
+          "prepare": 500000,
+          "switch": 600000,
+          "priority": 700000,
+          "emergency": 800000
+        },
+        "status": "unavailable",
+        "reason": "single_session_required",
+        "stage": null,
+        "next_threshold_tokens": null,
+        "distance_to_next_tokens": null,
+        "distance_to_switch_tokens": null,
+        "automatic_prepare_enabled": false,
+        "automatic_switch_enabled": false,
+        "basis": "context_observation_only",
+        "observation": {
+          "tokens": null,
+          "limit": null,
+          "source": null,
+          "observed_at": null
+        }
+      },
+      "scope": "all",
+      "collection_health": {
+        "unconfirmed": 0,
+        "issues": {},
+        "retention": {}
+      }
+    }
+  }
+}

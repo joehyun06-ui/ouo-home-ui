@@ -21,11 +21,14 @@ for(const engine of [chromium,webkit])test(`offline ledger, actual SQLite routes
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
     await page.evaluate(({backend})=>{
       window.ledgerCurrent=true;window.ledgerBackend=backend;
+      window.ledgerRequest=async(p,options={},format='json')=>{const r=await fetch(backend+p,{...options,headers:{Authorization:'Bearer ledger-offline-fixture',...options.headers},credentials:'omit',cache:'no-store'});if(!r.ok)throw Error(String(r.status));return format==='text'?await r.text():await r.json();};
       window.GuitingDialogs.sessionActions({ledger:()=>window.GuitingLedger.open({id:'mock-session',title:'离线 Mock 演示 · 全部数值为合成数据',provider:'api',isCurrent:()=>ledgerCurrent,
-        request:async(p,options={},format='json')=>{const r=await fetch(backend+p,{...options,headers:{Authorization:'Bearer ledger-offline-fixture',...options.headers},credentials:'omit',cache:'no-store'});if(!r.ok)throw Error(String(r.status));return format==='text'?await r.text():await r.json();}})});
+        request:ledgerRequest})});
     },{backend});
-    await page.getByRole('button',{name:'用量账本',exact:true}).click();await page.locator('#ledger-body').waitFor({state:'visible'});
+    await page.getByRole('button',{name:'使用量',exact:true}).click();await page.locator('#ledger-body').waitFor({state:'visible'});
     assert.equal(await page.locator('#session-actions-dialog').isVisible(),false);assert.equal(await page.locator('#ledger-context-percent').textContent(),'49.0%');assert.match(await page.locator('#ledger-threshold').textContent(),/31,900/);
+    assert.equal(await page.locator('#ledger-title').textContent(),'归汀 · 使用量');
+    assert.equal(await page.locator('#ledger-rollover-stage').textContent(),'不可用');assert.match(await page.locator('#ledger-rollover-distance').textContent(),/小于 1,000K/);
     assert.match(await page.locator('#ledger-cards').textContent(),/95.6%/);assert.match(await page.locator('#ledger-events').textContent(),/重要记忆：不可用/);
     const card=label=>page.locator('#ledger-cards .ledger-stat').filter({has:page.getByText(label,{exact:true})});
     assert.equal(await card('总轮数').locator('dd').textContent(),'3');assert.equal(await card('总消息数').locator('dd').textContent(),'6');
@@ -61,6 +64,16 @@ for(const engine of [chromium,webkit])test(`offline ledger, actual SQLite routes
     await page.locator('#ledger-policy-form').evaluate(el=>el.closest('details').open=true);await page.locator('#ledger-policy-threshold').fill('120000');await page.locator('#ledger-policy-save').click();await page.getByText('阈值与预算已保存。',{exact:true}).waitFor();assert.match(await page.locator('#ledger-threshold').textContent(),/21,900/);
     await page.locator('#ledger-period').selectOption('hour');assert.match(await page.locator('#ledger-trends').textContent(),/10:00/);
     await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));assert.equal(await page.locator('#ledger-dialog').isVisible(),false);assert.equal(await page.locator('#ledger-cards').textContent(),'');
+    assert.equal(await page.locator('#ledger-rollover-source').textContent(),'');
+    await page.evaluate(()=>GuitingLedger.open({id:'mock-rollover',provider:'api',title:'离线 Mock · 换窗参考阶段',isCurrent:()=>ledgerCurrent,request:ledgerRequest}));
+    await page.waitForFunction(()=>document.querySelector('#ledger-rollover-stage').dataset.stage==='switch');
+    assert.match(await page.locator('#ledger-rollover-stage').textContent(),/已达到建议换窗线/);
+    assert.match(await page.locator('#ledger-rollover-source').textContent(),/offline_mock/);
+    assert.doesNotMatch(await page.locator('#ledger-rollover-stage').textContent(),/已完成/);
+    await page.locator('#ledger-rollover-title').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-rollover-real-${engine.name()}.png`)});
+    await page.locator('#ledger-scope').selectOption('all');await page.waitForFunction(()=>document.querySelector('#ledger-rollover-distance').textContent.includes('请选择单个会话'));
+    assert.match(await page.locator('#ledger-rollover-distance').textContent(),/单个会话/);
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
     assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   }finally{await browser?.close();if(child&&!child.killed){child.kill('SIGTERM');await new Promise(resolve=>{child.once('exit',resolve);setTimeout(()=>{child.kill('SIGKILL');resolve();},2000).unref();});}await new Promise(resolve=>server.close(resolve));}
 });

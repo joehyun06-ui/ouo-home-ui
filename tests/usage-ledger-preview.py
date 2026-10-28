@@ -62,7 +62,10 @@ with tempfile.TemporaryDirectory(prefix='guiting-ledger-offline-') as tmp:
     # Exercise authoritative selected history and continuation receipts, not
     # hand-entered counters. Copies remain visible; tools are not chat turns.
     history=Path(tmp)/'selected-history.sqlite'
-    rows={sid:{'id':sid,'provider':'api'} for sid in ('mock-session','mock-alt','mock-target')}
+    rows={sid:{'id':sid,'provider':'api'} for sid in ('mock-session','mock-alt','mock-target','mock-rollover')}
+    ledger.event({'event_id':'rollover-context','session_id':'mock-rollover','mode':'api',
+                  'at':'2026-10-23T02:30:00Z','kind':'context','status':'observed',
+                  'snapshot':{'tokens':600000,'limit':1000000,'stale':False,'source':'offline_mock'}})
     with sqlite3.connect(history) as conn:
         conn.executescript('''CREATE TABLE messages(id INTEGER PRIMARY KEY,direction TEXT,kind TEXT,text TEXT,meta TEXT);
             CREATE TABLE web_message_versions(version_id TEXT PRIMARY KEY,root_id TEXT,parent_id TEXT,mode TEXT);

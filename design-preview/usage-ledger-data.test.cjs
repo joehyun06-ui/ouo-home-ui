@@ -50,3 +50,51 @@ test('ledger accepts extensions while rejecting malformed collection health and 
   for(const health of [[],{unconfirmed:0},{unconfirmed:0,issues:null},{unconfirmed:0,issues:{bad:'unknown'}},{unconfirmed:false}])assert.equal(validReport({...v,collection_health:health},owner),false);
   v.summary.metrics.input.value='0';assert.equal(validReport(v,owner),false);
 });
+
+const {samples}=require('../tests/rollover-preview-fixtures.json');
+const withPreview=(key='switch')=>({...report(),...structuredClone(samples[key])});
+test('ledger accepts pinned backend rollover stages, genuine zero and unavailable observations unchanged',()=>{
+  for(const mode of ['api','codex'])for(const key of Object.keys(samples)){
+    const value={...withPreview(key),mode},before=structuredClone(value);
+    assert.equal(validReport(value,{...owner,mode,scope:value.scope}),true,mode+':'+key);
+    assert.deepEqual(value,before);
+  }
+});
+test('rollover preview cannot contradict the context, phase, threshold or reported distances',()=>{
+  for(const mutate of [v=>v.rollover_preview.observation.tokens++,v=>v.rollover_preview.observation.limit++,
+    v=>v.rollover_preview.stage='normal',v=>v.rollover_preview.thresholds.switch=500000,
+    v=>v.rollover_preview.distance_to_next_tokens=0,v=>v.rollover_preview.next_threshold_tokens=800000,
+    v=>v.rollover_preview.distance_to_switch_tokens=1,v=>v.rollover_preview.observation.tokens='600000']){
+    const value=withPreview();mutate(value);assert.equal(validReport(value,owner),false);
+  }
+});
+test('an observed rollover phase needs a current attributed single-session observation without pending work',()=>{
+  for(const mutate of [v=>v.context.stale=true,v=>delete v.context.stale,v=>v.collection_health.unconfirmed=1,
+    v=>delete v.collection_health,v=>v.rollover_preview.observation.source='other-source',
+    v=>v.rollover_preview.observation.observed_at='2026-10-26T10:00:00',
+    v=>v.rollover_preview.observation.observed_at='2026-10-26T11:00:00Z']){
+    const value=withPreview();mutate(value);assert.equal(validReport(value,owner),false);
+  }
+  const value=withPreview();value.scope='all';assert.equal(validReport(value,{...owner,scope:'all'}),false);
+});
+test('rollover profile never enables preparation or switching and cannot scale to small capacities',()=>{
+  for(const key of ['automatic_prepare_enabled','automatic_switch_enabled'])for(const bad of [true,0,null]){
+    const value=withPreview();value.rollover_preview[key]=bad;assert.equal(validReport(value,owner),false);
+  }
+  const value=withPreview();value.context.limit=200000;value.rollover_preview.observation.limit=200000;
+  assert.equal(validReport(value,owner),false);
+});
+test('missing rollover extensions remain compatible while malformed present extensions reject the entire report',()=>{
+  assert.equal(validReport(report(),owner),true);
+  for(const p of [null,[],{},'unavailable',{...samples.switch.rollover_preview,observation:null},
+    {...samples.switch.rollover_preview,profile:'unknown-profile'}]){
+    assert.equal(validReport({...report(),rollover_preview:p},owner),false);
+  }
+});
+test('unavailable rollover data cannot carry an actionable phase or a fabricated zero distance',()=>{
+  for(const mutate of [v=>v.rollover_preview.stage='switch',v=>v.rollover_preview.distance_to_switch_tokens=0,
+    v=>v.rollover_preview.next_threshold_tokens=600000,v=>v.rollover_preview.reason=null]){
+    const value=withPreview('missing');mutate(value);assert.equal(validReport(value,owner),false);
+  }
+  const value=withPreview('missing');value.rollover_preview.reason='future_unavailable_reason';assert.equal(validReport(value,owner),true);
+});

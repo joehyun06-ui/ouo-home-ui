@@ -33,10 +33,27 @@
       liveNote(`${liveSupported?'自动更新失败，保留上次统计':'此后端暂不支持自动更新，请手动刷新'} · ${readTime()}；当前预警待确认`,true);
       $('ledger-threshold').textContent='更新未确认，当前换窗预警不可用。';$('ledger-threshold').dataset.warning='false';
       $('ledger-context-source').textContent='上次读取的历史观测，当前占用待确认。';
+      rolloverUnavailable('更新未确认，当前换窗阶段不可用。');
     }}finally{if(current()){liveBusy=false;scheduleLive();}}
   }
   const money=costs=>Array.isArray(costs)&&costs.some(c=>typeof c.amount==='string')?costs.filter(c=>typeof c.amount==='string').map(c=>`${c.amount} ${c.currency}${c.complete?'':'（部分）'}`).join(' / '):'不可用';
-  function clear(){state=null;++entrySerial;entryCursor=null;entryNext=null;entryBack=[];entryBusy=false;$('ledger-record-prev').disabled=true;$('ledger-record-next').disabled=true;$('ledger-record-status').textContent='';$('ledger-data-health').textContent='';$('ledger-body').hidden=true;for(const id of ['ledger-cards','ledger-events','ledger-changes','ledger-diagnostics','ledger-trends','ledger-budgets','ledger-record-list'])$(id).replaceChildren();}
+  function clear(){state=null;++entrySerial;entryCursor=null;entryNext=null;entryBack=[];entryBusy=false;$('ledger-record-prev').disabled=true;$('ledger-record-next').disabled=true;$('ledger-record-status').textContent='';$('ledger-data-health').textContent='';$('ledger-body').hidden=true;rolloverUnavailable('尚未读取当前观测。');for(const id of ['ledger-cards','ledger-events','ledger-changes','ledger-diagnostics','ledger-trends','ledger-budgets','ledger-record-list'])$(id).replaceChildren();}
+  function rolloverUnavailable(reason){
+    $('ledger-rollover-stage').textContent='不可用';$('ledger-rollover-stage').dataset.stage='unavailable';
+    $('ledger-rollover-distance').textContent=reason;$('ledger-rollover-source').textContent='';
+  }
+  function renderRollover(p){
+    if(p?.status!=='observed'){
+      const reasons={single_session_required:'请选择单个会话；累计消耗不能作为当前上下文占用。',unconfirmed_work:'有未确认工作，当前阶段暂不可判断。',pending_state_unavailable:'工作状态尚未确认。',context_unavailable:'缺少当前上下文观测。',capacity_unavailable:'模型有效容量尚不可用。',context_exceeds_capacity:'上下文观测与容量不一致，请刷新核对。',capacity_below_profile:'观测容量小于 1,000K，此参考方案不适用。',observation_not_current:'当前仅有历史观测，请等待新的用量上报。',source_unavailable:'观测来源尚不可用。',observation_time_unavailable:'观测时间尚不可用。'};
+      rolloverUnavailable(p?reasons[p.reason]||'缺少可核对的当前阶段观测。':'当前后端尚未提供换窗阶段观测。');return;
+    }
+    const labels={normal:'尚未达到准备线',prepare:'已达到接续包准备线',switch:'已达到建议换窗线',priority:'已达到优先换窗线',emergency:'已进入特殊应急区间',capacity_reached:'已达到观测容量上限'};
+    $('ledger-rollover-stage').textContent=labels[p.stage];$('ledger-rollover-stage').dataset.stage=p.stage;
+    const distance=p.distance_to_switch_tokens>0?`距建议换窗线 ${n(p.distance_to_switch_tokens)} Token`:'已达到建议换窗线';
+    $('ledger-rollover-distance').textContent=distance+(p.next_threshold_tokens===null?'；观测容量已用尽。':` · 距${p.stage==='emergency'?'观测容量上限':'下一参考线'} ${n(p.distance_to_next_tokens)} Token`);
+    const o=p.observation;
+    $('ledger-rollover-source').textContent=`${o.source} · ${new Date(o.observed_at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})} 的观测`;
+  }
   async function entries(cursor=null,back=false){
     if(!state||!alive(target)||entryBusy)return;const owner=target,attempt=serial,job=++entrySerial;
     entryBusy=true;$('ledger-record-prev').disabled=true;$('ledger-record-next').disabled=true;$('ledger-record-status').textContent='正在读取明细…';
@@ -80,6 +97,7 @@
     $('ledger-context-meter').hidden=!Number.isFinite(ctx.used_percent);if(Number.isFinite(ctx.used_percent))$('ledger-context-meter').value=Math.min(100,ctx.used_percent);
     $('ledger-threshold').textContent=numeric(ctx.distance_to_threshold)?`距离换窗预警阈值还有 ${n(ctx.distance_to_threshold)} Token${ctx.warning?' · 已接近阈值':''}`:'未设置换窗阈值或缺少上下文观测';$('ledger-threshold').dataset.warning=String(ctx.warning);
     $('ledger-context-source').textContent=ctx.source?`${ctx.source} · ${ctx.stale===false?'最近观测':'历史观测，当前占用待确认'}`:'当前上下文占用尚不可用；累计消耗不能代替上下文大小。';
+    renderRollover(value.rollover_preview);
     $('ledger-cards').replaceChildren();metric('上一轮输入',last.metrics.input);metric('上一轮输出',last.metrics.output);metric('上一轮推理',last.metrics.reasoning);
     stat('缓存命中率',codex?'不适用':pct(s.cache_hit_rate),codex?'Codex 订阅不套用 API 缓存':'按已上报输入 Token 加权'+(s.cache_rate_complete?'':' · 数据可能不完整'));
     metric('累计输入',s.metrics.input);metric('累计输出',s.metrics.output);metric('累计 Token',s.metrics.total);
@@ -115,7 +133,7 @@
     trends();
   }
   async function load(){
-    if(!target)return;stopLive();liveSupported=true;policyBase=null;policyConflict=false;const owner=target,attempt=++serial;clear();feedback('正在读取账本…');liveNote('正在读取…');$('ledger-policy-save').disabled=true;
+    if(!target)return;stopLive();liveSupported=true;policyBase=null;policyConflict=false;const owner=target,attempt=++serial;clear();feedback('正在读取使用量…');liveNote('正在读取…');$('ledger-policy-save').disabled=true;
     try{if(!alive(owner))throw Error('changed');const value=await owner.request(path()+'?'+query());if(attempt!==serial||!alive(owner))return;render(value);readDone();feedback('');await entries();}
     catch(error){if(attempt===serial){clear();feedback(error.message==='404'?'账本采集尚未接入此后端；当前没有可展示的统计。':'账本暂时不可用，请刷新。不会用示例数值代替真实记录。',true);}}
     finally{if(attempt===serial){$('ledger-policy-save').disabled=!state||policyConflict||saving;if(!state)liveNote('自动更新尚未开始，请刷新后核对。',true);scheduleLive();}}
