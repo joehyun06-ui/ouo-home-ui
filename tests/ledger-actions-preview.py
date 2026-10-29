@@ -119,7 +119,12 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
     def capabilities(request:Request):
         auth(request);return {'contract_version':1,'web_sessions':{'provider_immutable':True,'providers':{'api':{'create':True},'codex':{'create':True}}}}
     @app.get('/app/history')
-    def history(request:Request):auth(request);return {'messages':[]}
+    def history(request:Request):
+        auth(request)
+        with sqlite3.connect(relay) as conn:
+            rows=conn.execute("SELECT id,ts,direction,kind,text,meta FROM messages WHERE json_extract(meta,'$.api_session')=? AND id>? ORDER BY id LIMIT 500",
+                              (request.query_params.get('session_id'),int(request.query_params.get('since','0')))).fetchall()
+        return {'messages':[{'id':r[0],'ts':r[1],'from':'human' if r[2]=='in' else 'ai','kind':r[3],'text':r[4],'meta':json.loads(r[5])} for r in rows]}
     @app.get('/app/sessions/{sid}/context-budget')
     def budget(sid:str,request:Request):auth(request);return budget_read(relay,sid,authority.provider_for_session(sid))
     @app.get('/fixture/stats')

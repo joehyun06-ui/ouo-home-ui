@@ -7,6 +7,14 @@
   const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
   let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
   const nodes=new Map();let lastReplyId=0,displayEnd=null,referenceNavigation=0,searchJob=null,searchQuery='',searchLimit=50;
+  let continuationReturn=null;
+  function updateContinuationReturn(){
+    if(continuationReturn&&(continuationReturn.owner!==client||!token||!client.state.sessions.some(s=>s.id===continuationReturn.id)))continuationReturn=null;
+    $('#continuation-return-bar').hidden=!continuationReturn||client.conversationOf()!==continuationReturn.id;
+  }
+  $('#continuation-return').onclick=()=>{if(!continuationReturn)return;const {owner,id}=continuationReturn;const session=owner.state.sessions.find(s=>s.id===id);if(owner===client&&session)openContext(session,owner,'continuation');};
+  $('#continuation-return-close').onclick=()=>{continuationReturn=null;updateContinuationReturn();};
+  window.addEventListener('guiting:auth-change',event=>{if(!event.detail?.connected){continuationReturn=null;updateContinuationReturn();}});
   const errorText=error=>{
     const message=String(error?.message || error || '');
     if(message==='401')return '通行密钥无效或已过期，请重新登录。';
@@ -279,7 +287,7 @@
   }
   $('#search-more').onclick=()=>{searchLimit+=50;renderNavigation();};
   $('#search-retry').onclick=()=>{searchJob=null;renderNavigation();};
-  function sessionActions(session=client?.view().session){if(!session)return;const owner=client;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),ledger:session.provider==='invalid'?null:()=>openLedger(session,owner),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),continuationPending:!!owner.pendingContinuation(session.id),continuation:session.provider==='invalid'?null:()=>openContext(session,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
+  function sessionActions(session=client?.view().session){if(!session)return;const owner=client,continuationSource=owner.state.sessions.find(s=>s.id===owner.conversationOf(session.id))||session;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),ledger:session.provider==='invalid'?null:()=>openLedger(session,owner),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),continuationPending:!!owner.pendingContinuation(continuationSource.id),continuation:session.provider==='invalid'?null:()=>openContext(continuationSource,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
   function openMemoryReview(session,owner=client){
     if(!owner||owner!==client||!token||!window.GuitingMemoryConfirmReview?.isEnabled())return;
     window.GuitingMemoryConfirmReview.open({
@@ -309,7 +317,11 @@
   function openLedger(session,owner=client){window.GuitingLedger.open(ledgerTarget(session,owner));}
   function openContext(session,owner=client,mode='settings'){
     if(!owner||owner!==client)return;const transport=relay;
-    window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,pendingContinuation:()=>owner===client&&token?owner.pendingContinuation(session.id):null,reconcileDraft:async()=>{
+    window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,
+      continuationDraft:()=>owner===client&&token?owner.continuationDraft(session.id):null,
+      saveContinuationDraft:async(value,options)=>{if(owner!==client||!token)throw Error('changed');await owner.saveContinuationDraft(session.id,value,options);},
+      openSource:async reference=>{if(owner!==client||!token||reference.conversationId!==session.id)throw Error('changed');await openFavorite({source:reference});if(owner!==client||!token)throw Error('changed');continuationReturn={owner,id:session.id};updateContinuationReturn();},
+      pendingContinuation:()=>owner===client&&token?owner.pendingContinuation(session.id):null,reconcileDraft:async()=>{
       if(owner!==client||!token)throw Error('changed');rememberDraft();
       const created=await owner.reconcileContinuation(session.id);if(owner!==client||!created)throw Error('changed');
       render();ui.showPage('chat');ui.toast('已核对原创建请求，续窗包保留为草稿，尚未发送。');
@@ -325,7 +337,8 @@
           ?await owner.createContinuation(session.id,text,registration.source_version_id,registration.request_id)
           :await owner.createSession(session.provider,(session.title||'新的日常').slice(0,100)+' · 续窗');
         if(owner!==client||!created)throw Error('changed');
-        if(registration?.supported!==true)owner.draft(text,null,created.id);render();ui.showPage('chat');ui.toast('续窗包已放入新窗草稿，确认后再发送。');
+        if(registration?.supported!==true){owner.draft(text,null,created.id);await owner.flush();if(owner.state.storageError)throw Error('continuation_storage');await owner.saveContinuationDraft(session.id,null);}
+        render();ui.showPage('chat');ui.toast('续窗包已放入新窗草稿，确认后再发送。');
       }});
   }
   function askDeleteSession(session) {
@@ -348,6 +361,7 @@
   }
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
+    updateContinuationReturn();
     const view=client.view(), changedSession=shownSession!==client.state.active;
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});

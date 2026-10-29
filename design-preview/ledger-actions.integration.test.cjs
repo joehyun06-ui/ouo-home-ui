@@ -22,6 +22,7 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
       window.actionClient=GuitingChat.create({storage,api:{request:async(p,o)=>{const body=await actionRequest(p,o);return {ok:true,status:200,json:async()=>body};},openStream:()=>({close(){},addEventListener(){}})}});
       await actionClient.start();
       window.openActionContinuation=sid=>GuitingContext.openContinuation({id:sid,title:'离线 Mock · 合成数据',isCurrent:()=>true,request:actionRequest,
+        continuationDraft:()=>actionClient.continuationDraft(sid),saveContinuationDraft:value=>actionClient.saveContinuationDraft(sid,value),openSource:async ref=>{window.actionOriginal=await actionClient.openReference(ref);},
         pendingContinuation:()=>actionClient.pendingContinuation(sid),reconcileDraft:async()=>{window.actionCreated=await actionClient.reconcileContinuation(sid);},
         continueDraft:async(text,registration)=>{window.actionCreated=await actionClient.createContinuation(sid,text,registration.source_version_id,registration.request_id);}});
     },{backend});
@@ -31,6 +32,12 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     assert.equal(await page.evaluate(()=>actionCreated.provider),'api');assert.equal(await page.evaluate(()=>actionClient.view().draft),'合成续窗草稿，等待本人确认发送。');assert.equal(await page.evaluate(()=>actionClient.view('actions-api').draft),'保留原窗草稿');
     await page.evaluate(()=>openActionContinuation('actions-codex'));await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);await page.locator('#continuation-text').fill('合成 Codex 草稿');await page.locator('#continuation-create').click();await page.waitForFunction(()=>!document.querySelector('#continuation-dialog').open);assert.equal(await page.evaluate(()=>actionCreated.provider),'codex');
     const stats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(stats.registrations,2);assert.equal(stats.messages,1);assert.deepEqual(stats.calls,[]);
+    await page.evaluate(()=>openActionContinuation('actions-codex'));await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);
+    await page.locator('#continuation-text').fill('核对原文后仍保留的编辑');await page.locator('#continuation-sources summary').click();await page.locator('#continuation-source-list button').click();
+    await page.waitForFunction(()=>window.actionOriginal?.id===1);assert.equal(await page.evaluate(()=>actionOriginal.text),'synthetic source message');
+    const sourceReads=await page.evaluate(()=>actionCalls.filter(p=>p==='/app/sessions/actions-codex/continuation').length);
+    await page.evaluate(()=>openActionContinuation('actions-codex'));await page.waitForFunction(()=>document.querySelector('#continuation-text').value==='核对原文后仍保留的编辑');
+    assert.equal(await page.evaluate(()=>actionCalls.filter(p=>p==='/app/sessions/actions-codex/continuation').length),sourceReads);await page.locator('#continuation-close').click();
     // Lose a successful HTTP response, then reload from actual IndexedDB. No
     // creation/send is replayed; explicit recovery addresses the saved UUID.
     await page.evaluate(()=>{window.actionLose=true;openActionContinuation('actions-api');});
