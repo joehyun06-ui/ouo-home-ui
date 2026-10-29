@@ -2,6 +2,17 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id),dialog=$('ledger-dialog');
+  const shell=$('app-shell'),originalTitle=document.title;
+  let account=null,returnUrl=null,routeKey='';
+  function route(){
+    if(!/^#usage(?:\?|$)/.test(location.hash))return null;
+    const q=new URLSearchParams(location.hash.slice(7));
+    return {id:q.get('session')||'',mode:['api','codex'].includes(q.get('mode'))?q.get('mode'):null,scope:q.get('scope')==='all'?'all':'session',model:(q.get('model')||'').slice(0,200)};
+  }
+  function routeUrl(value){const q=new URLSearchParams({session:value.id,mode:value.mode,scope:value.scope});if(value.model)q.set('model',value.model);return '#usage?'+q;}
+  function rememberRoute(){if(!target)return;history.replaceState(history.state,'',routeUrl({id:target.id,mode:$('ledger-mode').value,scope:$('ledger-scope').value,model:$('ledger-model').value}));routeKey=JSON.stringify(route());}
+  function showPage(){const changed=dialog.hidden;shell.hidden=true;dialog.hidden=false;document.title='归汀 · 使用量';if(changed)window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page:'usage'}}));}
+  function hidePage(){const changed=!dialog.hidden;dialog.hidden=true;shell.hidden=false;document.title=originalTitle;if(changed)window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page:shell.dataset.page}}));}
   let target=null,serial=0,state=null,saving=false,focus=null;
   let policyBase=null,policyConflict=false,liveTimer=null,liveEpoch=0,liveBusy=false,liveSupported=true,lastRead=null,pageActive=true;
   let entrySerial=0,entryCursor=null,entryNext=null,entryBack=[],entryBusy=false;
@@ -11,7 +22,7 @@
   const feedback=(text,error=false)=>{$('ledger-feedback').textContent=text;$('ledger-feedback').dataset.error=String(error);};
   const query=()=>new URLSearchParams({mode:$('ledger-mode').value,scope:$('ledger-scope').value,...($('ledger-model').value?{model:$('ledger-model').value}:{})}).toString();
   const path=()=>`/app/sessions/${encodeURIComponent(target.id)}/usage-ledger`;
-  const alive=owner=>dialog.open&&owner===target&&owner?.isCurrent();
+  const alive=owner=>!dialog.hidden&&owner===target&&owner?.isCurrent();
   const liveNote=(text,stale=false)=>{$('ledger-live-status').textContent=text;$('ledger-live-status').dataset.stale=String(stale);};
   const readTime=()=>lastRead?'最近读取 '+lastRead.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'尚未读取';
   function stopLive(){clearTimeout(liveTimer);liveTimer=null;++liveEpoch;liveBusy=false;}
@@ -22,7 +33,7 @@
     if(target&&!target.isCurrent()){close();return;}
     if(!canLive()||liveBusy)return;
     const owner=target,attempt=serial,epoch=liveEpoch,q=query();liveBusy=true;liveNote(`正在更新 · ${readTime()}`);
-    const current=()=>owner===target&&dialog.open&&attempt===serial&&epoch===liveEpoch&&q===query();
+    const current=()=>owner===target&&!dialog.hidden&&attempt===serial&&epoch===liveEpoch&&q===query();
     try{
       const value=await owner.request(path()+'?'+q);
       if(!current())return;if(!owner.isCurrent()){close();return;}
@@ -127,7 +138,7 @@
     records('ledger-changes',[...value.configuration_changes,...value.events.filter(e=>e.kind==='model_switch')],r=>`${r.at} · ${r.before_model||''} → ${r.model||r.snapshot?.model||'不可用'} · 变化：${r.changed?.join('、')||'服务端记录'} · 上限 ${n(r.context_limit??r.snapshot?.context_limit)}`,'尚无模型、价格或缓存策略变化记录。');
     const reasons={stable_prefix_changed:'稳定前缀变化',model:'模型变化',price:'价格快照变化',cache_policy:'缓存策略变化',config_revision:'配置版本变化',context_limit:'上下文上限变化',provider_cache_expiry_or_routing_unknown:'可能过期或路由变化，原因未确认'};
     records('ledger-diagnostics',value.cache_diagnostics,r=>`${r.at} · 命中率 ${pct(r.from_rate)} → ${pct(r.to_rate)} · 待核对：${r.possible_causes.map(k=>reasons[k]||k).join('、')}（诊断线索，尚未证实因果）`,'尚无可比较的缓存异常；保持稳定提示词与工具前缀，动态内容放在后段，并核对服务商缓存机制。');
-    const selected=$('ledger-model').value;$('ledger-model').replaceChildren(new Option('全部模型',''),...value.models.map(m=>new Option(m,m)));$('ledger-model').value=selected;
+    const selected=$('ledger-model').value,models=[...new Set([...value.models,...(selected?[selected]:[])])];$('ledger-model').replaceChildren(new Option('全部模型',''),...models.map(m=>new Option(m,m)));$('ledger-model').value=selected;
     if(!passive){policyBase=structuredClone(value.settings);policyConflict=false;policyFields();}
     $('ledger-policy-changed').textContent=policyBase&&policyBase.revision!==value.settings.revision?'其他页面已更新设置；当前填写保留，保存时会核对版本。':'';
     trends();
@@ -156,16 +167,53 @@
     }catch{if(attempt===serial&&alive(owner))feedback('导出暂时不可用，请重试。',true);}}
   $('ledger-export-json').onclick=()=>void download('json');$('ledger-export-csv').onclick=()=>void download('csv');
   $('ledger-record-next').onclick=()=>{if(entryNext&&!entryBusy)void entries(entryNext);};$('ledger-record-prev').onclick=()=>{if(entryBack.length&&!entryBusy)void entries(entryBack.at(-1),true);};
-  for(const id of ['ledger-scope','ledger-mode','ledger-model'])$(id).onchange=()=>{if(id!=='ledger-model')$('ledger-model').replaceChildren(new Option('全部模型',''));void load();};
+  for(const id of ['ledger-scope','ledger-mode','ledger-model'])$(id).onchange=()=>{if(id!=='ledger-model')$('ledger-model').replaceChildren(new Option('全部模型',''));rememberRoute();void load();};
   function reset(){stopLive();++serial;target=null;saving=false;policyBase=null;policyConflict=false;lastRead=null;clear();feedback('');liveNote('');$('ledger-policy-changed').textContent='';$('ledger-session').textContent='';$('ledger-policy-form').reset();for(const id of ['ledger-context-percent','ledger-context-count','ledger-threshold','ledger-context-source','ledger-cost-note','ledger-coverage'])$(id).textContent='';}
-  function close(){if(!dialog.open&&!target)return;reset();if(dialog.open)dialog.close();if(focus?.isConnected)focus.focus({preventScroll:true});}
+  function close(){reset();routeKey='';hidePage();if(route()){if(returnUrl){const url=returnUrl;returnUrl=null;history.replaceState(null,'',url);}else history.replaceState(null,'',location.pathname+location.search);}if(focus?.isConnected&&!shell.hidden)focus.focus({preventScroll:true});}
   $('ledger-period').onchange=trends;$('ledger-policy-currency').onchange=currencyFields;$('ledger-refresh').onclick=()=>void load();$('ledger-close').onclick=close;
-  // A queued close event from an old view must not erase a newly opened view.
-  dialog.addEventListener('close',()=>{if(!dialog.open)reset();});
-  window.addEventListener('guiting:auth-change',close);
+  window.addEventListener('guiting:auth-change',event=>{if(event.detail?.connected){syncRoute();return;}const hadAccount=!!account||!!target;account=null;if(hadAccount)close();else{reset();syncRoute();}$('ledger-session-select').replaceChildren();delete $('ledger-session-select').dataset.sessions;});
   $('ledger-auto-refresh').onchange=()=>{stopLive();if($('ledger-auto-refresh').checked)void refreshLive();else liveNote(`自动更新已暂停 · ${readTime()}`);};
   document.addEventListener('visibilitychange',()=>{stopLive();if(document.visibilityState==='visible')void refreshLive();else if(target)liveNote(`页面在后台，自动更新已暂停 · ${readTime()}`);});
   window.addEventListener('pagehide',()=>{pageActive=false;stopLive();});
   window.addEventListener('pageshow',()=>{pageActive=true;void refreshLive();});
-  window.GuitingLedger=Object.freeze({open(next){if(!next?.isCurrent()||dialog.open)return;target=next;focus=document.activeElement;$('ledger-session').textContent=next.title||'当前会话';$('ledger-mode').value=next.provider==='codex'?'codex':'api';$('ledger-scope').value='session';$('ledger-model').replaceChildren(new Option('全部模型',''));clear();dialog.showModal();void load();}});
+  function readTarget(next,value){
+    reset();target=next;$('ledger-session').textContent=next.title||'当前会话';
+    $('ledger-mode').value=value.mode|| (next.provider==='codex'?'codex':'api');$('ledger-scope').value=value.scope;
+    $('ledger-model').replaceChildren(new Option('全部模型',''),...(value.model?[new Option(value.model,value.model)]:[]));$('ledger-model').value=value.model;
+    $('ledger-session-select').value=next.id;rememberRoute();void load();
+  }
+  function syncRoute(){
+    const value=route();if(!value){if(!dialog.hidden){reset();routeKey='';hidePage();if(focus?.isConnected)focus.focus({preventScroll:true});}return;}
+    showPage();
+    if(!account){reset();routeKey='';feedback('连接归汀后可查看真实使用量。请先回到会话完成连接。');return;}
+    const id=value.id||account.selectedId,key=JSON.stringify({...value,id});
+    if(routeKey===key&&target?.isCurrent())return;
+    const next=account.resolve(id);
+    if(!next?.isCurrent()){reset();routeKey='';$('ledger-session-select').value='';feedback('此会话已删除或当前连接不可访问，请选择其他会话。',true);return;}
+    routeKey=key;readTarget(next,value);
+  }
+  function open(next){
+    if(!next?.isCurrent())return;
+    focus=document.activeElement;if(!route())returnUrl=location.pathname+location.search+location.hash;
+    history.pushState(null,'',routeUrl({id:next.id,mode:next.provider==='codex'?'codex':'api',scope:'session'}));
+    showPage();readTarget(next,{mode:null,scope:'session',model:''});routeKey=JSON.stringify({...route(),id:next.id});$('ledger-title').focus({preventScroll:true});
+  }
+  $('ledger-session-select').onchange=()=>{
+    const next=account?.resolve($('ledger-session-select').value);if(!next?.isCurrent())return;
+    const value={id:next.id,mode:next.provider==='codex'?'codex':'api',scope:'session',model:''};
+    history.pushState(null,'',routeUrl(value));syncRoute();
+  };
+  document.querySelectorAll('[data-open-usage]').forEach(button=>button.addEventListener('click',()=>{
+    const next=account?.resolve(account.selectedId);if(next?.isCurrent()){open(next);return;}
+    focus=document.activeElement;returnUrl=location.pathname+location.search+location.hash;history.pushState(null,'','#usage');syncRoute();$('ledger-title').focus({preventScroll:true});
+  }));
+  window.addEventListener('popstate',syncRoute);window.addEventListener('hashchange',syncRoute);
+  window.GuitingLedger=Object.freeze({open,updateAccount(next){
+    if(account&&account.key!==next.key){reset();routeKey='';}
+    account=next;const select=$('ledger-session-select'),selected=target?.id||'';
+    const signature=JSON.stringify(next.sessions.map(s=>[s.id,s.title]));
+    if(select.dataset.sessions!==signature){select.dataset.sessions=signature;select.replaceChildren(new Option('选择会话',''),...next.sessions.map(s=>new Option(s.title||'未命名会话',s.id)));select.value=selected;}
+    syncRoute();
+  }});
+  syncRoute();
 })();
