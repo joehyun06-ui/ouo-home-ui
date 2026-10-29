@@ -25,7 +25,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     for(const content of (calls.length===1?['哈','哈','，新界面真实联调完成。']:[`第 ${calls.length} 次回答。`])){res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\n');await new Promise(resolve=>setTimeout(resolve,40));}
     res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\ndata: [DONE]\n\n');
   });
-  const staticServer=createPreview({fixture:false});let backendUrl='';const proxyRequests=[];
+  const staticServer=createPreview({fixture:false});let backendUrl='',loseSendResponse=false;const proxyRequests=[];
   // Same-origin deployment transport, with a synthetic protection cookie. The
   // upstream is still the real P3 service, including its SSE and SQLite store.
   const server=http.createServer((req,res)=>{
@@ -34,6 +34,9 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const target=new URL(req.url.slice('/design-preview/relay'.length),backendUrl);
     proxyRequests.push({method:req.method,path:target.pathname});
     const upstreamRequest=http.request(target,{method:req.method,headers:{...req.headers,host:target.host}},response=>{
+      if(loseSendResponse&&req.method==='POST'&&target.pathname==='/app/send'){
+        loseSendResponse=false;response.resume();response.on('end',()=>res.writeHead(504,{'Content-Type':'application/json'}).end('{"error":"synthetic_lost_send_ack"}'));return;
+      }
       res.writeHead(response.statusCode,{...response.headers,'Cache-Control':'private, no-store, no-transform'});response.pipe(res);
     });
     upstreamRequest.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});res.on('close',()=>upstreamRequest.destroy());req.pipe(upstreamRequest);
@@ -265,6 +268,17 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#mcp-chat-close').click();await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#mcp-chat-button').click();await page.waitForFunction(()=>!document.querySelector('#mcp-chat-save').disabled);assert.equal(await page.locator('#mcp-chat-plugins input').isChecked(),true);assert.equal(calls.length,6);
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-mcp-chat-real.png')});await page.locator('#mcp-chat-close').click();
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-api-stop-real.png')});
+    // A real canonical SQLite admission succeeds, but this test gateway loses
+    // its ACK. Recovery may GET history only; it cannot repeat the model call.
+    await page.locator('#chat-back').click();await page.locator('#page-list [data-new-chat]').click();await page.waitForFunction(()=>!document.querySelector('#send-button').disabled||document.querySelector('#chat-name').textContent==='新的日常');
+    const callsBeforeReceipt=calls.length,postsBeforeReceipt=proxyRequests.filter(r=>r.path==='/app/send'&&r.method==='POST').length;
+    loseSendResponse=true;await page.locator('#message-input').fill('合成送达结果核对');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
+    await page.locator('#send-recovery').waitFor({state:'visible'});await page.reload();await page.locator('#send-recovery').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.locator('#message-input').fill('核对期间的新草稿');await page.locator('#recovery-check').click();await page.locator('#send-recovery').waitFor({state:'hidden'});
+    await page.locator('#messages').getByText(`第 ${callsBeforeReceipt+1} 次回答。`,{exact:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'核对期间的新草稿');assert.equal(calls.length,callsBeforeReceipt+1);
+    assert.equal(proxyRequests.filter(r=>r.path==='/app/send'&&r.method==='POST').length,postsBeforeReceipt+1);
+    assert.equal(await page.locator('#messages .human').count(),1);await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-send-receipt-real.png')});
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}

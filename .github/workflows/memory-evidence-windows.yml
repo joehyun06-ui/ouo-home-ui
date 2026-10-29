@@ -49,7 +49,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: 49ebe9a0e7f391efda86585b2bbe8f1bcff4288f
+          ref: c9ff3003dd0d98b4da48b9d008a829dbd8eafcd7
           path: .integration/memory-backend
           persist-credentials: false
       - name: Set up Python 3.12
@@ -67,7 +67,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: 49ebe9a0e7f391efda86585b2bbe8f1bcff4288f
+          ref: c9ff3003dd0d98b4da48b9d008a829dbd8eafcd7
           path: .integration/confirmation-backend
           persist-credentials: false
       - name: Verify backend/frontend design-only confirmation compatibility
