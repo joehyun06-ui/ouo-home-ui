@@ -12,6 +12,8 @@
   const streamKey=m=>`${m.meta?.stream_id || ''}:${m.kind}`;
   const validMessage=m=>m && Number.isSafeInteger(Number(m.id)) && Number(m.id)>0 && ['human','ai'].includes(m.from) && typeof m.text==='string';
   const fileTag=file=>file ? JSON.stringify([file.name || '',file.type,file.size,file.lastModified || 0]) : '';
+  const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
+  const restoreContinuation=value=>value==null?null:validContinuation(value)?structuredClone(value):{unavailable:true};
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null,generationTimer=null;
@@ -22,18 +24,18 @@
     const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
       try {storage?.journal?.({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
-        outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});}
+        continuation:r.continuation,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
@@ -345,6 +347,7 @@
             if(deletedIds.has(id))continue;
             const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;r.fileMissing=!!value.fileMissing;
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
+            r.continuation=restoreContinuation(value.continuation);
             r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
@@ -362,6 +365,8 @@
           for(const [id,value] of journal.rooms) {
             if(deletedIds.has(id))continue;
             const r=room(id);r.draft=String(value.draft || '');
+            // A synchronous journal may contain a newer cleared/pending receipt.
+            if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation);
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
             const pending=value.outbox, binary=r.outbox?.file;
@@ -410,13 +415,44 @@
       if(creating||closed)throw new Error('session_busy');
       const source=state.sessions.find(row=>row.id===sourceId),provider=providerOf(source);
       if(!source||!canCreate(provider))throw new Error('provider_unavailable');
+      if(room(sourceId).continuation)throw new Error('continuation_pending');
+      const attempt={request_id:requestId,source_version_id:sourceVersionId,text,provider};
+      if(!validContinuation(attempt))throw new Error('continuation_invalid');
       creating=true;
       try{
+        room(sourceId).continuation=attempt;if(typeof storage?.save!=='function')throw new Error('continuation_storage');await persist(true);
+        if(closed)return;if(state.storageError)throw new Error('continuation_storage');
         const data=await request(`/app/sessions/${encodeURIComponent(sourceId)}/continuation`,{request_id:requestId,source_version_id:sourceVersionId,text});
-        if(closed)return;
-        if(data.ok!==true||data.contract_version!==1||data.api_session!==sourceId||data.registered!==true||providerOf(data.created)!==provider||data.created.id===sourceId)throw new Error('invalid_sessions');
-        await refreshSessions();if(closed)return;await select(data.created.id);return data.created;
+        return await finishContinuation(sourceId,attempt,data);
       }finally{creating=false;}
+    }
+    function pendingContinuation(sourceId){const value=rooms.get(sourceId)?.continuation;return value?structuredClone(value):null;}
+    async function reconcileContinuation(sourceId){
+      if(creating||closed)throw new Error('session_busy');
+      const attempt=rooms.get(sourceId)?.continuation,source=state.sessions.find(row=>row.id===sourceId);
+      if(!validContinuation(attempt)||!source||providerOf(source)!==attempt.provider)throw new Error('continuation_missing');
+      creating=true;
+      try{
+        const {request_id,source_version_id,text}=attempt;
+        const data=await request(`/app/sessions/${encodeURIComponent(sourceId)}/continuation/reconcile`,{request_id,source_version_id,text});
+        return await finishContinuation(sourceId,attempt,data);
+      }finally{creating=false;}
+    }
+    async function finishContinuation(sourceId,attempt,data){
+      if(closed)return;
+      const expected=attempt.provider+'-continuation-'+attempt.request_id.replaceAll('-','').toLowerCase();
+      if(data.ok!==true||data.contract_version!==1||data.api_session!==sourceId||data.registered!==true||providerOf(data.created)!==attempt.provider||data.created.id!==expected)throw new Error('invalid_sessions');
+      await refreshSessions();if(closed)return;
+      const row=state.sessions.find(s=>s.id===data.created.id);
+      if(!row||providerOf(row)!==attempt.provider||rooms.get(sourceId)?.continuation!==attempt)throw new Error('continuation_changed');
+      await sync(row.id);if(closed)return;
+      if(hasGenerationControls(row.id))await refreshGeneration(row.id);if(closed)return;
+      const target=room(row.id);
+      if(!target.loaded||target.error||target.outbox||target.file||target.fileMissing||target.streams.size||generationActive(target)||hasGenerationControls(row.id)&&(!target.generationChecked||target.generationError)||target.messages.size||target.draft&&target.draft!==attempt.text)throw new Error('continuation_target_used');
+      target.draft=attempt.text;room(sourceId).continuation=null;
+      await persist(true);
+      if(state.storageError){room(sourceId).continuation=attempt;throw new Error('continuation_storage');}
+      if(closed)return;await select(row.id,{exact:true});return row;
     }
     async function openReference(reference,{isCurrent=()=>true}={}){
       if(closed||creating||deleting.size||renaming.size)throw new Error('reference_busy');
@@ -620,7 +656,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,reconcileContinuation,pendingContinuation,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

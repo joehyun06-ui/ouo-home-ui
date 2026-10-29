@@ -4,14 +4,14 @@ const {create}=require('./chat-client.js');
 const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}};
 test('registered continuation uses one server request, preserves provider and never sends',async()=>{
   for(const [sourceId,provider]of [['a','api'],['b','codex']]){
-    let created=false;const target={id:'continuation-target',provider,title:'registered draft'};
+    let created=false;const target={id:provider+'-continuation-11111111111141118111111111111111',provider,title:'registered draft'};
     const f=fixture((path,options)=>{
-      if(path.endsWith('/continuation')){created=true;assert.deepEqual(JSON.parse(options.body),{request_id:'uuid-for-fixture',source_version_id:sourceId,text:'edited draft'});return {ok:true,contract_version:1,api_session:sourceId,registered:true,created:target};}
+      if(path.endsWith('/continuation')){created=true;assert.deepEqual(JSON.parse(options.body),{request_id:'11111111-1111-4111-8111-111111111111',source_version_id:sourceId,text:'edited draft'});return {ok:true,contract_version:1,api_session:sourceId,registered:true,created:target};}
       if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},{id:'b',provider:'codex'},...(created?[target]:[])],active_session:sourceId};
     });
     try{
       await f.client.start();f.client.draft('source draft',null,sourceId);
-      const row=await f.client.createContinuation(sourceId,'edited draft',sourceId,'uuid-for-fixture');
+      const row=await f.client.createContinuation(sourceId,'edited draft',sourceId,'11111111-1111-4111-8111-111111111111');
       f.client.draft('edited draft',null,row.id);
       assert.equal(f.client.state.active,target.id);assert.equal(f.client.view(sourceId).draft,'source draft');assert.equal(f.client.view().draft,'edited draft');
       assert.equal(f.calls.filter(c=>c.path.endsWith('/continuation')).length,1);assert.equal(f.calls.filter(c=>c.path==='/app/send'||c.path==='/app/sessions'&&c.options.method==='POST').length,0);
@@ -20,7 +20,77 @@ test('registered continuation uses one server request, preserves provider and ne
 });
 test('uncertain continuation registration cannot fall back to creating or sending another window',async()=>{
   const f=fixture(path=>{if(path.endsWith('/continuation'))throw Error('lost response');});
-  try{await f.client.start();f.client.draft('keep source');await assert.rejects(f.client.createContinuation('a','draft','a','request'),/lost response/);assert.equal(f.client.view().draft,'keep source');assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);}finally{await f.client.close();}
+  try{await f.client.start();f.client.draft('keep source');await assert.rejects(f.client.createContinuation('a','draft','a','11111111-1111-4111-8111-111111111111'),/lost response/);assert.equal(f.client.view().draft,'keep source');assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);}finally{await f.client.close();}
+});
+test('pending continuation survives restart and only explicit reconciliation restores its draft',async()=>{
+  for(const provider of ['api','codex']){
+    const sid=provider==='api'?'a':'b',rid='11111111-1111-4111-8111-111111111111',target={id:provider+'-continuation-'+rid.replaceAll('-',''),provider,title:'exact target'};
+    let created=false;
+    const handler=(path,options)=>{
+      if(path.endsWith('/continuation')){created=true;throw new TypeError('lost response');}
+      if(path.endsWith('/continuation/reconcile')){assert.deepEqual(JSON.parse(options.body),{request_id:rid,source_version_id:sid,text:'reviewed packet'});return {ok:true,contract_version:1,api_session:sid,registered:true,created:target};}
+      if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},{id:'b',provider:'codex'},...(created?[target]:[])],active_session:sid,legacy_available:false};
+    };
+    const first=fixture(handler);let restored;
+    try{
+      await first.client.start();first.client.draft('source draft',null,sid);
+      await assert.rejects(first.client.createContinuation(sid,'reviewed packet',sid,rid),/lost response/);
+      assert.equal(first.storage.value.rooms.find(([id])=>id===sid)[1].continuation.request_id,rid);
+      await assert.rejects(first.client.createContinuation(sid,'another packet',sid,rid),/continuation_pending/);
+      assert.equal(first.calls.filter(c=>c.path.endsWith('/continuation')).length,1);
+      await first.client.close();restored=fixture(handler,first.storage.value);await restored.client.start();
+      assert.equal(restored.client.pendingContinuation(sid).text,'reviewed packet');assert.equal(restored.calls.some(c=>c.options.method==='POST'),false,'restart never replays creation');
+      const result=await restored.client.reconcileContinuation(sid);
+      assert.equal(result.id,target.id);assert.equal(restored.client.view().draft,'reviewed packet');assert.equal(restored.client.view(sid).draft,'source draft');assert.equal(restored.client.pendingContinuation(sid),null);
+      assert.deepEqual(restored.calls.filter(c=>c.options.method==='POST').map(c=>c.path),[`/app/sessions/${sid}/continuation/reconcile`]);
+      await restored.client.flush();assert.equal(restored.storage.value.rooms.find(([id])=>id===sid)[1].continuation,null);
+    }finally{await first.client.close();await restored?.client.close();}
+  }
+});
+test('continuation saves its receipt before dispatch and storage failure cannot create a window',async()=>{
+  const f=fixture();try{
+    await f.client.start();await f.client.flush();f.storage.save=async()=>{throw Error('disk unavailable');};
+    await assert.rejects(f.client.createContinuation('a','copy this packet','a','11111111-1111-4111-8111-111111111111'),/continuation_storage/);
+    assert.equal(f.calls.some(c=>c.options.method==='POST'),false);assert.equal(f.client.pendingContinuation('a').text,'copy this packet');
+  }finally{await f.client.close();}
+});
+test('recovery never overwrites a target with messages, attachments or a different draft',async()=>{
+  for(const occupied of ['message','reply','draft','attachment','generation']){
+    const target={id:'api-continuation-11111111111141118111111111111111',provider:'api'};
+    const f=fixture((path)=>{
+      if(path==='/app/provider/capabilities'&&occupied==='generation')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,generation_controls:true}}}};
+      if(path.endsWith('/generation'))return {ok:true,contract_version:1,api_session:path.split('/')[3],generation:path.includes(target.id)?{id:'api-gen-9',canonical_message_id:9,status:'running',terminal:false,can_stop:true}:null};
+      if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},target],active_session:'a'};
+      if(path.endsWith('/continuation'))throw Error('lost response');
+      if(path.endsWith('/continuation/reconcile'))return {ok:true,contract_version:1,api_session:'a',registered:true,created:target};
+      if(path.includes('session_id='+target.id))return {messages:occupied==='message'?[human(99,'already sent',target.id)]:occupied==='reply'?[reply(99,'existing reply',target.id)]:[]};
+    });
+    try{
+      await f.client.start();if(occupied!=='message')f.client.draft(occupied==='draft'?'other draft':'',occupied==='attachment'?new File(['x'],'x.txt'):null,target.id);
+      await assert.rejects(f.client.createContinuation('a','keep pending packet','a','11111111-1111-4111-8111-111111111111'));
+      await assert.rejects(f.client.reconcileContinuation('a'),/continuation_target_used/);
+      assert.equal(f.client.state.active,'a');assert.equal(f.client.pendingContinuation('a').text,'keep pending packet');
+      if(occupied==='draft')assert.equal(f.client.view(target.id).draft,'other draft');
+      assert.equal(f.calls.filter(c=>c.path==='/app/send'||c.path==='/app/sessions'&&c.options.method==='POST').length,0);
+    }finally{await f.client.close();}
+  }
+});
+test('recovery rejects a mismatched target and retains the exact pending request',async()=>{
+  const f=fixture(path=>{
+    if(path.endsWith('/continuation'))throw Error('lost response');
+    if(path.endsWith('/continuation/reconcile'))return {ok:true,contract_version:1,api_session:'a',registered:true,created:{id:'unrelated',provider:'api'}};
+  });try{
+    await f.client.start();await assert.rejects(f.client.createContinuation('a','packet','a','11111111-1111-4111-8111-111111111111'));
+    await assert.rejects(f.client.reconcileContinuation('a'),/invalid_sessions/);assert.equal(f.client.pendingContinuation('a').text,'packet');assert.equal(f.client.state.active,'a');
+  }finally{await f.client.close();}
+});
+test('a malformed saved receipt stays unavailable and cannot silently start another creation',async()=>{
+  const cached={version:1,active:'a',sessions:[{id:'a',provider:'api'}],rooms:[['a',{messages:[],loaded:true,draft:'keep',continuation:{request_id:'broken',text:'partial'}}]]};
+  const f=fixture(()=>undefined,cached);try{
+    await f.client.start();assert.deepEqual(f.client.pendingContinuation('a'),{unavailable:true});
+    await assert.rejects(f.client.createContinuation('a','new','a','11111111-1111-4111-8111-111111111111'),/continuation_pending/);
+    await assert.rejects(f.client.reconcileContinuation('a'),/continuation_missing/);assert.equal(f.calls.some(c=>c.options.method==='POST'),false);
+  }finally{await f.client.close();}
 });
 test('Codex image-only and caption sends upload once and preserve canonical attachments',async()=>{
   for(const text of ['', 'look at this']){

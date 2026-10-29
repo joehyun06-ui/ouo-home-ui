@@ -310,7 +310,8 @@
     <div class="context-form"><label for="continuation-text">核对并编辑续窗包</label><textarea id="continuation-text" rows="14" maxlength="12000" spellcheck="false"></textarea></div>
     <p id="continuation-feedback" class="budget-note" role="status" aria-live="polite"></p>
     <p class="budget-note">带到新窗后先保留为草稿，确认发送才会交给模型。新窗使用同类连接（API 或 Codex），模型以新窗设置为准。</p>
-    <div class="dialog-actions"><button type="button" id="continuation-copy">复制续窗包</button><button type="button" id="continuation-create" class="upload-button">带到新窗草稿</button></div>
+    <p id="continuation-recovery-note" class="budget-note" hidden>创建前会按当前连接保存待确认续窗包，刷新后可回到本窗续窗包核对。退出设备并清除数据会移除本机记录。</p>
+    <div class="dialog-actions"><button type="button" id="continuation-copy">复制续窗包</button><button type="button" id="continuation-reconcile" hidden>核对创建结果</button><button type="button" id="continuation-create" class="upload-button">带到新窗草稿</button></div>
   </dialog>
   <dialog id="context-dialog" class="context-panel" aria-labelledby="context-title">
     <div class="sheet-header"><div><span id="context-session-name" class="context-session-name"></span><h2 id="context-title">本窗状态</h2></div><button type="button" id="context-close" class="icon-button" aria-label="关闭本窗状态"><svg><use href="#i-close"/></svg></button></div>

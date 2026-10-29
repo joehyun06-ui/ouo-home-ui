@@ -117,17 +117,21 @@
 
   const continuationDialog=$('#continuation-dialog');
   let continuationTarget=null,continuationSerial=0,continuationBusy=false,continuationFocus=null,transferUncertain=false,continuationRegistration=null;
-  function continuationPending(value){continuationBusy=value;for(const el of continuationDialog.querySelectorAll('button,textarea'))el.disabled=value;$('#continuation-create').disabled=value||transferUncertain||!$('#continuation-text').value.trim();$('#continuation-copy').disabled=value||!$('#continuation-text').value.trim();}
+  function continuationPending(value){continuationBusy=value;for(const el of continuationDialog.querySelectorAll('button,textarea'))el.disabled=value;$('#continuation-text').disabled=value;$('#continuation-text').readOnly=transferUncertain;$('#continuation-create').disabled=value||transferUncertain||!$('#continuation-text').value.trim();$('#continuation-copy').disabled=value||!$('#continuation-text').value.trim();$('#continuation-reconcile').hidden=!transferUncertain||!continuationRegistration?.supported||!continuationTarget?.reconcileDraft;}
+  const uncertainText='新窗创建结果尚未确认，续窗包已保留在当前设备。可核对原创建请求，不会再次建窗或发送消息。';
   async function openContinuation(next){
     if(continuationDialog.open||!next?.isCurrent())return;
     const attempt=++continuationSerial;continuationTarget=next;continuationFocus=document.activeElement;transferUncertain=false;continuationRegistration=null;
-    $('#continuation-text').value='';$('#continuation-source').textContent=next.title||'当前会话';$('#continuation-feedback').textContent='正在整理最近的记录…';continuationDialog.showModal();continuationPending(true);
+    $('#continuation-text').value='';$('#continuation-recovery-note').hidden=true;$('#continuation-source').textContent=next.title||'当前会话';$('#continuation-feedback').textContent='正在整理最近的记录…';continuationDialog.showModal();continuationPending(true);
+    const saved=next.pendingContinuation?.();
+    if(saved){transferUncertain=true;if(saved.unavailable){$('#continuation-feedback').textContent='本机待确认记录不可用，请查看会话列表核对；不会重新建窗。';}else{continuationRegistration={supported:true,request_id:saved.request_id,source_version_id:saved.source_version_id};$('#continuation-text').value=saved.text;$('#continuation-feedback').textContent=uncertainText;$('#continuation-recovery-note').hidden=false;}continuationPending(false);return;}
     try{const value=await next.request(`/app/sessions/${encodeURIComponent(next.id)}/continuation`);
       if(attempt!==continuationSerial||next!==continuationTarget||!next.isCurrent())return;
       if(value?.ok!==true||value.contract_version!==1||value.api_session!==next.id||typeof value.text!=='string'||value.text.length>12000||!Array.isArray(value.sources))throw Error('invalid');
       if(value.registration?.supported===true){
         if(typeof value.registration.source_version_id!=='string'||!value.registration.source_version_id)throw Error('invalid');
         continuationRegistration={supported:true,source_version_id:value.registration.source_version_id,request_id:crypto.randomUUID()};
+        $('#continuation-recovery-note').hidden=false;
       }
       $('#continuation-text').value=value.text;$('#continuation-feedback').textContent=`已整理 ${value.sources.length} 条聊天摘录${value.partial?'，部分历史或长消息未带入':''}。请检查并补充关键决定、未解决的问题和下一步。`;
     }catch{if(attempt===continuationSerial)$('#continuation-feedback').textContent='暂时无法读取，请关闭后联网再试。';}
@@ -143,8 +147,16 @@
     const text=$('#continuation-text').value.trim();if(!text||text.length>12000)return;
     const owner=continuationTarget,attempt=continuationSerial;continuationPending(true);
     try{await owner.continueDraft(text,continuationRegistration);if(attempt===continuationSerial)continuationDialog.close();}
-    catch{if(attempt===continuationSerial){transferUncertain=true;$('#continuation-feedback').textContent='新窗创建结果尚未确认，请先查看会话列表。续窗包仍在这里，可以复制保存。';}}
+    catch(error){if(attempt===continuationSerial){transferUncertain=true;$('#continuation-feedback').textContent=error.message==='continuation_storage'?'本机保存尚未确认，请先复制续窗包；不会自动重新建窗。':continuationRegistration?.supported?uncertainText:'新窗创建结果尚未确认，请先查看会话列表。续窗包仍在这里，可以复制保存。';}}
     finally{if(attempt===continuationSerial)continuationPending(false);}
   };
+  $('#continuation-reconcile').onclick=async()=>{
+    if(continuationBusy||!transferUncertain||!continuationTarget?.isCurrent()||!continuationTarget.reconcileDraft)return;
+    const owner=continuationTarget,attempt=continuationSerial;continuationPending(true);$('#continuation-feedback').textContent='正在核对原创建请求…';
+    try{await owner.reconcileDraft();if(attempt===continuationSerial&&owner.isCurrent())continuationDialog.close();}
+    catch(error){if(attempt===continuationSerial)$('#continuation-feedback').textContent=error.message==='continuation_target_used'?'新窗已有消息、附件或其他草稿；为避免覆盖，续窗包仍保留在这里，可复制后手动核对。':'仍未确认创建结果，续窗包继续保留。请稍后核对，或复制后查看会话列表；不会重复建窗。';}
+    finally{if(attempt===continuationSerial)continuationPending(false);}
+  };
+  window.addEventListener('guiting:auth-change',event=>{if(event.detail?.connected)return;++continuationSerial;if(continuationDialog.open)continuationDialog.close();continuationTarget=null;continuationRegistration=null;$('#continuation-text').value='';$('#continuation-feedback').textContent='';});
   window.GuitingContext=Object.freeze({open,openBudget,openContinuation});
 })();

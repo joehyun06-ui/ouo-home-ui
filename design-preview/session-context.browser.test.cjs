@@ -5,6 +5,31 @@ const path=require('node:path');
 const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
+for(const engine of [chromium,webkit])test(`pending continuation has an explicit recovery action and clears on identity change in ${engine.name()}`,{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    await page.evaluate(()=>{
+      window.recoveryCalls={create:0,reconcile:0,reads:0};window.recoveryHold=false;
+      const saved={request_id:'11111111-1111-4111-8111-111111111111',source_version_id:'source',text:'已核对、尚未发送的合成续窗包',provider:'api'};
+      window.openRecovery=()=>GuitingContext.openContinuation({id:'source',title:'合成恢复状态',isCurrent:()=>true,pendingContinuation:()=>saved,
+        request:async()=>{recoveryCalls.reads++;throw Error('must not replace saved request');},continueDraft:async()=>{recoveryCalls.create++;},
+        reconcileDraft:async()=>{recoveryCalls.reconcile++;if(recoveryHold)return new Promise(resolve=>window.releaseRecovery=resolve);throw Error('unknown');}});
+      openRecovery();
+    });
+    await page.locator('#continuation-reconcile').waitFor({state:'visible'});
+    assert.equal(await page.locator('#continuation-create').isDisabled(),true);assert.equal(await page.locator('#continuation-text').isEditable(),false);assert.equal(await page.locator('#continuation-copy').isDisabled(),false);
+    await page.locator('#continuation-reconcile').click();await page.getByText('仍未确认创建结果，续窗包继续保留。请稍后核对，或复制后查看会话列表；不会重复建窗。',{exact:true}).waitFor();
+    assert.equal(await page.locator('#continuation-text').inputValue(),'已核对、尚未发送的合成续窗包');assert.deepEqual(await page.evaluate(()=>recoveryCalls),{create:0,reconcile:1,reads:0});
+    await page.evaluate(()=>recoveryHold=true);await page.locator('#continuation-reconcile').click();await page.waitForFunction(()=>!!window.releaseRecovery);
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));assert.equal(await page.locator('#continuation-dialog').isVisible(),false);assert.equal(await page.locator('#continuation-text').inputValue(),'');
+    await page.evaluate(()=>releaseRecovery());assert.equal(await page.locator('#continuation-dialog').isVisible(),false);assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
 for(const engine of [chromium,webkit])test(`manual compaction confirmation and editable continuation in ${engine.name()}`,{timeout:60000},async()=>{
   const server=createPreview({fixture:false});let browser;
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
