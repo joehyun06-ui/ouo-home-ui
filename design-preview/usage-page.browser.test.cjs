@@ -71,7 +71,7 @@ for(const engine of [chromium,webkit]){
     assert.equal(await page.evaluate(()=>document.activeElement.id),'ledger-title');
     assert.match(page.url(),/#usage\?session=usage-api&mode=api&scope=session$/);
     await page.locator('#ledger-session-select').selectOption('usage-codex');
-    await page.waitForFunction(()=>document.querySelector('#ledger-budget-policy-note').textContent.includes('不适用'));
+    await page.waitForFunction(()=>document.querySelector('#ledger-budgets').textContent.includes('不适用'));
     assert.match(page.url(),/session=usage-codex&mode=codex/);
     await page.locator('#ledger-scope').selectOption('all');await page.locator('#ledger-model').selectOption('synthetic-model');
     await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 1 页'));
