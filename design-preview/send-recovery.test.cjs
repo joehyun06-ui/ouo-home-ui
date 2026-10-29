@@ -54,3 +54,8 @@ test('a send cannot reach the network before its request identity is durably sav
     await assert.rejects(f.client.send(),/send_storage/);assert.equal(f.calls.some(c=>c.options.method),false);assert.equal(f.client.view().outbox.phase,'failed');assert.equal(f.client.view().draft,'save first');
   }finally{await f.client.close();}
 });
+test('a canonical receipt does not pretend the generation has completed or allow a second turn',async()=>{
+  const f=fixture(path=>reads(path)||{messages:[row()]});try{await ready(f);f.client.state.capabilities.web_sessions.providers.api.generation_controls=true;
+    await f.client.reconcileSend();assert.equal(f.client.view().generation.status,'starting');assert.equal(f.client.view().generation.terminal,false);assert.equal(f.client.view().canStop,false);assert.equal(f.client.view().canSend,false);
+  }finally{await f.client.close();}
+});

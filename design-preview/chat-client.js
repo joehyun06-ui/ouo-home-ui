@@ -691,6 +691,8 @@
         if(!current())throw new Error('send_reconcile_changed');
         const before={draft:r.draft,file:r.file,fileMissing:r.fileMissing};
         merge(id,candidate);r.outbox=null;
+        const canonical=Number(candidate.id);
+        if(hasGenerationControls(id)&&(!r.generation||r.generation.canonical_message_id<canonical))r.generation={id:`${generationProvider(id)}-gen-${canonical}`,canonical_message_id:canonical,status:'starting',terminal:false,can_stop:false};
         if(r.draft.trim()===item.text&&r.file===item.file){r.draft='';r.file=null;r.fileMissing=false;}
         await persist(true);
         if(state.storageError){if(!closed&&rooms.get(id)===r&&!r.outbox){r.outbox=item;Object.assign(r,before);persist();}throw new Error('send_storage');}
