@@ -389,11 +389,12 @@
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
     $('#live-toolbar').dataset.idle=String(status===labels.online);
     $('#chat-name').textContent=view.session.title || '欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
-    $('#message-input').readOnly=view.sending;
+    $('#message-input').readOnly=view.sending||!!view.reconciling;
     input.value=view.draft;renderAttachment(view.file,view.fileMissing);resize();renderMessages(view,changedSession,resetHistory);renderNavigation();window.GuitingHome.renderSaved();
     $('#add-image').disabled=view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
-    if(uncertain)$('#send-recovery-text').textContent=view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，请先核对记录；不会自动重发。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
+    if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，可核对服务端记录；不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
+    for(const id of ['recovery-check','recovery-restore','recovery-dismiss'])$('#'+id).disabled=!!view.reconciling;
     $$('.composer-meta>span').forEach(el=>{el.textContent='真实聊天 · 草稿保存在本机';});
     scheduleOfflineRetry();
   }
@@ -467,7 +468,15 @@
   $('#live-login').onsubmit=e=>{e.preventDefault();void connect($('#relay-secret').value.trim());};
   $$('[data-open-connection]').forEach(button=>button.addEventListener('click',()=>{if(client&&token)window.dispatchEvent(new Event('guiting:profile-open'));}));
   $('#connection-dialog').addEventListener('close',()=>window.dispatchEvent(new Event('guiting:profile-close')));
-  $('#live-refresh').onclick=()=>void client?.resume();$('#recovery-check').onclick=()=>void client?.resume();
+  $('#live-refresh').onclick=()=>void client?.resume();
+  $('#recovery-check').onclick=async()=>{
+    const owner=client,id=owner?.state.active;if(!owner||owner.view().reconciling)return;
+    try{
+      if(owner.state.status!=='online')await owner.resume();if(owner!==client||owner.state.active!==id)return;
+      if(owner.view().outbox?.phase!=='unknown'){await owner.sync();return;}
+      await owner.reconcileSend();if(owner===client&&owner.state.active===id)ui.toast('已确认消息送达归汀；回复状态仍单独核对。');
+    }catch(error){if(owner!==client||owner.state.active!==id)return;ui.toast(error.message==='send_storage'?'本机保存尚未确认，原文和待确认状态继续保留。':error.message==='send_receipt_conflict'?'收件记录存在不一致，原文继续保留，请手动核对。':'尚未找到可确认的收件记录，原文继续保留；不会重发。');await owner.sync(id).catch(()=>{});}
+  };
   $('#recovery-restore').onclick=()=>{if(client?.view().outbox?.phase==='unknown'&&!confirm('原消息可能已经送达。恢复草稿后，请先核对记录再决定是否发送。'))return;client?.dismissUncertain({restore:true});};
   $('#recovery-dismiss').onclick=()=>{if(confirm('确认已经核对聊天记录？这会移除待确认提示和这条发送草稿。'))client?.dismissUncertain();};
   $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存、草稿和本机收藏？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};

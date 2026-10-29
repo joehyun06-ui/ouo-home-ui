@@ -12,6 +12,10 @@
   const streamKey=m=>`${m.meta?.stream_id || ''}:${m.kind}`;
   const validMessage=m=>m && Number.isSafeInteger(Number(m.id)) && Number(m.id)>0 && ['human','ai'].includes(m.from) && typeof m.text==='string';
   const fileTag=file=>file ? JSON.stringify([file.name || '',file.type,file.size,file.lastModified || 0]) : '';
+  const validSendId=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+  const sameAttachments=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((item,i)=>{
+    const other=b[i];return item&&other&&['url','kind','mime','name'].every(key=>(item[key]??null)===(other[key]??null));
+  });
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
   const restoreContinuation=value=>value==null?null:validContinuation(value)?structuredClone(value):{unavailable:true};
   const validContinuationDraft=value=>value?.contract_version===1&&['api','codex'].includes(value.provider)&&typeof value.text==='string'&&value.text.length<=12000&&typeof value.edited==='boolean'&&typeof value.partial==='boolean'
@@ -22,7 +26,7 @@
   const restoreContinuationDraft=value=>value==null?null:validContinuationDraft(value)?structuredClone(value):{unavailable:true};
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
-    let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null,generationTimer=null;
+    let saveQueue=Promise.resolve(), savedRevision=0, journalRevision=0, revision=0, saveTimer=null,generationTimer=null;
     const generationReads=new Map();
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0,selectionRevision=0,navigationRevision=0;
@@ -40,14 +44,23 @@
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
-      try {storage?.journal?.({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
-        continuation:r.continuation,continuationDraft:r.continuationDraft,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});}
+      try {if(storage?.journal){storage.journal({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
+        continuation:r.continuation,continuationDraft:r.continuationDraft,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
       const current=revision, value=snapshot();
       saveQueue=saveQueue.catch(()=>{}).then(()=>storage?.save(value)).then(()=>{savedRevision=current;state.storageError=false;},()=>{state.storageError=true;notify();});
       return saveQueue;
+    }
+    async function saveSendReceipt(){
+      const saving=persist(true),required=revision;
+      // The small synchronous journal contains the complete send identity and
+      // uploaded references even when a browser cannot cache a File in IDB.
+      // Binary cache failure remains visible; never pretend a file was saved.
+      if(journalRevision>=required)return;
+      await saving;
+      if(savedRevision<required&&journalRevision<required)throw new Error('send_storage');
     }
     async function jsonRequest(path,options={}) {
       const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),options.method ? writeTimeout : readTimeout);
@@ -611,16 +624,17 @@
       return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
         canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
         session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
-        versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r))};
+        versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.reconciling && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r))};
     }
-    function draft(text,file=null,id=state.active,clearMissing=false){if(deletedIds.has(id))return;const r=room(id);r.draft=text;r.file=file;if(file || clearMissing)r.fileMissing=false;persist();}
+    function draft(text,file=null,id=state.active,clearMissing=false){if(deletedIds.has(id))return;const r=room(id);if(r.reconciling)return;r.draft=text;r.file=file;if(file || clearMissing)r.fileMissing=false;persist();}
     async function send() {
       const id=state.active,r=room(id), text=r.draft.trim(), file=r.file;
       if(!view().canSend || (!text&&!file))throw new Error('send_unavailable');
       if(file && !canAttachImage(id))throw new Error('image_input_unavailable');
-      r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString()};persist(true);notify();
+      const item=r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString(),request_id:crypto.randomUUID(),since:r.cursor,attachments:[]};notify();
       let posted=false;
       try {
+        await saveSendReceipt();
         let attachments=[];
         if(file) {
           const uploaded=await jsonRequest(`/app/upload?name=${encodeURIComponent(file.name || 'image')}`,{method:'POST',headers:{'Content-Type':file.type || 'application/octet-stream'},body:file});
@@ -628,8 +642,11 @@
           attachments=[uploaded];
         }
         if(closed)return;
+        item.attachments=attachments;
+        await saveSendReceipt();
+        if(closed||deletedIds.has(id)||rooms.get(id)!==r)return;
         posted=true;
-        const result=await request('/app/send',{text,session_id:id,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(attachments.length?{attachments}:{})});
+        const result=await request('/app/send',{text,session_id:id,client_request_id:item.request_id,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(attachments.length?{attachments}:{})});
         if(closed)return;
         const canonical=Number(result.id || result.canonical_message_id);
         if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');
@@ -641,7 +658,7 @@
           if(!r.generation||r.generation.canonical_message_id<canonical)r.generation={id:generationId,canonical_message_id:canonical,status:result.queued?'queued':'starting',terminal:false,can_stop:result.queued===true};
         }
         // ACK confirms only the human message. It is never rendered as an AI reply.
-        if(!r.messages.has(canonical))merge(id,{id:canonical,from:'human',kind:'user',text,ts:r.outbox.ts,meta:{api_session:id,attachments}});
+        if(!r.messages.has(canonical))merge(id,{id:canonical,from:'human',kind:'user',text,ts:item.ts,meta:{api_session:id,attachments,client_request_id:item.request_id,channel:'web',source:'relay'}});
         r.outbox=null;
         if(r.draft.trim()===text && r.file===file){r.draft='';r.file=null;}
         persist(true);notify();void sync(id).catch(()=>{});
@@ -654,8 +671,43 @@
         throw error;
       }
     }
+    async function reconcileSend() {
+      const id=state.active,r=rooms.get(id),item=r?.outbox;
+      if(closed||paused||!item||item.phase!=='unknown'||r.reconciling)throw new Error('send_reconcile_unavailable');
+      if(!validSendId(item.request_id)||typeof item.text!=='string'||!Array.isArray(item.attachments)||!Number.isSafeInteger(item.since)||item.since<0)throw new Error('send_receipt_unavailable');
+      const current=()=>!closed&&!deletedIds.has(id)&&rooms.get(id)===r&&r.outbox===item;
+      r.reconciling=true;notify();
+      try {
+        // Re-read authoritative history, including rows already seen over SSE.
+        // Finish all pages before confirming uniqueness. Absence never proves
+        // non-delivery and must never cause another POST.
+        let cursor=item.since,candidate=null;
+        for(;;){
+          const data=await request('/app/history?'+new URLSearchParams({session_id:id,since:String(cursor),limit:String(PAGE)}));
+          if(!current())throw new Error('send_reconcile_changed');
+          const rows=data.messages;
+          if(!Array.isArray(rows)||rows.some(m=>!validMessage(m)||sessionOf(m)!==id||Number(m.id)<=cursor)||new Set(rows.map(m=>Number(m.id))).size!==rows.length)throw new Error('invalid_history');
+          for(const m of rows)if(m.meta?.client_request_id===item.request_id){
+            if(candidate||m.from!=='human'||m.kind!=='user'||m.meta.channel!=='web'||m.meta.source!=='relay'||m.meta.branch_origin||m.meta.version_copy||m.text!==item.text||!sameAttachments(m.meta.attachments||[],item.attachments))throw new Error('send_receipt_conflict');
+            candidate=m;
+          }
+          if(rows.length<PAGE)break;
+          cursor=Math.max(...rows.map(m=>Number(m.id)));
+        }
+        if(!candidate)throw new Error('send_receipt_unavailable');
+        if(!current())throw new Error('send_reconcile_changed');
+        const before={draft:r.draft,file:r.file,fileMissing:r.fileMissing};
+        merge(id,candidate);r.outbox=null;
+        const canonical=Number(candidate.id);
+        if(hasGenerationControls(id)&&(!r.generation||r.generation.canonical_message_id<canonical))r.generation={id:`${generationProvider(id)}-gen-${canonical}`,canonical_message_id:canonical,status:'starting',terminal:false,can_stop:false};
+        if(r.draft.trim()===item.text&&r.file===item.file){r.draft='';r.file=null;r.fileMissing=false;}
+        try{await saveSendReceipt();}
+        catch(error){if(!closed&&rooms.get(id)===r&&!r.outbox){r.outbox=item;Object.assign(r,before);persist();}throw error;}
+        notify();void refreshGeneration(id).catch(()=>{});return {id:Number(candidate.id)};
+      }finally{r.reconciling=false;notify();}
+    }
     function dismissUncertain({restore=false}={}) {
-      const r=room(state.active), item=r.outbox;if(!item || item.phase==='posting')return;
+      const r=room(state.active), item=r.outbox;if(!item || item.phase==='posting'||r.reconciling)return;
       if(restore){r.draft=item.text;r.file=item.file || null;r.fileMissing=!!item.fileMissing;}
       else if(r.draft.trim()===item.text && r.file===item.file){r.draft='';r.file=null;r.fileMissing=false;}
       r.outbox=null;persist(true);notify();
@@ -685,7 +737,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};
