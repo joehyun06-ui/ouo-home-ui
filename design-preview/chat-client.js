@@ -54,10 +54,12 @@
       return saveQueue;
     }
     async function saveSendReceipt(){
-      const saving=persist(true),required=revision;await saving;
+      const saving=persist(true),required=revision;
       // The small synchronous journal contains the complete send identity and
       // uploaded references even when a browser cannot cache a File in IDB.
       // Binary cache failure remains visible; never pretend a file was saved.
+      if(journalRevision>=required)return;
+      await saving;
       if(savedRevision<required&&journalRevision<required)throw new Error('send_storage');
     }
     async function jsonRequest(path,options={}) {

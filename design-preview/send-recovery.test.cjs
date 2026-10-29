@@ -15,7 +15,7 @@ test('a lost response confirms only an exact authoritative receipt and persists 
   const f=fixture(path=>reads(path)||{messages:[row()]});
   try{await ready(f);f.client.draft('new ordinary draft');assert.equal(f.client.view().outbox.phase,'unknown');
     assert.deepEqual(await f.client.reconcileSend(),{id:1});assert.equal(f.client.view().outbox,null);assert.equal(f.client.view().draft,'new ordinary draft');
-    assert.equal(f.storage.journalValue.rooms[0][1].outbox,null);assert.equal(f.storage.value.rooms[0][1].outbox,null);
+    assert.equal(f.storage.journalValue.rooms[0][1].outbox,null);await f.client.flush();assert.equal(f.storage.value.rooms[0][1].outbox,null);
     assert.equal(f.calls.some(c=>c.options.method),false);
   }finally{await f.client.close();}
 });
@@ -74,4 +74,12 @@ test('a canonical receipt does not pretend the generation has completed or allow
   const f=fixture(path=>reads(path)||{messages:[row()]});try{await ready(f);f.client.state.capabilities.web_sessions.providers.api.generation_controls=true;
     await f.client.reconcileSend();assert.equal(f.client.view().generation.status,'starting');assert.equal(f.client.view().generation.terminal,false);assert.equal(f.client.view().canStop,false);assert.equal(f.client.view().canSend,false);
   }finally{await f.client.close();}
+});
+test('a pending binary cache cannot hold up an already journaled send identity',async()=>{
+  let release;const pending=new Promise(r=>release=r);const f=fixture((path,options)=>{
+    if(reads(path))return reads(path);if(path==='/app/send'){assert.equal(f.storage.journalValue.rooms[0][1].outbox.request_id,JSON.parse(options.body).client_request_id);throw Error('lost');}return {messages:[]};
+  },null);
+  try{await ready(f);f.client.state.status='online';f.client.draft('journaled text');f.storage.save=()=>pending;
+    await assert.rejects(f.client.send(),/lost/);assert.equal(f.calls.filter(c=>c.path==='/app/send').length,1);assert.equal(f.client.view().outbox.phase,'unknown');
+  }finally{release();await f.client.close();}
 });
