@@ -23,7 +23,7 @@
     {id:'letters',title:'写给彼此的小事',subtitle:'路过花店时，多停留的那一会儿。',time:'周五',messages:[{role:'human',text:'路过花店，看见一束很好看的花。',time:'17:26'},{role:'ai',text:'这样的瞬间值得留一下。\n以后再读到，还会想起当时路边的风。',time:'17:26'}]},
     {id:'pocket',title:'口袋里的小确幸',subtitle:'今天也有值得收好的瞬间。',time:'周四',messages:[{role:'ai',text:'今天有没有什么小事，想悄悄收起来？',time:'20:06'},{role:'human',text:'有。回来的路上，天空是很浅的粉色。',time:'20:07'}]}
   ];
-  let current = 0, attachment = null, page = 'chat', toastTimer, newCounter = 0;
+  let current = 0, attachment = null, page = 'list', toastTimer, newCounter = 0;
   const urls = new Set(); const input = $('#message-input');
   function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg','svg'); const use = document.createElementNS('http://www.w3.org/2000/svg','use');
@@ -174,6 +174,8 @@
   });
   updateViewport();
   window.addEventListener('pagehide',e => { if (!e.persisted) urls.forEach(url => URL.revokeObjectURL(url)); });
-  const requestedPage = new URL(location.href).searchParams.get('page'); renderConversation(); showPage(['list','profile','saved'].includes(requestedPage) ? requestedPage : 'chat',{focus:false});
-  window.GuitingPreview=Object.freeze({showPage,icon,toast,prepareUpdate:()=>{rememberDraft();if(conversations.some(c=>c.draft||c.attachment))throw new Error('sample_draft');}});
+  const requestedPage = new URL(location.href).searchParams.get('page');
+  const entryPage = ['chat','list','profile','saved'].includes(requestedPage) ? requestedPage : 'list';
+  renderConversation(); showPage(entryPage,{focus:false});
+  window.GuitingPreview=Object.freeze({showPage,entryPage,icon,toast,prepareUpdate:()=>{rememberDraft();if(conversations.some(c=>c.draft||c.attachment))throw new Error('sample_draft');}});
 })();

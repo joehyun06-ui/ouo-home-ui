@@ -56,7 +56,7 @@ async function run(engine,body){
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     const unexpected=[];await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();unexpected.push(route.request().url());return route.abort();});
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.clock.install({time:new Date('2026-10-26T08:00:00Z')});await page.goto(origin+'/design-preview/');
+    await page.clock.install({time:new Date('2026-10-26T08:00:00Z')});await page.goto(origin+'/design-preview/?page=chat');
     await page.clock.pauseAt(new Date('2026-10-26T10:00:00Z'));await fixture(page);
     await body(page);
     assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);

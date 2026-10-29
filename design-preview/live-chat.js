@@ -439,7 +439,7 @@
       $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
       feedback(client.state.status==='offline'?'已打开本机记录。可以继续写草稿，联网后再发送。':'已连接归汀。这里的消息会写入真实聊天记录。');
       if(!automatic)$('#connection-dialog').close();
-      if(!automatic||!new URLSearchParams(location.search).has('page'))ui.showPage('chat');
+      if(!automatic)ui.showPage(ui.entryPage,{focus:false});
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
   }

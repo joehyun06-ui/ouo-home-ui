@@ -50,7 +50,7 @@ async function run(engine,body){
     await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();unexpected.push(route.request().url());return route.abort();});
     await context.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(origin+'/design-preview/');
+    await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(base=>GuitingLogin.remember(base,'synthetic-usage-key'),origin+'/relay');
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
     await body({page,requests,sessions,setFail:v=>fail=v,revoke:()=>rejectAuth=true,hold:()=>{hold=true;return new Promise(resolve=>heldReady=resolve);},release:()=>release?.(),origin,engine});

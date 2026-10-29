@@ -50,7 +50,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     await context.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(origin+'/design-preview/');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('generation-fixture');await page.locator('#live-connect').click();
+    await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('generation-fixture');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
     await page.locator('#message-input').fill('好');await page.getByRole('button',{name:'发送消息',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop'&&!document.querySelector('#send-button').disabled);

@@ -9,7 +9,7 @@ for(const engine of [chromium,webkit])test(`MCP OAuth review, callback isolation
   try{
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     const setup=async()=>page.evaluate(()=>{
       const plugin={id:'oauth-reader',name:'授权阅读',serverId:'reader',transport:'streamable-http',enabled:true,url:'https://example.com/mcp',options:{}};
       window.oauthCalls=[];window.oauthConnected=false;window.oauthRevision=0;window.oauthAuthed=true;
@@ -53,7 +53,7 @@ for(const engine of [chromium,webkit])test(`MCP server revision, explicit import
   try{
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(()=>{
       const plugin={id:'local-reader',name:'本机阅读',serverId:'reader',transport:'streamable-http',enabled:true,url:'https://example.com/mcp',options:{}};
       localStorage.setItem('guiting_mcp_drafts_v1',JSON.stringify({version:1,plugins:[plugin]}));
@@ -128,7 +128,7 @@ test('MCP drafts persist and edit safely; call entry is beside send; sample dele
     const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),external=[],errors=[];
     await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();external.push(route.request().url());return route.abort();});
     await context.addInitScript(()=>{window.micRequests=0;Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>{window.micRequests++;throw Error('unexpected microphone request');}});});
-    const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/design-preview/index.html');
+    const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/design-preview/index.html?page=chat');
     for(const width of [320,390,1440]){
       await page.setViewportSize({width,height:844});const call=await page.locator('#call-button').boundingBox(),send=await page.locator('#send-button').boundingBox();
       assert.ok(call.x>=send.x+send.width,'call is to the right of send');assert.ok(call.x+call.width<=width);

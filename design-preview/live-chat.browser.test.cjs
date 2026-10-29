@@ -95,7 +95,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     await context.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(origin+'/design-preview/');await page.evaluate(()=>window.GuitingAppearance.ready);
+    await page.goto(origin+'/design-preview/?page=chat');await page.evaluate(()=>window.GuitingAppearance.ready);
     assert.equal(await page.locator('#messages .message').count(),7);assert.equal(requests.filter(p=>p.startsWith('/relay')).length,0);
     await page.locator('#model-button').click();await page.locator('#relay-secret').fill('wrong');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);

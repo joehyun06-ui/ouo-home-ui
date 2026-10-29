@@ -87,7 +87,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));const bootConsole=[];
     page.on('console',message=>{if(message.type()==='error')bootConsole.push(message.text());});
-    await page.goto(origin+'/design-preview/');
+    await page.goto(origin+'/design-preview/?page=chat');
     try{await page.waitForFunction(()=>navigator.serviceWorker.controller && document.querySelector('#pwa-offline-status').textContent==='离线界面已准备好');}
     catch(error){const diagnostic=await page.evaluate(async()=>({status:document.querySelector('#pwa-offline-status')?.textContent,feedback:document.querySelector('#pwa-feedback')?.textContent,controller:navigator.serviceWorker.controller?.scriptURL,caches:await caches.keys(),registrations:(await navigator.serviceWorker.getRegistrations()).map(r=>({scope:r.scope,active:r.active?.state,waiting:r.waiting?.state,installing:r.installing?.state}))}));throw new Error(JSON.stringify({diagnostic,errors,bootConsole,requests}),{cause:error});}
     const manifest=await page.evaluate(async()=>fetch(document.querySelector('link[rel="manifest"]').href).then(r=>r.json()));
@@ -121,7 +121,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     // Closing every window loses sessionStorage. The trusted device still opens
     // its own offline account and draft automatically, without a login form.
     await page.close();page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(origin+'/design-preview/?source=homescreen');await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
+    await page.goto(origin+'/design-preview/?source=homescreen&page=chat');await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'离线冷启动前的草稿');assert.equal(await page.locator('#live-login').isHidden(),true);
     assert.equal(await page.locator('#connection-dialog').evaluate(el=>el.open),false);
     // Retain the account-isolation check: a different supplied credential may
@@ -159,10 +159,10 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     });
     assert.deepEqual(failed,{same:true,waiting:false});assert.equal((await page.evaluate(()=>caches.keys())).includes('guiting-preview-shell-test-bad'),false);assetLoginWall=false;
     loginWall=true;const blocked=await page.goto(origin+'/design-preview/?page=profile');assert.equal(blocked.status(),401);assert.equal(await page.locator('h1').textContent(),'Preview login required');loginWall=false;
-    await context.setOffline(true);await page.goto(origin+'/design-preview/');await page.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'离线写下的新草稿');
+    await context.setOffline(true);await page.goto(origin+'/design-preview/?page=chat');await page.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),'离线写下的新草稿');
     // Logging out clears both login stores and stops another open window from
     // restoring a pre-upgrade session or repopulating the cleared chat cache.
-    const sibling=await context.newPage();sibling.on('pageerror',error=>errors.push(error.message));await sibling.goto(origin+'/design-preview/');await sibling.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();
+    const sibling=await context.newPage();sibling.on('pageerror',error=>errors.push(error.message));await sibling.goto(origin+'/design-preview/?page=chat');await sibling.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();
     await page.locator('#model-button').click();page.once('dialog',dialog=>dialog.accept());
     await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);
     await sibling.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('此设备的登录已退出'));

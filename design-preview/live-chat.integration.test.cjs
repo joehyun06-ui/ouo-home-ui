@@ -55,7 +55,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await context.addInitScript(config=>{window.GUITING_CONFIG=config;},{apiBase:ready.relay,previewApiBase:origin+'/design-preview/relay'});
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     const cdp=await context.newCDPSession(page);await cdp.send('Network.enable');cdp.on('Network.eventSourceMessageReceived',event=>{try{frames.push(JSON.parse(event.data));}catch{}});
-    await page.goto(origin+'/design-preview/index.html');await page.locator('#model-button').click();
+    await page.goto(origin+'/design-preview/index.html?page=chat');await page.locator('#model-button').click();
     await page.locator('#relay-secret').fill('integration-relay-secret');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open && document.querySelector('#live-toolbar').dataset.status==='online');
     await page.locator('#chat-back').click();await page.locator('#page-list [data-new-chat]').click();

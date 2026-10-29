@@ -11,7 +11,7 @@ for(const engine of [chromium,webkit])test(`pending continuation has an explicit
   try{
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(()=>{
       window.recoveryCalls={create:0,reconcile:0,reads:0};window.recoveryHold=false;
       const saved={request_id:'11111111-1111-4111-8111-111111111111',source_version_id:'source',text:'已核对、尚未发送的合成续窗包',provider:'api'};
@@ -36,7 +36,7 @@ for(const engine of [chromium,webkit])test(`manual compaction confirmation and e
   try{
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(()=>{
       window.actions={posts:[],drafts:[],fail:false,operation:null,canStart:true};
       window.actionsTarget={id:'actions-a',title:'我们的日常',isCurrent:()=>true,continueDraft:async text=>{actions.drafts.push(text);if(actions.fail)throw Error('offline');},request:async(path,options)=>{
@@ -84,7 +84,7 @@ for(const engine of [chromium,webkit])test(`context budget sources, unknowns and
   try{
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(()=>{
       window.budgetFixture={ok:true,contract_version:1,api_session:'budget-a',provider:'codex',model:'fixture-model',usage:{input_tokens:1200,output_tokens:300,total_tokens:1500},context_tokens:1500,context_window:10000,observed_at:'2026-10-12T00:01:00Z',stale:false,compaction:null};
       window.budgetReads=0;window.budgetFail=false;
@@ -119,7 +119,7 @@ for(const engine of [chromium,webkit])test(`session context save, conflict and m
   try{
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(()=>{
       const config={user_name:'',assistant_name:'',relationship:'',tone:'',avoid:'',mode:'',recent:'',project:'',agreements:'',timezone:'',state_enabled:true,relationship_enabled:true,time_enabled:true};
       window.contextFixture={revision:0,config,current:true,fail:false,reads:0,writes:0};
