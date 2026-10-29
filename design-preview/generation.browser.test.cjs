@@ -86,7 +86,8 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
       assert.equal(await page.locator('#add-image').isDisabled(),false);
       await page.locator('#message-input').fill(caption);await page.locator('#image-input').setInputFiles({name:'test.png',mimeType:'image/png',buffer:fixtureImage});
       await page.locator('#attachment-preview img').waitFor();await page.getByRole('button',{name:'发送消息',exact:true}).click();
-      await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop');
+      try{await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop');}
+      catch(error){error.message+=' '+JSON.stringify({provider,engine:engine.name(),posts:posts.length,uploads:uploads.length,ui:await page.evaluate(()=>({status:document.querySelector('#live-status').textContent,recovery:document.querySelector('#send-recovery-text').textContent,disabled:document.querySelector('#send-button').disabled}))});throw error;}
       assert.equal(posts.at(-1).text,caption);assert.equal(posts.at(-1).attachments[0].kind,'image');assert.deepEqual(uploads.at(-1),fixtureImage);
       const reply={id:++next,from:'ai',kind:'reply',text:'图片已收到',ts:new Date().toISOString(),meta:{provider,api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id}};
       generation={...generation,status:'completed',terminal:true,can_stop:false,assistant_message_id:reply.id};progress=null;save(reply);

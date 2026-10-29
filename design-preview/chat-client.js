@@ -26,7 +26,7 @@
   const restoreContinuationDraft=value=>value==null?null:validContinuationDraft(value)?structuredClone(value):{unavailable:true};
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
-    let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null,generationTimer=null;
+    let saveQueue=Promise.resolve(), savedRevision=0, journalRevision=0, revision=0, saveTimer=null,generationTimer=null;
     const generationReads=new Map();
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0,selectionRevision=0,navigationRevision=0;
@@ -44,14 +44,21 @@
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
-      try {storage?.journal?.({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
-        continuation:r.continuation,continuationDraft:r.continuationDraft,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});}
+      try {if(storage?.journal){storage.journal({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
+        continuation:r.continuation,continuationDraft:r.continuationDraft,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
       const current=revision, value=snapshot();
       saveQueue=saveQueue.catch(()=>{}).then(()=>storage?.save(value)).then(()=>{savedRevision=current;state.storageError=false;},()=>{state.storageError=true;notify();});
       return saveQueue;
+    }
+    async function saveSendReceipt(){
+      const saving=persist(true),required=revision;await saving;
+      // The small synchronous journal contains the complete send identity and
+      // uploaded references even when a browser cannot cache a File in IDB.
+      // Binary cache failure remains visible; never pretend a file was saved.
+      if(savedRevision<required&&journalRevision<required)throw new Error('send_storage');
     }
     async function jsonRequest(path,options={}) {
       const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),options.method ? writeTimeout : readTimeout);
@@ -625,8 +632,7 @@
       const item=r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString(),request_id:crypto.randomUUID(),since:r.cursor,attachments:[]};notify();
       let posted=false;
       try {
-        await persist(true);
-        if(state.storageError)throw new Error('send_storage');
+        await saveSendReceipt();
         let attachments=[];
         if(file) {
           const uploaded=await jsonRequest(`/app/upload?name=${encodeURIComponent(file.name || 'image')}`,{method:'POST',headers:{'Content-Type':file.type || 'application/octet-stream'},body:file});
@@ -635,8 +641,7 @@
         }
         if(closed)return;
         item.attachments=attachments;
-        await persist(true);
-        if(state.storageError)throw new Error('send_storage');
+        await saveSendReceipt();
         if(closed||deletedIds.has(id)||rooms.get(id)!==r)return;
         posted=true;
         const result=await request('/app/send',{text,session_id:id,client_request_id:item.request_id,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(attachments.length?{attachments}:{})});
@@ -694,8 +699,8 @@
         const canonical=Number(candidate.id);
         if(hasGenerationControls(id)&&(!r.generation||r.generation.canonical_message_id<canonical))r.generation={id:`${generationProvider(id)}-gen-${canonical}`,canonical_message_id:canonical,status:'starting',terminal:false,can_stop:false};
         if(r.draft.trim()===item.text&&r.file===item.file){r.draft='';r.file=null;r.fileMissing=false;}
-        await persist(true);
-        if(state.storageError){if(!closed&&rooms.get(id)===r&&!r.outbox){r.outbox=item;Object.assign(r,before);persist();}throw new Error('send_storage');}
+        try{await saveSendReceipt();}
+        catch(error){if(!closed&&rooms.get(id)===r&&!r.outbox){r.outbox=item;Object.assign(r,before);persist();}throw error;}
         notify();void refreshGeneration(id).catch(()=>{});return {id:Number(candidate.id)};
       }finally{r.reconciling=false;notify();}
     }

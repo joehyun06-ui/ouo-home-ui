@@ -40,7 +40,7 @@ test('an in-flight receipt stays with its exact session and cannot discard anoth
   }finally{await f.client.close();}
 });
 test('failed receipt persistence restores the pending record and the draft',async()=>{
-  const f=fixture(path=>reads(path)||{messages:[row()]});try{await ready(f);f.storage.save=async()=>{throw Error('disk');};
+  const f=fixture(path=>reads(path)||{messages:[row()]});try{await ready(f);f.storage.save=async()=>{throw Error('disk');};f.storage.journal=()=>{throw Error('journal');};
     await assert.rejects(f.client.reconcileSend(),/send_storage/);assert.equal(f.client.view().outbox.text,packet.text);assert.equal(f.client.view().draft,packet.text);assert.equal(f.client.view().canSend,false);
   }finally{await f.client.close();}
 });
@@ -50,9 +50,25 @@ test('uploaded attachment identity survives the synchronous journal and must mat
   try{await ready(f);f.client.draft(packet.text);await f.client.flush();assert.deepEqual(f.storage.journalValue.rooms[0][1].outbox.attachments,attachments);await assert.rejects(f.client.reconcileSend(),/send_receipt_conflict/);assert.ok(f.client.view().outbox);}finally{await f.client.close();}
 });
 test('a send cannot reach the network before its request identity is durably saved',async()=>{
-  const f=fixture(path=>reads(path)||{messages:[]},null);try{await ready(f);f.client.receive(row(1,{client_request_id:'other'}));f.client.state.status='online';f.client.draft('save first');f.storage.save=async()=>{throw Error('disk');};
+  const f=fixture(path=>reads(path)||{messages:[]},null);try{await ready(f);f.client.receive(row(1,{client_request_id:'other'}));f.client.state.status='online';f.client.draft('save first');f.storage.save=async()=>{throw Error('disk');};f.storage.journal=()=>{throw Error('journal');};
     await assert.rejects(f.client.send(),/send_storage/);assert.equal(f.calls.some(c=>c.options.method),false);assert.equal(f.client.view().outbox.phase,'failed');assert.equal(f.client.view().draft,'save first');
   }finally{await f.client.close();}
+});
+test('a complete synchronous send journal survives a failed binary cache without a resend',async()=>{
+  const attachment={url:'/uploads/fixture.png',name:'fixture.png',kind:'image',mime:'image/png'};
+  let first;
+  const f=fixture((path,options)=>{
+    if(reads(path))return reads(path);
+    if(path==='/app/send'){const pending=f.storage.journalValue.rooms.find(([id])=>id==='a')[1].outbox;first=JSON.parse(options.body);assert.equal(pending.request_id,first.client_request_id);assert.deepEqual(pending.attachments,[attachment]);throw Error('lost');}
+    if(path.startsWith('/app/upload'))return attachment;
+    return {messages:[]};
+  },null);let restored;
+  try{await ready(f);f.client.state.status='online';f.client.state.capabilities.web_sessions.providers.api.image_input=true;
+    f.client.draft('image draft',new File(['synthetic'],'fixture.png',{type:'image/png'}));f.storage.save=async()=>{throw Error('binary cache');};
+    await assert.rejects(f.client.send(),/lost/);assert.equal(f.calls.filter(c=>c.path==='/app/send').length,1);assert.equal(f.client.state.storageError,true);
+    const journal=structuredClone(f.storage.journalValue);await f.client.close();restored=fixture();restored.storage.value=structuredClone(f.storage.value);restored.storage.readJournal=()=>journal;await restored.client.start({offline:true});
+    assert.equal(restored.client.view().outbox.request_id,first.client_request_id);assert.deepEqual(restored.client.view().outbox.attachments,[attachment]);assert.equal(restored.client.view().outbox.fileMissing,true);assert.equal(restored.calls.length,0);
+  }finally{await f.client.close();await restored?.client.close();}
 });
 test('a canonical receipt does not pretend the generation has completed or allow a second turn',async()=>{
   const f=fixture(path=>reads(path)||{messages:[row()]});try{await ready(f);f.client.state.capabilities.web_sessions.providers.api.generation_controls=true;
