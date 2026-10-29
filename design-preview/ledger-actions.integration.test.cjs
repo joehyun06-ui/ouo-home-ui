@@ -16,19 +16,39 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     const backend=`http://127.0.0.1:${ready.port}`;browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     const unexpected=[];await context.route('**/*',route=>[origin,backend].includes(new URL(route.request().url()).origin)?route.continue():(unexpected.push(route.request().url()),route.abort()));
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
-    await page.evaluate(async({backend})=>{
-      window.actionCalls=[];window.actionRequest=async(p,options={},format='json')=>{actionCalls.push(p);const r=await fetch(backend+p,{...options,headers:{Authorization:'Bearer actions-offline-fixture',...options.headers},cache:'no-store',credentials:'omit'});if(!r.ok)throw Error(String(r.status));return format==='text'?await r.text():await r.json();};
-      window.actionClient=GuitingChat.create({api:{request:async(p,o)=>{const body=await actionRequest(p,o);return {ok:true,status:200,json:async()=>body};},openStream:()=>({close(){},addEventListener(){}})}});
-      await actionClient.start();actionClient.draft('保留原窗草稿');
+    const bind=async()=>page.evaluate(async({backend})=>{
+      window.actionCalls=[];window.actionRequest=async(p,options={},format='json')=>{actionCalls.push(p);const r=await fetch(backend+p,{...options,headers:{Authorization:'Bearer actions-offline-fixture',...options.headers},cache:'no-store',credentials:'omit'});if(!r.ok)throw Error(String(r.status));if(window.actionLose&&p.endsWith('/continuation')&&options.method==='POST'){window.actionLose=false;throw Error('synthetic lost response');}return format==='text'?await r.text():await r.json();};
+      const storage=await GuitingChatStore(backend,'actions-offline-fixture');
+      window.actionClient=GuitingChat.create({storage,api:{request:async(p,o)=>{const body=await actionRequest(p,o);return {ok:true,status:200,json:async()=>body};},openStream:()=>({close(){},addEventListener(){}})}});
+      await actionClient.start();
       window.openActionContinuation=sid=>GuitingContext.openContinuation({id:sid,title:'离线 Mock · 合成数据',isCurrent:()=>true,request:actionRequest,
-        continueDraft:async(text,registration)=>{const target=await actionClient.createContinuation(sid,text,registration.source_version_id,registration.request_id);actionClient.draft(text,null,target.id);window.actionCreated=target;}});
-      openActionContinuation('actions-api');
+        pendingContinuation:()=>actionClient.pendingContinuation(sid),reconcileDraft:async()=>{window.actionCreated=await actionClient.reconcileContinuation(sid);},
+        continueDraft:async(text,registration)=>{window.actionCreated=await actionClient.createContinuation(sid,text,registration.source_version_id,registration.request_id);}});
     },{backend});
+    await bind();await page.evaluate(()=>{actionClient.draft('保留原窗草稿');openActionContinuation('actions-api');});
     await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);await page.locator('#continuation-text').fill('合成续窗草稿，等待本人确认发送。');
     await page.locator('#continuation-create').click();await page.waitForFunction(()=>!document.querySelector('#continuation-dialog').open);
     assert.equal(await page.evaluate(()=>actionCreated.provider),'api');assert.equal(await page.evaluate(()=>actionClient.view().draft),'合成续窗草稿，等待本人确认发送。');assert.equal(await page.evaluate(()=>actionClient.view('actions-api').draft),'保留原窗草稿');
     await page.evaluate(()=>openActionContinuation('actions-codex'));await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);await page.locator('#continuation-text').fill('合成 Codex 草稿');await page.locator('#continuation-create').click();await page.waitForFunction(()=>!document.querySelector('#continuation-dialog').open);assert.equal(await page.evaluate(()=>actionCreated.provider),'codex');
     const stats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(stats.registrations,2);assert.equal(stats.messages,1);assert.deepEqual(stats.calls,[]);
+    // Lose a successful HTTP response, then reload from actual IndexedDB. No
+    // creation/send is replayed; explicit recovery addresses the saved UUID.
+    await page.evaluate(()=>{window.actionLose=true;openActionContinuation('actions-api');});
+    await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);await page.locator('#continuation-text').fill('刷新后仍保留的合成续窗包');await page.locator('#continuation-create').click();
+    await page.locator('#continuation-reconcile').waitFor({state:'visible'});
+    assert.equal(await page.locator('#continuation-create').isDisabled(),true);assert.equal(await page.locator('#continuation-text').isEditable(),false);
+    const savedId=await page.evaluate(()=>actionClient.pendingContinuation('actions-api').request_id);
+    await page.evaluate(()=>actionClient.close());await page.reload();await bind();
+    assert.equal(await page.evaluate(()=>actionCalls.some(p=>p.endsWith('/continuation')||p.endsWith('/reconcile'))),false);
+    await page.evaluate(()=>openActionContinuation('actions-api'));await page.locator('#continuation-reconcile').waitFor({state:'visible'});
+    assert.equal(await page.locator('#continuation-text').inputValue(),'刷新后仍保留的合成续窗包');
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#continuation-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});await page.locator('#continuation-reconcile').scrollIntoViewIfNeeded();fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-recovery-${engine.name()}.png`)});
+    await page.locator('#continuation-reconcile').click();await page.waitForFunction(()=>!document.querySelector('#continuation-dialog').open);
+    assert.equal(await page.evaluate(()=>actionCreated.id),'api-continuation-'+savedId.replaceAll('-',''));
+    assert.equal(await page.evaluate(()=>actionClient.view().draft),'刷新后仍保留的合成续窗包');assert.equal(await page.evaluate(()=>actionClient.pendingContinuation('actions-api')),null);
+    assert.equal((await page.evaluate(()=>actionRequest('/fixture/stats'))).registrations,3);assert.equal((await page.evaluate(()=>actionRequest('/fixture/stats'))).messages,1);
+    assert.equal(await page.evaluate(()=>actionCalls.filter(p=>p.endsWith('/continuation/reconcile')).length),1);assert.equal(await page.evaluate(()=>actionCalls.some(p=>p.endsWith('/continuation')||p==='/app/send')),false);
     await page.evaluate(()=>GuitingContext.openBudget({id:'actions-codex',title:'离线 Mock · 手动压缩',isCurrent:()=>true,request:actionRequest}));
     await page.waitForFunction(()=>!document.querySelector('#compact-start').disabled);await page.locator('#compact-start').click();await page.locator('#compact-cancel').click();assert.deepEqual((await page.evaluate(()=>actionRequest('/fixture/stats'))).calls,[]);
     await page.locator('#compact-start').click();await page.locator('#compact-submit').click();
