@@ -37,6 +37,9 @@ test('homepage redirect reaches the paper PWA with and without an existing legac
       await page.waitForURL(origin+'/design-preview/');
       await page.evaluate(()=>window.GuitingAppearance.ready);
       await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===location.origin+'/design-preview/sw.js');
+      assert.equal(await page.locator('#page-list').isVisible(),true);
+      assert.equal(await page.locator('#page-chat').isVisible(),false);
+      await page.locator('#conversation-list .session-row > button').first().click();
       assert.ok(await page.locator('#message-input').isVisible());
       assert.equal(await page.locator('#messages .message').count(),7);
       assert.equal(await page.locator('script[src*="autonomous-sync"]').count(),0,'legacy worker must not inject old adapters into the new page');
