@@ -11,8 +11,8 @@
   }
   function routeUrl(value){const q=new URLSearchParams({session:value.id,mode:value.mode,scope:value.scope});if(value.model)q.set('model',value.model);return '#usage?'+q;}
   function rememberRoute(){if(!target)return;history.replaceState(history.state,'',routeUrl({id:target.id,mode:$('ledger-mode').value,scope:$('ledger-scope').value,model:$('ledger-model').value}));routeKey=JSON.stringify(route());}
-  function showPage(){shell.hidden=true;dialog.hidden=false;document.title='归汀 · 使用量';}
-  function hidePage(){dialog.hidden=true;shell.hidden=false;document.title=originalTitle;}
+  function showPage(){const changed=dialog.hidden;shell.hidden=true;dialog.hidden=false;document.title='归汀 · 使用量';if(changed)window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page:'usage'}}));}
+  function hidePage(){const changed=!dialog.hidden;dialog.hidden=true;shell.hidden=false;document.title=originalTitle;if(changed)window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page:shell.dataset.page}}));}
   let target=null,serial=0,state=null,saving=false,focus=null;
   let policyBase=null,policyConflict=false,liveTimer=null,liveEpoch=0,liveBusy=false,liveSupported=true,lastRead=null,pageActive=true;
   let entrySerial=0,entryCursor=null,entryNext=null,entryBack=[],entryBusy=false;
@@ -183,7 +183,7 @@
     $('ledger-session-select').value=next.id;rememberRoute();void load();
   }
   function syncRoute(){
-    const value=route();if(!value){if(!dialog.hidden){reset();routeKey='';hidePage();}return;}
+    const value=route();if(!value){if(!dialog.hidden){reset();routeKey='';hidePage();if(focus?.isConnected)focus.focus({preventScroll:true});}return;}
     showPage();
     if(!account){reset();routeKey='';feedback('连接归汀后可查看真实使用量。请先回到会话完成连接。');return;}
     const id=value.id||account.selectedId,key=JSON.stringify({...value,id});

@@ -10,7 +10,7 @@ async function run(engine,body){
   server.removeAllListeners('request');
   const streams=new Set(),requests=[];
   const sessions=[{id:'usage-api',title:'合成 API 会话',provider:'api',delete_allowed:true},{id:'usage-codex',title:'合成 Codex 会话',provider:'codex',delete_allowed:false}];
-  let fail=false,hold=false,release=null,heldReady=null;
+  let fail=false,rejectAuth=false,hold=false,release=null,heldReady=null;
   const report=(id,q)=>{
     const metrics=Object.fromEntries(['input','output','reasoning','total','cache_read','cache_write','cache_miss'].map(k=>[k,{value:null,reported_requests:0,requests:1,complete:false}]));
     const summary={requests:1,observed_turns:1,metrics,costs:[],cache_hit_rate:null,cache_rate_complete:false,latency_ms:null,latency_requests:0,status_requests:1,error_rate:0,timeouts:0,rate_limited:0,retries:0};
@@ -23,7 +23,7 @@ async function run(engine,body){
     const url=new URL(req.url,'http://local.invalid');if(!url.pathname.startsWith('/relay/'))return serve(req,res);
     requests.push({path:url.pathname,query:url.search,method:req.method});
     const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'private, no-store'});res.end(JSON.stringify(value));};
-    if(req.headers.authorization!=='Bearer synthetic-usage-key'&&url.searchParams.get('token')!=='synthetic-usage-key')return json({error:'unauthorized'},401);
+    if(rejectAuth||req.headers.authorization!=='Bearer synthetic-usage-key'&&url.searchParams.get('token')!=='synthetic-usage-key')return json({error:'unauthorized'},401);
     const p=url.pathname.slice(6);
     if(p==='/app/provider/capabilities')return json({ok:true,contract_version:1,web_sessions:{provider_immutable:true,default_provider:'api',providers:{api:{create:true},codex:{create:true,text_only:true}}}});
     if(p==='/app/sessions')return json({sessions,active_session:'usage-api',legacy_available:false,legacy_delete_allowed:false});
@@ -53,7 +53,7 @@ async function run(engine,body){
     await page.goto(origin+'/design-preview/');
     await page.evaluate(base=>GuitingLogin.remember(base,'synthetic-usage-key'),origin+'/relay');
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
-    await body({page,requests,sessions,setFail:v=>fail=v,hold:()=>{hold=true;return new Promise(resolve=>heldReady=resolve);},release:()=>release?.(),origin,engine});
+    await body({page,requests,sessions,setFail:v=>fail=v,revoke:()=>rejectAuth=true,hold:()=>{hold=true;return new Promise(resolve=>heldReady=resolve);},release:()=>release?.(),origin,engine});
     assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
     assert.equal(requests.some(r=>r.method!=='GET'),false,'navigation never sends a message, creates a session or changes settings');
   }finally{await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
@@ -91,7 +91,7 @@ for(const engine of [chromium,webkit]){
     await page.evaluate(()=>GuitingPreview.showPage('chat'));assert.equal(await page.locator('#message-input').inputValue(),'未发送的聊天草稿');
   }));
 
-  test(`usage route discards late responses and unavailable ownership in ${engine.name()}`,{timeout:90000},async()=>run(engine,async({page,hold,release,setFail,origin})=>{
+  test(`usage route discards late responses and unavailable ownership in ${engine.name()}`,{timeout:90000},async()=>run(engine,async({page,hold,release,setFail,revoke,origin,requests})=>{
     await page.goto(origin+'/design-preview/#usage?session=missing&mode=codex&scope=session');
     await page.getByText('此会话已删除或当前连接不可访问，请选择其他会话。',{exact:true}).waitFor();
     assert.equal(await page.locator('#ledger-body').isVisible(),false);
@@ -101,7 +101,10 @@ for(const engine of [chromium,webkit]){
     await page.locator('#app-shell').waitFor({state:'visible'});assert.equal(await page.locator('#ledger-cards').textContent(),'');
     setFail(true);await page.evaluate(()=>GuitingPreview.showPage('profile'));await page.locator('[data-open-usage]').click();
     await page.waitForFunction(()=>document.querySelector('#ledger-feedback').dataset.error==='true');assert.equal(await page.locator('#ledger-body').isVisible(),false);
-    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
+    revoke();await page.locator('#ledger-refresh').click();await page.locator('#connection-dialog').waitFor({state:'visible'});
     assert.equal(await page.locator('#ledger-dialog').isVisible(),false);assert.equal(await page.locator('#ledger-session-select option').count(),0);
+    const reads=requests.length;await page.goto(origin+'/design-preview/#usage?session=usage-api&mode=api&scope=session');
+    await page.getByText('连接归汀后可查看真实使用量。请先回到会话完成连接。',{exact:true}).waitFor();
+    assert.equal(await page.locator('#ledger-body').isVisible(),false);assert.equal(requests.length,reads,'logged-out bookmark does not fetch private usage');
   }));
 }
