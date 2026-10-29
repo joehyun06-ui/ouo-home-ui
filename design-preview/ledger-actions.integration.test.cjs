@@ -43,6 +43,7 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     await page.evaluate(()=>{window.actionLose=true;openActionContinuation('actions-api');});
     await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);await page.locator('#continuation-text').fill('刷新后仍保留的合成续窗包');await page.locator('#continuation-create').click();
     await page.locator('#continuation-reconcile').waitFor({state:'visible'});
+    assert.doesNotMatch(await page.locator('#continuation-draft-status').textContent(),/尚未创建/);
     assert.equal(await page.locator('#continuation-create').isDisabled(),true);assert.equal(await page.locator('#continuation-text').isEditable(),false);
     const savedId=await page.evaluate(()=>actionClient.pendingContinuation('actions-api').request_id);
     await page.evaluate(()=>actionClient.close());await page.reload();await bind();
