@@ -55,13 +55,15 @@ test('continuation saves its receipt before dispatch and storage failure cannot 
   }finally{await f.client.close();}
 });
 test('recovery never overwrites a target with messages, attachments or a different draft',async()=>{
-  for(const occupied of ['message','draft','attachment']){
+  for(const occupied of ['message','reply','draft','attachment','generation']){
     const target={id:'api-continuation-11111111111141118111111111111111',provider:'api'};
     const f=fixture((path)=>{
+      if(path==='/app/provider/capabilities'&&occupied==='generation')return {...caps,web_sessions:{...caps.web_sessions,providers:{api:{create:true,generation_controls:true}}}};
+      if(path.endsWith('/generation'))return {ok:true,contract_version:1,api_session:path.split('/')[3],generation:path.includes(target.id)?{id:'api-gen-9',canonical_message_id:9,status:'running',terminal:false,can_stop:true}:null};
       if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},target],active_session:'a'};
       if(path.endsWith('/continuation'))throw Error('lost response');
       if(path.endsWith('/continuation/reconcile'))return {ok:true,contract_version:1,api_session:'a',registered:true,created:target};
-      if(path.includes('session_id='+target.id))return {messages:occupied==='message'?[human(99,'already sent',target.id)]:[]};
+      if(path.includes('session_id='+target.id))return {messages:occupied==='message'?[human(99,'already sent',target.id)]:occupied==='reply'?[reply(99,'existing reply',target.id)]:[]};
     });
     try{
       await f.client.start();if(occupied!=='message')f.client.draft(occupied==='draft'?'other draft':'',occupied==='attachment'?new File(['x'],'x.txt'):null,target.id);

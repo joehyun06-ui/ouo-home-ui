@@ -446,8 +446,9 @@
       const row=state.sessions.find(s=>s.id===data.created.id);
       if(!row||providerOf(row)!==attempt.provider||rooms.get(sourceId)?.continuation!==attempt)throw new Error('continuation_changed');
       await sync(row.id);if(closed)return;
+      if(hasGenerationControls(row.id))await refreshGeneration(row.id);if(closed)return;
       const target=room(row.id);
-      if(!target.loaded||target.error||target.outbox||target.file||target.fileMissing||target.streams.size||generationActive(target)||[...target.messages.values()].some(m=>m.from==='human')||target.draft&&target.draft!==attempt.text)throw new Error('continuation_target_used');
+      if(!target.loaded||target.error||target.outbox||target.file||target.fileMissing||target.streams.size||generationActive(target)||hasGenerationControls(row.id)&&(!target.generationChecked||target.generationError)||target.messages.size||target.draft&&target.draft!==attempt.text)throw new Error('continuation_target_used');
       target.draft=attempt.text;room(sourceId).continuation=null;
       await persist(true);
       if(state.storageError){room(sourceId).continuation=attempt;throw new Error('continuation_storage');}
