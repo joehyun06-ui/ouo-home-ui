@@ -296,16 +296,17 @@
       finally{clearTimeout(timer);}
     }});
   }
-  function openLedger(session,owner=client){
-    if(!owner||owner!==client)return;const transport=relay;
-    window.GuitingLedger.open({id:session.id,title:session.title,provider:session.provider,
+  function ledgerTarget(session,owner=client){
+    if(!session||session.provider==='invalid'||!owner||owner!==client)return null;const transport=relay;
+    return {id:session.id,title:session.title,provider:session.provider,
       isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(s=>s.id===session.id),
       request:async(path,options={},format='json')=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
         try{const response=await transport.request(path,{cache:'no-store',...options,signal:controller.signal});
           if(!response.ok)throw Error(String(response.status));return format==='text'?await response.text():await response.json();
         }finally{clearTimeout(timer);}}
-    });
+    };
   }
+  function openLedger(session,owner=client){window.GuitingLedger.open(ledgerTarget(session,owner));}
   function openContext(session,owner=client,mode='settings'){
     if(!owner||owner!==client)return;const transport=relay;
     window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,request:async(path,options={})=>{
@@ -344,6 +345,8 @@
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
     const view=client.view(), changedSession=shownSession!==client.state.active;
+    const owner=client;
+    window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
     window.GuitingMcpChat?.update({sid:client.state.active,provider:view.session.provider,online:client.state.status==='online',generationActive:view.generationActive});
     const latest=view.messages.filter(m=>m.from==='ai'&&!m.streaming).at(-1);if(latest&&Number(latest.id)>lastReplyId){lastReplyId=Number(latest.id);window.dispatchEvent(new Event('guiting:reply-complete'));}
     if(token && client.state.status==='online') {
@@ -405,6 +408,7 @@
   async function connect(value,{automatic=false}={}) {
     if(connecting)return;cancelOfflineRetry();connecting=true;$('#live-connect').disabled=true;feedback('正在连接归汀…');
     try {
+      window.dispatchEvent(new Event('guiting:auth-change'));
       window.GuitingHome.clear();if(client)await client.close();token=value;loginSaved=false;loginOnDevice=false;
       const nextRelay=window.GuiTingApi.create({apiBase:chatApiBase(),attachmentBase:window.GUITING_CONFIG.apiBase,getToken:()=>token,onUnauthorized:()=>{if(relay===nextRelay)void unauthorized();}});relay=nextRelay;
       const storage=await window.GuitingChatStore(relay.baseUrl,token);
@@ -412,7 +416,7 @@
       await client.start({offline:!navigator.onLine});if(!client || !token)return;
       if(!loginSaved)rememberLogin();
       await window.GuitingHome.bind({client,storage,openReference:openFavorite,onChange:scheduleRender});
-      window.dispatchEvent(new Event('guiting:auth-change'));
+      window.dispatchEvent(new CustomEvent('guiting:auth-change',{detail:{connected:true}}));
       $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
       feedback(client.state.status==='offline'?'已打开本机记录。可以继续写草稿，联网后再发送。':'已连接归汀。这里的消息会写入真实聊天记录。');
       if(!automatic)$('#connection-dialog').close();
