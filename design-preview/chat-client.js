@@ -14,6 +14,11 @@
   const fileTag=file=>file ? JSON.stringify([file.name || '',file.type,file.size,file.lastModified || 0]) : '';
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
   const restoreContinuation=value=>value==null?null:validContinuation(value)?structuredClone(value):{unavailable:true};
+  const validContinuationDraft=value=>value?.contract_version===1&&['api','codex'].includes(value.provider)&&typeof value.text==='string'&&value.text.length<=12000&&typeof value.edited==='boolean'&&typeof value.partial==='boolean'
+    &&(value.source_version_id===null||typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id))
+    &&(value.created_at===null||typeof value.created_at==='string'&&value.created_at.length<=64&&Number.isFinite(Date.parse(value.created_at)))
+    &&Array.isArray(value.sources)&&value.sources.length<=24&&value.sources.every(r=>r&&Number.isSafeInteger(r.message_id)&&r.message_id>0&&(r.truncated===null||typeof r.truncated==='boolean'))&&new Set(value.sources.map(r=>r.message_id)).size===value.sources.length;
+  const restoreContinuationDraft=value=>value==null?null:validContinuationDraft(value)?structuredClone(value):{unavailable:true};
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, revision=0, saveTimer=null,generationTimer=null;
@@ -24,18 +29,18 @@
     const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
       try {storage?.journal?.({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
-        continuation:r.continuation,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});}
+        continuation:r.continuation,continuationDraft:r.continuationDraft,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
@@ -348,6 +353,7 @@
             const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;r.fileMissing=!!value.fileMissing;
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
             r.continuation=restoreContinuation(value.continuation);
+            r.continuationDraft=restoreContinuationDraft(value.continuationDraft);
             r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
@@ -367,6 +373,7 @@
             const r=room(id);r.draft=String(value.draft || '');
             // A synchronous journal may contain a newer cleared/pending receipt.
             if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation);
+            if(Object.hasOwn(value,'continuationDraft'))r.continuationDraft=restoreContinuationDraft(value.continuationDraft);
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
             const pending=value.outbox, binary=r.outbox?.file;
@@ -416,6 +423,7 @@
       const source=state.sessions.find(row=>row.id===sourceId),provider=providerOf(source);
       if(!source||!canCreate(provider))throw new Error('provider_unavailable');
       if(room(sourceId).continuation)throw new Error('continuation_pending');
+      if(sourceVersionId!==selectedVersion(sourceId))throw new Error('continuation_selection_changed');
       const attempt={request_id:requestId,source_version_id:sourceVersionId,text,provider};
       if(!validContinuation(attempt))throw new Error('continuation_invalid');
       creating=true;
@@ -427,6 +435,24 @@
       }finally{creating=false;}
     }
     function pendingContinuation(sourceId){const value=rooms.get(sourceId)?.continuation;return value?structuredClone(value):null;}
+    function continuationDraft(sourceId){
+      const value=rooms.get(sourceId)?.continuationDraft;
+      if(!value)return null;
+      return value.unavailable||value.provider!==providerOf(state.sessions.find(s=>s.id===sourceId))?{unavailable:true}:structuredClone(value);
+    }
+    async function saveContinuationDraft(sourceId,value,{defer=false}={}){
+      const source=state.sessions.find(s=>s.id===sourceId);
+      if(closed||!source||deletedIds.has(sourceId))throw new Error('continuation_missing');
+      const r=room(sourceId);if(r.continuation)throw new Error('continuation_pending');
+      const saved=value===null?null:{...value,provider:providerOf(source)};
+      if(saved!==null&&!validContinuationDraft(saved))throw new Error('continuation_invalid');
+      if(typeof storage?.save!=='function')throw new Error('continuation_storage');
+      r.continuationDraft=saved===null?null:structuredClone(saved);
+      if(defer){persist();if(state.storageError)throw new Error('continuation_storage');return;}
+      await persist(true);
+      if(closed)throw new Error('continuation_changed');
+      if(state.storageError)throw new Error('continuation_storage');
+    }
     async function reconcileContinuation(sourceId){
       if(creating||closed)throw new Error('session_busy');
       const attempt=rooms.get(sourceId)?.continuation,source=state.sessions.find(row=>row.id===sourceId);
@@ -449,9 +475,10 @@
       if(hasGenerationControls(row.id))await refreshGeneration(row.id);if(closed)return;
       const target=room(row.id);
       if(!target.loaded||target.error||target.outbox||target.file||target.fileMissing||target.streams.size||generationActive(target)||hasGenerationControls(row.id)&&(!target.generationChecked||target.generationError)||target.messages.size||target.draft&&target.draft!==attempt.text)throw new Error('continuation_target_used');
-      target.draft=attempt.text;room(sourceId).continuation=null;
+      const editor=room(sourceId).continuationDraft;
+      target.draft=attempt.text;room(sourceId).continuation=null;room(sourceId).continuationDraft=null;
       await persist(true);
-      if(state.storageError){room(sourceId).continuation=attempt;throw new Error('continuation_storage');}
+      if(state.storageError){room(sourceId).continuation=attempt;room(sourceId).continuationDraft=editor;throw new Error('continuation_storage');}
       if(closed)return;await select(row.id,{exact:true});return row;
     }
     async function openReference(reference,{isCurrent=()=>true}={}){
@@ -656,7 +683,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,reconcileContinuation,pendingContinuation,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

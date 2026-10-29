@@ -2,6 +2,58 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {create}=require('./chat-client.js');
 const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}};
+const packet=text=>({contract_version:1,text,source_version_id:'a',sources:[{message_id:1,truncated:false}],partial:false,created_at:'2026-10-29T12:00:00Z',edited:true});
+test('editable continuation draft survives a restart without changing ordinary chat drafts or sending',async()=>{
+  const f=fixture();let restored;
+  try{
+    await f.client.start();f.client.draft('ordinary source draft');const value=packet('  reviewed edits\nnext step  ');
+    await f.client.saveContinuationDraft('a',value);await f.client.saveContinuationDraft('b',{...packet('other mode'),source_version_id:'b'});
+    assert.equal(f.client.view('a').draft,'ordinary source draft');await f.client.flush();await f.client.close();
+    restored=fixture(()=>undefined,f.storage.value);await restored.client.start({offline:true});
+    assert.deepEqual(restored.client.continuationDraft('a'),{...value,provider:'api'});assert.equal(restored.client.continuationDraft('b').provider,'codex');
+    assert.equal(restored.calls.length,0);const returned=restored.client.continuationDraft('a');returned.sources[0].message_id=999;assert.equal(restored.client.continuationDraft('a').sources[0].message_id,1);
+  }finally{await f.client.close();await restored?.client.close();}
+});
+test('the newest synchronous editor journal wins over an older cache, including intentionally empty text',async()=>{
+  const cached={version:1,active:'a',sessions:[{id:'a',provider:'api'}],rooms:[['a',{messages:[],loaded:true,draft:'chat',continuationDraft:{...packet('older'),provider:'api'}}]]};
+  const f=fixture(()=>undefined,cached);f.storage.readJournal=()=>({version:1,active:'a',rooms:[['a',{draft:'chat',continuationDraft:{...packet(''),provider:'api'}}]]});
+  try{await f.client.start({offline:true});assert.equal(f.client.continuationDraft('a').text,'');assert.equal(f.client.view().draft,'chat');}finally{await f.client.close();}
+});
+test('invalid excerpt references cannot replace a valid local packet',async()=>{
+  const f=fixture();try{
+    await f.client.start();await f.client.saveContinuationDraft('a',packet('keep edits'));
+    for(const sources of [[{message_id:-1,truncated:false}],[{message_id:1,truncated:false},{message_id:1,truncated:true}],Array.from({length:25},(_,i)=>({message_id:i+1,truncated:false})),[{message_id:1,truncated:'unknown'}]]){
+      await assert.rejects(f.client.saveContinuationDraft('a',{...packet('invalid replacement'),sources}),/continuation_invalid/);
+      assert.equal(f.client.continuationDraft('a').text,'keep edits');
+    }
+    assert.equal(f.calls.some(c=>c.options.method==='POST'),false);
+  }finally{await f.client.close();}
+});
+test('a known changed source version blocks creation before a pending request or POST is written',async()=>{
+  const f=fixture();try{
+    await f.client.start();await f.client.saveContinuationDraft('a',{...packet('keep old version'),source_version_id:'old-version'});
+    await assert.rejects(f.client.createContinuation('a','keep old version','old-version','11111111-1111-4111-8111-111111111111'),/continuation_selection_changed/);
+    assert.equal(f.client.pendingContinuation('a'),null);assert.equal(f.client.continuationDraft('a').text,'keep old version');assert.equal(f.calls.some(c=>c.options.method==='POST'),false);
+  }finally{await f.client.close();}
+});
+test('an editor packet clears only together with the restored target draft, and pending creation blocks edits',async()=>{
+  const rid='11111111-1111-4111-8111-111111111111',target={id:'api-continuation-'+rid.replaceAll('-',''),provider:'api'};let created=false;
+  const f=fixture(path=>{
+    if(path==='/app/sessions')return {sessions:[{id:'a',provider:'api'},...(created?[target]:[])],active_session:'a'};
+    if(path.endsWith('/continuation')){created=true;throw Error('lost');}
+    if(path.endsWith('/reconcile'))return {ok:true,contract_version:1,api_session:'a',registered:true,created:target};
+  });try{
+    await f.client.start();await f.client.saveContinuationDraft('a',packet('packet'));
+    await assert.rejects(f.client.createContinuation('a','packet','a',rid));await assert.rejects(f.client.saveContinuationDraft('a',packet('changed')),/continuation_pending/);
+    assert.equal(f.client.continuationDraft('a').text,'packet');await f.client.reconcileContinuation('a');
+    assert.equal(f.client.continuationDraft('a'),null);assert.equal(f.client.view().draft,'packet');await f.client.flush();
+    assert.equal(f.storage.value.rooms.find(([id])=>id==='a')[1].continuationDraft,null);assert.equal(f.calls.some(c=>c.path==='/app/send'),false);
+  }finally{await f.client.close();}
+});
+test('a deleted source removes its saved editor packet from the retained account cache',async()=>{
+  let removed=false;const f=fixture(path=>path==='/app/sessions'?{sessions:removed?[{id:'b',provider:'codex'}]:[{id:'a',provider:'api'},{id:'b',provider:'codex'}],active_session:removed?'b':'a'}:undefined);
+  try{await f.client.start();await f.client.saveContinuationDraft('a',packet('private editor'));removed=true;await f.client.refreshSessions();await f.client.flush();assert.equal(f.client.continuationDraft('a'),null);assert.equal(f.storage.value.rooms.some(([id])=>id==='a'),false);}finally{await f.client.close();}
+});
 test('registered continuation uses one server request, preserves provider and never sends',async()=>{
   for(const [sourceId,provider]of [['a','api'],['b','codex']]){
     let created=false;const target={id:provider+'-continuation-11111111111141118111111111111111',provider,title:'registered draft'};

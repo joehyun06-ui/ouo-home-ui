@@ -30,6 +30,13 @@
 #compact-controls {margin:16px 0;}
 #compact-controls h3 {font-size:14px;margin:0;}
 #continuation-text {line-height:1.65;}
+#continuation-dialog>.sheet-header {position:sticky;top:-24px;z-index:2;margin-top:-24px;padding:24px 0 10px;background:var(--paper,#fffaf5);}
+.continuation-sources {margin:12px 0;font-size:13px;}
+#continuation-source-list {display:flex;flex-wrap:wrap;gap:8px;max-height:180px;overflow:auto;padding:4px;}
+#continuation-source-list button,.continuation-return-bar button {border:1px solid var(--line,#ded7d2);border-radius:12px;padding:8px 10px;background:var(--paper,#fffaf5);color:inherit;font:inherit;}
+.continuation-return-bar {display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 12px;font-size:12px;border-bottom:1px solid var(--line,#ded7d2);}
+.continuation-return-bar span {flex:1;min-width:100px;}
+@media(max-width:520px){#continuation-dialog>.sheet-header{top:-18px;margin-top:-18px;padding-top:18px;}}
 @media(max-width:520px){.context-panel{padding:18px;}.context-card{padding:12px;}}
 
 /* Verified, read-only memory evidence; wrap untrusted text and source IDs. */
