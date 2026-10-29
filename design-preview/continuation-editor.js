@@ -79,6 +79,7 @@
     const cached=next.continuationDraft?.();
     if(cached){
       if(cached.unavailable){unavailable=true;$('continuation-feedback').textContent='本机续窗包草稿不可用；可重新整理当前设置与最近原文。';}
+      else if(cached.creation_unknown){uncertain=true;showRecord(cached,true);registration=null;$('continuation-recovery-note').hidden=true;$('continuation-draft-status').textContent='创建结果未确认，续窗包继续保留。';$('continuation-feedback').textContent='旧连接未提供创建回执，请先核对会话列表。续窗包可复制，不会再次建窗。';}
       else showRecord(cached,true);
       controls(false);return;
     }
@@ -109,11 +110,16 @@
     if(busy||uncertain||unavailable||!record||!target?.isCurrent())return;
     const text=$('continuation-text').value.trim();if(!text||text.length>12000)return;
     const owner=target,attempt=serial;controls(true);
-    try{await save();if(!current(owner,attempt))return;await owner.continueDraft(text,registration);if(current(owner,attempt))dialog.close();}
+    try{
+      await save();if(!current(owner,attempt))return;
+      if(!registration?.supported&&owner.saveContinuationDraft){record={...record,creation_unknown:true};await save(false);if(!current(owner,attempt))return;}
+      $('continuation-draft-status').textContent='续窗包已保留，正在核对创建结果；尚未发送消息。';
+      await owner.continueDraft(text,registration);if(current(owner,attempt))dialog.close();
+    }
     catch(error){if(current(owner,attempt)){
       if(error.message==='continuation_selection_changed')$('continuation-feedback').textContent='来源版本已变化。编辑仍保留，请复制后重新整理，或先回到原来的版本。';
-      else if(error.message==='continuation_storage')$('continuation-feedback').textContent='本机保存尚未确认，请先复制续窗包；不会自动重新建窗。';
-      else{uncertain=true;$('continuation-sources').hidden=true;$('continuation-feedback').textContent=registration?.supported?unknown:'新窗创建结果尚未确认，请先查看会话列表。续窗包仍在这里，可以复制保存。';}
+      else if(error.message==='continuation_storage'){if(record?.creation_unknown||owner.pendingContinuation?.())uncertain=true;$('continuation-feedback').textContent='本机保存尚未确认，请先复制续窗包；不会自动重新建窗。';}
+      else{uncertain=true;$('continuation-draft-status').textContent='续窗包已保留，创建结果仍待核对。';$('continuation-sources').hidden=true;$('continuation-feedback').textContent=registration?.supported?unknown:'新窗创建结果尚未确认，请先查看会话列表。续窗包仍在这里，可以复制保存。';}
     }}finally{if(current(owner,attempt))controls(false);}
   };
   $('continuation-reconcile').onclick=async()=>{

@@ -3,6 +3,15 @@ const assert=require('node:assert/strict');
 const {create}=require('./chat-client.js');
 const caps={contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true,text_only:true}}}};
 const packet=text=>({contract_version:1,text,source_version_id:'a',sources:[{message_id:1,truncated:false}],partial:false,created_at:'2026-10-29T12:00:00Z',edited:true});
+test('an unregistered uncertain creation remains marked across restart and blocks new edits',async()=>{
+  const f=fixture();let restored;
+  try{
+    await f.client.start();await f.client.saveContinuationDraft('a',{...packet('legacy uncertain packet'),source_version_id:null,creation_unknown:true});await f.client.close();
+    restored=fixture(()=>undefined,f.storage.value);await restored.client.start({offline:true});
+    assert.equal(restored.client.continuationDraft('a').creation_unknown,true);assert.equal(restored.client.continuationDraft('a').text,'legacy uncertain packet');
+    await assert.rejects(restored.client.saveContinuationDraft('a',packet('replacement')),/continuation_pending/);assert.equal(restored.calls.length,0);
+  }finally{await f.client.close();await restored?.client.close();}
+});
 test('editable continuation draft survives a restart without changing ordinary chat drafts or sending',async()=>{
   const f=fixture();let restored;
   try{

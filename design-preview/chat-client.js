@@ -15,6 +15,7 @@
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
   const restoreContinuation=value=>value==null?null:validContinuation(value)?structuredClone(value):{unavailable:true};
   const validContinuationDraft=value=>value?.contract_version===1&&['api','codex'].includes(value.provider)&&typeof value.text==='string'&&value.text.length<=12000&&typeof value.edited==='boolean'&&typeof value.partial==='boolean'
+    &&(value.creation_unknown===undefined||typeof value.creation_unknown==='boolean')
     &&(value.source_version_id===null||typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id))
     &&(value.created_at===null||typeof value.created_at==='string'&&value.created_at.length<=64&&Number.isFinite(Date.parse(value.created_at)))
     &&Array.isArray(value.sources)&&value.sources.length<=24&&value.sources.every(r=>r&&Number.isSafeInteger(r.message_id)&&r.message_id>0&&(r.truncated===null||typeof r.truncated==='boolean'))&&new Set(value.sources.map(r=>r.message_id)).size===value.sources.length;
@@ -444,6 +445,7 @@
       const source=state.sessions.find(s=>s.id===sourceId);
       if(closed||!source||deletedIds.has(sourceId))throw new Error('continuation_missing');
       const r=room(sourceId);if(r.continuation)throw new Error('continuation_pending');
+      if(r.continuationDraft?.creation_unknown&&value!==null)throw new Error('continuation_pending');
       const saved=value===null?null:{...value,provider:providerOf(source)};
       if(saved!==null&&!validContinuationDraft(saved))throw new Error('continuation_invalid');
       if(typeof storage?.save!=='function')throw new Error('continuation_storage');
