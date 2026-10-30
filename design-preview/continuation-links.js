@@ -22,15 +22,17 @@
         title.textContent=(incoming?'来自：':'续至：')+(row?.title||'会话暂不可用');note.textContent=(link.provider==='codex'?'Codex':'API')+' · '+new Date(link.created_at).toLocaleString();
         button.type='button';button.textContent=incoming?'回到来源对话':'打开后续对话';button.disabled=!row||row.provider!==owner.provider;
         li.dataset.relatedId=other;li.append(title,note);if(incoming&&link.source_version_id===null){const missing=document.createElement('p');missing.textContent='来源版本已不可用，将打开来源对话当前版本。';li.append(missing);}li.append(button);list.append(li);
-        button.onclick=async()=>{
+        const activate=async(operation)=>{
           if(!current(owner,attempt))return;for(const b of list.querySelectorAll('button'))b.disabled=true;refresh.disabled=true;feedback.textContent='正在核对当前关系与会话归属…';
           try{
             const fresh=normalize(await owner.read(),owner.id,owner.provider);if(!current(owner,attempt))return;
             const live=fresh.relations.find(r=>r.source_id===link.source_id&&r.target_id===link.target_id&&r.source_version_id===link.source_version_id);
-            if(!live)throw Error('links_changed');await owner.navigate(live,incoming);if(target===owner&&serial===attempt)dialog.close();
+            if(!live)throw Error('links_changed');await operation(live);if(target===owner&&serial===attempt)dialog.close();
           }catch{if(current(owner,attempt)){list.replaceChildren();feedback.textContent='关系或会话暂不可用，草稿仍保留。请刷新后重新核对。';}}
           finally{if(target===owner&&serial===attempt)refresh.disabled=false;}
         };
+        button.onclick=()=>activate(live=>owner.navigate(live,incoming));
+        if(incoming&&owner.history){const preview=document.createElement('button');preview.type='button';preview.textContent='在本窗回看原文';preview.disabled=button.disabled||link.source_version_id===null;preview.onclick=()=>activate(owner.history);li.append(preview);}
       }
     }catch{if(current(owner,attempt)){list.replaceChildren();feedback.textContent='续窗关系暂不可用，请联网后重试。';}}
     finally{if(target===owner&&serial===attempt)refresh.disabled=false;}

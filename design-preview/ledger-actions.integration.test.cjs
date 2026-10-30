@@ -73,6 +73,22 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     const related=await page.evaluate(()=>actionLinkTarget);await page.locator(`#continuation-links-list [data-related-id="${related}"] button`).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>actionClient.state.active),related);assert.equal(await page.evaluate(()=>actionClient.view().draft),'刷新后仍保留的合成续窗包');
     const linkedStats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(linkedStats.registrations,3);assert.equal(linkedStats.messages,1);assert.deepEqual(linkedStats.calls,[]);
+    for(const mode of ['api','codex']){
+      await page.evaluate(async mode=>{
+        const id=mode==='api'?actionLinkTarget:actionClient.state.sessions.find(s=>s.id.startsWith('codex-continuation-')).id;await actionClient.select(id);
+        window.actionHistoryTarget=id;window.actionHistoryDraft=actionClient.view().draft;
+        const readLinks=async()=>GuitingContinuationLinks.normalize(await actionRequest(`/app/sessions/${id}/continuation/links`),id,mode),link=(await readLinks()).relations.find(l=>l.target_id===id);
+        if(!link?.source_version_id)throw Error('actual source version missing');
+        GuitingContinuationHistory.open({sourceId:link.source_version_id,title:'实际临时 SQLite · '+mode+' 来源原文',isCurrent:()=>actionClient.state.active===id,
+          verify:async()=>{if(!(await readLinks()).relations.some(r=>r.source_id===link.source_id&&r.source_version_id===link.source_version_id&&r.target_id===id&&r.created_at===link.created_at))throw Error('actual link changed');},
+          read:(sid,since,limit)=>actionRequest('/app/history?'+new URLSearchParams({session_id:sid,since:String(since),limit:String(limit)})),jump:()=>actionClient.selectRelated(link.source_id,link.source_version_id,mode)});
+      },mode);
+      await page.getByText(mode==='api'?'第 1 页 · 0 条 · 已读至当前末尾':'第 1 页 · 1 条 · 已读至当前末尾',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>actionClient.state.active===actionHistoryTarget),true);assert.equal(await page.evaluate(()=>actionClient.view().draft===actionHistoryDraft),true);
+      if(mode==='codex')assert.equal(await page.locator('#continuation-history-messages .source-history-text').textContent(),'synthetic source message');
+      await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-history-real-${mode}-${engine.name()}.png`)});await page.locator('#continuation-history-close').click();
+    }
+    const historyStats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(historyStats.registrations,3);assert.equal(historyStats.messages,1);assert.deepEqual(historyStats.calls,[]);
     await page.evaluate(()=>GuitingContext.openBudget({id:'actions-codex',title:'离线 Mock · 手动压缩',isCurrent:()=>true,request:actionRequest}));
     await page.waitForFunction(()=>!document.querySelector('#compact-start').disabled);await page.locator('#compact-start').click();await page.locator('#compact-cancel').click();assert.deepEqual((await page.evaluate(()=>actionRequest('/fixture/stats'))).calls,[]);
     await page.locator('#compact-start').click();await page.locator('#compact-submit').click();

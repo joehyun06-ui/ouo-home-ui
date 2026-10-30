@@ -318,10 +318,24 @@
     if(!owner||owner!==client)return;rememberDraft();const initial=owner.state.active;
     const isCurrent=()=>owner===client&&!!token&&owner.state.active===initial&&owner.state.sessions.some(s=>s.id===session.id);
     const transport=ledgerTarget(session,owner);
+    const navigate=async(link,incoming)=>{if(!isCurrent())throw Error('changed');rememberDraft();await owner.selectRelated(incoming?link.source_id:link.target_id,incoming?link.source_version_id:null,session.provider,{isCurrent});if(owner!==client||!token)throw Error('changed');displayEnd=null;render();ui.showPage('chat');};
     window.GuitingContinuationLinks.open({id:session.id,title:session.title,provider:session.provider,isCurrent,
       resolve:id=>owner.state.sessions.find(s=>s.id===id),
       read:async()=>{await owner.refreshSessions();if(!isCurrent())throw Error('changed');return transport.request(`/app/sessions/${encodeURIComponent(session.id)}/continuation/links`);},
-      navigate:async(link,incoming)=>{if(!isCurrent())throw Error('changed');rememberDraft();await owner.selectRelated(incoming?link.source_id:link.target_id,incoming?link.source_version_id:null,session.provider,{isCurrent});if(owner!==client||!token)throw Error('changed');displayEnd=null;render();ui.showPage('chat');}
+      navigate,
+      history:link=>{
+        const row=owner.state.sessions.find(s=>s.id===link.source_id),version=link.source_version_id;
+        const available=()=>isCurrent()&&!!version&&owner.state.sessions.some(s=>s.id===link.source_id&&s.provider===session.provider)&&owner.state.sessions.some(s=>s.id===version&&s.provider===session.provider)&&owner.conversationOf(version)===link.source_id;
+        const verify=async()=>{
+          await owner.refreshSessions();if(!available())throw Error('changed');
+          const report=window.GuitingContinuationLinks.normalize(await transport.request(`/app/sessions/${encodeURIComponent(session.id)}/continuation/links`),session.id,session.provider);
+          if(!available()||!report.relations.some(r=>r.source_id===link.source_id&&r.target_id===link.target_id&&r.source_version_id===version&&r.created_at===link.created_at))throw Error('changed');
+        };
+        if(!available())throw Error('changed');
+        window.GuitingContinuationHistory.open({sourceId:version,title:row?.title||'来源版本',isCurrent:available,verify,
+          read:(sid,since,limit)=>transport.request('/app/history?'+new URLSearchParams({session_id:sid,since:String(since),limit:String(limit)})),
+          jump:async()=>{await verify();await navigate(link,true);}});
+      }
     });
   }
   function openLedger(session,owner=client){window.GuitingLedger.open(ledgerTarget(session,owner));}
@@ -373,6 +387,7 @@
     if(!client || !active)return;
     updateContinuationReturn();
     window.GuitingContinuationLinks.update();
+    window.GuitingContinuationHistory.update();
     const view=client.view(), changedSession=shownSession!==client.state.active;
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
