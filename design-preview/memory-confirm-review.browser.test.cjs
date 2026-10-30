@@ -37,7 +37,7 @@ async function pageFixture(query='?memory_confirm_review=1'){
     const origin=`http://127.0.0.1:${server.address().port}`;
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(origin+'/'+query+(query.includes('?')?'&':'?')+'page=chat');
+    await page.goto(origin+'/'+query);
     await page.addStyleTag({content:'[hidden]{display:none!important}'});
     await page.addScriptTag({path:path.join(__dirname,'memory-confirm-review.js')});
     return {page,browser,server,visited,errors};
