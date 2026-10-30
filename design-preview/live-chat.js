@@ -474,7 +474,7 @@
     try{
       if(owner.state.status!=='online')await owner.resume();if(owner!==client||owner.state.active!==id)return;
       if(owner.view().outbox?.phase!=='unknown'){await owner.sync();return;}
-      await owner.reconcileSend();if(owner===client&&owner.state.active===id)ui.toast('已确认消息送达归汀；回复状态仍单独核对。');
+      const checking=owner.reconcileSend();render();await checking;if(owner===client&&owner.state.active===id)ui.toast('已确认消息送达归汀；回复状态仍单独核对。');
     }catch(error){if(owner!==client||owner.state.active!==id)return;ui.toast(error.message==='send_storage'?'本机保存尚未确认，原文和待确认状态继续保留。':error.message==='send_receipt_conflict'?'收件记录存在不一致，原文继续保留，请手动核对。':'尚未找到可确认的收件记录，原文继续保留；不会重发。');await owner.sync(id).catch(()=>{});}
   };
   $('#recovery-restore').onclick=()=>{if(client?.view().outbox?.phase==='unknown'&&!confirm('原消息可能已经送达。恢复草稿后，请先核对记录再决定是否发送。'))return;client?.dismissUncertain({restore:true});};
