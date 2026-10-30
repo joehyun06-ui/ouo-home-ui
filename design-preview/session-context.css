@@ -47,3 +47,5 @@
 .memory-evidence-status {font-size:13px;}
 .memory-evidence-answer {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;margin:10px 0;}
 .memory-evidence-date,.memory-evidence-sources {font-size:12px;line-height:1.65;opacity:.78;margin:6px 0 0;overflow-wrap:anywhere;}
+
+.continuation-links-list{max-height:55vh;overflow:auto;padding:0;list-style:none}.continuation-links-list li{padding:12px 0;border-bottom:1px solid var(--line,#eadde5);overflow-wrap:anywhere}.continuation-links-list p{margin:6px 0}.continuation-links-list small{display:block;margin-bottom:8px}.continuation-links-list button{max-width:100%;white-space:normal}

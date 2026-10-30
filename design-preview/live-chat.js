@@ -287,7 +287,7 @@
   }
   $('#search-more').onclick=()=>{searchLimit+=50;renderNavigation();};
   $('#search-retry').onclick=()=>{searchJob=null;renderNavigation();};
-  function sessionActions(session=client?.view().session){if(!session)return;const owner=client,continuationSource=owner.state.sessions.find(s=>s.id===owner.conversationOf(session.id))||session;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),ledger:session.provider==='invalid'?null:()=>openLedger(session,owner),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),continuationPending:!!owner.pendingContinuation(continuationSource.id),continuation:session.provider==='invalid'?null:()=>openContext(continuationSource,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
+  function sessionActions(session=client?.view().session){if(!session)return;const owner=client,continuationSource=owner.state.sessions.find(s=>s.id===owner.conversationOf(session.id))||session;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),ledger:session.provider==='invalid'?null:()=>openLedger(session,owner),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),continuationLinks:session.provider==='invalid'?null:()=>openContinuationLinks(continuationSource,owner),continuationPending:!!owner.pendingContinuation(continuationSource.id),continuation:session.provider==='invalid'?null:()=>openContext(continuationSource,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:session.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(session.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
   function openMemoryReview(session,owner=client){
     if(!owner||owner!==client||!token||!window.GuitingMemoryConfirmReview?.isEnabled())return;
     window.GuitingMemoryConfirmReview.open({
@@ -313,6 +313,16 @@
           if(!response.ok)throw Error(String(response.status));return format==='text'?await response.text():await response.json();
         }finally{clearTimeout(timer);}}
     };
+  }
+  function openContinuationLinks(session,owner=client){
+    if(!owner||owner!==client)return;rememberDraft();const initial=owner.state.active;
+    const isCurrent=()=>owner===client&&!!token&&owner.state.active===initial&&owner.state.sessions.some(s=>s.id===session.id);
+    const transport=ledgerTarget(session,owner);
+    window.GuitingContinuationLinks.open({id:session.id,title:session.title,provider:session.provider,isCurrent,
+      resolve:id=>owner.state.sessions.find(s=>s.id===id),
+      read:async()=>{await owner.refreshSessions();if(!isCurrent())throw Error('changed');return transport.request(`/app/sessions/${encodeURIComponent(session.id)}/continuation/links`);},
+      navigate:async(link,incoming)=>{if(!isCurrent())throw Error('changed');rememberDraft();await owner.selectRelated(incoming?link.source_id:link.target_id,incoming?link.source_version_id:null,session.provider,{isCurrent});if(owner!==client||!token)throw Error('changed');displayEnd=null;render();ui.showPage('chat');}
+    });
   }
   function openLedger(session,owner=client){window.GuitingLedger.open(ledgerTarget(session,owner));}
   function openContext(session,owner=client,mode='settings'){
@@ -362,6 +372,7 @@
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
     updateContinuationReturn();
+    window.GuitingContinuationLinks.update();
     const view=client.view(), changedSession=shownSession!==client.state.active;
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
