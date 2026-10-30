@@ -496,6 +496,21 @@
       if(state.storageError){room(sourceId).continuation=attempt;room(sourceId).continuationDraft=editor;throw new Error('continuation_storage');}
       if(closed)return;await select(row.id,{exact:true});return row;
     }
+    async function selectRelated(rootId,versionId,provider,{isCurrent=()=>true}={}){
+      if(closed||creating||deleting.size||renaming.size||state.status!=='online')throw new Error('related_unavailable');
+      const initial=state.active,navigation=navigationRevision;
+      const check=()=>{if(closed||!isCurrent()||state.active!==initial||navigationRevision!==navigation)throw new Error('related_changed');};
+      await refreshSessions();check();
+      const id=versionId??selectedVersion(rootId),root=state.sessions.find(s=>s.id===rootId),row=state.sessions.find(s=>s.id===id);
+      if(!root||!row||!['api','codex'].includes(provider)||root.provider!==provider||row.provider!==provider||conversationOf(rootId)!==rootId||conversationOf(id)!==rootId)throw new Error('related_missing');
+      await persist(true);check();if(state.storageError)throw new Error('related_storage');
+      const previous=selectedVersion(rootId);navigationRevision++;state.active=id;
+      if(state.versions.some(e=>e.root_id===rootId)){
+        state.versionSelections[rootId]=id;
+        if(previous!==id)void writeSelection(rootId,id).catch(()=>{if(!closed&&state.versionSelections[rootId]===id){room(id).error='version_selection_unsaved';notify();}});
+      }
+      persist();notify();void sync(id).catch(()=>{});return id;
+    }
     async function openReference(reference,{isCurrent=()=>true}={}){
       if(closed||creating||deleting.size||renaming.size)throw new Error('reference_busy');
       const {sessionId,conversationId,messageId}=reference||{};
@@ -737,7 +752,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,selectRelated,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

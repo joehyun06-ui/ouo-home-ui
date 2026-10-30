@@ -57,6 +57,22 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     assert.equal(await page.evaluate(()=>actionClient.view().draft),'刷新后仍保留的合成续窗包');assert.equal(await page.evaluate(()=>actionClient.pendingContinuation('actions-api')),null);
     assert.equal((await page.evaluate(()=>actionRequest('/fixture/stats'))).registrations,3);assert.equal((await page.evaluate(()=>actionRequest('/fixture/stats'))).messages,1);
     assert.equal(await page.evaluate(()=>actionCalls.filter(p=>p.endsWith('/continuation/reconcile')).length),1);assert.equal(await page.evaluate(()=>actionCalls.some(p=>p.endsWith('/continuation')||p==='/app/send')),false);
+    // Actual canonical creation rows drive both directions. Reads and jumps
+    // cannot create a second target, send a packet or mutate its draft.
+    await page.evaluate(()=>{
+      window.actionLinkTarget=actionClient.state.active;
+      window.openActionLinks=sid=>GuitingContinuationLinks.open({id:sid,title:'离线 Mock · 合成续窗关系',provider:'api',isCurrent:()=>true,
+        resolve:id=>actionClient.state.sessions.find(s=>s.id===id),read:()=>actionRequest(`/app/sessions/${sid}/continuation/links`),
+        navigate:async(link,incoming)=>{window.actionJumpId=await actionClient.selectRelated(incoming?link.source_id:link.target_id,incoming?link.source_version_id:null,'api');}});
+      openActionLinks(actionLinkTarget);
+    });
+    await page.getByRole('button',{name:'回到来源对话',exact:true}).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>actionClient.state.active),'actions-api');assert.equal(await page.evaluate(()=>actionClient.view().draft),'保留原窗草稿');
+    await page.evaluate(()=>openActionLinks('actions-api'));await page.waitForFunction(()=>document.querySelectorAll('#continuation-links-list button').length===2);
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-links-real-${engine.name()}.png`)});
+    const related=await page.evaluate(()=>actionLinkTarget);await page.locator(`#continuation-links-list [data-related-id="${related}"] button`).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>actionClient.state.active),related);assert.equal(await page.evaluate(()=>actionClient.view().draft),'刷新后仍保留的合成续窗包');
+    const linkedStats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(linkedStats.registrations,3);assert.equal(linkedStats.messages,1);assert.deepEqual(linkedStats.calls,[]);
     await page.evaluate(()=>GuitingContext.openBudget({id:'actions-codex',title:'离线 Mock · 手动压缩',isCurrent:()=>true,request:actionRequest}));
     await page.waitForFunction(()=>!document.querySelector('#compact-start').disabled);await page.locator('#compact-start').click();await page.locator('#compact-cancel').click();assert.deepEqual((await page.evaluate(()=>actionRequest('/fixture/stats'))).calls,[]);
     await page.locator('#compact-start').click();await page.locator('#compact-submit').click();
