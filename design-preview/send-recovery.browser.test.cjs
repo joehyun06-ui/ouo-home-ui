@@ -33,7 +33,7 @@ for(const engine of [chromium,webkit])test(`home entry and lost send receipts re
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
     assert.equal(await page.locator('#page-list').isVisible(),true);
     await page.locator('#bottom-nav [data-page=profile]').click();await page.locator('#page-profile [data-open-connection]').click();await page.locator('#relay-secret').fill('synthetic-receipt-key');await page.locator('#live-connect').click();
-    await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
     assert.equal(await page.locator('#page-list').isVisible(),true);assert.equal(await page.locator('#bottom-nav').isVisible(),true);
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-entry-list-${engine.name()}.png`)});
     await page.locator('#conversation-list [data-session-id="a"]').click();
