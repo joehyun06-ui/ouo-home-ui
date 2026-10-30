@@ -26,7 +26,7 @@ test('appearance uploads, persistence, recovery and mobile layout', {timeout:120
     page.on('console',message => { if (message.type() === 'error') errors.push(message.text()); });
     page.on('request',request => requests.push(request.url()));
     const base = `http://127.0.0.1:${server.address().port}`;
-    await page.goto(base);
+    await page.goto(base+'?page=chat');
     await page.evaluate(() => window.GuitingAppearance.ready);
     assert.equal(await page.locator('#messages .message').count(),7);
     await page.evaluate(() => localStorage.setItem('guiting_design_preview_v2',JSON.stringify({palette:'milk',material:'glass',pattern:'plain',fontSize:18,avatars:false})));

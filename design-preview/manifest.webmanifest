@@ -4,7 +4,7 @@
   "short_name": "归汀",
   "description": "把喜欢的日常，装进口袋里。",
   "lang": "zh-CN",
-  "start_url": "./?source=homescreen",
+  "start_url": "./?source=homescreen&page=list",
   "scope": "./",
   "display": "standalone",
   "background_color": "#faf7f8",

@@ -31,7 +31,7 @@ for (const [name, engine] of Object.entries({chromium, webkit})) {
       });
       const page = await context.newPage(), errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.goto(origin + '/design-preview/');
+      await page.goto(origin + '/design-preview/?page=chat');
       await page.evaluate(() => window.GuitingAppearance.ready);
       const geometry = () => page.evaluate(() => {
         const rect = selector => {

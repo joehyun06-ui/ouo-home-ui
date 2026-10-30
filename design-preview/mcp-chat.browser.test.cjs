@@ -11,7 +11,7 @@ for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decision
   try{
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(()=>{
       window.fixture={sid:'mcp-a',auth:true,posts:[],puts:[],reads:0,fail:false,revision:0,selected:[],actions:[],old:false};
       window.GuiTingProviderHost={authenticated:()=>fixture.auth,sessionId:()=>fixture.sid,request:async(url,options={})=>{

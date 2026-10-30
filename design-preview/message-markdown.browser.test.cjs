@@ -37,7 +37,7 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
     await context.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copied=text;}}}));
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
-    await page.goto(origin+'/design-preview/');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('markdown-fixture-secret');await page.locator('#live-connect').click();
+    await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('markdown-fixture-secret');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&!document.querySelector('#connection-dialog').open);await ready;
     const reply=page.locator('[data-message-id="2"]');
     await reply.getByRole('heading',{name:'小小的说明',level:1}).waitFor();

@@ -52,7 +52,7 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await context.addInitScript(base=>{window.GUITING_CONFIG={apiBase:base};},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.clock.setFixedTime(new Date('2026-10-06T20:00:00Z'));
     const openSaved=async()=>{if(await page.locator('#page-chat').isVisible())await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="saved"]').click();};
-    await page.goto(origin+'/design-preview/');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('home-fixture-secret');await page.locator('#live-connect').click();
+    await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('home-fixture-secret');await page.locator('#live-connect').click();
     await page.locator('[data-message-id="202"] .favorite-action').click();
     // A failed IndexedDB write must not claim success or destroy the source.
     await page.evaluate(()=>{window.oldFavoritePut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){if(this.name==='favorites')throw new DOMException('quota','QuotaExceededError');return window.oldFavoritePut.apply(this,args);};});

@@ -439,7 +439,7 @@
       $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
       feedback(client.state.status==='offline'?'已打开本机记录。可以继续写草稿，联网后再发送。':'已连接归汀。这里的消息会写入真实聊天记录。');
       if(!automatic)$('#connection-dialog').close();
-      if(!automatic||!new URLSearchParams(location.search).has('page'))ui.showPage('chat');
+      if(!automatic)ui.showPage(ui.entryPage,{focus:false});
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
   }
@@ -474,7 +474,7 @@
     try{
       if(owner.state.status!=='online')await owner.resume();if(owner!==client||owner.state.active!==id)return;
       if(owner.view().outbox?.phase!=='unknown'){await owner.sync();return;}
-      await owner.reconcileSend();if(owner===client&&owner.state.active===id)ui.toast('已确认消息送达归汀；回复状态仍单独核对。');
+      const checking=owner.reconcileSend();render();await checking;if(owner===client&&owner.state.active===id)ui.toast('已确认消息送达归汀；回复状态仍单独核对。');
     }catch(error){if(owner!==client||owner.state.active!==id)return;ui.toast(error.message==='send_storage'?'本机保存尚未确认，原文和待确认状态继续保留。':error.message==='send_receipt_conflict'?'收件记录存在不一致，原文继续保留，请手动核对。':'尚未找到可确认的收件记录，原文继续保留；不会重发。');await owner.sync(id).catch(()=>{});}
   };
   $('#recovery-restore').onclick=()=>{if(client?.view().outbox?.phase==='unknown'&&!confirm('原消息可能已经送达。恢复草稿后，请先核对记录再决定是否发送。'))return;client?.dismissUncertain({restore:true});};

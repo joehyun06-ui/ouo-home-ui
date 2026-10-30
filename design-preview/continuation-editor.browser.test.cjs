@@ -36,7 +36,7 @@ async function run(engine,body){
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),unexpected=[];
     await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();unexpected.push(route.request().url());return route.abort();});
     await context.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},origin+'/relay');
-    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(base=>GuitingLogin.remember(base,'synthetic-editor-key'),origin+'/relay');await page.reload();
     await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
     await body({page,context,requests,reads:()=>reads,setFail:v=>fail=v,setCorrupt:v=>corrupt=v,setLegacy:()=>legacy=true,creations:()=>creations,engine});

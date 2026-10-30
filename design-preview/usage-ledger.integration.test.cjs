@@ -18,7 +18,7 @@ for(const engine of [chromium,webkit])test(`offline ledger, actual SQLite routes
     const backend=`http://127.0.0.1:${ready.port}`;
     browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     const unexpected=[];await context.route('**/*',route=>{if([origin,backend].includes(new URL(route.request().url()).origin))return route.continue();unexpected.push(route.request().url());return route.abort();});
-    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(({backend})=>{
       window.ledgerCurrent=true;window.ledgerBackend=backend;
       window.ledgerRequest=async(p,options={},format='json')=>{const r=await fetch(backend+p,{...options,headers:{Authorization:'Bearer ledger-offline-fixture',...options.headers},credentials:'omit',cache:'no-store'});if(!r.ok)throw Error(String(r.status));return format==='text'?await r.text():await r.json();};

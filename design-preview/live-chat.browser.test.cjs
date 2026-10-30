@@ -95,7 +95,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     await context.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(origin+'/design-preview/');await page.evaluate(()=>window.GuitingAppearance.ready);
+    await page.goto(origin+'/design-preview/?page=chat');await page.evaluate(()=>window.GuitingAppearance.ready);
     assert.equal(await page.locator('#messages .message').count(),7);assert.equal(requests.filter(p=>p.startsWith('/relay')).length,0);
     await page.locator('#model-button').click();await page.locator('#relay-secret').fill('wrong');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
@@ -116,7 +116,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     assert.equal(await page.locator('#session-memory-review').isHidden(),true);
     await page.locator('#session-actions-dialog [data-close-dialog]').click();
     // Opt-in is permitted only for localhost, and never grants a real write.
-    await page.evaluate(()=>history.replaceState(null,'',location.pathname+'?memory_confirm_review=1'));
+    await page.evaluate(()=>history.replaceState(null,'',location.pathname+'?page=chat&memory_confirm_review=1'));
     await page.evaluate(()=>window.GuitingLive.sessionActions());
     assert.equal(await page.locator('#session-memory-review').isVisible(),true);
     await page.locator('#session-memory-review').click();
@@ -130,7 +130,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     assert.equal(requests.filter(uri=>/memory\/session-write|session\/memory\/remember/.test(uri)).length,0);
     await page.locator('#memory-confirm-review-close').click();
     assert.equal(await page.locator('#memory-confirm-review-content').inputValue(),'');
-    await page.evaluate(()=>history.replaceState(null,'',location.pathname));
+    await page.evaluate(()=>history.replaceState(null,'',location.pathname+'?page=chat'));
 
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();
     await page.locator('#quota-windows').getByText('每周额度 · codex',{exact:true}).waitFor();await page.locator('#quota-tokens').getByText('2,048',{exact:true}).waitFor();
