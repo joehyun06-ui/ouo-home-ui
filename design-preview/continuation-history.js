@@ -38,6 +38,7 @@
       const stamp=new Date(m.ts);label.className='source-history-label';label.textContent=(m.from==='human'?'你':m.kind==='thinking'?'公开过程记录':'欧欧')+(Number.isFinite(stamp.getTime())?' · '+stamp.toLocaleString():'');
       body.className='source-history-text';body.textContent=m.text;row.append(label,body);if(m.attachments){const note=document.createElement('small');note.textContent=`包含 ${m.attachments} 个附件，可在来源版本查看。`;row.append(note);}list.append(row);
     }
+    if(!state.busy)list.scrollTop=0;
     status.textContent=state.busy?'正在核对关系并读取来源原文…':state.error?'原文暂不可用，当前草稿和发送对象保持不变。请重试核对。':state.loaded?`第 ${state.index+1} 页 · ${state.rows.length} 条${state.more?' · 后面还有原文':' · 已读至当前末尾'}`:'';
     previous.disabled=state.busy||state.index===0;next.disabled=state.busy||!state.more;retry.disabled=state.busy;jump.disabled=state.busy;
     list.setAttribute('aria-busy',String(state.busy));
