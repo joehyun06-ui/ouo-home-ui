@@ -39,6 +39,7 @@
   <link rel="stylesheet" href="usage-ledger.css">
   <script src="usage-data.js" defer></script>
   <script src="chat-store.js" defer></script>
+  <script src="context-copy.js" defer></script>
   <script src="chat-client.js" defer></script>
   <script src="login-store.js" defer></script>
   <script src="home-data.js" defer></script>
@@ -314,13 +315,15 @@
   <dialog id="continuation-dialog" class="context-panel" aria-labelledby="continuation-title">
     <div class="sheet-header"><div><span id="continuation-source" class="context-session-name"></span><h2 id="continuation-title">把这段对话接下去</h2></div><button type="button" id="continuation-close" class="icon-button" aria-label="关闭续窗包"><svg><use href="#i-close"/></svg></button></div>
     <p class="budget-note">从本窗设置和最近聊天整理的可编辑摘录，不是全量历史或长期记忆。图片附件不会带入，也没有额外调用模型生成总结。</p>
+    <div class="context-form"><label class="context-toggle"><input type="checkbox" id="continuation-inherit-context">同时复制已启用的本窗状态设置</label><button type="button" id="continuation-context-refresh" hidden>重新核对设置副本</button></div><p class="budget-note">勾选后先核对设置副本，关闭项只保留关闭状态。两窗随后独立编辑；正文编辑不会改变这份副本。</p>
+    <details id="continuation-context-preview" class="continuation-context-preview" hidden><summary>核对待复制设置</summary><pre id="continuation-context-value"></pre><button type="button" id="continuation-context-copy">复制设置副本</button></details>
     <div class="context-form"><label for="continuation-text">核对并编辑续窗包</label><textarea id="continuation-text" rows="14" maxlength="12000" spellcheck="false"></textarea></div>
     <p id="continuation-draft-status" class="budget-note" role="status" aria-live="polite"></p>
     <details id="continuation-sources" class="continuation-sources" hidden><summary>核对摘录原文</summary><p id="continuation-source-note" class="budget-note"></p><div id="continuation-source-list"></div></details>
     <p id="continuation-feedback" class="budget-note" role="status" aria-live="polite"></p>
     <p class="budget-note">带到新窗后先保留为草稿，确认发送才会交给模型。新窗使用同类连接（API 或 Codex），模型以新窗设置为准。</p>
     <p id="continuation-recovery-note" class="budget-note" hidden>创建前会按当前连接保存待确认续窗包，刷新后可回到本窗续窗包核对。退出设备并清除数据会移除本机记录。</p>
-    <div class="dialog-actions"><button type="button" id="continuation-refresh">重新整理</button><button type="button" id="continuation-copy">复制续窗包</button><button type="button" id="continuation-reconcile" hidden>核对创建结果</button><button type="button" id="continuation-create" class="upload-button">带到新窗草稿</button></div>
+    <div class="dialog-actions"><button type="button" id="continuation-refresh">重新整理</button><button type="button" id="continuation-copy">复制续窗包</button><button type="button" id="continuation-reconcile" hidden>核对创建结果</button><button type="button" id="continuation-context-skip" hidden>停止后续设置复制并核对新窗</button><button type="button" id="continuation-create" class="upload-button">带到新窗草稿</button></div>
   </dialog>
   <dialog id="context-dialog" class="context-panel" aria-labelledby="context-title">
     <div class="sheet-header"><div><span id="context-session-name" class="context-session-name"></span><h2 id="context-title">本窗状态</h2></div><button type="button" id="context-close" class="icon-button" aria-label="关闭本窗状态"><svg><use href="#i-close"/></svg></button></div>

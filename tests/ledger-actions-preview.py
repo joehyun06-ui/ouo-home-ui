@@ -25,6 +25,8 @@ from backend.web_session_provider_authority import WebSessionProviderAuthority
 from backend.web_codex_compaction import Compactions
 from backend.web_context_actions_routes import install_loop
 from backend.web_context_budget import read as budget_read
+from backend.web_session_context_routes import install_loop as install_context_loop
+from backend import web_session_context as session_context
 from backend.usage_ledger_entrypoint import load_loop as load_ledger_services, install_relay as install_ledger_relay
 from backend.usage_ledger_preflight import mock_plan
 from backend.usage_ledger_journal import CollectionJournal
@@ -50,6 +52,9 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
             CREATE TABLE web_context_observations(session_id TEXT PRIMARY KEY,payload TEXT);''')
         conn.execute('INSERT INTO messages VALUES (1,?,?,?,?,?)',(datetime.now(timezone.utc).isoformat(),'in','user','synthetic source message',json.dumps({'api_session':'actions-codex'})))
         conn.execute('INSERT INTO web_context_observations VALUES (?,?)',('actions-codex',json.dumps({'model':'mock-native','canonical_message_id':1,'context_tokens':180000,'context_window':200000,'usage':{},'observed_at':datetime.now(timezone.utc).isoformat()})))
+    for sid in ('actions-api','actions-codex'):
+        value=session_context.defaults();value.update(user_name='合成称呼',tone='合成继承语气',state_enabled=False,project='fixture-disabled-secret',time_enabled=False,timezone='Asia/Singapore')
+        session_context.save(relay,sid,{'revision':0,'config':value})
     plan=mock_plan();plan['storage']={'persistent_root':str(root),'ledger_db':str(root/'ledger.sqlite'),
                                     'relay_db':str(relay),'codex_db':str(native)}
     plan_path=root/'ledger-plan.json';plan_path.write_text(json.dumps(plan))
@@ -98,8 +103,9 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
         finally:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):await task
-    app=FastAPI(lifespan=lifespan);app.add_middleware(CORSMiddleware,allow_origins=[sys.argv[2]],allow_methods=['GET','POST','PUT'],allow_headers=['Authorization','Content-Type'])
+    app=FastAPI(lifespan=lifespan);app.add_middleware(CORSMiddleware,allow_origins=[sys.argv[2]],allow_methods=['GET','POST','PUT','PATCH'],allow_headers=['Authorization','Content-Type'])
     install_loop(app,legacy,integration,runtime,**services.action_kwargs())
+    install_context_loop(app,legacy,integration)
     loop_app=FastAPI();internal_token='synthetic-only-ledger-internal-token-12345'
     def internal_auth(request):
         if request.headers.get('x-api-loop-internal-token')!=internal_token:raise HTTPException(401)

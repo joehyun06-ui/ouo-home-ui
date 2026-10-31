@@ -348,20 +348,22 @@
       continuationDraft:()=>owner===client&&token?owner.continuationDraft(session.id):null,
       saveContinuationDraft:async(value,options)=>{if(owner!==client||!token)throw Error('changed');await owner.saveContinuationDraft(session.id,value,options);},
       openSource:async reference=>{if(owner!==client||!token||reference.conversationId!==session.id)throw Error('changed');await openFavorite({source:reference});if(owner!==client||!token)throw Error('changed');continuationReturn={owner,id:session.id};updateContinuationReturn();},
-      pendingContinuation:()=>owner===client&&token?owner.pendingContinuation(session.id):null,reconcileDraft:async()=>{
+      captureContext:async()=>{if(owner!==client||!token)throw Error('changed');return owner.captureContinuationContext(session.id);},
+      pendingContinuation:()=>owner===client&&token?owner.pendingContinuation(session.id):null,reconcileDraft:async(options)=>{
       if(owner!==client||!token)throw Error('changed');rememberDraft();
-      const created=await owner.reconcileContinuation(session.id);if(owner!==client||!created)throw Error('changed');
-      render();ui.showPage('chat');ui.toast('已核对原创建请求，续窗包保留为草稿，尚未发送。');
+      const created=await owner.reconcileContinuation(session.id,options);if(owner!==client||!created)throw Error('changed');
+      render();ui.showPage('chat');ui.toast(options?.skipContext?'已停止后续设置复制，续窗包保留为草稿，尚未发送。':'已核对原创建请求，续窗包保留为草稿，尚未发送。');
     },request:async(path,options={})=>{
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
       try{const response=await transport.request(path,{cache:'no-store',...options,signal:controller.signal});
         const data=await response.json();if(!response.ok)throw Error(String(response.status));return data;
       }finally{clearTimeout(timer);}},
       isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id),
-      continueDraft:async(text,registration)=>{
+      continueDraft:async(text,registration,contextSnapshot)=>{
         if(owner!==client||!token||!owner.canCreate(session.provider))throw Error('unavailable');
+        if(contextSnapshot&&registration?.supported!==true)throw Error('continuation_context_source_unavailable');
         rememberDraft();const created=registration?.supported===true
-          ?await owner.createContinuation(session.id,text,registration.source_version_id,registration.request_id)
+          ?await owner.createContinuation(session.id,text,registration.source_version_id,registration.request_id,{contextSnapshot})
           :await owner.createSession(session.provider,(session.title||'新的日常').slice(0,100)+' · 续窗');
         if(owner!==client||!created)throw Error('changed');
         if(registration?.supported!==true){owner.draft(text,null,created.id);await owner.flush();if(owner.state.storageError)throw Error('continuation_storage');await owner.saveContinuationDraft(session.id,null);}
