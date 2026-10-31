@@ -318,7 +318,7 @@
     if(!owner||owner!==client)return;rememberDraft();const initial=owner.state.active;
     const isCurrent=()=>owner===client&&!!token&&owner.state.active===initial&&owner.state.sessions.some(s=>s.id===session.id);
     const transport=ledgerTarget(session,owner);
-    const navigate=async(link,incoming)=>{if(!isCurrent())throw Error('changed');rememberDraft();await owner.selectRelated(incoming?link.source_id:link.target_id,incoming?link.source_version_id:null,session.provider,{isCurrent});if(owner!==client||!token)throw Error('changed');displayEnd=null;render();ui.showPage('chat');};
+    const navigate=async(link,incoming,guard=()=>true)=>{const valid=()=>isCurrent()&&guard();if(!valid())throw Error('changed');rememberDraft();await owner.selectRelated(incoming?link.source_id:link.target_id,incoming?link.source_version_id:null,session.provider,{isCurrent:valid});if(owner!==client||!token)throw Error('changed');displayEnd=null;render();ui.showPage('chat');};
     window.GuitingContinuationLinks.open({id:session.id,title:session.title,provider:session.provider,isCurrent,
       resolve:id=>owner.state.sessions.find(s=>s.id===id),
       read:async()=>{await owner.refreshSessions();if(!isCurrent())throw Error('changed');return transport.request(`/app/sessions/${encodeURIComponent(session.id)}/continuation/links`);},
@@ -333,7 +333,7 @@
           const verify=stillCurrent=>history.verifyPath(path,options(stillCurrent));
           return {sourceId:edge.source_version_id,title:`第 ${path.length} 级来源 · ${owner.state.sessions.find(s=>s.id===edge.source_id)?.title||'来源版本'}`,isCurrent:available,verify,
             read:(sid,since,limit)=>transport.request('/app/history?'+new URLSearchParams({session_id:sid,since:String(since),limit:String(limit)})),
-            jump:async(stillCurrent=()=>true)=>{await verify(stillCurrent);if(!stillCurrent())throw Error('changed');await navigate(edge,true);},
+            jump:async(stillCurrent=()=>true)=>{await verify(stillCurrent);if(!stillCurrent())throw Error('changed');await navigate(edge,true,()=>available()&&stillCurrent());},
             earlier:async stillCurrent=>{const result=await history.extendPath(path,options(stillCurrent));return result.status==='added'?{...result,owner:descriptor(result.path)}:result;},
             nearer:path.length>1?async stillCurrent=>{const shorter=path.slice(0,-1);await history.verifyPath(shorter,options(stillCurrent));return {owner:descriptor(shorter)};}:null};
         };
