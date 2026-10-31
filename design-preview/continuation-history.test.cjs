@@ -1,5 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {page,create}=require('./continuation-history.js');
+const {verifyPath,extendPath,MAX_SOURCES}=require('./continuation-history.js');
 const message=(id,more={})=>({id,from:'human',text:'source '+id,meta:{api_session:'original'},...more});
 test('source pages reject mixed sessions, invalid roles, duplicate IDs and non-progress before publishing',()=>{
   for(const messages of [[message(1),message(2,{meta:{api_session:'other'}})],[message(1),message(1)],[message(2),message(1)],[message(true)],[message(1,{from:'system'})],[message(1,{text:null})]])assert.throws(()=>page({messages},'original',0));
@@ -32,4 +33,38 @@ test('closed or stale requests cannot publish a late private page',async()=>{
 test('one in-flight source read cannot be duplicated by repeated pagination clicks',async()=>{
   let release,reads=0;const reader=create({sourceId:'original',isCurrent:()=>true,verify:async()=>{},read:()=>{reads++;return new Promise(r=>release=r);}});
   const pending=reader.load();await new Promise(r=>setImmediate(r));await reader.load();await reader.load(1);assert.equal(reads,1);release({messages:[message(1)]});await pending;assert.equal(reader.state.busy,false);reader.close();
+});
+const edge=(source,target,provider='api')=>({source_id:source,source_version_id:source+'-original',target_id:target,provider,created_at:'2026-10-30T00:00:00Z'});
+function lineage(provider='api'){
+  const first=edge('a','b',provider),older=edge('root','a',provider),calls=[],reports={b:[first],a:[older,first],root:[older]};
+  const options={targetId:'b',provider,isCurrent:()=>true,versionVisible:()=>true,readRelations:async id=>{calls.push(id);return {ok:true,contract_version:1,api_session:id,supported:true,partial:false,relations:reports[id]||[]};}};
+  return {first,older,calls,reports,options};
+}
+test('API and Codex paths follow confirmed parents and retain each original version without sharing mutable edges',async()=>{
+  for(const mode of ['api','codex']){const f=lineage(mode),value=await extendPath([f.first],f.options);assert.equal(value.status,'added');assert.deepEqual(value.path.map(e=>e.source_version_id),['a-original','root-original']);assert.ok(f.calls.includes('b')&&f.calls.includes('a'));value.path[0].source_id='changed';assert.equal(f.first.source_id,'a');}
+});
+test('cycles, duplicate parents, cross-mode and malformed intermediate relations cannot be traversed',async()=>{
+  for(const relations of [[edge('b','a')],[edge('root','a','codex')],[edge('root','a'),edge('other','a')],[{...edge('root','a'),created_at:'bad'}]]){const f=lineage();f.reports.a=relations;await assert.rejects(extendPath([f.first],f.options));}
+});
+test('every intermediate edge and version is rechecked, including revocation during a later request',async()=>{
+  const f=lineage(),path=[f.first,f.older];let visible=true;f.options.versionVisible=()=>visible;const read=f.options.readRelations;f.options.readRelations=async id=>{const v=await read(id);if(id==='a')visible=false;return v;};await assert.rejects(verifyPath(path,f.options),/lineage_changed/);
+  visible=true;f.options.readRelations=read;f.reports.b=[{...f.first,created_at:'2026-10-31T00:00:00Z'}];await assert.rejects(verifyPath(path,f.options),/lineage_changed/);
+});
+test('no verified parent, bounded uncertainty, unsupported service and missing original version remain distinct',async()=>{
+  const f=lineage();assert.equal((await extendPath([f.first,f.older],f.options)).status,'end');
+  f.reports.a=[{...f.older,source_version_id:null}];assert.equal((await extendPath([f.first],f.options)).status,'missing_version');
+  const read=f.options.readRelations;f.options.readRelations=async id=>id==='a'?{ok:true,contract_version:1,api_session:id,supported:true,partial:true,relations:[]}:read(id);await assert.rejects(extendPath([f.first],f.options),/lineage_scope_unavailable/);
+  f.options.readRelations=async id=>id==='a'?{ok:true,contract_version:1,api_session:id,supported:false,partial:false,relations:[]}:read(id);await assert.rejects(extendPath([f.first],f.options),/lineage_unavailable/);
+});
+test('the source depth bound does not guess an origin or read beyond its declared range',async()=>{
+  const path=Array.from({length:MAX_SOURCES},(_,i)=>edge('s'+(i+1),'s'+i)),calls=[];
+  const result=await extendPath(path,{targetId:'s0',provider:'api',isCurrent:()=>true,versionVisible:()=>true,readRelations:async id=>{calls.push(id);return {ok:true,contract_version:1,api_session:id,supported:true,partial:false,relations:path.filter(e=>e.target_id===id)};}});
+  assert.equal(result.status,'limit');assert.equal(calls.length,MAX_SOURCES);assert.equal(calls.includes('s'+MAX_SOURCES),false);
+});
+test('closing an ancestry request prevents subsequent parent reads or late publication',async()=>{
+  const f=lineage();let current=true;f.options.isCurrent=()=>current;const read=f.options.readRelations;f.options.readRelations=async id=>{const value=await read(id);current=false;return value;};await assert.rejects(extendPath([f.first],f.options),/lineage_changed/);assert.deepEqual(f.calls,['b']);
+});
+test('a page cannot retain private body text after the nearest edge of a longer path changes',async()=>{
+  const f=lineage(),path=[f.first,f.older],reader=create({sourceId:'original',isCurrent:()=>true,verify:()=>verifyPath(path,f.options),read:async()=>({messages:[message(1)]})});
+  await reader.load();assert.equal(reader.state.rows.length,1);f.reports.b=[];await reader.load();assert.equal(reader.state.error,true);assert.deepEqual(reader.state.rows,[]);reader.close();
 });

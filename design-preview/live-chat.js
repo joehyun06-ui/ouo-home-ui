@@ -324,17 +324,20 @@
       read:async()=>{await owner.refreshSessions();if(!isCurrent())throw Error('changed');return transport.request(`/app/sessions/${encodeURIComponent(session.id)}/continuation/links`);},
       navigate,
       history:link=>{
-        const row=owner.state.sessions.find(s=>s.id===link.source_id),version=link.source_version_id;
-        const available=()=>isCurrent()&&!!version&&owner.state.sessions.some(s=>s.id===link.source_id&&s.provider===session.provider)&&owner.state.sessions.some(s=>s.id===version&&s.provider===session.provider)&&owner.conversationOf(version)===link.source_id;
-        const verify=async()=>{
-          await owner.refreshSessions();if(!available())throw Error('changed');
-          const report=window.GuitingContinuationLinks.normalize(await transport.request(`/app/sessions/${encodeURIComponent(session.id)}/continuation/links`),session.id,session.provider);
-          if(!available()||!report.relations.some(r=>r.source_id===link.source_id&&r.target_id===link.target_id&&r.source_version_id===version&&r.created_at===link.created_at))throw Error('changed');
+        const history=window.GuitingContinuationHistory;
+        const versionVisible=edge=>!!edge.source_version_id&&[edge.source_id,edge.target_id,edge.source_version_id].every(id=>owner.state.sessions.some(s=>s.id===id&&s.provider===session.provider))&&owner.conversationOf(edge.source_version_id)===edge.source_id;
+        const readRelations=async id=>{await owner.refreshSessions();if(!isCurrent())throw Error('changed');return transport.request(`/app/sessions/${encodeURIComponent(id)}/continuation/links`);};
+        const descriptor=path=>{
+          const edge=path.at(-1),available=()=>isCurrent()&&path.every(versionVisible);
+          const options=(stillCurrent=()=>true)=>({targetId:session.id,provider:session.provider,readRelations,versionVisible,isCurrent:()=>available()&&stillCurrent()});
+          const verify=stillCurrent=>history.verifyPath(path,options(stillCurrent));
+          return {sourceId:edge.source_version_id,title:`第 ${path.length} 级来源 · ${owner.state.sessions.find(s=>s.id===edge.source_id)?.title||'来源版本'}`,isCurrent:available,verify,
+            read:(sid,since,limit)=>transport.request('/app/history?'+new URLSearchParams({session_id:sid,since:String(since),limit:String(limit)})),
+            jump:async(stillCurrent=()=>true)=>{await verify(stillCurrent);if(!stillCurrent())throw Error('changed');await navigate(edge,true);},
+            earlier:async stillCurrent=>{const result=await history.extendPath(path,options(stillCurrent));return result.status==='added'?{...result,owner:descriptor(result.path)}:result;},
+            nearer:path.length>1?async stillCurrent=>{const shorter=path.slice(0,-1);await history.verifyPath(shorter,options(stillCurrent));return {owner:descriptor(shorter)};}:null};
         };
-        if(!available())throw Error('changed');
-        window.GuitingContinuationHistory.open({sourceId:version,title:row?.title||'来源版本',isCurrent:available,verify,
-          read:(sid,since,limit)=>transport.request('/app/history?'+new URLSearchParams({session_id:sid,since:String(since),limit:String(limit)})),
-          jump:async()=>{await verify();await navigate(link,true);}});
+        const value=descriptor([{...link}]);if(!value.isCurrent())throw Error('changed');history.open(value);
       }
     });
   }

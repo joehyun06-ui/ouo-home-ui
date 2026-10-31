@@ -89,6 +89,29 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
       await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-history-real-${mode}-${engine.name()}.png`)});await page.locator('#continuation-history-close').click();
     }
     const historyStats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(historyStats.registrations,3);assert.equal(historyStats.messages,1);assert.deepEqual(historyStats.calls,[]);
+    // Set up a third window through the actual offline creation factory, then
+    // traverse both confirmed SQLite edges without writing another message.
+    await page.evaluate(async()=>{
+      const parent=actionClient.state.sessions.find(s=>s.id.startsWith('codex-continuation-')).id;await actionClient.select(parent);
+      const created=await actionClient.createContinuation(parent,'三级续窗合成草稿，尚未发送',parent,crypto.randomUUID());window.lineageTarget=created.id;
+      window.lineageBefore=await actionRequest('/fixture/stats');if(lineageBefore.registrations!==4)throw Error('offline lineage setup missing');
+      const readRelations=async id=>{await actionClient.refreshSessions();return actionRequest(`/app/sessions/${id}/continuation/links`);};
+      const first=GuitingContinuationLinks.normalize(await readRelations(created.id),created.id,'codex').relations.find(r=>r.target_id===created.id);
+      const descriptor=path=>{
+        const edge=path.at(-1),isCurrent=()=>actionClient.state.active===created.id;
+        const options=(still=()=>true)=>({targetId:created.id,provider:'codex',isCurrent:()=>isCurrent()&&still(),versionVisible:e=>[e.source_id,e.target_id,e.source_version_id].every(id=>actionClient.state.sessions.some(s=>s.id===id&&s.provider==='codex'))&&actionClient.conversationOf(e.source_version_id)===e.source_id,readRelations});
+        return {sourceId:edge.source_version_id,title:`第 ${path.length} 级来源 · 实际临时 SQLite`,isCurrent,verify:still=>GuitingContinuationHistory.verifyPath(path,options(still)),
+          read:(sid,since,limit)=>actionRequest('/app/history?'+new URLSearchParams({session_id:sid,since:String(since),limit:String(limit)})),jump:()=>actionClient.selectRelated(edge.source_id,edge.source_version_id,'codex'),
+          earlier:async still=>{const result=await GuitingContinuationHistory.extendPath(path,options(still));return result.status==='added'?{...result,owner:descriptor(result.path)}:result;},
+          nearer:path.length>1?async still=>{const shorter=path.slice(0,-1);await GuitingContinuationHistory.verifyPath(shorter,options(still));return {owner:descriptor(shorter)};}:null};
+      };GuitingContinuationHistory.open(descriptor([first]));
+    });
+    await page.getByText('第 1 页 · 0 条 · 已读至当前末尾',{exact:true}).waitFor();await page.locator('#continuation-history-earlier').click();await page.waitForFunction(()=>document.querySelector('#continuation-history-source').textContent.startsWith('第 2 级来源'));await page.getByText('第 1 页 · 1 条 · 已读至当前末尾',{exact:true}).waitFor();
+    assert.equal(await page.locator('#continuation-history-messages .source-history-text').textContent(),'synthetic source message');
+    assert.equal(await page.evaluate(()=>actionClient.state.active===lineageTarget),true);assert.equal(await page.evaluate(()=>actionClient.view().draft),'三级续窗合成草稿，尚未发送');
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-lineage-real-${engine.name()}.png`)});
+    await page.locator('#continuation-history-nearer').click();await page.waitForFunction(()=>document.querySelector('#continuation-history-source').textContent.startsWith('第 1 级来源'));await page.getByText('第 1 页 · 0 条 · 已读至当前末尾',{exact:true}).waitFor();
+    const lineageStats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(lineageStats.registrations,4);assert.equal(lineageStats.messages,1);assert.deepEqual(lineageStats.calls,[]);await page.locator('#continuation-history-close').click();
     await page.evaluate(()=>GuitingContext.openBudget({id:'actions-codex',title:'离线 Mock · 手动压缩',isCurrent:()=>true,request:actionRequest}));
     await page.waitForFunction(()=>!document.querySelector('#compact-start').disabled);await page.locator('#compact-start').click();await page.locator('#compact-cancel').click();assert.deepEqual((await page.evaluate(()=>actionRequest('/fixture/stats'))).calls,[]);
     await page.locator('#compact-start').click();await page.locator('#compact-submit').click();
