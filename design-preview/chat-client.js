@@ -1,10 +1,10 @@
 /* Relay business protocol, independent of the view. SSE is live-only; only a
    completed history page may advance its durable cursor. POSTs never retry. */
 ((root,factory) => {
-  const exported=factory();
+  const exported=factory(typeof module==='object'&&module.exports?require('./context-copy.js'):root.GuitingContextCopy);
   if (typeof module==='object' && module.exports) module.exports=exported;
   else root.GuitingChat=exported;
-})(globalThis,() => {
+})(globalThis,contextCopy => {
   'use strict';
   const LEGACY='__legacy__', PAGE=500;
   const sessionOf=m=>String(m?.meta?.api_session || LEGACY);
@@ -17,13 +17,15 @@
     const other=b[i];return item&&other&&['url','kind','mime','name'].every(key=>(item[key]??null)===(other[key]??null));
   });
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
-  const restoreContinuation=value=>value==null?null:validContinuation(value)?structuredClone(value):{unavailable:true};
+  const validCopy=value=>(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
+  const restoreContinuation=(value,id)=>value==null?null:validContinuation(value)&&validCopy(value)&&(!value.context_snapshot||value.context_snapshot.source_root_id===id)?structuredClone(value):{unavailable:true};
   const validContinuationDraft=value=>value?.contract_version===1&&['api','codex'].includes(value.provider)&&typeof value.text==='string'&&value.text.length<=12000&&typeof value.edited==='boolean'&&typeof value.partial==='boolean'
     &&(value.creation_unknown===undefined||typeof value.creation_unknown==='boolean')
     &&(value.source_version_id===null||typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id))
     &&(value.created_at===null||typeof value.created_at==='string'&&value.created_at.length<=64&&Number.isFinite(Date.parse(value.created_at)))
     &&Array.isArray(value.sources)&&value.sources.length<=24&&value.sources.every(r=>r&&Number.isSafeInteger(r.message_id)&&r.message_id>0&&(r.truncated===null||typeof r.truncated==='boolean'))&&new Set(value.sources.map(r=>r.message_id)).size===value.sources.length;
-  const restoreContinuationDraft=value=>value==null?null:validContinuationDraft(value)?structuredClone(value):{unavailable:true};
+  const validCopyDraft=(value,id)=>(value.context_copy_requested===undefined||typeof value.context_copy_requested==='boolean')&&(value.context_copy_unavailable===undefined||typeof value.context_copy_unavailable==='boolean')&&(!value.context_copy_unavailable||value.context_copy_requested===true)&&(value.context_snapshot===undefined||value.context_copy_requested!==false&&contextCopy.validSnapshot(value.context_snapshot)&&value.context_snapshot.source_root_id===id);
+  const restoreContinuationDraft=(value,id)=>value==null?null:validContinuationDraft(value)&&validCopyDraft(value,id)?structuredClone(value):{unavailable:true};
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, journalRevision=0, revision=0, saveTimer=null,generationTimer=null;
@@ -366,8 +368,8 @@
             if(deletedIds.has(id))continue;
             const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;r.fileMissing=!!value.fileMissing;
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
-            r.continuation=restoreContinuation(value.continuation);
-            r.continuationDraft=restoreContinuationDraft(value.continuationDraft);
+            r.continuation=restoreContinuation(value.continuation,id);
+            r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
             r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
@@ -386,8 +388,8 @@
             if(deletedIds.has(id))continue;
             const r=room(id);r.draft=String(value.draft || '');
             // A synchronous journal may contain a newer cleared/pending receipt.
-            if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation);
-            if(Object.hasOwn(value,'continuationDraft'))r.continuationDraft=restoreContinuationDraft(value.continuationDraft);
+            if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation,id);
+            if(Object.hasOwn(value,'continuationDraft'))r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
             const pending=value.outbox, binary=r.outbox?.file;
@@ -432,13 +434,21 @@
         await refreshSessions();await select(data.created.id);return data.created;
       } finally {creating=false;}
     }
-    async function createContinuation(sourceId,text,sourceVersionId,requestId) {
+    async function captureContinuationContext(sourceId){
+      const source=state.sessions.find(row=>row.id===sourceId),provider=providerOf(source);
+      if(closed||creating||!['api','codex'].includes(provider)||conversationOf(sourceId)!==sourceId||room(sourceId).continuation)throw Error('continuation_context_source_unavailable');
+      try{const value=await jsonRequest(`/app/sessions/${encodeURIComponent(sourceId)}/context`);if(closed||!state.sessions.some(s=>s.id===sourceId&&providerOf(s)===provider)||room(sourceId).continuation)throw Error('changed');return contextCopy.capture(value,sourceId);}
+      catch{throw Error('continuation_context_source_unavailable');}
+    }
+    async function createContinuation(sourceId,text,sourceVersionId,requestId,{contextSnapshot}={}) {
       if(creating||closed)throw new Error('session_busy');
       const source=state.sessions.find(row=>row.id===sourceId),provider=providerOf(source);
       if(!source||!canCreate(provider))throw new Error('provider_unavailable');
       if(room(sourceId).continuation)throw new Error('continuation_pending');
       if(sourceVersionId!==selectedVersion(sourceId))throw new Error('continuation_selection_changed');
+      if(room(sourceId).continuationDraft?.context_copy_unavailable||room(sourceId).continuationDraft?.context_copy_requested===true&&contextSnapshot===undefined)throw Error('continuation_context_source_unavailable');
       const attempt={request_id:requestId,source_version_id:sourceVersionId,text,provider};
+      if(contextSnapshot!==undefined){if(!contextCopy.validSnapshot(contextSnapshot)||contextSnapshot.source_root_id!==sourceId)throw Error('continuation_context_source_unavailable');attempt.context_snapshot=structuredClone(contextSnapshot);}
       if(!validContinuation(attempt))throw new Error('continuation_invalid');
       creating=true;
       try{
@@ -460,7 +470,7 @@
       const r=room(sourceId);if(r.continuation)throw new Error('continuation_pending');
       if(r.continuationDraft?.creation_unknown&&value!==null)throw new Error('continuation_pending');
       const saved=value===null?null:{...value,provider:providerOf(source)};
-      if(saved!==null&&!validContinuationDraft(saved))throw new Error('continuation_invalid');
+      if(saved!==null&&(!validContinuationDraft(saved)||!validCopyDraft(saved,sourceId)))throw new Error('continuation_invalid');
       if(typeof storage?.save!=='function')throw new Error('continuation_storage');
       r.continuationDraft=saved===null?null:structuredClone(saved);
       if(defer){persist();if(state.storageError)throw new Error('continuation_storage');return;}
@@ -468,12 +478,13 @@
       if(closed)throw new Error('continuation_changed');
       if(state.storageError)throw new Error('continuation_storage');
     }
-    async function reconcileContinuation(sourceId){
+    async function reconcileContinuation(sourceId,{skipContext=false}={}){
       if(creating||closed)throw new Error('session_busy');
       const attempt=rooms.get(sourceId)?.continuation,source=state.sessions.find(row=>row.id===sourceId);
-      if(!validContinuation(attempt)||!source||providerOf(source)!==attempt.provider)throw new Error('continuation_missing');
+      if(!validContinuation(attempt)||!validCopy(attempt)||attempt.context_snapshot&&attempt.context_snapshot.source_root_id!==sourceId||!source||providerOf(source)!==attempt.provider)throw new Error('continuation_missing');
       creating=true;
       try{
+        if(skipContext){if(!attempt.context_snapshot)throw Error('continuation_missing');attempt.context_copy_skipped=true;await persist(true);if(closed||state.storageError)throw Error('continuation_storage');}
         const {request_id,source_version_id,text}=attempt;
         const data=await request(`/app/sessions/${encodeURIComponent(sourceId)}/continuation/reconcile`,{request_id,source_version_id,text});
         return await finishContinuation(sourceId,attempt,data);
@@ -489,7 +500,14 @@
       await sync(row.id);if(closed)return;
       if(hasGenerationControls(row.id))await refreshGeneration(row.id);if(closed)return;
       const target=room(row.id);
-      if(!target.loaded||target.error||target.outbox||target.file||target.fileMissing||target.streams.size||generationActive(target)||hasGenerationControls(row.id)&&(!target.generationChecked||target.generationError)||target.messages.size||target.draft&&target.draft!==attempt.text)throw new Error('continuation_target_used');
+      const pristine=()=>{if(closed||rooms.get(sourceId)?.continuation!==attempt||!state.sessions.some(s=>s.id===row.id&&providerOf(s)===attempt.provider))throw Error('continuation_changed');
+        if(!target.loaded||target.error||target.outbox||target.file||target.fileMissing||target.streams.size||generationActive(target)||hasGenerationControls(row.id)&&(!target.generationChecked||target.generationError)||target.messages.size||target.draft&&target.draft!==attempt.text)throw Error('continuation_target_used');};pristine();
+      if(attempt.context_snapshot&&!attempt.context_copy_skipped){
+        await contextCopy.ensure(attempt.context_snapshot,row.id,{read:id=>jsonRequest(`/app/sessions/${encodeURIComponent(id)}/context`),
+          patch:(id,body)=>jsonRequest(`/app/sessions/${encodeURIComponent(id)}/context`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),started:attempt.context_copy_started===true,check:pristine,
+          beforeWrite:async()=>{await sync(row.id);if(hasGenerationControls(row.id))await refreshGeneration(row.id);pristine();attempt.context_copy_started=true;await persist(true);if(closed||state.storageError)throw Error('continuation_storage');pristine();}});
+        await sync(row.id);if(hasGenerationControls(row.id))await refreshGeneration(row.id);pristine();
+      }
       const editor=room(sourceId).continuationDraft;
       target.draft=attempt.text;room(sourceId).continuation=null;room(sourceId).continuationDraft=null;
       await persist(true);
@@ -752,7 +770,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectRelated,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,selectRelated,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

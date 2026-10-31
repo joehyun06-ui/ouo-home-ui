@@ -1,0 +1,70 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const copy=require('./context-copy.js'),{create}=require('./chat-client.js');
+const defaults=()=>({...Object.fromEntries(['user_name','assistant_name','relationship','tone','avoid','mode','recent','project','agreements','timezone'].map(k=>[k,''])),state_enabled:true,relationship_enabled:true,time_enabled:true});
+const report=(id,config,revision=1)=>({ok:true,contract_version:1,root_id:id,revision,updated_at:'2026-10-31T00:00:00Z',config});
+test('reviewed settings retain switches and omit disabled content before persistence',()=>{
+  const raw=report('a',{...defaults(),user_name:'原窗称呼',tone:'简洁',state_enabled:false,project:'关闭状态的私密原值',time_enabled:false,timezone:'Asia/Singapore'},4),value=copy.capture(raw,'a');
+  assert.equal(value.config.user_name,'原窗称呼');assert.equal(value.config.project,'');assert.equal(value.config.timezone,'');assert.equal(value.config.state_enabled,false);assert.doesNotMatch(JSON.stringify(value),/私密原值/);assert.equal(raw.config.project,'关闭状态的私密原值');assert.match(copy.describe(value),/来源设置修订 4/);assert.doesNotMatch(copy.describe(value),/私密原值|state_enabled/);
+});
+test('mixed roots, unsupported schemas, unknown fields and malformed settings are unavailable',()=>{
+  for(const value of [report('foreign',defaults()),{...report('a',defaults()),contract_version:2},report('a',{...defaults(),extra:'secret'}),report('a',{...defaults(),state_enabled:1}),report('a',{...defaults(),tone:'\u0000'}),report('a',{...defaults(),tone:'\ud800'}),report('a',{...defaults(),tone:'different'},0)])assert.throws(()=>copy.capture(value,'a'));
+  assert.equal(copy.validSnapshot({...copy.capture(report('a',defaults()),'a'),extra:true}),false);
+});
+test('provider-valid Unicode settings are bounded by code points and remain unmodified',()=>{
+  const value=copy.capture(report('a',{...defaults(),tone:'🌿'.repeat(500)}),'a');assert.equal([...value.config.tone].length,500);assert.throws(()=>copy.capture(report('a',{...defaults(),tone:'🌿'.repeat(501)}),'a'));
+});
+function fixture(mode='api'){
+  const sessions=[{id:'a',provider:mode,title:'原窗'}],contexts=new Map([['a',report('a',{...defaults(),tone:'原窗语气',user_name:'原窗称呼',state_enabled:false,project:'关闭状态的私密原值'},4)]]),history=new Map(),calls=[];
+  const faults={lostCreation:false,lostPatch:false,noWrite:false,targetEdited:false,saveFailure:false,lateDraft:false},storage={value:null,journalValue:null,async load(){return this.value?structuredClone(this.value):null;},async save(v){if(faults.saveFailure&&v.rooms.some(([,r])=>r.continuation?.context_copy_started))throw Error('disk');this.value=structuredClone(v);},journal(v){this.journalValue=structuredClone(v);},readJournal(){return this.journalValue?structuredClone(this.journalValue):null;}};
+  let factory=0,patches=0,target='',client;
+  const response=(data,status=200)=>({ok:status<400,status,json:async()=>structuredClone(data)});
+  const api={openStream(){return {close(){},addEventListener(){}};},async request(path,o={}){
+    const method=o.method||'GET';calls.push({path,method,body:o.body?JSON.parse(o.body):null});
+    if(path==='/app/provider/capabilities')return response({contract_version:1,web_sessions:{provider_immutable:true,providers:{[mode]:{create:true}}}});
+    if(path==='/app/sessions')return response({sessions,active_session:'a',legacy_available:false});
+    if(path.startsWith('/app/history?')){const q=new URLSearchParams(path.split('?')[1]),sid=q.get('session_id');return response({messages:(history.get(sid)||[]).filter(m=>m.id>Number(q.get('since')))});}
+    if(path.endsWith('/continuation')&&method==='POST'){const body=JSON.parse(o.body);factory++;target=mode+'-continuation-'+body.request_id.replaceAll('-','');sessions.push({id:target,provider:mode,title:'续窗'});contexts.set(target,report(target,faults.targetEdited?{...defaults(),tone:'新窗已修改'}:defaults(),faults.targetEdited?2:0));if(faults.lostCreation){faults.lostCreation=false;return response({error:'lost_creation'},504);}return response({ok:true,contract_version:1,api_session:'a',registered:true,created:sessions.at(-1)});}
+    if(path.endsWith('/continuation/reconcile'))return response({ok:true,contract_version:1,api_session:'a',registered:true,created:sessions.find(s=>s.id===target)});
+    if(path.endsWith('/context')){
+      const id=decodeURIComponent(path.split('/')[3]);if(method==='GET'){if(faults.lateDraft&&id===target)client.draft('新窗后来写的草稿',null,target);return response(contexts.get(id));}
+      if(method==='PATCH'){patches++;const pending=storage.value.rooms.find(([id])=>id==='a')[1].continuation;assert.equal(pending.context_copy_started,true,'copy intent must be durable before PATCH');const body=JSON.parse(o.body);if(body.revision!==contexts.get(id).revision)return response({error:'context_revision_conflict'},409);if(!faults.noWrite)contexts.set(id,report(id,structuredClone(body.config),1));if(faults.lostPatch){faults.lostPatch=false;return response({error:'lost_copy_ack'},504);}return response(contexts.get(id));}
+    }
+    return response({messages:[]});
+  }};
+  return {contexts,history,calls,faults,storage,get client(){return client;},get target(){return target;},get factory(){return factory;},get patches(){return patches;},async start(){client=create({api,storage});await client.start();client.state.status='online';return client;}};
+}
+const rid='8b57be8c-569d-42a3-b88a-bd38cf6e558d';
+async function begin(f){const c=await f.start();c.draft('保留原窗草稿');const snapshot=await c.captureContinuationContext('a');return {c,snapshot};}
+test('API and Codex copy only the reviewed snapshot, leaving two independent contexts and drafts',async()=>{
+  for(const mode of ['api','codex']){const f=fixture(mode),{c,snapshot}=await begin(f);try{f.contexts.set('a',report('a',{...defaults(),tone:'原窗后来改的语气'},5));await c.createContinuation('a','续窗包草稿','a',rid,{contextSnapshot:snapshot});assert.equal(f.contexts.get(f.target).config.tone,'原窗语气');assert.equal(f.contexts.get(f.target).config.project,'');assert.equal(f.contexts.get('a').config.tone,'原窗后来改的语气');assert.equal(c.view().draft,'续窗包草稿');assert.equal(c.view('a').draft,'保留原窗草稿');assert.equal(f.patches,1);assert.equal(f.factory,1);assert.equal(c.pendingContinuation('a'),null);assert.equal(f.calls.some(r=>r.path==='/app/send'),false);}finally{await c.close();}}
+});
+test('lost settings ACK survives reload and is confirmed by reading without another PATCH or factory',async()=>{
+  const f=fixture(),{c,snapshot}=await begin(f);f.faults.lostPatch=true;await assert.rejects(c.createContinuation('a','待恢复续窗包','a',rid,{contextSnapshot:snapshot}),/continuation_context_unconfirmed/);assert.equal(c.pendingContinuation('a').context_copy_started,true);await c.close();const restored=await f.start();try{await restored.reconcileContinuation('a');assert.equal(f.patches,1);assert.equal(f.factory,1);assert.equal(restored.view().draft,'待恢复续窗包');assert.equal(restored.view('a').draft,'保留原窗草稿');}finally{await restored.close();}
+});
+test('a submitted but unconfirmed settings write is not replayed when the target still reports defaults',async()=>{
+  const f=fixture(),{c,snapshot}=await begin(f);try{f.faults.noWrite=true;f.faults.lostPatch=true;await assert.rejects(c.createContinuation('a','待核对','a',rid,{contextSnapshot:snapshot}),/continuation_context_unconfirmed/);await assert.rejects(c.reconcileContinuation('a'),/continuation_context_unconfirmed/);assert.equal(f.patches,1);assert.equal(f.factory,1);assert.equal(c.state.active,'a');assert.ok(c.pendingContinuation('a'));await c.reconcileContinuation('a',{skipContext:true});assert.equal(c.view().draft,'待核对');assert.equal(f.patches,1);assert.equal(f.contexts.get(f.target).revision,0);}finally{await c.close();}
+});
+test('new-window edits are never overwritten, and an explicit stop can still finish creation recovery',async()=>{
+  const f=fixture(),{c,snapshot}=await begin(f);try{f.faults.targetEdited=true;await assert.rejects(c.createContinuation('a','保留的续窗包','a',rid,{contextSnapshot:snapshot}),/continuation_context_target_changed/);await assert.rejects(c.reconcileContinuation('a'),/continuation_context_target_changed/);assert.equal(f.patches,0);assert.equal(f.contexts.get(f.target).config.tone,'新窗已修改');await c.reconcileContinuation('a',{skipContext:true});assert.equal(f.contexts.get(f.target).config.tone,'新窗已修改');assert.equal(c.view().draft,'保留的续窗包');assert.equal(f.factory,1);}finally{await c.close();}
+});
+test('a lost creation ACK copies settings only after explicit recovery of the original request',async()=>{
+  const f=fixture(),{c,snapshot}=await begin(f);try{f.faults.lostCreation=true;await assert.rejects(c.createContinuation('a','创建未知','a',rid,{contextSnapshot:snapshot}));assert.equal(f.patches,0);await c.reconcileContinuation('a');assert.equal(f.factory,1);assert.equal(f.patches,1);assert.equal(c.view().draft,'创建未知');}finally{await c.close();}
+});
+test('source mismatches and unavailable settings fail before creation',async()=>{
+  const f=fixture(),{c,snapshot}=await begin(f);try{await assert.rejects(c.createContinuation('a','不提交','a',rid,{contextSnapshot:{...snapshot,source_root_id:'foreign'}}));f.contexts.set('a',report('foreign',defaults()));await assert.rejects(c.captureContinuationContext('a'),/continuation_context_source_unavailable/);assert.equal(f.factory,0);assert.equal(f.patches,0);}finally{await c.close();}
+});
+test('a later target draft blocks copying and keeps the original creation request',async()=>{
+  const f=fixture(),{c,snapshot}=await begin(f);try{f.faults.lateDraft=true;await assert.rejects(c.createContinuation('a','原续窗包','a',rid,{contextSnapshot:snapshot}),/continuation_target_used/);assert.equal(c.view(f.target).draft,'新窗后来写的草稿');assert.equal(f.patches,0);assert.ok(c.pendingContinuation('a'));}finally{await c.close();}
+});
+test('failure to durably mark a settings submission prevents PATCH and preserves the request',async()=>{
+  const f=fixture(),{c,snapshot}=await begin(f);try{f.faults.saveFailure=true;await assert.rejects(c.createContinuation('a','保存未确认','a',rid,{contextSnapshot:snapshot}),/continuation_storage/);assert.equal(f.patches,0);assert.ok(c.pendingContinuation('a'));assert.equal(f.factory,1);}finally{f.faults.saveFailure=false;await c.close();}
+});
+test('foreign or malformed restored copy intentions stay unavailable instead of silently omitting copying',async()=>{
+  const f=fixture(),{c,snapshot}=await begin(f);f.faults.lostCreation=true;await assert.rejects(c.createContinuation('a','原请求','a',rid,{contextSnapshot:snapshot}));await c.close();
+  for(const state of [f.storage.value,f.storage.journalValue])state.rooms.find(([id])=>id==='a')[1].continuation.context_snapshot.source_root_id='foreign';
+  const restored=await f.start();try{assert.equal(restored.pendingContinuation('a').unavailable,true);await assert.rejects(restored.reconcileContinuation('a'),/continuation_missing/);assert.equal(f.factory,1);assert.equal(f.patches,0);}finally{await restored.close();}
+});
+test('an unavailable or missing reviewed copy keeps its persisted intent and blocks creation until explicitly cancelled',async()=>{
+  const f=fixture(),{c}=await begin(f),draft={contract_version:1,text:'本机续窗包',source_version_id:'a',sources:[],partial:false,created_at:'2026-10-31T00:00:00Z',edited:false,context_copy_requested:true,context_copy_unavailable:true};
+  await c.saveContinuationDraft('a',draft);await assert.rejects(c.createContinuation('a','本机续窗包','a',rid),/continuation_context_source_unavailable/);await c.close();const restored=await f.start();try{assert.equal(restored.continuationDraft('a').context_copy_requested,true);await assert.rejects(restored.createContinuation('a','本机续窗包','a',rid),/continuation_context_source_unavailable/);assert.equal(f.factory,0);await restored.saveContinuationDraft('a',{...draft,context_copy_requested:false,context_copy_unavailable:false});await restored.createContinuation('a','本机续窗包','a',rid);assert.equal(f.factory,1);assert.equal(f.patches,0);}finally{await restored.close();}
+});
