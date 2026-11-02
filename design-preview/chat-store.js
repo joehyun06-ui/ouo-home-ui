@@ -25,6 +25,16 @@
         tx.onerror=tx.onabort=()=>reject(tx.error || new Error('storage_failed'));
       });
     }
+    const prepKey=(id,key)=>'preparation:'+scope+':'+id+':'+key;
+    async function preparationWrite(task){const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction('accounts','readwrite'),store=tx.objectStore('accounts');let value;const safe=fn=>()=>{try{fn();}catch(error){tx.abort();reject(error);}};try{task(store,result=>value=result,safe);}catch(error){tx.abort();reject(error);return;}tx.oncomplete=()=>resolve(value);tx.onerror=tx.onabort=()=>reject(tx.error||new Error('preparation_storage'));});}
+    function claimPreparation(id,key){return preparationWrite((store,done,safe)=>{const req=store.get(prepKey(id,key));req.onsuccess=safe(()=>{const old=req.result;if(old?.key===key){done({claimed:false,status:old.status});return;}store.put({key,status:'reading'},prepKey(id,key));done({claimed:true,status:'reading'});});});}
+    function finishPreparation(id,key,status){return preparationWrite((store,done,safe)=>{const req=store.get(prepKey(id,key));req.onsuccess=safe(()=>{if(req.result?.key===key)store.put({key,status},prepKey(id,key));done(true);});});}
+    function savePreparedDraft(id,key,record){return preparationWrite((store,done,safe)=>{const claim=store.get(prepKey(id,key));claim.onsuccess=safe(()=>{if(claim.result?.key!==key||claim.result.status!=='reading'){done(false);return;}const request=store.get(scope);request.onsuccess=safe(()=>{
+      const value=request.result,room=value?.rooms?.find(([sid])=>sid===id)?.[1],journal=JSON.parse(localStorage.getItem(journalKey)||'null'),cached=journal?.rooms?.find(([sid])=>sid===id)?.[1];
+      if(!room||room.autoPrepare!==true||cached?.autoPrepare===false||room.continuation||room.continuationDraft||cached?.continuation||cached?.continuationDraft){done(false);return;}
+      room.continuationDraft=structuredClone(record);room.prepAttempt={key,status:'ready'};store.put(value,scope);store.put({key,status:'ready'},prepKey(id,key));
+      if(cached){cached.continuationDraft=structuredClone(record);cached.prepAttempt={key,status:'ready'};localStorage.setItem(journalKey,JSON.stringify(journal));}done(true);
+    });});});}
     function openFavorites(){
       if(favoriteDatabase)return favoriteDatabase;
       favoriteDatabase=new Promise((resolve,reject)=>{
@@ -47,6 +57,7 @@
       const operation=favoriteQueue.catch(()=>{}).then(()=>favoriteOperation('readwrite',task));favoriteQueue=operation;return operation;
     }
     return {
+      claimPreparation,finishPreparation,savePreparedDraft,
       load:()=>operation('readonly',store=>store.get(scope)),
       save:value=>operation('readwrite',store=>store.put(value,scope)),
       readJournal:()=>JSON.parse(localStorage.getItem(journalKey) || 'null'),
@@ -59,7 +70,7 @@
       clear:async()=>{
         clearing=true;localStorage.removeItem(journalKey);await favoriteQueue.catch(()=>{});
         await favoriteOperation('readwrite',store=>{const request=store.index('scope').openKeyCursor(IDBKeyRange.only(scope));request.onsuccess=()=>{const cursor=request.result;if(cursor){store.delete(cursor.primaryKey);cursor.continue();}};});
-        await operation('readwrite',store=>store.delete(scope));
+        await preparationWrite((store,done)=>{store.delete(scope);const cursor=store.openKeyCursor(IDBKeyRange.bound('preparation:'+scope+':','preparation:'+scope+':\uffff'));cursor.onsuccess=()=>{if(cursor.result){store.delete(cursor.result.primaryKey);cursor.result.continue();}};done(true);});
       },
     };
   };

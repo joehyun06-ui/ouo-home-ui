@@ -45,6 +45,7 @@
   const numeric=value=>Number.isSafeInteger(value)&&value>=0;
   const format=value=>numeric(value)?value.toLocaleString('zh-CN'):'尚未提供';
   function clearBudget(){
+    $('#budget-auto-preparation-status').textContent='';
     budgetReport=null;compactState=null;$('#compact-controls').hidden=true;$('#compact-confirm').hidden=true;
     $('#budget-stage').hidden=true;delete $('#budget-stage').dataset.stage;$('#budget-stage-status').textContent='';$('#budget-stage-distance').textContent='';
     $('#budget-details').hidden=true;$('#budget-meter').hidden=true;$('#budget-model').textContent='';
@@ -89,9 +90,10 @@
   function openBudget(next){
     if(budgetDialog.open||!next?.isCurrent())return;
     ++budgetSerial;budgetBusy=false;compactBusy=false;compactRequest=null;clearTimeout(budgetTimer);
-    budgetTarget=next;budgetFocus=document.activeElement;clearBudget();$('#budget-session-name').textContent=next.title||'当前会话';budgetDialog.showModal();refreshBudget();
+    budgetTarget=next;budgetFocus=document.activeElement;clearBudget();$('#budget-auto-preparation').hidden=!next.setAutoPrepare;$('#budget-auto-preparation-toggle').checked=!!next.autoPrepareEnabled?.();$('#budget-auto-preparation-toggle').disabled=next.provider!=='codex';$('#budget-auto-preparation-status').textContent=next.provider==='codex'?'阅读条件须满足实际 1,000K 容量及有效观测。':'当前 API 缺少可确认的上下文观测，未提供自动准备。';$('#budget-session-name').textContent=next.title||'当前会话';budgetDialog.showModal();refreshBudget();
   }
   $('#budget-stage-prepare').onclick=()=>{const owner=budgetTarget;if(!owner?.isCurrent()||budgetBusy||compactBusy||!budgetReport)return;const stage=window.GuitingContextStages.analyze(budgetReport,{id:owner.id,provider:owner.provider});if(!stage.available){$('#budget-stage').dataset.stage='unavailable';$('#budget-stage-status').textContent=stage.reason;$('#budget-stage-distance').textContent='距离换窗线：不可用';$('#budget-stage-prepare').disabled=true;return;}budgetDialog.close();window.GuitingContinuation.open(owner);};
+  $('#budget-auto-preparation-toggle').onchange=async()=>{const owner=budgetTarget;if(!owner?.isCurrent()||!owner.setAutoPrepare)return;const checkbox=$('#budget-auto-preparation-toggle'),attempt=budgetSerial;checkbox.disabled=true;try{await owner.setAutoPrepare(checkbox.checked);if(attempt===budgetSerial&&budgetTarget===owner)$('#budget-auto-preparation-status').textContent='选择已保存到当前设备；材料准备后仍需本人核对。';}catch{if(attempt===budgetSerial){checkbox.checked=!!owner.autoPrepareEnabled?.();$('#budget-auto-preparation-status').textContent='选择尚未保存，请稍后重试。';}}finally{if(attempt===budgetSerial)checkbox.disabled=owner.provider!=='codex';}};
   $('#budget-refresh').onclick=refreshBudget;
   $('#budget-close').onclick=()=>budgetDialog.close();
   budgetDialog.addEventListener('close',()=>{if(budgetDialog.open)return;++budgetSerial;clearTimeout(budgetTimer);budgetTarget=null;budgetBusy=false;clearBudget();$('#budget-feedback').textContent='';if(budgetFocus?.isConnected)budgetFocus.focus({preventScroll:true});});

@@ -350,7 +350,7 @@
   let readingClient=null,readingSession='',readingSerial=0,readingOnline=false;
   function resetReading(){readingClient=null;readingSession='';readingOnline=false;++readingSerial;$('#continuation-reading-bar').hidden=true;if(window.GuitingContinuationHistory.isContinuous())window.GuitingContinuationHistory.clear();}
   async function updateReading({retry=false}={}){
-    const owner=client,root=owner?.conversationOf(),session=owner?.state.sessions.find(s=>s.id===root),bar=$('#continuation-reading-bar');
+    const owner=client,root=owner?.conversationOf(),bar=$('#continuation-reading-bar');
     if(!owner||!active||!token||$('#app-shell').dataset.page!=='chat'||!owner.readingMode(root)){resetReading();return;}
     bar.hidden=false;
     const online=owner.state.status==='online',initial=owner.state.active;
@@ -373,10 +373,28 @@
   $('#continuation-reading-stop').onclick=async()=>{const owner=client;if(!owner)return;try{await owner.setReadingMode(owner.conversationOf(),false);resetReading();}catch{ui.toast('阅读选择未保存，请稍后再试。');}};
   window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)resetReading();});
   window.addEventListener('guiting:page-change',()=>void updateReading());
+  let prepTimer=null,prepClient=null,prepSession='',prepActive=false,prepSerial=0;
+  function resetPreparation(){clearTimeout(prepTimer);prepTimer=null;prepClient=null;prepSession='';++prepSerial;$('#continuation-preparation-bar').hidden=true;}
+  function updatePreparation(){
+    const owner=client,root=owner?.conversationOf(),bar=$('#continuation-preparation-bar');
+    if(!owner||!active||!token||document.hidden||$('#continuation-dialog').open||$('#app-shell').dataset.page!=='chat'||owner.state.status!=='online'||!owner.preparationStatus(root).enabled){resetPreparation();return;}
+    const status=owner.preparationStatus(root);bar.hidden=false;$('#continuation-preparation-note').textContent=status.note||(status.hasDraft?'已有接续材料草稿，待本人核对。':'已启用 500K 自动准备，等待符合条件的观测。');
+    if(prepActive||prepTimer!==null&&prepClient===owner&&prepSession===owner.state.active)return;
+    clearTimeout(prepTimer);prepTimer=null;prepClient=owner;prepSession=owner.state.active;const initial=owner.state.active,attempt=++prepSerial;
+    const current=()=>client===owner&&attempt===prepSerial&&owner.state.active===initial&&!document.hidden&&$('#app-shell').dataset.page==='chat'&&!$('#continuation-dialog').open;
+    prepActive=true;void owner.prepareContinuationDraft(root,{isCurrent:current}).finally(()=>{prepActive=false;if(current())prepTimer=setTimeout(()=>{prepTimer=null;updatePreparation();},15000);else updatePreparation();});
+  }
+  $('#continuation-preparation-open').onclick=()=>{const owner=client,session=owner?.state.sessions.find(s=>s.id===owner.conversationOf());if(owner&&session)openContext(session,owner,'continuation');};
+  window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)resetPreparation();});
+  window.addEventListener('guiting:page-change',()=>{resetPreparation();updatePreparation();});
+  document.addEventListener('visibilitychange',()=>{resetPreparation();updatePreparation();});
+  window.addEventListener('pagehide',resetPreparation);
+  $('#continuation-dialog').addEventListener('close',()=>{resetPreparation();updatePreparation();});
   function openLedger(session,owner=client){window.GuitingLedger.open(ledgerTarget(session,owner));}
   function openContext(session,owner=client,mode='settings'){
     if(!owner||owner!==client)return;const transport=relay;
     window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,provider:session.provider,
+      autoPrepareEnabled:()=>owner.preparationStatus(session.id).enabled,setAutoPrepare:enabled=>owner.setAutoPrepare(session.id,enabled),
       readingMode:()=>owner.readingMode(session.id),setReadingMode:enabled=>owner.setReadingMode(session.id,enabled),
       continuationDraft:()=>owner===client&&token?owner.continuationDraft(session.id):null,
       saveContinuationDraft:async(value,options)=>{if(owner!==client||!token)throw Error('changed');await owner.saveContinuationDraft(session.id,value,options);},
@@ -427,6 +445,7 @@
     window.GuitingContinuationLinks.update();
     window.GuitingContinuationHistory.update();
     void updateReading();
+    updatePreparation();
     const view=client.view(), changedSession=shownSession!==client.state.active;
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});

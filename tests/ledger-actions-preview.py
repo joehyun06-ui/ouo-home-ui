@@ -133,6 +133,14 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
         return {'messages':[{'id':r[0],'ts':r[1],'from':'human' if r[2]=='in' else 'ai','kind':r[3],'text':r[4],'meta':json.loads(r[5])} for r in rows]}
     @app.get('/app/sessions/{sid}/context-budget')
     def budget(sid:str,request:Request):auth(request);return budget_read(relay,sid,authority.provider_for_session(sid))
+    @app.post('/fixture/prepare-eligible')
+    def prepare_eligible(request:Request):
+        auth(request)
+        observed=datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(relay) as conn:
+            conn.execute('INSERT INTO messages VALUES (2,?,?,?,?,?)',(observed,'out','reply','synthetic completed reply',json.dumps({'api_session':'actions-codex'})))
+            conn.execute('UPDATE web_context_observations SET payload=? WHERE session_id=?',(json.dumps({'model':'mock-native','canonical_message_id':1,'context_tokens':500000,'context_window':1000000,'usage':{},'observed_at':observed}),'actions-codex'))
+        return {'ok':True}
     @app.get('/fixture/stats')
     def stats(request:Request):
         auth(request)

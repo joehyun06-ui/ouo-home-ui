@@ -1,10 +1,10 @@
 /* Relay business protocol, independent of the view. SSE is live-only; only a
    completed history page may advance its durable cursor. POSTs never retry. */
 ((root,factory) => {
-  const exported=factory(typeof module==='object'&&module.exports?require('./context-copy.js'):root.GuitingContextCopy);
+  const common=typeof module==='object'&&module.exports,exported=factory(common?require('./context-copy.js'):root.GuitingContextCopy,common?require('./context-stages.js'):root.GuitingContextStages);
   if (typeof module==='object' && module.exports) module.exports=exported;
   else root.GuitingChat=exported;
-})(globalThis,contextCopy => {
+})(globalThis,(contextCopy,contextStages) => {
   'use strict';
   const LEGACY='__legacy__', PAGE=500;
   const sessionOf=m=>String(m?.meta?.api_session || LEGACY);
@@ -19,13 +19,22 @@
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
   const validCopy=value=>(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
   const restoreContinuation=(value,id)=>value==null?null:validContinuation(value)&&validCopy(value)&&(!value.context_snapshot||value.context_snapshot.source_root_id===id)?structuredClone(value):{unavailable:true};
-  const validContinuationDraft=value=>value?.contract_version===1&&['api','codex'].includes(value.provider)&&typeof value.text==='string'&&value.text.length<=12000&&typeof value.edited==='boolean'&&typeof value.partial==='boolean'
+  const validContinuationDraft=value=>value?.contract_version===1&&['api','codex'].includes(value.provider)&&typeof value.text==='string'&&value.text.length<=12000&&typeof value.edited==='boolean'&&typeof value.partial==='boolean'&&(value.auto_prepared===undefined||typeof value.auto_prepared==='boolean')
     &&(value.creation_unknown===undefined||typeof value.creation_unknown==='boolean')
     &&(value.source_version_id===null||typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id))
     &&(value.created_at===null||typeof value.created_at==='string'&&value.created_at.length<=64&&Number.isFinite(Date.parse(value.created_at)))
     &&Array.isArray(value.sources)&&value.sources.length<=24&&value.sources.every(r=>r&&Number.isSafeInteger(r.message_id)&&r.message_id>0&&(r.truncated===null||typeof r.truncated==='boolean'))&&new Set(value.sources.map(r=>r.message_id)).size===value.sources.length;
   const validCopyDraft=(value,id)=>(value.context_copy_requested===undefined||typeof value.context_copy_requested==='boolean')&&(value.context_copy_unavailable===undefined||typeof value.context_copy_unavailable==='boolean')&&(!value.context_copy_unavailable||value.context_copy_requested===true)&&(value.context_snapshot===undefined||value.context_copy_requested!==false&&contextCopy.validSnapshot(value.context_snapshot)&&value.context_snapshot.source_root_id===id);
   const restoreContinuationDraft=(value,id)=>value==null?null:validContinuationDraft(value)&&validCopyDraft(value,id)?structuredClone(value):{unavailable:true};
+  function restorePreparation(value){
+    if(value==null)return null;
+    return value&&typeof value.key==='string'&&value.key.length<=1000&&['reading','ready','unconfirmed','skipped'].includes(value.status)?{key:value.key,status:value.status==='reading'?'unconfirmed':value.status}:{key:'',status:'unconfirmed'};
+  }
+  function preparedExtract(value,id,version,provider){
+    if(value?.ok!==true||value.contract_version!==1||value.api_session!==id||value.kind!=='editable_extract'||value.registration?.supported!==true||value.registration.source_version_id!==version||!Array.isArray(value.sources)||value.sources.length>24||typeof value.created_at!=='string'||!Number.isFinite(Date.parse(value.created_at)))throw Error('preparation_invalid');
+    const record={contract_version:1,provider,text:value.text,source_version_id:version,sources:value.sources.map(r=>({message_id:r?.message_id,truncated:r?.truncated??null})),partial:value.partial,created_at:value.created_at,edited:false,auto_prepared:true};
+    if(!validContinuationDraft(record)||!record.text.trim())throw Error('preparation_invalid');return record;
+  }
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, journalRevision=0, revision=0, saveTimer=null,generationTimer=null;
@@ -36,18 +45,18 @@
     const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,autoPrepare:false,prepAttempt:null,prepBusy:false,prepNote:'',loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
       try {if(storage?.journal){storage.journal({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
-        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
+        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
@@ -159,6 +168,45 @@
       if(closed||typeof enabled!=='boolean'||!row||!['api','codex'].includes(providerOf(row)))throw Error('reading_unavailable');
       if(typeof storage?.save!=='function')throw Error('continuation_storage');const r=room(id),previous=r.readingMode,previousChosen=r.readingChosen;r.readingMode=enabled;r.readingChosen=true;
       await persist(true);if(closed||state.storageError){r.readingMode=previous;r.readingChosen=previousChosen;if(!closed)await persist(true);throw Error('continuation_storage');}notify();
+    }
+    function preparationStatus(id=state.active){const r=rooms.get(conversationOf(id));return {enabled:r?.autoPrepare===true&&providerOf(state.sessions.find(s=>s.id===conversationOf(id)))==='codex',busy:r?.prepBusy===true,status:r?.prepAttempt?.status||'',hasDraft:!!r?.continuationDraft,note:r?.prepNote||''};}
+    async function setAutoPrepare(id,enabled){
+      id=conversationOf(id);const row=state.sessions.find(s=>s.id===id);
+      if(closed||typeof enabled!=='boolean'||!row||providerOf(row)!=='codex')throw Error('preparation_unavailable');
+      if(typeof storage?.claimPreparation!=='function'||typeof storage?.savePreparedDraft!=='function')throw Error('preparation_storage');const r=room(id),old=r.autoPrepare;r.autoPrepare=enabled;
+      await persist(true);if(closed||state.storageError){r.autoPrepare=old;if(!closed)await persist(true);throw Error('continuation_storage');}notify();
+    }
+    async function prepareContinuationDraft(id,{isCurrent=()=>true}={}){
+      id=conversationOf(id);const row=state.sessions.find(s=>s.id===id),r=room(id),version=selectedVersion(id);
+      if(closed||paused||state.status!=='online'||creating||providerOf(row)!=='codex'||!r.autoPrepare||r.prepBusy||state.storageError||!isCurrent())return;
+      const current=()=>!closed&&!paused&&state.status==='online'&&!creating&&r.autoPrepare&&rooms.get(id)===r&&state.sessions.some(s=>s.id===id&&s.provider==='codex')&&selectedVersion(id)===version&&isCurrent();
+      const empty=()=>!r.continuation&&!r.continuationDraft;
+      if(!empty()){r.prepNote='已有续窗包或待确认请求，未自动覆盖。';notify();return;}
+      if(r.prepAttempt?.key===''){r.prepNote='上次自动准备记录不可用，请手动整理续窗包。';notify();return;}
+      const keyOf=value=>{
+        const phase=contextStages.analyze(value,{id:version,provider:'codex',now:now()});
+        if(!phase.available||phase.stage==='normal')return {reason:phase.reason};
+        if(value.model!=null&&value.model.length>160)throw Error('preparation_invalid');
+        return {key:JSON.stringify([version,value.model??null,value.observed_at,value.context_tokens,value.context_window])};
+      };
+      let claim=null;r.prepBusy=true;r.prepNote='正在核对 500K 准备条件…';notify();
+      try{
+        await Promise.all([...selectionWrites.values()]);if(!current()||!empty())return;
+        const observed=keyOf(await jsonRequest(`/app/sessions/${encodeURIComponent(version)}/context-budget`));if(!current()||!empty())return;
+        if(!observed.key){r.prepNote=observed.reason;return;}
+        if(r.prepAttempt?.key===observed.key){r.prepNote='本次观测已处理；未确认时请打开续窗包手动核对。';return;}
+        if(hasGenerationControls(version))await refreshGeneration(version);if(!current()||!empty())return;
+        const sourceRoom=room(version),idle=()=>{const last=[...sourceRoom.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);return !sourceRoom.error&&sourceRoom.loaded&&!sourceRoom.loading&&!sourceRoom.outbox&&!sourceRoom.streams.size&&!generationActive(sourceRoom)&&(!hasGenerationControls(version)||sourceRoom.generationChecked&&!sourceRoom.generationError)&&(last?.from!=='human'||sourceRoom.generation?.terminal);};
+        if(!idle()){r.prepNote='本窗回复或发送状态未结束，稍后再核对。';return;}
+        const reserved=await storage.claimPreparation(id,observed.key);if(!current()||!empty())return;if(!reserved?.claimed){r.prepAttempt={key:observed.key,status:'unconfirmed'};r.prepNote='本次观测已处理，请打开续窗包手动核对。';return;}
+        claim={key:observed.key,status:'reading'};r.prepAttempt=claim;if(!current()||!empty())throw Error('preparation_changed');
+        const raw=await jsonRequest(`/app/sessions/${encodeURIComponent(id)}/continuation`);if(!current()||!empty())throw Error('preparation_changed');
+        const record=preparedExtract(raw,id,version,'codex');if(record.sources.some(ref=>!sourceRoom.messages.has(ref.message_id)))throw Error('preparation_invalid');
+        const fresh=keyOf(await jsonRequest(`/app/sessions/${encodeURIComponent(version)}/context-budget`));if(!current()||!empty()||!idle()||fresh.key!==observed.key)throw Error('preparation_changed');
+        if(!await storage.savePreparedDraft(id,observed.key,record))throw Error('preparation_changed');if(closed||rooms.get(id)!==r||!empty())return;
+        claim.status='ready';r.continuationDraft=record;r.prepNote='接续材料已准备，尚未核对、创建或发送。';
+      }catch{if(!closed&&rooms.get(id)===r){if(claim&&r.prepAttempt===claim){claim.status='unconfirmed';try{await storage.finishPreparation(id,claim.key,'unconfirmed');}catch{}}if(!r.continuationDraft&&!r.continuation){try{const saved=await storage.load(),journal=storage.readJournal?.(),value=journal?.rooms?.find(([sid])=>sid===id)?.[1]||saved?.rooms?.find(([sid])=>sid===id)?.[1];if(!r.continuationDraft&&value?.continuationDraft)r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);if(!r.continuation&&value?.continuation)r.continuation=restoreContinuation(value.continuation,id);}catch{}}r.prepNote='自动准备尚未确认，请打开续窗包手动核对；不会自动重试本次观测。';}}
+      finally{r.prepBusy=false;if(!closed)notify();}
     }
     function visibleSessions(){return state.sessions.filter(s=>!state.versions.some(e=>e.version_id===s.id));}
     function selectedVersion(id){return state.versionSelections[id] || id;}
@@ -377,7 +425,7 @@
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
             r.continuation=restoreContinuation(value.continuation,id);
             r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
-            r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;
+            r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;r.autoPrepare=value.autoPrepare===true;r.prepAttempt=restorePreparation(value.prepAttempt);
             r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
@@ -398,7 +446,7 @@
             // A synchronous journal may contain a newer cleared/pending receipt.
             if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation,id);
             if(Object.hasOwn(value,'continuationDraft'))r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
-            if(Object.hasOwn(value,'readingMode'))r.readingMode=value.readingMode===true;if(Object.hasOwn(value,'readingChosen'))r.readingChosen=value.readingChosen===true;
+            if(Object.hasOwn(value,'readingMode'))r.readingMode=value.readingMode===true;if(Object.hasOwn(value,'readingChosen'))r.readingChosen=value.readingChosen===true;if(Object.hasOwn(value,'autoPrepare'))r.autoPrepare=value.autoPrepare===true;if(Object.hasOwn(value,'prepAttempt'))r.prepAttempt=restorePreparation(value.prepAttempt);
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
             const pending=value.outbox, binary=r.outbox?.file;
@@ -785,7 +833,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

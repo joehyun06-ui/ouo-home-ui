@@ -16,6 +16,12 @@ test('provider-valid Unicode settings are bounded by code points and remain unmo
 function fixture(mode='api'){
   const sessions=[{id:'a',provider:mode,title:'原窗'}],contexts=new Map([['a',report('a',{...defaults(),tone:'原窗语气',user_name:'原窗称呼',state_enabled:false,project:'关闭状态的私密原值'},4)]]),history=new Map(),calls=[];
   const faults={lostCreation:false,lostPatch:false,noWrite:false,targetEdited:false,saveFailure:false,lateDraft:false},storage={value:null,journalValue:null,async load(){return this.value?structuredClone(this.value):null;},async save(v){if(faults.saveFailure&&v.rooms.some(([,r])=>r.continuation?.context_copy_started))throw Error('disk');this.value=structuredClone(v);},journal(v){this.journalValue=structuredClone(v);},readJournal(){return this.journalValue?structuredClone(this.journalValue):null;}};
+  const prep={budget:{ok:true,contract_version:1,api_session:'a',provider:mode,model:'synthetic',observed_at:new Date().toISOString(),usage:{},context_tokens:500000,context_window:1000000,stale:false,compaction:null},claims:new Map(),fail:false,foreign:false,hold:null};
+  Object.assign(storage,{
+    async claimPreparation(id,key){if(prep.claims.has(key))return {claimed:false,status:prep.claims.get(key)};prep.claims.set(key,'reading');return {claimed:true};},
+    async finishPreparation(id,key,status){prep.claims.set(key,status);},
+    async savePreparedDraft(id,key,record){if(prep.foreign){for(const snapshot of [this.value,this.journalValue])snapshot.rooms.find(([sid])=>sid===id)[1].continuationDraft={...record,text:'另一写入者的核对草稿',edited:true};return false;}for(const snapshot of [this.value,this.journalValue]){const room=snapshot.rooms.find(([sid])=>sid===id)[1];if(room.continuationDraft||room.continuation||!room.autoPrepare)return false;room.continuationDraft=structuredClone(record);room.prepAttempt={key,status:'ready'};}prep.claims.set(key,'ready');return true;}
+  });
   let factory=0,patches=0,target='',client;
   const response=(data,status=200)=>({ok:status<400,status,json:async()=>structuredClone(data)});
   const api={openStream(){return {close(){},addEventListener(){}};},async request(path,o={}){
@@ -23,6 +29,8 @@ function fixture(mode='api'){
     if(path==='/app/provider/capabilities')return response({contract_version:1,web_sessions:{provider_immutable:true,providers:{[mode]:{create:true}}}});
     if(path==='/app/sessions')return response({sessions,active_session:'a',legacy_available:false});
     if(path.startsWith('/app/history?')){const q=new URLSearchParams(path.split('?')[1]),sid=q.get('session_id');return response({messages:(history.get(sid)||[]).filter(m=>m.id>Number(q.get('since')))});}
+    if(path.endsWith('/context-budget'))return response(prep.budget);
+    if(path.endsWith('/continuation')&&method==='GET'){if(prep.hold)await prep.hold;if(prep.fail)throw Error('synthetic lost read');return response({ok:true,contract_version:1,api_session:'a',text:'合成原文接续材料',kind:'editable_extract',created_at:prep.budget.observed_at,partial:false,sources:[],registration:{supported:true,source_version_id:prep.version||'a'}});}
     if(path.endsWith('/continuation')&&method==='POST'){const body=JSON.parse(o.body);factory++;target=mode+'-continuation-'+body.request_id.replaceAll('-','');sessions.push({id:target,provider:mode,title:'续窗'});contexts.set(target,report(target,faults.targetEdited?{...defaults(),tone:'新窗已修改'}:defaults(),faults.targetEdited?2:0));if(faults.lostCreation){faults.lostCreation=false;return response({error:'lost_creation'},504);}return response({ok:true,contract_version:1,api_session:'a',registered:true,created:sessions.at(-1)});}
     if(path.endsWith('/continuation/reconcile'))return response({ok:true,contract_version:1,api_session:'a',registered:true,created:sessions.find(s=>s.id===target)});
     if(path.endsWith('/context')){
@@ -31,7 +39,7 @@ function fixture(mode='api'){
     }
     return response({messages:[]});
   }};
-  return {contexts,history,calls,faults,storage,get client(){return client;},get target(){return target;},get factory(){return factory;},get patches(){return patches;},async start(){client=create({api,storage});await client.start();client.state.status='online';return client;}};
+  return {prep,contexts,history,calls,faults,storage,get client(){return client;},get target(){return target;},get factory(){return factory;},get patches(){return patches;},async start(){client=create({api,storage});await client.start();client.state.status='online';return client;}};
 }
 const rid='8b57be8c-569d-42a3-b88a-bd38cf6e558d';
 async function begin(f){const c=await f.start();c.draft('保留原窗草稿');const snapshot=await c.captureContinuationContext('a');return {c,snapshot};}
@@ -92,4 +100,24 @@ test('a later explicit target reading choice is preserved when recovering the or
 });
 test('a failed source preflight has no creation receipt and can retry without an unknown creation state',async()=>{
   const f=fixture(),c=await f.start();try{await c.setReadingMode('a',true);f.history.set('a',[{id:1,from:'ai',kind:'reply',text:'混杂记录',meta:{api_session:'foreign'}}]);await assert.rejects(c.createContinuation('a','保留原稿','a',rid),/continuation_source_unavailable/);assert.equal(f.factory,0);assert.equal(c.pendingContinuation('a'),null);f.history.set('a',[]);await c.createContinuation('a','保留原稿','a',rid);assert.equal(f.factory,1);}finally{await c.close();}
+});
+
+const extracts=f=>f.calls.filter(r=>r.method==='GET'&&r.path==='/app/sessions/a/continuation').length;
+test('automatic preparation defaults off and rejects API billing mode',async()=>{
+  for(const mode of ['api','codex']){const f=fixture(mode),c=await f.start();try{await c.prepareContinuationDraft('a');assert.equal(extracts(f),0);assert.equal(c.preparationStatus('a').enabled,false);if(mode==='api')await assert.rejects(c.setAutoPrepare('a',true));}finally{await c.close();}}
+});
+test('only confirmed eligible occupancy prepares raw material and preserves the ordinary draft',async()=>{
+  const f=fixture('codex'),c=await f.start();try{c.draft('保留普通输入');await c.setAutoPrepare('a',true);for(const patch of [{context_tokens:499999},{context_window:200000},{stale:true},{observed_at:'2020-01-01T00:00:00Z'},{compaction:{status:'compacting'}}]){const original=structuredClone(f.prep.budget);Object.assign(f.prep.budget,patch);await c.prepareContinuationDraft('a');assert.equal(extracts(f),0);f.prep.budget=original;}await c.prepareContinuationDraft('a');assert.equal(c.continuationDraft('a').auto_prepared,true);assert.equal(c.view().draft,'保留普通输入');assert.equal(extracts(f),1);await c.prepareContinuationDraft('a');assert.equal(extracts(f),1);assert.equal(f.factory,0);assert.equal(f.calls.some(r=>r.path==='/app/send'),false);}finally{await c.close();}
+});
+test('a lost raw read is claimed durably and never automatically repeated after reload',async()=>{
+  const f=fixture('codex'),c=await f.start();await c.setAutoPrepare('a',true);f.prep.fail=true;await c.prepareContinuationDraft('a');assert.equal(c.preparationStatus('a').status,'unconfirmed');await c.close();const restored=await f.start();try{f.prep.fail=false;await restored.prepareContinuationDraft('a');assert.equal(extracts(f),1);assert.equal(restored.continuationDraft('a'),null);f.prep.budget.observed_at=new Date(Date.now()+1000).toISOString();await restored.prepareContinuationDraft('a');assert.equal(extracts(f),2);assert.equal(restored.continuationDraft('a').auto_prepared,true);}finally{await restored.close();}
+});
+test('pending human replies defer automatic preparation before claiming or extracting',async()=>{
+  const f=fixture('codex');f.history.set('a',[{id:1,from:'human',kind:'user',text:'等待回复',meta:{api_session:'a'}}]);const c=await f.start();try{await c.setAutoPrepare('a',true);await c.prepareContinuationDraft('a');assert.equal(extracts(f),0);assert.equal(f.prep.claims.size,0);}finally{await c.close();}
+});
+test('source version mismatches and later user edits cannot become an automatic packet',async()=>{
+  for(const fault of ['version','foreign']){const f=fixture('codex'),c=await f.start();try{await c.setAutoPrepare('a',true);f.prep[fault]=fault==='version'?'foreign':true;await c.prepareContinuationDraft('a');assert.equal(c.preparationStatus('a').status,'unconfirmed');assert.equal(c.continuationDraft('a')?.text,fault==='foreign'?'另一写入者的核对草稿':undefined);assert.equal(f.factory,0);}finally{await c.close();}}
+});
+test('navigation or disabling during a raw read prevents late publication and retry',async()=>{
+  for(const action of ['navigate','disable']){const f=fixture('codex'),c=await f.start();try{await c.setAutoPrepare('a',true);let release,active=true;f.prep.hold=new Promise(r=>release=r);const task=c.prepareContinuationDraft('a',{isCurrent:()=>active});while(!extracts(f))await new Promise(r=>setImmediate(r));if(action==='disable')await c.setAutoPrepare('a',false);else active=false;release();await task;assert.equal(c.continuationDraft('a'),null);assert.equal(c.preparationStatus('a').status,'unconfirmed');active=true;await c.setAutoPrepare('a',true);await c.prepareContinuationDraft('a');assert.equal(extracts(f),1);}finally{await c.close();}}
 });
