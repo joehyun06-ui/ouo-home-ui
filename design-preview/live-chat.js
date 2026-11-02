@@ -331,7 +331,7 @@
           const edge=path.at(-1),available=()=>isCurrent()&&owner.conversationOf(initial)===session.id&&path.every(versionVisible);
           const options=(stillCurrent=()=>true)=>({targetId:session.id,provider:session.provider,readRelations,versionVisible,isCurrent:()=>available()&&stillCurrent()});
           const verify=stillCurrent=>history.verifyPath(path,options(stillCurrent));
-          return {sourceId:edge.source_version_id,title:`第 ${path.length} 级来源 · ${owner.state.sessions.find(s=>s.id===edge.source_id)?.title||'来源版本'}`,isCurrent:available,verify,
+          return {sourceId:edge.source_version_id,depth:path.length,title:`第 ${path.length} 级来源 · ${owner.state.sessions.find(s=>s.id===edge.source_id)?.title||'来源版本'}`,isCurrent:available,verify,
             read:(sid,since,limit)=>transport.request('/app/history?'+new URLSearchParams({session_id:sid,since:String(since),limit:String(limit)})),
             jump:async(stillCurrent=()=>true)=>{await verify(stillCurrent);if(!stillCurrent())throw Error('changed');await navigate(edge,true,()=>available()&&stillCurrent());},
             earlier:async stillCurrent=>{const result=await history.extendPath(path,options(stillCurrent));return result.status==='added'?{...result,owner:descriptor(result.path)}:result;},

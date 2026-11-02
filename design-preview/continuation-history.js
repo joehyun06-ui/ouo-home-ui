@@ -51,7 +51,7 @@
     return {state,load,close};
   }
   let owner=null,reader=null,panel,list,status,previous,next,retry,jump,heading,earlier,nearer,navigating=false,boundary='';
-  function clear(){reader?.close();reader=null;owner=null;navigating=false;boundary='';if(panel)panel.hidden=true;list?.replaceChildren();if(status)status.textContent='';if(heading)heading.textContent='';}
+  function clear(){globalThis.GuitingContinuationSearch?.clear();reader?.close();reader=null;owner=null;navigating=false;boundary='';if(panel)panel.hidden=true;list?.replaceChildren();if(status)status.textContent='';if(heading)heading.textContent='';}
   function draw(state){
     if(!owner?.isCurrent()){clear();return;}
     list.replaceChildren();
@@ -77,11 +77,12 @@
     panel=document.getElementById('continuation-history-panel');list=document.getElementById('continuation-history-messages');status=document.getElementById('continuation-history-status');heading=document.getElementById('continuation-history-source');
     previous=document.getElementById('continuation-history-previous');next=document.getElementById('continuation-history-next');retry=document.getElementById('continuation-history-retry');jump=document.getElementById('continuation-history-jump');
     earlier=document.getElementById('continuation-history-earlier');nearer=document.getElementById('continuation-history-nearer');earlier.onclick=()=>void move('earlier');nearer.onclick=()=>void move('nearer');
+    document.getElementById('continuation-history-search').onclick=()=>{if(owner&&!reader.state.busy&&!navigating)globalThis.GuitingContinuationSearch?.open(owner);};
     previous.onclick=()=>void reader?.load(reader.state.index-1);next.onclick=()=>void reader?.load(reader.state.index+1);retry.onclick=()=>{boundary='';void reader?.load(0);};
     panel.tabIndex=-1;document.getElementById('continuation-history-close').onclick=()=>{clear();document.getElementById('chat-more').focus({preventScroll:true});};jump.onclick=async()=>{const target=owner;if(!target)return;try{await target.jump(()=>owner===target&&target.isCurrent());}catch{if(owner===target){clear();window.GuitingPreview.toast('来源暂不可用，当前草稿仍保留。');}}};
     window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)clear();});window.addEventListener('guiting:page-change',e=>{if(document.getElementById('app-shell').dataset.page!=='chat')clear();});
   }
   function open(value){clear();if(!value?.isCurrent())return;owner=value;panel.hidden=false;heading.textContent=value.title;reader=create({...value,onChange:draw});void reader.load(0);setTimeout(()=>{if(owner===value&&!panel.hidden){panel.scrollIntoView({block:'start'});panel.focus({preventScroll:true});}},0);}
-  function update(){if(owner&&!owner.isCurrent())clear();}
+  function update(){if(owner&&!owner.isCurrent())clear();globalThis.GuitingContinuationSearch?.update();}
   return {SIZE,MAX_SOURCES,page,create,verifyPath,extendPath,mount,open,update,clear};
 });
