@@ -87,3 +87,6 @@ test('a reading preference requires durable storage and a valid root before chan
 test('invalid restored reading intent cannot silently continue an unknown creation',async()=>{
   const f=fixture(),c=await f.start();f.faults.lostCreation=true;await assert.rejects(c.createContinuation('a','未知原请求','a',rid));await c.close();for(const saved of [f.storage.value,f.storage.journalValue])saved.rooms.find(([id])=>id==='a')[1].continuation.reading_mode='yes';const restored=await f.start();try{assert.equal(restored.pendingContinuation('a').unavailable,true);await assert.rejects(restored.reconcileContinuation('a'));assert.equal(f.factory,1);}finally{await restored.close();}
 });
+test('a later explicit target reading choice is preserved when recovering the original creation',async()=>{
+  const f=fixture(),c=await f.start();try{await c.setReadingMode('a',true);f.faults.lostCreation=true;await assert.rejects(c.createContinuation('a','待核对续窗包','a',rid));await c.refreshSessions();await c.setReadingMode(f.target,false);await c.reconcileContinuation('a');assert.equal(c.readingMode(f.target),false);assert.equal(c.view().draft,'待核对续窗包');assert.equal(f.factory,1);}finally{await c.close();}
+});

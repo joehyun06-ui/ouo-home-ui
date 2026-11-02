@@ -36,18 +36,18 @@
     const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
       try {if(storage?.journal){storage.journal({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
-        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
+        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
@@ -157,8 +157,8 @@
     async function setReadingMode(id,enabled){
       id=conversationOf(id);const row=state.sessions.find(s=>s.id===id);
       if(closed||typeof enabled!=='boolean'||!row||!['api','codex'].includes(providerOf(row)))throw Error('reading_unavailable');
-      if(typeof storage?.save!=='function')throw Error('continuation_storage');const r=room(id),previous=r.readingMode;r.readingMode=enabled;
-      await persist(true);if(closed||state.storageError){r.readingMode=previous;if(!closed)await persist(true);throw Error('continuation_storage');}notify();
+      if(typeof storage?.save!=='function')throw Error('continuation_storage');const r=room(id),previous=r.readingMode,previousChosen=r.readingChosen;r.readingMode=enabled;r.readingChosen=true;
+      await persist(true);if(closed||state.storageError){r.readingMode=previous;r.readingChosen=previousChosen;if(!closed)await persist(true);throw Error('continuation_storage');}notify();
     }
     function visibleSessions(){return state.sessions.filter(s=>!state.versions.some(e=>e.version_id===s.id));}
     function selectedVersion(id){return state.versionSelections[id] || id;}
@@ -377,7 +377,7 @@
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
             r.continuation=restoreContinuation(value.continuation,id);
             r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
-            r.readingMode=value.readingMode===true;
+            r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;
             r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
@@ -398,7 +398,7 @@
             // A synchronous journal may contain a newer cleared/pending receipt.
             if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation,id);
             if(Object.hasOwn(value,'continuationDraft'))r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
-            if(Object.hasOwn(value,'readingMode'))r.readingMode=value.readingMode===true;
+            if(Object.hasOwn(value,'readingMode'))r.readingMode=value.readingMode===true;if(Object.hasOwn(value,'readingChosen'))r.readingChosen=value.readingChosen===true;
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
             const pending=value.outbox, binary=r.outbox?.file;
@@ -524,7 +524,7 @@
         await sync(row.id);if(hasGenerationControls(row.id))await refreshGeneration(row.id);pristine();
       }
       const editor=room(sourceId).continuationDraft,previousReading=target.readingMode;
-      target.readingMode=attempt.reading_mode===true;target.draft=attempt.text;room(sourceId).continuation=null;room(sourceId).continuationDraft=null;
+      if(!target.readingChosen)target.readingMode=attempt.reading_mode===true;target.draft=attempt.text;room(sourceId).continuation=null;room(sourceId).continuationDraft=null;
       await persist(true);
       if(state.storageError){target.readingMode=previousReading;room(sourceId).continuation=attempt;room(sourceId).continuationDraft=editor;throw new Error('continuation_storage');}
       if(closed)return;await select(row.id,{exact:true});return row;
