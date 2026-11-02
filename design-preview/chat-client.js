@@ -462,7 +462,7 @@
       creating=true;
       try{
         if(attempt.reading_mode){
-          await sync(sourceVersionId);if(hasGenerationControls(sourceVersionId))await refreshGeneration(sourceVersionId);
+          try{await sync(sourceVersionId);if(hasGenerationControls(sourceVersionId))await refreshGeneration(sourceVersionId);}catch{throw Error('continuation_source_unavailable');}
           if(closed)return;if(sourceVersionId!==selectedVersion(sourceId)||providerOf(state.sessions.find(s=>s.id===sourceId))!==provider)throw Error('continuation_selection_changed');
           const current=room(sourceVersionId),last=[...current.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);
           if(current.error||!current.loaded||current.outbox||current.streams.size||generationActive(current)||hasGenerationControls(sourceVersionId)&&(!current.generationChecked||current.generationError)||last?.from==='human'&&!current.generation?.terminal)throw Error('continuation_source_busy');

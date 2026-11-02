@@ -140,6 +140,7 @@
     catch(error){if(current(owner,attempt)){
       if(error.message==='continuation_selection_changed')$('continuation-feedback').textContent='来源版本已变化。编辑仍保留，请复制后重新整理，或先回到原来的版本。';
       else if(error.message==='continuation_source_busy')$('continuation-feedback').textContent='请等本窗回复和待确认发送结束后再续窗，原稿仍保留；尚未创建新窗。';
+      else if(error.message==='continuation_source_unavailable')$('continuation-feedback').textContent='本窗记录或回复状态尚未确认，未创建新窗。请联网同步后重试，原稿仍保留。';
       else if(error.message==='continuation_context_source_unavailable')$('continuation-feedback').textContent='设置副本不可用，尚未创建新窗。请重新勾选核对，或取消复制后再试。';
       else if(error.message==='continuation_storage'){if(record?.creation_unknown||owner.pendingContinuation?.())uncertain=true;$('continuation-feedback').textContent='本机保存尚未确认，请先复制续窗包；不会自动重新建窗。';}
       else{uncertain=true;const pending=owner.pendingContinuation?.();contextPreview(pending?.context_snapshot||record.context_snapshot);$('continuation-draft-status').textContent='续窗包已保留，创建及设置状态仍待核对。';$('continuation-sources').hidden=true;$('continuation-feedback').textContent=error.message==='continuation_context_target_changed'?'新窗设置已有不同内容，未覆盖。请核对设置副本，或停止后续复制再核对新窗。':error.message==='continuation_context_unconfirmed'?'设置复制尚未确认。原请求和副本已保留；核对只读取当前设置，不会重发已提交的复制请求。':registration?.supported?unknown:'新窗创建结果尚未确认，请先查看会话列表。续窗包仍在这里，可以复制保存。';}

@@ -90,3 +90,6 @@ test('invalid restored reading intent cannot silently continue an unknown creati
 test('a later explicit target reading choice is preserved when recovering the original creation',async()=>{
   const f=fixture(),c=await f.start();try{await c.setReadingMode('a',true);f.faults.lostCreation=true;await assert.rejects(c.createContinuation('a','待核对续窗包','a',rid));await c.refreshSessions();await c.setReadingMode(f.target,false);await c.reconcileContinuation('a');assert.equal(c.readingMode(f.target),false);assert.equal(c.view().draft,'待核对续窗包');assert.equal(f.factory,1);}finally{await c.close();}
 });
+test('a failed source preflight has no creation receipt and can retry without an unknown creation state',async()=>{
+  const f=fixture(),c=await f.start();try{await c.setReadingMode('a',true);f.history.set('a',[{id:1,from:'ai',kind:'reply',text:'混杂记录',meta:{api_session:'foreign'}}]);await assert.rejects(c.createContinuation('a','保留原稿','a',rid),/continuation_source_unavailable/);assert.equal(f.factory,0);assert.equal(c.pendingContinuation('a'),null);f.history.set('a',[]);await c.createContinuation('a','保留原稿','a',rid);assert.equal(f.factory,1);}finally{await c.close();}
+});
