@@ -68,3 +68,13 @@ test('a page cannot retain private body text after the nearest edge of a longer 
   const f=lineage(),path=[f.first,f.older],reader=create({sourceId:'original',isCurrent:()=>true,verify:()=>verifyPath(path,f.options),read:async()=>({messages:[message(1)]})});
   await reader.load();assert.equal(reader.state.rows.length,1);f.reports.b=[];await reader.load();assert.equal(reader.state.error,true);assert.deepEqual(reader.state.rows,[]);reader.close();
 });
+
+test('continuous source reading appends verified pages with a bounded 500-record window',async()=>{
+  const all=Array.from({length:703},(_,i)=>message(i+1)),r=create({continuous:true,sourceId:'original',isCurrent:()=>true,verify:async()=>{},read:async(sid,since,limit)=>({messages:all.filter(m=>m.id>since).slice(0,limit)})});await r.load();await r.load(1);assert.equal(r.state.rows.length,200);for(let i=2;i<=5;i++)await r.load(i);assert.equal(r.state.rows.length,500);assert.equal(r.state.firstIndex,1);assert.equal(r.state.rows[0].id,101);assert.equal(r.state.rows.at(-1).id,600);await r.load(0);assert.equal(r.state.firstIndex,0);assert.equal(r.state.rows.length,100);await r.load(1);assert.equal(r.state.rows.at(-1).id,200);r.close();
+});
+test('continuous reading clears all accumulated pages when the next page or relation is invalid',async()=>{
+  let fail=false;const r=create({continuous:true,sourceId:'original',isCurrent:()=>true,verify:async()=>{if(fail)throw Error('changed');},read:async(sid,since)=>({messages:Array.from({length:101},(_,i)=>message(since+i+1))})});await r.load();await r.load(1);assert.equal(r.state.rows.length,200);fail=true;await r.load(2);assert.equal(r.state.error,true);assert.deepEqual(r.state.rows,[]);r.close();
+});
+test('late continuous-page responses cannot append after closing',async()=>{
+  let release;const r=create({continuous:true,sourceId:'original',isCurrent:()=>true,verify:async()=>{},read:()=>new Promise(resolve=>release=resolve)}),pending=r.load();await new Promise(resolve=>setImmediate(resolve));r.close();release({messages:[message(1)]});await pending;assert.deepEqual(r.state.rows,[]);
+});

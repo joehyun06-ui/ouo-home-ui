@@ -68,3 +68,22 @@ test('an unavailable or missing reviewed copy keeps its persisted intent and blo
   const f=fixture(),{c}=await begin(f),draft={contract_version:1,text:'本机续窗包',source_version_id:'a',sources:[],partial:false,created_at:'2026-10-31T00:00:00Z',edited:false,context_copy_requested:true,context_copy_unavailable:true};
   await c.saveContinuationDraft('a',draft);await assert.rejects(c.createContinuation('a','本机续窗包','a',rid),/continuation_context_source_unavailable/);await c.close();const restored=await f.start();try{assert.equal(restored.continuationDraft('a').context_copy_requested,true);await assert.rejects(restored.createContinuation('a','本机续窗包','a',rid),/continuation_context_source_unavailable/);assert.equal(f.factory,0);await restored.saveContinuationDraft('a',{...draft,context_copy_requested:false,context_copy_unavailable:false});await restored.createContinuation('a','本机续窗包','a',rid);assert.equal(f.factory,1);assert.equal(f.patches,0);}finally{await restored.close();}
 });
+
+test('API and Codex inherit the saved reading choice while ordinary drafts remain independent',async()=>{
+  for(const mode of ['api','codex']){const f=fixture(mode),c=await f.start();try{assert.equal(c.readingMode('a'),false);await c.setReadingMode('a',true);c.draft('原窗普通草稿');await c.createContinuation('a','续窗包','a',rid);assert.equal(c.readingMode(f.target),true);assert.equal(c.view().draft,'续窗包');assert.equal(c.view('a').draft,'原窗普通草稿');assert.equal(f.factory,1);assert.equal(f.calls.some(r=>r.path==='/app/send'),false);}finally{await c.close();}}
+});
+test('reading choices survive snapshot/journal reload including an explicit disabled choice',async()=>{
+  const f=fixture(),c=await f.start();await c.setReadingMode('a',true);await c.close();const restored=await f.start();assert.equal(restored.readingMode('a'),true);await restored.setReadingMode('a',false);await restored.close();const again=await f.start();try{assert.equal(again.readingMode('a'),false);}finally{await again.close();}
+});
+test('lost creation recovery inherits the original reading intent instead of a later preference',async()=>{
+  const f=fixture(),c=await f.start();await c.setReadingMode('a',true);f.faults.lostCreation=true;await assert.rejects(c.createContinuation('a','原续窗包','a',rid));assert.equal(c.pendingContinuation('a').reading_mode,true);await c.setReadingMode('a',false);await c.close();const restored=await f.start();try{await restored.reconcileContinuation('a');assert.equal(restored.readingMode(f.target),true);assert.equal(restored.readingMode('a'),false);assert.equal(f.factory,1);}finally{await restored.close();}
+});
+test('reading mode waits for a pending human reply before submitting any creation',async()=>{
+  const f=fixture(),c=await f.start();try{await c.setReadingMode('a',true);f.history.set('a',[{id:1,from:'human',kind:'user',text:'仍待回复',meta:{api_session:'a'}}]);await assert.rejects(c.createContinuation('a','保留续窗包','a',rid),/continuation_source_busy/);assert.equal(f.factory,0);assert.equal(c.pendingContinuation('a'),null);f.history.get('a').push({id:2,from:'ai',kind:'reply',text:'已完成',meta:{api_session:'a'}});await c.createContinuation('a','保留续窗包','a',rid);assert.equal(f.factory,1);assert.equal(c.readingMode(f.target),true);}finally{await c.close();}
+});
+test('a reading preference requires durable storage and a valid root before changing mode',async()=>{
+  const f=fixture(),c=await f.start(),save=f.storage.save;try{f.storage.save=async()=>{throw Error('disk');};await assert.rejects(c.setReadingMode('a',true),/continuation_storage/);assert.equal(c.readingMode('a'),false);await assert.rejects(c.setReadingMode('foreign',true),/reading_unavailable/);assert.equal(f.factory,0);}finally{f.storage.save=save;await c.close();}
+});
+test('invalid restored reading intent cannot silently continue an unknown creation',async()=>{
+  const f=fixture(),c=await f.start();f.faults.lostCreation=true;await assert.rejects(c.createContinuation('a','未知原请求','a',rid));await c.close();for(const saved of [f.storage.value,f.storage.journalValue])saved.rooms.find(([id])=>id==='a')[1].continuation.reading_mode='yes';const restored=await f.start();try{assert.equal(restored.pendingContinuation('a').unavailable,true);await assert.rejects(restored.reconcileContinuation('a'));assert.equal(f.factory,1);}finally{await restored.close();}
+});

@@ -17,7 +17,7 @@
     const other=b[i];return item&&other&&['url','kind','mime','name'].every(key=>(item[key]??null)===(other[key]??null));
   });
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
-  const validCopy=value=>(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
+  const validCopy=value=>(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
   const restoreContinuation=(value,id)=>value==null?null:validContinuation(value)&&validCopy(value)&&(!value.context_snapshot||value.context_snapshot.source_root_id===id)?structuredClone(value):{unavailable:true};
   const validContinuationDraft=value=>value?.contract_version===1&&['api','codex'].includes(value.provider)&&typeof value.text==='string'&&value.text.length<=12000&&typeof value.edited==='boolean'&&typeof value.partial==='boolean'
     &&(value.creation_unknown===undefined||typeof value.creation_unknown==='boolean')
@@ -36,18 +36,18 @@
     const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
       try {if(storage?.journal){storage.journal({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
-        continuation:r.continuation,continuationDraft:r.continuationDraft,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
+        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
@@ -153,6 +153,13 @@
       state.versions=data.versions;state.versionSelections=selections;
     }
     function conversationOf(id=state.active){return state.versions.find(e=>e.version_id===id)?.root_id || id;}
+    function readingMode(id=state.active){return rooms.get(conversationOf(id))?.readingMode===true;}
+    async function setReadingMode(id,enabled){
+      id=conversationOf(id);const row=state.sessions.find(s=>s.id===id);
+      if(closed||typeof enabled!=='boolean'||!row||!['api','codex'].includes(providerOf(row)))throw Error('reading_unavailable');
+      if(typeof storage?.save!=='function')throw Error('continuation_storage');const r=room(id),previous=r.readingMode;r.readingMode=enabled;
+      await persist(true);if(closed||state.storageError){r.readingMode=previous;if(!closed)await persist(true);throw Error('continuation_storage');}notify();
+    }
     function visibleSessions(){return state.sessions.filter(s=>!state.versions.some(e=>e.version_id===s.id));}
     function selectedVersion(id){return state.versionSelections[id] || id;}
     function writeSelection(root,id){
@@ -370,6 +377,7 @@
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
             r.continuation=restoreContinuation(value.continuation,id);
             r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
+            r.readingMode=value.readingMode===true;
             r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
@@ -390,6 +398,7 @@
             // A synchronous journal may contain a newer cleared/pending receipt.
             if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation,id);
             if(Object.hasOwn(value,'continuationDraft'))r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
+            if(Object.hasOwn(value,'readingMode'))r.readingMode=value.readingMode===true;
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
             const pending=value.outbox, binary=r.outbox?.file;
@@ -447,11 +456,17 @@
       if(room(sourceId).continuation)throw new Error('continuation_pending');
       if(sourceVersionId!==selectedVersion(sourceId))throw new Error('continuation_selection_changed');
       if(room(sourceId).continuationDraft?.context_copy_unavailable||room(sourceId).continuationDraft?.context_copy_requested===true&&contextSnapshot===undefined)throw Error('continuation_context_source_unavailable');
-      const attempt={request_id:requestId,source_version_id:sourceVersionId,text,provider};
+      const attempt={request_id:requestId,source_version_id:sourceVersionId,text,provider,reading_mode:readingMode(sourceId)};
       if(contextSnapshot!==undefined){if(!contextCopy.validSnapshot(contextSnapshot)||contextSnapshot.source_root_id!==sourceId)throw Error('continuation_context_source_unavailable');attempt.context_snapshot=structuredClone(contextSnapshot);}
       if(!validContinuation(attempt))throw new Error('continuation_invalid');
       creating=true;
       try{
+        if(attempt.reading_mode){
+          await sync(sourceVersionId);if(hasGenerationControls(sourceVersionId))await refreshGeneration(sourceVersionId);
+          if(closed)return;if(sourceVersionId!==selectedVersion(sourceId)||providerOf(state.sessions.find(s=>s.id===sourceId))!==provider)throw Error('continuation_selection_changed');
+          const current=room(sourceVersionId),last=[...current.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);
+          if(current.error||!current.loaded||current.outbox||current.streams.size||generationActive(current)||hasGenerationControls(sourceVersionId)&&(!current.generationChecked||current.generationError)||last?.from==='human'&&!current.generation?.terminal)throw Error('continuation_source_busy');
+        }
         room(sourceId).continuation=attempt;if(typeof storage?.save!=='function')throw new Error('continuation_storage');await persist(true);
         if(closed)return;if(state.storageError)throw new Error('continuation_storage');
         const data=await request(`/app/sessions/${encodeURIComponent(sourceId)}/continuation`,{request_id:requestId,source_version_id:sourceVersionId,text});
@@ -508,10 +523,10 @@
           beforeWrite:async()=>{await sync(row.id);if(hasGenerationControls(row.id))await refreshGeneration(row.id);pristine();attempt.context_copy_started=true;await persist(true);if(closed||state.storageError)throw Error('continuation_storage');pristine();}});
         await sync(row.id);if(hasGenerationControls(row.id))await refreshGeneration(row.id);pristine();
       }
-      const editor=room(sourceId).continuationDraft;
-      target.draft=attempt.text;room(sourceId).continuation=null;room(sourceId).continuationDraft=null;
+      const editor=room(sourceId).continuationDraft,previousReading=target.readingMode;
+      target.readingMode=attempt.reading_mode===true;target.draft=attempt.text;room(sourceId).continuation=null;room(sourceId).continuationDraft=null;
       await persist(true);
-      if(state.storageError){room(sourceId).continuation=attempt;room(sourceId).continuationDraft=editor;throw new Error('continuation_storage');}
+      if(state.storageError){target.readingMode=previousReading;room(sourceId).continuation=attempt;room(sourceId).continuationDraft=editor;throw new Error('continuation_storage');}
       if(closed)return;await select(row.id,{exact:true});return row;
     }
     async function selectRelated(rootId,versionId,provider,{isCurrent=()=>true}={}){
@@ -770,7 +785,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectRelated,selectVersion,conversationOf,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};
