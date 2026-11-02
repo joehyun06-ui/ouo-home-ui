@@ -314,6 +314,25 @@
         }finally{clearTimeout(timer);}}
     };
   }
+  function historyDescriptor(session,owner,initial,link){
+    const isCurrent=()=>owner===client&&!!token&&owner.state.active===initial&&owner.state.sessions.some(s=>s.id===session.id);
+    const transport=ledgerTarget(session,owner);
+    const navigate=async(edge,guard)=>{if(!isCurrent()||!guard())throw Error('changed');rememberDraft();await owner.selectRelated(edge.source_id,edge.source_version_id,session.provider,{isCurrent:()=>isCurrent()&&guard()});if(owner!==client||!token)throw Error('changed');displayEnd=null;render();ui.showPage('chat');};
+        const history=window.GuitingContinuationHistory;
+        const versionVisible=edge=>!!edge.source_version_id&&[edge.source_id,edge.target_id,edge.source_version_id].every(id=>owner.state.sessions.some(s=>s.id===id&&s.provider===session.provider))&&owner.conversationOf(edge.source_version_id)===edge.source_id;
+        const readRelations=async id=>{await owner.refreshSessions();if(!isCurrent())throw Error('changed');return transport.request(`/app/sessions/${encodeURIComponent(id)}/continuation/links`);};
+        const descriptor=path=>{
+          const edge=path.at(-1),available=()=>isCurrent()&&owner.conversationOf(initial)===session.id&&path.every(versionVisible);
+          const options=(stillCurrent=()=>true)=>({targetId:session.id,provider:session.provider,readRelations,versionVisible,isCurrent:()=>available()&&stillCurrent()});
+          const verify=stillCurrent=>history.verifyPath(path,options(stillCurrent));
+          return {sourceId:edge.source_version_id,depth:path.length,title:`第 ${path.length} 级来源 · ${owner.state.sessions.find(s=>s.id===edge.source_id)?.title||'来源版本'}`,isCurrent:available,verify,stopReading:()=>owner.setReadingMode(session.id,false),
+            read:(sid,since,limit)=>transport.request('/app/history?'+new URLSearchParams({session_id:sid,since:String(since),limit:String(limit)})),
+            jump:async(stillCurrent=()=>true)=>{await verify(stillCurrent);if(!stillCurrent())throw Error('changed');await navigate(edge,()=>available()&&stillCurrent());},
+            earlier:async stillCurrent=>{const result=await history.extendPath(path,options(stillCurrent));return result.status==='added'?{...result,owner:descriptor(result.path)}:result;},
+            nearer:path.length>1?async stillCurrent=>{const shorter=path.slice(0,-1);await history.verifyPath(shorter,options(stillCurrent));return {owner:descriptor(shorter)};}:null};
+        };
+    return descriptor([{...link}]);
+  }
   function openContinuationLinks(session,owner=client){
     if(!owner||owner!==client)return;rememberDraft();const initial=owner.state.active;
     const isCurrent=()=>owner===client&&!!token&&owner.state.active===initial&&owner.state.sessions.some(s=>s.id===session.id);
@@ -324,27 +343,41 @@
       read:async()=>{await owner.refreshSessions();if(!isCurrent())throw Error('changed');return transport.request(`/app/sessions/${encodeURIComponent(session.id)}/continuation/links`);},
       navigate,
       history:owner.conversationOf(initial)!==session.id?null:link=>{
-        const history=window.GuitingContinuationHistory;
-        const versionVisible=edge=>!!edge.source_version_id&&[edge.source_id,edge.target_id,edge.source_version_id].every(id=>owner.state.sessions.some(s=>s.id===id&&s.provider===session.provider))&&owner.conversationOf(edge.source_version_id)===edge.source_id;
-        const readRelations=async id=>{await owner.refreshSessions();if(!isCurrent())throw Error('changed');return transport.request(`/app/sessions/${encodeURIComponent(id)}/continuation/links`);};
-        const descriptor=path=>{
-          const edge=path.at(-1),available=()=>isCurrent()&&owner.conversationOf(initial)===session.id&&path.every(versionVisible);
-          const options=(stillCurrent=()=>true)=>({targetId:session.id,provider:session.provider,readRelations,versionVisible,isCurrent:()=>available()&&stillCurrent()});
-          const verify=stillCurrent=>history.verifyPath(path,options(stillCurrent));
-          return {sourceId:edge.source_version_id,depth:path.length,title:`第 ${path.length} 级来源 · ${owner.state.sessions.find(s=>s.id===edge.source_id)?.title||'来源版本'}`,isCurrent:available,verify,
-            read:(sid,since,limit)=>transport.request('/app/history?'+new URLSearchParams({session_id:sid,since:String(since),limit:String(limit)})),
-            jump:async(stillCurrent=()=>true)=>{await verify(stillCurrent);if(!stillCurrent())throw Error('changed');await navigate(edge,true,()=>available()&&stillCurrent());},
-            earlier:async stillCurrent=>{const result=await history.extendPath(path,options(stillCurrent));return result.status==='added'?{...result,owner:descriptor(result.path)}:result;},
-            nearer:path.length>1?async stillCurrent=>{const shorter=path.slice(0,-1);await history.verifyPath(shorter,options(stillCurrent));return {owner:descriptor(shorter)};}:null};
-        };
-        const value=descriptor([{...link}]);if(!value.isCurrent())throw Error('changed');ui.showPage('chat');history.open(value);
+        const value=historyDescriptor(session,owner,initial,link);if(!value.isCurrent())throw Error('changed');ui.showPage('chat');window.GuitingContinuationHistory.open(value,{continuous:owner.readingMode(session.id)});
       }
     });
   }
+  let readingClient=null,readingSession='',readingSerial=0,readingOnline=false;
+  function resetReading(){readingClient=null;readingSession='';readingOnline=false;++readingSerial;$('#continuation-reading-bar').hidden=true;if(window.GuitingContinuationHistory.isContinuous())window.GuitingContinuationHistory.clear();}
+  async function updateReading({retry=false}={}){
+    const owner=client,root=owner?.conversationOf(),session=owner?.state.sessions.find(s=>s.id===root),bar=$('#continuation-reading-bar');
+    if(!owner||!active||!token||$('#app-shell').dataset.page!=='chat'||!owner.readingMode(root)){resetReading();return;}
+    bar.hidden=false;
+    const online=owner.state.status==='online',initial=owner.state.active;
+    if(!retry&&readingClient===owner&&readingSession===initial&&readingOnline===online)return;
+    resetReading();bar.hidden=false;readingClient=owner;readingSession=initial;readingOnline=online;const attempt=++readingSerial;
+    const current=()=>attempt===readingSerial&&client===owner&&owner.state.active===initial&&owner.readingMode(root)&&$('#app-shell').dataset.page==='chat'&&!!token;
+    const note=$('#continuation-reading-note');note.textContent=online?'正在核对旧原文来源…':'连续阅读已开启；联网后重新核对旧原文。';if(!online)return;
+    try{
+      await owner.refreshSessions();if(!current())return;
+      const report=window.GuitingContinuationLinks.normalize(await ledgerTarget(session,owner).request(`/app/sessions/${encodeURIComponent(root)}/continuation/links`),root,session.provider);if(!current())return;
+      if(!report.supported)throw Error('reading_unavailable');
+      const incoming=report.relations.find(edge=>edge.target_id===root);
+      if(!incoming){if(report.partial)throw Error('reading_unavailable');note.textContent='连续阅读已开启；创建续窗后会重新核对旧原文。';return;}
+      if(!incoming.source_version_id)throw Error('reading_unavailable');
+      const descriptor=historyDescriptor(session,owner,initial,incoming);if(!descriptor.isCurrent())throw Error('reading_unavailable');
+      window.GuitingContinuationHistory.open(descriptor,{continuous:true});note.textContent='连续阅读 · 旧原文只读，当前草稿与发送对象仍在本窗。';
+    }catch{if(current())note.textContent='旧原文来源暂不可用，未展开。当前草稿仍保留，可重新核对。';}
+  }
+  $('#continuation-reading-retry').onclick=()=>void updateReading({retry:true});
+  $('#continuation-reading-stop').onclick=async()=>{const owner=client;if(!owner)return;try{await owner.setReadingMode(owner.conversationOf(),false);resetReading();}catch{ui.toast('阅读选择未保存，请稍后再试。');}};
+  window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)resetReading();});
+  window.addEventListener('guiting:page-change',()=>void updateReading());
   function openLedger(session,owner=client){window.GuitingLedger.open(ledgerTarget(session,owner));}
   function openContext(session,owner=client,mode='settings'){
     if(!owner||owner!==client)return;const transport=relay;
     window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,
+      readingMode:()=>owner.readingMode(session.id),setReadingMode:enabled=>owner.setReadingMode(session.id,enabled),
       continuationDraft:()=>owner===client&&token?owner.continuationDraft(session.id):null,
       saveContinuationDraft:async(value,options)=>{if(owner!==client||!token)throw Error('changed');await owner.saveContinuationDraft(session.id,value,options);},
       openSource:async reference=>{if(owner!==client||!token||reference.conversationId!==session.id)throw Error('changed');await openFavorite({source:reference});if(owner!==client||!token)throw Error('changed');continuationReturn={owner,id:session.id};updateContinuationReturn();},
@@ -366,7 +399,7 @@
           ?await owner.createContinuation(session.id,text,registration.source_version_id,registration.request_id,{contextSnapshot})
           :await owner.createSession(session.provider,(session.title||'新的日常').slice(0,100)+' · 续窗');
         if(owner!==client||!created)throw Error('changed');
-        if(registration?.supported!==true){owner.draft(text,null,created.id);await owner.flush();if(owner.state.storageError)throw Error('continuation_storage');await owner.saveContinuationDraft(session.id,null);}
+        if(registration?.supported!==true){await owner.setReadingMode(created.id,owner.readingMode(session.id));owner.draft(text,null,created.id);await owner.flush();if(owner.state.storageError)throw Error('continuation_storage');await owner.saveContinuationDraft(session.id,null);}
         render();ui.showPage('chat');ui.toast('续窗包已放入新窗草稿，确认后再发送。');
       }});
   }
@@ -393,6 +426,7 @@
     updateContinuationReturn();
     window.GuitingContinuationLinks.update();
     window.GuitingContinuationHistory.update();
+    void updateReading();
     const view=client.view(), changedSession=shownSession!==client.state.active;
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
