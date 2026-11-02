@@ -46,7 +46,7 @@
   const format=value=>numeric(value)?value.toLocaleString('zh-CN'):'尚未提供';
   function clearBudget(){
     budgetReport=null;compactState=null;$('#compact-controls').hidden=true;$('#compact-confirm').hidden=true;
-    $('#budget-stage').hidden=true;$('#budget-stage-status').textContent='';$('#budget-stage-distance').textContent='';
+    $('#budget-stage').hidden=true;delete $('#budget-stage').dataset.stage;$('#budget-stage-status').textContent='';$('#budget-stage-distance').textContent='';
     $('#budget-details').hidden=true;$('#budget-meter').hidden=true;$('#budget-model').textContent='';
     for(const el of budgetDialog.querySelectorAll('[data-budget-value]'))el.textContent='';
   }
@@ -91,7 +91,7 @@
     ++budgetSerial;budgetBusy=false;compactBusy=false;compactRequest=null;clearTimeout(budgetTimer);
     budgetTarget=next;budgetFocus=document.activeElement;clearBudget();$('#budget-session-name').textContent=next.title||'当前会话';budgetDialog.showModal();refreshBudget();
   }
-  $('#budget-stage-prepare').onclick=()=>{const owner=budgetTarget;if(!owner?.isCurrent()||budgetBusy||compactBusy||!budgetReport)return;const stage=window.GuitingContextStages.analyze(budgetReport,{id:owner.id,provider:owner.provider});if(!stage.available){$('#budget-stage-status').textContent=stage.reason;$('#budget-stage-distance').textContent='距离换窗线：不可用';$('#budget-stage-prepare').disabled=true;return;}budgetDialog.close();window.GuitingContinuation.open(owner);};
+  $('#budget-stage-prepare').onclick=()=>{const owner=budgetTarget;if(!owner?.isCurrent()||budgetBusy||compactBusy||!budgetReport)return;const stage=window.GuitingContextStages.analyze(budgetReport,{id:owner.id,provider:owner.provider});if(!stage.available){$('#budget-stage').dataset.stage='unavailable';$('#budget-stage-status').textContent=stage.reason;$('#budget-stage-distance').textContent='距离换窗线：不可用';$('#budget-stage-prepare').disabled=true;return;}budgetDialog.close();window.GuitingContinuation.open(owner);};
   $('#budget-refresh').onclick=refreshBudget;
   $('#budget-close').onclick=()=>budgetDialog.close();
   budgetDialog.addEventListener('close',()=>{if(budgetDialog.open)return;++budgetSerial;clearTimeout(budgetTimer);budgetTarget=null;budgetBusy=false;clearBudget();$('#budget-feedback').textContent='';if(budgetFocus?.isConnected)budgetFocus.focus({preventScroll:true});});

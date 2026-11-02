@@ -114,7 +114,7 @@ for(const engine of [chromium,webkit])test(`context budget sources, unknowns and
     await page.getByText('API 回复用量',{exact:true}).waitFor();
     await page.evaluate(()=>resolveOldBudget({...budgetFixture,api_session:'old',model:'WRONG SESSION'}));
     assert.notEqual(await page.locator('#budget-model').textContent(),'WRONG SESSION');
-    await page.locator('#budget-close').click();assert.deepEqual(errors,[]);await context.close();
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));await page.locator('#budget-dialog').waitFor({state:'hidden'});assert.equal(await page.locator('#budget-stage-status').textContent(),'');assert.equal(await page.locator('#budget-stage').getAttribute('data-stage'),null);assert.deepEqual(errors,[]);await context.close();
   }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
 
