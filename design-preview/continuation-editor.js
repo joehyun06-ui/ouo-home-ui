@@ -35,7 +35,7 @@
     record=structuredClone(value);unavailable=false;$('continuation-text').value=record.text;register(record.source_version_id);sourceLinks();contextPreview(record.context_snapshot);if(record.context_copy_requested)$('continuation-inherit-context').checked=true;
     const stamp=record.created_at?new Date(record.created_at).toLocaleString('zh-CN'):'整理时间不可用';
     $('continuation-feedback').textContent=`${restored?'已恢复本机续窗包草稿':'已整理'} · ${record.sources.length} 条摘录${record.partial?'，部分历史或长消息未带入':''} · ${stamp}。${restored?'摘录未自动更新，可重新整理。':'请检查关键决定、未解决的问题和下一步。'}`;
-    $('continuation-draft-status').textContent=record.context_copy_unavailable||record.context_copy_requested&&!record.context_snapshot?'设置副本尚未确认，上次副本如有则继续保留；请重新核对或明确取消复制。':restored?'已恢复本机草稿；尚未创建新窗或发送。':'';
+    $('continuation-draft-status').textContent=record.context_copy_unavailable||record.context_copy_requested&&!record.context_snapshot?'设置副本尚未确认，上次副本如有则继续保留；请重新核对或明确取消复制。':record.auto_prepared?'自动准备的原文材料尚待本人核对；未创建新窗或发送。':restored?'已恢复本机草稿；尚未创建新窗或发送。':'';
   }
   async function save(announce=true){
     clearTimeout(saveTimer);saveTimer=null;
