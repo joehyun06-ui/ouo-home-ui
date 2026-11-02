@@ -195,7 +195,7 @@
         const observed=keyOf(await jsonRequest(`/app/sessions/${encodeURIComponent(version)}/context-budget`));if(!current()||!empty())return;
         if(!observed.key){r.prepNote=observed.reason;return;}
         if(r.prepAttempt?.key===observed.key){r.prepNote='本次观测已处理；未确认时请打开续窗包手动核对。';return;}
-        if(hasGenerationControls(version))await refreshGeneration(version);if(!current()||!empty())return;
+        if(!current()||!empty())return;
         const sourceRoom=room(version),idle=()=>{const last=[...sourceRoom.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);return !sourceRoom.error&&sourceRoom.loaded&&!sourceRoom.loading&&!sourceRoom.outbox&&!sourceRoom.streams.size&&!generationActive(sourceRoom)&&(!hasGenerationControls(version)||sourceRoom.generationChecked&&!sourceRoom.generationError)&&(last?.from!=='human'||sourceRoom.generation?.terminal);};
         if(!idle()){r.prepNote='本窗回复或发送状态未结束，稍后再核对。';return;}
         const reserved=await storage.claimPreparation(id,observed.key);if(!current()||!empty())return;if(!reserved?.claimed){r.prepAttempt={key:observed.key,status:'unconfirmed'};r.prepNote='本次观测已处理，请打开续窗包手动核对。';return;}

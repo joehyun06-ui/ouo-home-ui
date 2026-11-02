@@ -16,7 +16,7 @@ test('provider-valid Unicode settings are bounded by code points and remain unmo
 function fixture(mode='api'){
   const sessions=[{id:'a',provider:mode,title:'原窗'}],contexts=new Map([['a',report('a',{...defaults(),tone:'原窗语气',user_name:'原窗称呼',state_enabled:false,project:'关闭状态的私密原值'},4)]]),history=new Map(),calls=[];
   const faults={lostCreation:false,lostPatch:false,noWrite:false,targetEdited:false,saveFailure:false,lateDraft:false},storage={value:null,journalValue:null,async load(){return this.value?structuredClone(this.value):null;},async save(v){if(faults.saveFailure&&v.rooms.some(([,r])=>r.continuation?.context_copy_started))throw Error('disk');this.value=structuredClone(v);},journal(v){this.journalValue=structuredClone(v);},readJournal(){return this.journalValue?structuredClone(this.journalValue):null;}};
-  const prep={budget:{ok:true,contract_version:1,api_session:'a',provider:mode,model:'synthetic',observed_at:new Date().toISOString(),usage:{},context_tokens:500000,context_window:1000000,stale:false,compaction:null},claims:new Map(),fail:false,foreign:false,hold:null};
+  const prep={budget:{ok:true,contract_version:1,api_session:'a',provider:mode,model:'synthetic',observed_at:new Date().toISOString(),usage:{},context_tokens:500000,context_window:1000000,stale:false,compaction:null},claims:new Map(),budgetReads:0,fail:false,foreign:false,hold:null};
   Object.assign(storage,{
     async claimPreparation(id,key){if(prep.claims.has(key))return {claimed:false,status:prep.claims.get(key)};prep.claims.set(key,'reading');return {claimed:true};},
     async finishPreparation(id,key,status){prep.claims.set(key,status);},
@@ -29,8 +29,8 @@ function fixture(mode='api'){
     if(path==='/app/provider/capabilities')return response({contract_version:1,web_sessions:{provider_immutable:true,providers:{[mode]:{create:true}}}});
     if(path==='/app/sessions')return response({sessions,active_session:'a',legacy_available:false});
     if(path.startsWith('/app/history?')){const q=new URLSearchParams(path.split('?')[1]),sid=q.get('session_id');return response({messages:(history.get(sid)||[]).filter(m=>m.id>Number(q.get('since')))});}
-    if(path.endsWith('/context-budget'))return response(prep.budget);
-    if(path.endsWith('/continuation')&&method==='GET'){if(prep.hold)await prep.hold;if(prep.fail)throw Error('synthetic lost read');return response({ok:true,contract_version:1,api_session:'a',text:'合成原文接续材料',kind:'editable_extract',created_at:prep.budget.observed_at,partial:false,sources:[],registration:{supported:true,source_version_id:prep.version||'a'}});}
+    if(path.endsWith('/context-budget')){prep.onBudget?.(++prep.budgetReads);return response(prep.budget);}
+    if(path.endsWith('/continuation')&&method==='GET'){if(prep.hold)await prep.hold;if(prep.fail)throw Error('synthetic lost read');return response({ok:true,contract_version:1,api_session:'a',text:'合成原文接续材料',kind:'editable_extract',created_at:prep.budget.observed_at,partial:false,sources:[],registration:{supported:true,source_version_id:prep.version||'a'},...prep.rawPatch});}
     if(path.endsWith('/continuation')&&method==='POST'){const body=JSON.parse(o.body);factory++;target=mode+'-continuation-'+body.request_id.replaceAll('-','');sessions.push({id:target,provider:mode,title:'续窗'});contexts.set(target,report(target,faults.targetEdited?{...defaults(),tone:'新窗已修改'}:defaults(),faults.targetEdited?2:0));if(faults.lostCreation){faults.lostCreation=false;return response({error:'lost_creation'},504);}return response({ok:true,contract_version:1,api_session:'a',registered:true,created:sessions.at(-1)});}
     if(path.endsWith('/continuation/reconcile'))return response({ok:true,contract_version:1,api_session:'a',registered:true,created:sessions.find(s=>s.id===target)});
     if(path.endsWith('/context')){
@@ -120,4 +120,17 @@ test('source version mismatches and later user edits cannot become an automatic 
 });
 test('navigation or disabling during a raw read prevents late publication and retry',async()=>{
   for(const action of ['navigate','disable']){const f=fixture('codex'),c=await f.start();try{await c.setAutoPrepare('a',true);let release,active=true;f.prep.hold=new Promise(r=>release=r);const task=c.prepareContinuationDraft('a',{isCurrent:()=>active});while(!extracts(f))await new Promise(r=>setImmediate(r));if(action==='disable')await c.setAutoPrepare('a',false);else active=false;release();await task;assert.equal(c.continuationDraft('a'),null);assert.equal(c.preparationStatus('a').status,'unconfirmed');active=true;await c.setAutoPrepare('a',true);await c.prepareContinuationDraft('a');assert.equal(extracts(f),1);}finally{await c.close();}}
+});
+
+test('an edited packet prevents all automatic reads even on a newer eligible observation',async()=>{
+  const f=fixture('codex'),c=await f.start();try{await c.setAutoPrepare('a',true);await c.prepareContinuationDraft('a');const packet=c.continuationDraft('a');await c.saveContinuationDraft('a',{...packet,text:'本人核对后的原稿',edited:true});const reads=f.prep.budgetReads;f.prep.budget.observed_at=new Date(Date.now()+1000).toISOString();await c.prepareContinuationDraft('a');assert.equal(f.prep.budgetReads,reads);assert.equal(c.continuationDraft('a').text,'本人核对后的原稿');assert.equal(extracts(f),1);}finally{await c.close();}
+});
+test('a changed post-read observation preserves an unconfirmed claim rather than stale material',async()=>{
+  const f=fixture('codex'),c=await f.start();try{await c.setAutoPrepare('a',true);f.prep.onBudget=n=>{if(n===2)f.prep.budget.context_tokens=510000;};await c.prepareContinuationDraft('a');assert.equal(c.continuationDraft('a'),null);assert.equal(c.preparationStatus('a').status,'unconfirmed');assert.equal(extracts(f),1);assert.equal(f.factory,0);}finally{await c.close();}
+});
+test('foreign source IDs, unknown extract kinds and malformed raw text never publish',async()=>{
+  for(const rawPatch of [{sources:[{message_id:999,truncated:false}]},{kind:'model_summary'},{text:' '},{partial:0},{api_session:'foreign'}]){const f=fixture('codex'),c=await f.start();try{await c.setAutoPrepare('a',true);f.prep.rawPatch=rawPatch;await c.prepareContinuationDraft('a');assert.equal(c.continuationDraft('a'),null);assert.equal(c.preparationStatus('a').status,'unconfirmed');await c.prepareContinuationDraft('a');assert.equal(extracts(f),1);}finally{await c.close();}}
+});
+test('unreadable restored claim history blocks automation while leaving manual review available',async()=>{
+  const f=fixture('codex'),c=await f.start();await c.setAutoPrepare('a',true);await c.close();for(const saved of [f.storage.value,f.storage.journalValue])saved.rooms.find(([sid])=>sid==='a')[1].prepAttempt={status:'ready'};const restored=await f.start();try{await restored.prepareContinuationDraft('a');assert.equal(extracts(f),0);assert.match(restored.preparationStatus('a').note,/记录不可用/);assert.equal(restored.continuationDraft('a'),null);}finally{await restored.close();}
 });
