@@ -376,7 +376,7 @@
   function openLedger(session,owner=client){window.GuitingLedger.open(ledgerTarget(session,owner));}
   function openContext(session,owner=client,mode='settings'){
     if(!owner||owner!==client)return;const transport=relay;
-    window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,
+    window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,provider:session.provider,
       readingMode:()=>owner.readingMode(session.id),setReadingMode:enabled=>owner.setReadingMode(session.id,enabled),
       continuationDraft:()=>owner===client&&token?owner.continuationDraft(session.id):null,
       saveContinuationDraft:async(value,options)=>{if(owner!==client||!token)throw Error('changed');await owner.saveContinuationDraft(session.id,value,options);},

@@ -30,6 +30,7 @@
   <script src="settings-data.js" defer></script>
   <script src="workspace-settings.js" defer></script>
   <script src="continuation-editor.js" defer></script>
+  <script src="context-stages.js" defer></script>
   <script src="session-context.js" defer></script>
   <script src="memory-evidence.js" defer></script>
   <script src="memory-confirm-review.js" defer></script>
@@ -301,7 +302,7 @@
       <section class="context-card"><h3>上下文空间</h3>
         <div id="budget-meter" class="budget-meter" hidden><span id="budget-percentage"></span><progress id="budget-progress" max="100" value="0" aria-label="估算的上下文占用"></progress></div>
         <dl><dt>窗口上限</dt><dd id="budget-window" data-budget-value></dd><dt>最近占用估算</dt><dd id="budget-used" data-budget-value></dd><dt>剩余估算</dt><dd id="budget-remaining" data-budget-value></dd></dl>
-        <p id="budget-explanation" class="budget-note"></p>
+        <p id="budget-explanation" class="budget-note"></p><section id="budget-stage" class="context-card" hidden><h3>换窗阶段</h3><p id="budget-stage-status" role="status"></p><p id="budget-stage-distance"></p><p class="budget-note">1,000K 实际容量方案：500K 准备、600K 建议换窗、700K 日常兜底、800K 特殊应急。这里只提示，不会自动换窗或调用模型。</p><button type="button" id="budget-stage-prepare">整理接续材料</button></section>
       </section>
       <p id="budget-compaction" class="budget-note" data-budget-value></p>
       <p class="budget-note">上报时间：<span id="budget-updated" data-budget-value></span><br><span id="budget-freshness" data-budget-value></span></p>

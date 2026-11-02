@@ -87,13 +87,18 @@ for(const engine of [chromium,webkit])test(`context budget sources, unknowns and
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(()=>{
       window.budgetFixture={ok:true,contract_version:1,api_session:'budget-a',provider:'codex',model:'fixture-model',usage:{input_tokens:1200,output_tokens:300,total_tokens:1500},context_tokens:1500,context_window:10000,observed_at:'2026-10-12T00:01:00Z',stale:false,compaction:null};
-      window.budgetReads=0;window.budgetFail=false;
-      window.openBudgetFixture=()=>GuitingContext.openBudget({id:'budget-a',title:'我们的日常',isCurrent:()=>true,request:async()=>{budgetReads++;if(budgetFail)throw Error('offline');return {...budgetFixture};}});
+      window.budgetReads=0;window.budgetFail=false;window.stageCreated=0;
+      window.openBudgetFixture=()=>GuitingContext.openBudget({id:'budget-a',title:'我们的日常',isCurrent:()=>true,continueDraft:async()=>stageCreated++,request:async path=>{budgetReads++;if(budgetFail)throw Error('offline');if(path.endsWith('/continuation'))return {ok:true,contract_version:1,api_session:'budget-a',text:'合成接续材料 · 尚未创建',partial:false,sources:[],created_at:new Date().toISOString()};return {...budgetFixture};}});
       openBudgetFixture();
     });
     await page.getByText('约 15.0% 已用',{exact:true}).waitFor();assert.equal(await page.locator('#budget-remaining').textContent(),'8,500');
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#budget-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
     await page.setViewportSize({width:390,height:844});fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-budget-${engine.name()}.png`)});
+    await page.evaluate(()=>Object.assign(budgetFixture,{context_tokens:500000,context_window:1000000,observed_at:new Date().toISOString(),stale:false}));await page.locator('#budget-refresh').click();await page.getByText('已到 500K 准备线，可先整理并核对接续材料。',{exact:true}).waitFor();assert.match(await page.locator('#budget-stage-distance').textContent(),/100,000/);
+    await page.locator('#budget-stage-prepare').click();await page.locator('#continuation-dialog').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#continuation-text').value==='合成接续材料 · 尚未创建');assert.equal(await page.evaluate(()=>stageCreated),0);await page.locator('#continuation-close').click();await page.evaluate(()=>openBudgetFixture());await page.getByText('已到 500K 准备线，可先整理并核对接续材料。',{exact:true}).waitFor();
+    for(const [used,expected] of [[600000,'已到 600K 默认换窗线，建议换窗。'],[700000,'已超过 700K 日常兜底线，应优先换窗。'],[800000,'已到 800K 特殊应急线，不作为日常目标。']]){await page.evaluate(used=>budgetFixture.context_tokens=used,used);await page.locator('#budget-refresh').click();await page.getByText(expected,{exact:true}).waitFor();}
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-context-stages-emergency-${engine.name()}.png`)});
+    await page.evaluate(()=>budgetFixture.stale=true);await page.locator('#budget-refresh').click();await page.getByText('历史或未确认观测，换窗阶段不可用。',{exact:true}).waitFor();assert.equal(await page.locator('#budget-stage-distance').textContent(),'距离换窗线：不可用');await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-context-stages-unavailable-${engine.name()}.png`)});
     await page.evaluate(()=>{budgetFixture.compaction={status:'compacting'};budgetFixture.context_tokens=null;budgetFixture.context_window=null;});
     await page.locator('#budget-refresh').click();await page.getByText('Codex 正在压缩上下文',{exact:true}).waitFor();assert.equal(await page.locator('#budget-meter').isVisible(),false);assert.equal(await page.locator('#budget-remaining').textContent(),'无法计算');
     await page.evaluate(()=>{budgetFixture.provider='api';budgetFixture.usage={input_tokens:0,output_tokens:0};budgetFixture.compaction=null;});

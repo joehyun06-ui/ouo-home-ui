@@ -40,18 +40,21 @@
     finally{if(attempt===serial)pending(false);}
   };
   const budgetDialog=$('#budget-dialog');
-  let budgetTarget=null,budgetSerial=0,budgetBusy=false,budgetTimer=null,budgetFocus=null;
+  let budgetTarget=null,budgetSerial=0,budgetBusy=false,budgetTimer=null,budgetFocus=null,budgetReport=null;
   let compactState=null,compactBusy=false,compactRequest=null;
   const numeric=value=>Number.isSafeInteger(value)&&value>=0;
   const format=value=>numeric(value)?value.toLocaleString('zh-CN'):'尚未提供';
   function clearBudget(){
-    compactState=null;$('#compact-controls').hidden=true;$('#compact-confirm').hidden=true;
+    budgetReport=null;compactState=null;$('#compact-controls').hidden=true;$('#compact-confirm').hidden=true;
+    $('#budget-stage').hidden=true;$('#budget-stage-status').textContent='';$('#budget-stage-distance').textContent='';
     $('#budget-details').hidden=true;$('#budget-meter').hidden=true;$('#budget-model').textContent='';
     for(const el of budgetDialog.querySelectorAll('[data-budget-value]'))el.textContent='';
   }
   function showBudget(value){
+    const stage=window.GuitingContextStages.analyze(value,{id:budgetTarget.id,provider:budgetTarget.provider});
     if(value?.ok!==true||value.contract_version!==1||value.api_session!==budgetTarget.id||!['api','codex'].includes(value.provider)||!value.usage||typeof value.usage!=='object')throw Error('invalid');
-    const codex=value.provider==='codex',usage=value.usage;
+    budgetReport=structuredClone(value);const codex=value.provider==='codex',usage=value.usage;
+    $('#budget-stage').hidden=false;$('#budget-stage-status').textContent=stage.reason;$('#budget-stage').dataset.stage=stage.stage||'unavailable';$('#budget-stage-distance').textContent=stage.available?'距离 600K 建议换窗线还剩 '+format(stage.remaining)+' Token'+(stage.next===null?'':'；下一阶段阈值 '+format(stage.next)+' Token'):'距离换窗线：不可用';$('#budget-stage-prepare').disabled=!budgetTarget.continueDraft||!stage.available;
     $('#budget-details').hidden=false;
     $('#budget-source').textContent=codex?'Codex 实际上报':'API 回复用量';
     $('#budget-model').textContent=typeof value.model==='string'?value.model:'尚未收到模型数据';
@@ -88,6 +91,7 @@
     ++budgetSerial;budgetBusy=false;compactBusy=false;compactRequest=null;clearTimeout(budgetTimer);
     budgetTarget=next;budgetFocus=document.activeElement;clearBudget();$('#budget-session-name').textContent=next.title||'当前会话';budgetDialog.showModal();refreshBudget();
   }
+  $('#budget-stage-prepare').onclick=()=>{const owner=budgetTarget;if(!owner?.isCurrent()||budgetBusy||compactBusy||!budgetReport)return;const stage=window.GuitingContextStages.analyze(budgetReport,{id:owner.id,provider:owner.provider});if(!stage.available){$('#budget-stage-status').textContent=stage.reason;$('#budget-stage-distance').textContent='距离换窗线：不可用';$('#budget-stage-prepare').disabled=true;return;}budgetDialog.close();window.GuitingContinuation.open(owner);};
   $('#budget-refresh').onclick=refreshBudget;
   $('#budget-close').onclick=()=>budgetDialog.close();
   budgetDialog.addEventListener('close',()=>{if(budgetDialog.open)return;++budgetSerial;clearTimeout(budgetTimer);budgetTarget=null;budgetBusy=false;clearBudget();$('#budget-feedback').textContent='';if(budgetFocus?.isConnected)budgetFocus.focus({preventScroll:true});});
@@ -115,6 +119,7 @@
   }
   $('#compact-submit').onclick=()=>compact();$('#compact-reconcile').onclick=()=>compact(true);
 
+  window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected){++budgetSerial;clearTimeout(budgetTimer);budgetTarget=null;budgetBusy=false;clearBudget();if(budgetDialog.open)budgetDialog.close();}});
   const openContinuation=next=>window.GuitingContinuation.open(next);
   window.GuitingContext=Object.freeze({open,openBudget,openContinuation});
 })();
