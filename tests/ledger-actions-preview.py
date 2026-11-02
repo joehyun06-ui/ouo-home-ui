@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
         observed=datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(relay) as conn:
             conn.execute('INSERT INTO messages VALUES (2,?,?,?,?,?)',(observed,'out','reply','synthetic completed reply',json.dumps({'api_session':'actions-codex'})))
-            conn.execute('UPDATE web_context_observations SET payload=? WHERE session_id=?',(json.dumps({'model':'mock-native','canonical_message_id':1,'context_tokens':500000,'context_window':1000000,'usage':{},'observed_at':observed}),'actions-codex'))
+            conn.execute('INSERT OR REPLACE INTO web_context_observations VALUES (?,?)',('actions-codex',json.dumps({'model':'mock-native','canonical_message_id':1,'context_tokens':500000,'context_window':1000000,'usage':{},'observed_at':observed})))
         return {'ok':True}
     @app.get('/fixture/stats')
     def stats(request:Request):
