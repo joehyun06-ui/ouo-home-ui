@@ -350,7 +350,7 @@
   let readingClient=null,readingSession='',readingSerial=0,readingOnline=false;
   function resetReading(){readingClient=null;readingSession='';readingOnline=false;++readingSerial;$('#continuation-reading-bar').hidden=true;if(window.GuitingContinuationHistory.isContinuous())window.GuitingContinuationHistory.clear();}
   async function updateReading({retry=false}={}){
-    const owner=client,root=owner?.conversationOf(),bar=$('#continuation-reading-bar');
+    const owner=client,root=owner?.conversationOf(),session=owner?.state.sessions.find(s=>s.id===root),bar=$('#continuation-reading-bar');
     if(!owner||!active||!token||$('#app-shell').dataset.page!=='chat'||!owner.readingMode(root)){resetReading();return;}
     bar.hidden=false;
     const online=owner.state.status==='online',initial=owner.state.active;
