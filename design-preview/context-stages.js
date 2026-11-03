@@ -21,5 +21,12 @@
     return {available:true,stage:['normal','prepare','switch','fallback','emergency'][index],remaining:Math.max(0,600000-used),next:LINES[index]??null,reason:[
       '尚未达到接续材料准备线。','已到 500K 准备线，可先整理并核对接续材料。','已到 600K 默认换窗线，建议换窗。','已超过 700K 日常兜底线，应优先换窗。','已到 800K 特殊应急线，不作为日常目标。'][index]};
   }
-  return {analyze,MAX_AGE_MS,MIN_CAPACITY,LINES};
+  function priority(plan,{pending=false,busy=false,hasDraft=false,armed=false,viewingVersion=false}={}){
+    if(!plan?.available||!['fallback','emergency'].includes(plan.stage))return null;
+    const headline=plan.stage==='emergency'?'已到 800K 应急线，请优先完成换窗；800K 不作为日常目标。':'已到 700K 兜底线，请优先核对并续窗。';
+    const detail=viewingVersion?'当前查看的是消息版本，请先核对这个版本的上下文；续窗包仍归属原对话。':pending?'建窗结果尚未确认，请核对原请求；接续材料仍保留。':busy?'本窗仍在回复或核对发送状态，先保留当前内容，结束后再处理换窗。':hasDraft?'输入或附件草稿已保留；核对续窗包时不会自动发送。':armed?'一次自动建窗许可已保存；材料、来源或条件变化时仍须重新核对。':'续窗包需本人核对；此提醒不会创建新窗或发送消息。';
+    const action=viewingVersion||!pending&&busy?'budget':'continuation';
+    return {stage:plan.stage,headline,detail,action,label:viewingVersion?'查看当前版本':pending?'核对原建窗请求':action==='budget'?'查看上下文':'核对续窗包'};
+  }
+  return {analyze,priority,MAX_AGE_MS,MIN_CAPACITY,LINES};
 });

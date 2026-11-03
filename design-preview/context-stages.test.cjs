@@ -16,3 +16,26 @@ test('wrong roots, provider swaps, malformed counts and invalid timestamps rejec
  for(const patch of [{api_session:'other'},{contract_version:2},{usage:{input_tokens:-1}},{context_tokens:'600000'},{context_window:NaN},{stale:'false'},{observed_at:'bad'},{usage:[]}])assert.throws(()=>read({...base(),...patch}));
  assert.throws(()=>analyze(base(),{id:'a',provider:'api',now}));
 });
+
+test('priority advice is limited to confirmed 700K and 800K observations',()=>{
+ const {priority}=require('./context-stages.js');
+ for(const used of [0,500000,600000,699999])assert.equal(priority(read({...base(),context_tokens:used})),null);
+ for(const [used,stage]of [[700000,'fallback'],[799999,'fallback'],[800000,'emergency'],[1000000,'emergency']])assert.equal(priority(read({...base(),context_tokens:used})).stage,stage);
+ for(const patch of [{stale:true},{context_window:200000},{context_tokens:null},{compaction:{status:'unknown'}}])assert.equal(priority(read({...base(),context_tokens:800000,...patch})),null);
+});
+test('unconfirmed original creation takes priority over busy and draft advice',()=>{
+ const {priority}=require('./context-stages.js'),p=priority(read({...base(),context_tokens:700000}),{pending:true,busy:true,hasDraft:true,armed:true});
+ assert.equal(p.action,'continuation');assert.equal(p.label,'核对原建窗请求');assert.match(p.detail,/原请求/);
+});
+test('active or unconfirmed reply advice directs to read-only context without discarding work',()=>{
+ const {priority}=require('./context-stages.js'),p=priority(read({...base(),context_tokens:800000}),{busy:true,hasDraft:true});
+ assert.equal(p.action,'budget');assert.match(p.detail,/保留当前内容/);assert.match(p.headline,/不作为日常目标/);
+});
+test('saved input and approval advice never claim creation, delivery or inherited memory',()=>{
+ const {priority}=require('./context-stages.js'),plan=read({...base(),context_tokens:700000});
+ assert.match(priority(plan,{hasDraft:true,armed:true}).detail,/草稿已保留/);
+ assert.match(priority(plan,{armed:true}).detail,/须重新核对/);
+ assert.match(priority(plan).detail,/不会创建新窗或发送/);
+});
+
+test('a selected message version offers only its own context, not a different source packet',()=>{const {priority}=require('./context-stages.js'),p=priority(read({...base(),context_tokens:700000}),{viewingVersion:true,pending:true});assert.equal(p.action,'budget');assert.equal(p.label,'查看当前版本');assert.match(p.detail,/这个版本/);});
