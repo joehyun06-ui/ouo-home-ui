@@ -17,7 +17,7 @@
     const other=b[i];return item&&other&&['url','kind','mime','name'].every(key=>(item[key]??null)===(other[key]??null));
   });
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
-  const validCopy=value=>(value.keep_chat===undefined||typeof value.keep_chat==='boolean')&&(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
+  const validCopy=value=>(value.auto_rollover===undefined||typeof value.auto_rollover==='boolean')&&(value.keep_chat===undefined||typeof value.keep_chat==='boolean')&&(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
   const restoreContinuation=(value,id)=>value==null?null:validContinuation(value)&&validCopy(value)&&(!value.context_snapshot||value.context_snapshot.source_root_id===id)?structuredClone(value):{unavailable:true};
   const validContinuationDraft=value=>value?.contract_version===1&&['api','codex'].includes(value.provider)&&typeof value.text==='string'&&value.text.length<=12000&&typeof value.edited==='boolean'&&typeof value.partial==='boolean'&&(value.auto_prepared===undefined||typeof value.auto_prepared==='boolean')
     &&(value.creation_unknown===undefined||typeof value.creation_unknown==='boolean')
@@ -26,6 +26,8 @@
     &&Array.isArray(value.sources)&&value.sources.length<=24&&value.sources.every(r=>r&&Number.isSafeInteger(r.message_id)&&r.message_id>0&&(r.truncated===null||typeof r.truncated==='boolean'))&&new Set(value.sources.map(r=>r.message_id)).size===value.sources.length;
   const validCopyDraft=(value,id)=>(value.context_copy_requested===undefined||typeof value.context_copy_requested==='boolean')&&(value.context_copy_unavailable===undefined||typeof value.context_copy_unavailable==='boolean')&&(!value.context_copy_unavailable||value.context_copy_requested===true)&&(value.context_snapshot===undefined||value.context_copy_requested!==false&&contextCopy.validSnapshot(value.context_snapshot)&&value.context_snapshot.source_root_id===id);
   const restoreContinuationDraft=(value,id)=>value==null?null:validContinuationDraft(value)&&validCopyDraft(value,id)?structuredClone(value):{unavailable:true};
+  function validRollover(v){return v&&validSendId(v.request_id)&&validContinuationDraft(v.packet)&&v.packet.provider==='codex'&&!!v.packet.text.trim()&&typeof v.packet.source_version_id==='string'&&Number.isSafeInteger(v.cursor)&&v.cursor>=0&&typeof v.approved_at==='string'&&v.approved_at.length<=64&&Number.isFinite(Date.parse(v.approved_at));}
+  const restoreRollover=v=>v==null?null:validRollover(v)?structuredClone(v):{unavailable:true};
   function restorePreparation(value){
     if(value==null)return null;
     return value&&typeof value.key==='string'&&value.key.length<=1000&&['reading','ready','unconfirmed','skipped'].includes(value.status)?{key:value.key,status:value.status==='reading'?'unconfirmed':value.status}:{key:'',status:'unconfirmed'};
@@ -45,18 +47,18 @@
     const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,continuityError:'',status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,keepChat:false,autoPrepare:false,prepAttempt:null,prepBusy:false,prepNote:'',loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,keepChat:false,autoPrepare:false,prepAttempt:null,prepBusy:false,prepNote:'',autoRollover:null,rollBusy:false,rollClaimed:false,rollNote:'',autoArrival:false,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,chatContinuities:continuitySpecs,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,chatContinuities:continuitySpecs,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
       try {if(storage?.journal){storage.journal({version:1,chatContinuities:continuitySpecs,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
-        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
+        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
@@ -140,7 +142,7 @@
       const versions=hasVersions()?await request('/app/conversation-versions'):null;
       if(closed || generation!==epoch || revision!==sessionRevision || renaming.size)return;
       if(versions)applyVersions(versions,data.sessions,selectedRevision!==selectionRevision);
-      applySessions(data);await refreshContinuities();return data;
+      applySessions(data);await refreshContinuities();await restoreRolloverReceipt(conversationOf());return data;
     }
     const hasVersions=()=>Object.values(state.capabilities?.web_sessions?.providers || {}).some(p=>p.message_versions===true);
     function applyVersions(data,sessions=state.sessions,preserveSelections=false){
@@ -208,6 +210,46 @@
       }catch{if(!closed&&rooms.get(id)===r){if(claim&&r.prepAttempt===claim){claim.status='unconfirmed';try{await storage.finishPreparation(id,claim.key,'unconfirmed');}catch{}}if(!r.continuationDraft&&!r.continuation){try{const saved=await storage.load(),journal=storage.readJournal?.(),value=journal?.rooms?.find(([sid])=>sid===id)?.[1]||saved?.rooms?.find(([sid])=>sid===id)?.[1];if(!r.continuationDraft&&value?.continuationDraft)r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);if(!r.continuation&&value?.continuation)r.continuation=restoreContinuation(value.continuation,id);}catch{}}r.prepNote='自动准备尚未确认，请打开续窗包手动核对；不会自动重试本次观测。';}}
       finally{r.prepBusy=false;if(!closed)notify();}
     }
+    function rolloverStatus(id=state.active){const r=rooms.get(conversationOf(id)),approved=validRollover(r?.autoRollover);return {armed:!!approved&&!r.continuation&&!r.rollClaimed,hasApproval:!!r?.autoRollover,unavailable:!!r?.autoRollover&&!approved,busy:!!r?.rollBusy,pending:r?.continuation?.auto_rollover===true,arrived:r?.autoArrival===true&&!r.messages.size&&!!r.draft,note:r?.rollNote||''};}
+    function rolloverIdle(version){const r=room(version),last=[...r.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);return r.loaded&&!r.loading&&!r.error&&!r.draft&&!r.file&&!r.fileMissing&&!r.outbox&&!r.streams.size&&!generationActive(r)&&(!hasGenerationControls(version)||r.generationChecked&&!r.generationError)&&(last?.from!=='human'||r.generation?.terminal);}
+    async function approveAutoRollover(id,enabled){
+      id=conversationOf(id);const r=room(id),version=selectedVersion(id);if(closed||creating||r.continuation||enabled&&(paused||state.status!=='online')||typeof enabled!=='boolean'||providerOf(state.sessions.find(s=>s.id===id))!=='codex'||typeof storage?.reserveRollover!=='function')throw Error('rollover_unavailable');
+      const previous=r.autoRollover,oldKeep=r.keepChat;if(enabled){if(await storage.rolloverClaim(id))throw Error('rollover_claimed');await sync(version);if(closed||version!==selectedVersion(id)||r.continuation)throw Error('rollover_changed');const packet=r.continuationDraft,source=room(version);
+        if(!validContinuationDraft(packet)||packet.provider!=='codex'||!packet.text.trim()||packet.source_version_id!==version||!source.loaded||source.error||packet.context_copy_unavailable||packet.context_copy_requested&&!packet.context_snapshot||packet.sources.some(ref=>!source.messages.has(ref.message_id)))throw Error('rollover_material');
+        r.autoRollover={request_id:crypto.randomUUID(),packet:structuredClone(packet),cursor:source.cursor,approved_at:new Date(now()).toISOString()};r.keepChat=true;r.rollClaimed=false;
+      }else r.autoRollover=null;
+      await persist(true);if(closed||state.storageError){r.autoRollover=previous;r.keepChat=oldKeep;if(!closed)await persist(true);throw Error('continuation_storage');}r.rollNote=enabled?'已核对材料；等待有效 600K 观测和本窗空闲，仅自动建窗一次。':'本次自动建窗许可已关闭。';notify();
+    }
+    async function restoreRolloverReceipt(id){
+      if(typeof storage?.rolloverClaim!=='function')return;let claim;try{claim=await storage.rolloverClaim(id);}catch{if(!closed){room(id).rollClaimed=true;room(id).rollNote='自动建窗记录暂不可读取，保留普通聊天；请手动核对。';}return;}if(closed||!claim)return;const r=room(id),a=claim.attempt;
+      r.rollClaimed=true;if(claim.root_id!==id||a?.provider!==providerOf(state.sessions.find(s=>s.id===id))||!validContinuation(a)||!validCopy(a)||a.auto_rollover!==true){r.rollNote='本机自动建窗记录不可用，请手动核对窗口。';return;}
+      const target=a.provider+'-continuation-'+a.request_id.replaceAll('-','').toLowerCase();if(continuitySpecs?.some(g=>g.path.some(e=>e.source_id===id&&e.source_version_id===a.source_version_id&&e.target_id===target)))return;
+      if(!r.continuation)r.continuation=structuredClone(a);r.rollNote='自动建窗请求待核对（含提交前中止）；原请求已保存，不会自动重试。';notify();
+    }
+    async function checkRolloverSource(version,approval){
+      const data=await jsonRequest('/app/history?'+new URLSearchParams({session_id:version,since:String(approval.cursor),limit:'1'}));if(!Array.isArray(data.messages))throw Error('rollover_source');if(data.messages.length)throw Error('rollover_source_changed');
+      if(hasGenerationControls(version)){const live=await jsonRequest(`/app/sessions/${encodeURIComponent(version)}/generation`),g=live.generation,lastHuman=[...room(version).messages.values()].filter(m=>m.from==='human').sort((a,b)=>a.id-b.id).at(-1);
+        if(live.ok!==true||live.contract_version!==1||live.api_session!==version||g!==null&&(!validGeneration(g,version)||!g.terminal)||lastHuman&&(!g||g.canonical_message_id!==lastHuman.id)||live.snapshot)throw Error('rollover_source');}
+    }
+    async function runAutoRollover(id,{isCurrent=()=>true}={}){
+      id=conversationOf(id);const r=room(id),approval=r.autoRollover,version=selectedVersion(id);
+      if(closed||paused||creating||state.status!=='online'||state.storageError||r.rollBusy||r.rollClaimed||r.continuation||!validRollover(approval)||!isCurrent())return;
+      const valid=()=>!closed&&!paused&&state.status==='online'&&isCurrent()&&rooms.get(id)===r&&r.autoRollover===approval&&r.keepChat&&selectedVersion(id)===version&&providerOf(state.sessions.find(s=>s.id===id))==='codex'&&JSON.stringify(r.continuationDraft)===JSON.stringify(approval.packet)&&approval.packet.source_version_id===version;
+      const current=()=>valid()&&rolloverIdle(version)&&room(version).cursor===approval.cursor;
+      const budgetKey=v=>{const stage=contextStages.analyze(v,{id:version,provider:'codex',now:now()});if(!stage.available||!['switch','fallback','emergency'].includes(stage.stage))return null;return JSON.stringify([v.observed_at,v.context_tokens,v.context_window,v.model??null]);};
+      r.rollBusy=true;r.rollNote='正在核对 600K 自动建窗条件…';notify();
+      try{
+        if(await storage.rolloverClaim(id)){await restoreRolloverReceipt(id);return;}if(!valid())return;
+        await checkRolloverSource(version,approval);if(!valid())return;
+        if(room(version).cursor!==approval.cursor){r.autoRollover=null;r.rollNote='来源消息已更新，请重新整理并核对材料。';return;}
+        if(!current()){r.rollNote='等待本窗回复结束、输入与附件为空后再核对。';return;}
+        const observed=budgetKey(await jsonRequest(`/app/sessions/${encodeURIComponent(version)}/context-budget`));if(!current())return;if(!observed){r.rollNote='有效占用尚未达到 600K，或当前观测/容量不可用。';return;}
+        const check=async()=>{await checkRolloverSource(version,approval);if(!current())throw Error('rollover_changed');const next=budgetKey(await jsonRequest(`/app/sessions/${encodeURIComponent(version)}/context-budget`));if(!current()||next!==observed)throw Error('rollover_changed');};
+        await createContinuation(id,approval.packet.text.trim(),version,approval.request_id,{contextSnapshot:approval.packet.context_snapshot,automatic:{approval,current,check,sourceCheck:()=>checkRolloverSource(version,approval),scope:()=>!closed&&!paused&&state.status==='online'&&isCurrent()&&selectedVersion(id)===version&&rooms.get(id)===r}});
+        if(!r.continuation)r.rollNote='新窗已确认，材料保留为草稿；尚未发送。';
+      }catch(error){if(!closed){if(!r.continuation){try{const a=storage.readJournal?.()?.rooms?.find(([sid])=>sid===id)?.[1]?.continuation;if(a?.auto_rollover&&validContinuation(a)&&validCopy(a)&&a.provider===providerOf(state.sessions.find(s=>s.id===id)))r.continuation=structuredClone(a);}catch{}}if(error.message==='rollover_source_changed'){r.autoRollover=null;r.rollNote='来源消息已更新，请重新整理并核对材料。';}else if(r.continuation?.auto_rollover)r.rollNote='自动建窗请求待核对（含提交前中止）；不会自动重试，请打开续窗包核对原请求。';else r.rollNote='本次未自动建窗，材料仍保留；请核对条件或手动处理。';}}
+      finally{r.rollBusy=false;if(!closed)notify();}
+    }
     function restoreContinuities(value){try{continuitySpecs=continuousChat.restore(value===undefined?[]:value);}catch{continuitySpecs=null;state.continuityError='本机连续对话记录不可用，保留独立窗口。';}verifiedContinuities=[];continuityRevision++;}
     const continuityContext=()=>({sessions:state.sessions,conversationOf});
     function continuityInfo(id=state.active){if(closed||paused)return null;const root=conversationOf(id),g=verifiedContinuities.find(g=>continuousChat.nodes(g).includes(root));if(!g||!continuousChat.available(g,continuityContext()))return null;return {...structuredClone(g),target_id:continuousChat.leaf(g),at_latest:root===continuousChat.leaf(g),windows:g.path.length+1};}
@@ -237,7 +279,7 @@
     function keepChat(id=state.active){return rooms.get(conversationOf(id))?.keepChat===true;}
     async function setKeepChat(id,enabled){
       id=conversationOf(id);if(closed||typeof enabled!=='boolean'||!state.sessions.some(s=>s.id===id)||typeof storage?.save!=='function')throw Error('continuity_unavailable');
-      const r=room(id),old=r.keepChat;r.keepChat=enabled;await persist(true);if(closed||state.storageError){r.keepChat=old;if(!closed)await persist(true);throw Error('continuation_storage');}notify();
+      const r=room(id),old=r.keepChat,oldApproval=r.autoRollover;r.keepChat=enabled;if(!enabled)r.autoRollover=null;await persist(true);if(closed||state.storageError){r.keepChat=old;r.autoRollover=oldApproval;if(!closed)await persist(true);throw Error('continuation_storage');}notify();
     }
     async function continuationGroup(sourceId,attempt,targetId){
       if(!continuitySpecs)throw Error('continuity_unavailable');const original=savedGroup(sourceId),group=continuityInfo(sourceId);
@@ -464,7 +506,7 @@
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
             r.continuation=restoreContinuation(value.continuation,id);
             r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
-            r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;r.keepChat=value.keepChat===true;r.autoPrepare=value.autoPrepare===true;r.prepAttempt=restorePreparation(value.prepAttempt);
+            r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;r.keepChat=value.keepChat===true;r.autoPrepare=value.autoPrepare===true;r.prepAttempt=restorePreparation(value.prepAttempt);r.autoRollover=restoreRollover(value.autoRollover);r.autoArrival=value.autoArrival===true;
             r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
@@ -486,7 +528,7 @@
             // A synchronous journal may contain a newer cleared/pending receipt.
             if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation,id);
             if(Object.hasOwn(value,'continuationDraft'))r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
-            if(Object.hasOwn(value,'readingMode'))r.readingMode=value.readingMode===true;if(Object.hasOwn(value,'readingChosen'))r.readingChosen=value.readingChosen===true;if(Object.hasOwn(value,'keepChat'))r.keepChat=value.keepChat===true;if(Object.hasOwn(value,'autoPrepare'))r.autoPrepare=value.autoPrepare===true;if(Object.hasOwn(value,'prepAttempt'))r.prepAttempt=restorePreparation(value.prepAttempt);
+            if(Object.hasOwn(value,'readingMode'))r.readingMode=value.readingMode===true;if(Object.hasOwn(value,'readingChosen'))r.readingChosen=value.readingChosen===true;if(Object.hasOwn(value,'keepChat'))r.keepChat=value.keepChat===true;if(Object.hasOwn(value,'autoPrepare'))r.autoPrepare=value.autoPrepare===true;if(Object.hasOwn(value,'prepAttempt'))r.prepAttempt=restorePreparation(value.prepAttempt);if(Object.hasOwn(value,'autoRollover'))r.autoRollover=restoreRollover(value.autoRollover);if(Object.hasOwn(value,'autoArrival'))r.autoArrival=value.autoArrival===true;
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
             const pending=value.outbox, binary=r.outbox?.file;
@@ -537,7 +579,7 @@
       try{const value=await jsonRequest(`/app/sessions/${encodeURIComponent(sourceId)}/context`);if(closed||!state.sessions.some(s=>s.id===sourceId&&providerOf(s)===provider)||room(sourceId).continuation)throw Error('changed');return contextCopy.capture(value,sourceId);}
       catch{throw Error('continuation_context_source_unavailable');}
     }
-    async function createContinuation(sourceId,text,sourceVersionId,requestId,{contextSnapshot}={}) {
+    async function createContinuation(sourceId,text,sourceVersionId,requestId,{contextSnapshot,automatic}={}) {
       if(creating||closed)throw new Error('session_busy');
       const source=state.sessions.find(row=>row.id===sourceId),provider=providerOf(source);
       if(!source||!canCreate(provider))throw new Error('provider_unavailable');
@@ -546,20 +588,22 @@
       if(room(sourceId).continuationDraft?.context_copy_unavailable||room(sourceId).continuationDraft?.context_copy_requested===true&&contextSnapshot===undefined)throw Error('continuation_context_source_unavailable');
       const attempt={request_id:requestId,source_version_id:sourceVersionId,text,provider,reading_mode:readingMode(sourceId)||keepChat(sourceId),keep_chat:keepChat(sourceId)};
       if(contextSnapshot!==undefined){if(!contextCopy.validSnapshot(contextSnapshot)||contextSnapshot.source_root_id!==sourceId)throw Error('continuation_context_source_unavailable');attempt.context_snapshot=structuredClone(contextSnapshot);}
+      if(automatic){if(automatic.approval!==room(sourceId).autoRollover||!automatic.current()||requestId!==automatic.approval.request_id)throw Error('rollover_changed');attempt.auto_rollover=true;attempt.keep_chat=true;attempt.reading_mode=true;}
       if(!validContinuation(attempt))throw new Error('continuation_invalid');
       creating=true;
       try{
         if(attempt.keep_chat){await refreshContinuities();const saved=savedGroup(sourceId),g=continuityInfo(sourceId);if(!continuitySpecs||state.continuityError||saved&&(!g||g.target_id!==sourceId||g.path.length>=continuousChat.MAX_EDGES)||!saved&&continuitySpecs.length>=continuousChat.MAX_GROUPS)throw Error('continuation_source_unavailable');}
         if(attempt.reading_mode){
-          try{await sync(sourceVersionId);if(hasGenerationControls(sourceVersionId))await refreshGeneration(sourceVersionId);}catch{throw Error('continuation_source_unavailable');}
+          try{if(automatic)await automatic.sourceCheck();else{await sync(sourceVersionId);if(hasGenerationControls(sourceVersionId))await refreshGeneration(sourceVersionId);}}catch(error){if(automatic)throw error;throw Error('continuation_source_unavailable');}
           if(closed)return;if(sourceVersionId!==selectedVersion(sourceId)||providerOf(state.sessions.find(s=>s.id===sourceId))!==provider)throw Error('continuation_selection_changed');
           const current=room(sourceVersionId),last=[...current.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);
           if(current.error||!current.loaded||current.outbox||current.streams.size||generationActive(current)||hasGenerationControls(sourceVersionId)&&(!current.generationChecked||current.generationError)||last?.from==='human'&&!current.generation?.terminal)throw Error('continuation_source_busy');
         }
-        room(sourceId).continuation=attempt;if(typeof storage?.save!=='function')throw new Error('continuation_storage');await persist(true);
-        if(closed)return;if(state.storageError)throw new Error('continuation_storage');
+        if(automatic){await automatic.check();if(!await storage.reserveRollover(sourceId,automatic.approval,attempt)){await restoreRolloverReceipt(sourceId);throw Error('rollover_claimed');}room(sourceId).rollClaimed=true;room(sourceId).continuation=attempt;if(!automatic.current())throw Error('rollover_changed');}
+        else{room(sourceId).continuation=attempt;if(typeof storage?.save!=='function')throw new Error('continuation_storage');await persist(true);
+        if(closed)return;if(state.storageError)throw new Error('continuation_storage');}
         const data=await request(`/app/sessions/${encodeURIComponent(sourceId)}/continuation`,{request_id:requestId,source_version_id:sourceVersionId,text});
-        return await finishContinuation(sourceId,attempt,data);
+        return await finishContinuation(sourceId,attempt,data,automatic);
       }finally{creating=false;}
     }
     function pendingContinuation(sourceId){const value=rooms.get(sourceId)?.continuation;return value?structuredClone(value):null;}
@@ -576,6 +620,7 @@
       const saved=value===null?null:{...value,provider:providerOf(source)};
       if(saved!==null&&(!validContinuationDraft(saved)||!validCopyDraft(saved,sourceId)))throw new Error('continuation_invalid');
       if(typeof storage?.save!=='function')throw new Error('continuation_storage');
+      if(JSON.stringify(r.continuationDraft)!==JSON.stringify(saved))r.autoRollover=null;
       r.continuationDraft=saved===null?null:structuredClone(saved);
       if(defer){persist();if(state.storageError)throw new Error('continuation_storage');return;}
       await persist(true);
@@ -594,7 +639,7 @@
         return await finishContinuation(sourceId,attempt,data);
       }finally{creating=false;}
     }
-    async function finishContinuation(sourceId,attempt,data){
+    async function finishContinuation(sourceId,attempt,data,autoGuard){
       if(closed)return;
       const expected=attempt.provider+'-continuation-'+attempt.request_id.replaceAll('-','').toLowerCase();
       if(data.ok!==true||data.contract_version!==1||data.api_session!==sourceId||data.registered!==true||providerOf(data.created)!==attempt.provider||data.created.id!==expected)throw new Error('invalid_sessions');
@@ -604,7 +649,7 @@
       await sync(row.id);if(closed)return;
       if(hasGenerationControls(row.id))await refreshGeneration(row.id);if(closed)return;
       const target=room(row.id);
-      const pristine=()=>{if(closed||rooms.get(sourceId)?.continuation!==attempt||!state.sessions.some(s=>s.id===row.id&&providerOf(s)===attempt.provider))throw Error('continuation_changed');
+      const pristine=()=>{if(autoGuard&&!autoGuard.current())throw Error('rollover_changed');if(closed||rooms.get(sourceId)?.continuation!==attempt||!state.sessions.some(s=>s.id===row.id&&providerOf(s)===attempt.provider))throw Error('continuation_changed');
         if(!target.loaded||target.error||target.outbox||target.file||target.fileMissing||target.streams.size||generationActive(target)||hasGenerationControls(row.id)&&(!target.generationChecked||target.generationError)||target.messages.size||target.draft&&target.draft!==attempt.text)throw Error('continuation_target_used');};pristine();
       if(attempt.context_snapshot&&!attempt.context_copy_skipped){
         await contextCopy.ensure(attempt.context_snapshot,row.id,{read:id=>jsonRequest(`/app/sessions/${encodeURIComponent(id)}/context`),
@@ -613,13 +658,13 @@
         await sync(row.id);if(hasGenerationControls(row.id))await refreshGeneration(row.id);pristine();
       }
       const groupSpecs=attempt.keep_chat?await continuationGroup(sourceId,attempt,row.id):continuitySpecs;pristine();
-      const oldSpecs=continuitySpecs,oldVerified=verifiedContinuities,previousKeep=target.keepChat;
+      const oldSpecs=continuitySpecs,oldVerified=verifiedContinuities,previousKeep=target.keepChat,oldApproval=room(sourceId).autoRollover,oldArrival=target.autoArrival;
       const editor=room(sourceId).continuationDraft,previousReading=target.readingMode;
       if(attempt.keep_chat){continuitySpecs=groupSpecs;verifiedContinuities=structuredClone(groupSpecs);continuityRevision++;target.keepChat=true;}
-      if(!target.readingChosen)target.readingMode=attempt.reading_mode===true;target.draft=attempt.text;room(sourceId).continuation=null;room(sourceId).continuationDraft=null;
+      if(!target.readingChosen)target.readingMode=attempt.reading_mode===true;target.draft=attempt.text;target.autoArrival=attempt.auto_rollover===true;room(sourceId).autoRollover=null;room(sourceId).continuation=null;room(sourceId).continuationDraft=null;
       await persist(true);
-      if(state.storageError){continuitySpecs=oldSpecs;verifiedContinuities=oldVerified;continuityRevision++;target.keepChat=previousKeep;target.readingMode=previousReading;room(sourceId).continuation=attempt;room(sourceId).continuationDraft=editor;throw new Error('continuation_storage');}
-      if(closed)return;await select(row.id,{exact:true});return row;
+      if(state.storageError){continuitySpecs=oldSpecs;verifiedContinuities=oldVerified;continuityRevision++;target.keepChat=previousKeep;target.autoArrival=oldArrival;room(sourceId).autoRollover=oldApproval;target.readingMode=previousReading;room(sourceId).continuation=attempt;room(sourceId).continuationDraft=editor;throw new Error('continuation_storage');}
+      if(closed)return;if(!autoGuard||autoGuard.scope())await select(row.id,{exact:true});return row;
     }
     async function selectRelated(rootId,versionId,provider,{isCurrent=()=>true}={}){
       if(closed||creating||deleting.size||renaming.size||state.status!=='online')throw new Error('related_unavailable');
@@ -877,7 +922,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};

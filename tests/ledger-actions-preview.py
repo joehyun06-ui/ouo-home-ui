@@ -141,6 +141,17 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
             conn.execute('INSERT INTO messages VALUES (2,?,?,?,?,?)',(observed,'out','reply','synthetic completed reply',json.dumps({'api_session':'actions-codex'})))
             conn.execute('INSERT OR REPLACE INTO web_context_observations VALUES (?,?)',('actions-codex',json.dumps({'model':'mock-native','canonical_message_id':1,'context_tokens':500000,'context_window':1000000,'usage':{},'observed_at':observed})))
         return {'ok':True}
+    @app.post('/fixture/rollover-eligible')
+    def rollover_eligible(request:Request):
+        auth(request)
+        sid=request.query_params.get('sid')
+        if authority.provider_for_session(sid)!='codex':raise HTTPException(400)
+        observed=datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(relay) as conn:
+            conn.execute('INSERT INTO messages VALUES (3,?,?,?,?,?)',(observed,'in','user','synthetic continuation source',json.dumps({'api_session':sid})))
+            conn.execute('INSERT INTO messages VALUES (4,?,?,?,?,?)',(observed,'out','reply','synthetic continuation complete',json.dumps({'api_session':sid})))
+            conn.execute('INSERT OR REPLACE INTO web_context_observations VALUES (?,?)',(sid,json.dumps({'model':'mock-native','canonical_message_id':3,'context_tokens':600000,'context_window':1000000,'usage':{},'observed_at':observed})))
+        return {'ok':True}
     @app.get('/fixture/stats')
     def stats(request:Request):
         auth(request)
