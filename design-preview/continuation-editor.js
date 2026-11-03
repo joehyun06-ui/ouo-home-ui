@@ -17,7 +17,7 @@
     $('continuation-context-refresh').hidden=!record?.context_copy_requested&&!record?.context_snapshot;$('continuation-context-refresh').disabled=value||uncertain||!registration?.supported||!target?.captureContext;
     $('continuation-keep-reading').disabled=value||uncertain||!target?.setReadingMode||$('continuation-keep-chat').checked;
     $('continuation-keep-chat').disabled=value||uncertain||!target?.setKeepChat||!registration?.supported&&!$('continuation-keep-chat').checked;
-    const approval=target?.rolloverStatus?.();$('continuation-auto-rollover').checked=approval?.armed===true;$('continuation-auto-rollover').disabled=value||uncertain||unavailable||!record||!registration?.supported||!target?.approveAutoRollover||target?.provider!=='codex';
+    const approval=target?.rolloverStatus?.();if(!value)$('continuation-auto-rollover').checked=approval?.armed===true;$('continuation-auto-rollover').disabled=value||uncertain||unavailable||!record||!registration?.supported||!target?.approveAutoRollover||target?.provider!=='codex';
     const pending=target?.pendingContinuation?.();$('continuation-context-skip').hidden=!uncertain||!pending?.context_snapshot||pending.context_copy_skipped===true||!target?.reconcileDraft;
   }
   function contextPreview(snapshot){$('continuation-inherit-context').checked=!!snapshot;$('continuation-context-preview').hidden=!snapshot;$('continuation-context-preview').open=!!snapshot;$('continuation-context-value').textContent=snapshot?window.GuitingContextCopy.describe(snapshot):'';}
@@ -75,7 +75,7 @@
     if(dialog.open||!next?.isCurrent())return;
     ++serial;++saveSerial;target=next;focus=document.activeElement;uncertain=false;registration=null;record=null;unavailable=false;
     $('continuation-text').value='';$('continuation-source').textContent=next.title||'当前会话';$('continuation-feedback').textContent='';$('continuation-draft-status').textContent='';$('continuation-auto-rollover-status').textContent='';$('continuation-recovery-note').hidden=true;$('continuation-sources').hidden=true;$('continuation-source-list').replaceChildren();$('continuation-sources').open=false;
-    dialog.showModal();controls(true);$('continuation-keep-chat').checked=!!next.keepChat?.();$('continuation-keep-reading').checked=!!next.readingMode?.()||!!next.keepChat?.();$('continuation-keep-reading').disabled=!next.setReadingMode;
+    $('continuation-auto-rollover').checked=next.rolloverStatus?.().armed===true;dialog.showModal();controls(true);$('continuation-keep-chat').checked=!!next.keepChat?.();$('continuation-keep-reading').checked=!!next.readingMode?.()||!!next.keepChat?.();$('continuation-keep-reading').disabled=!next.setReadingMode;
     contextPreview(null);
     const pending=next.pendingContinuation?.();if(pending){$('continuation-keep-reading').checked=pending.reading_mode===true;$('continuation-keep-chat').checked=pending.keep_chat===true;}
     if(pending){
