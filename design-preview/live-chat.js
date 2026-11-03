@@ -374,16 +374,18 @@
   window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)resetReading();});
   window.addEventListener('guiting:page-change',()=>void updateReading());
   let prepTimer=null,prepClient=null,prepSession='',prepActive=false,prepSerial=0;
-  function resetPreparation(){clearTimeout(prepTimer);prepTimer=null;prepClient=null;prepSession='';++prepSerial;$('#continuation-preparation-bar').hidden=true;}
+  function resetPreparation(){clearTimeout(prepTimer);prepTimer=null;prepClient=null;prepSession='';++prepSerial;$('#continuation-preparation-bar').hidden=true;$('#auto-rollover-bar').hidden=true;}
   function updatePreparation(){
     const owner=client,root=owner?.conversationOf(),bar=$('#continuation-preparation-bar');
-    if(!owner||!active||!token||document.hidden||$('#continuation-dialog').open||$('#app-shell').dataset.page!=='chat'||owner.state.status!=='online'||!owner.preparationStatus(root).enabled){resetPreparation();return;}
-    const status=owner.preparationStatus(root);bar.hidden=false;$('#continuation-preparation-note').textContent=status.note||(status.hasDraft?'已有接续材料草稿，待本人核对。':'已启用 500K 自动准备，等待符合条件的观测。');
+    if(!owner||!active||!token||document.hidden||$('#continuation-dialog').open||$('#app-shell').dataset.page!=='chat'||owner.state.status!=='online'){resetPreparation();return;}
+    if(!(owner.preparationStatus(root).enabled||owner.rolloverStatus(root).hasApproval||owner.rolloverStatus(root).pending||owner.rolloverStatus(root).arrived)){bar.hidden=true;$('#auto-rollover-bar').hidden=true;if(prepActive&&prepClient===owner&&prepSession===owner.state.active)return;resetPreparation();return;}
+    const status=owner.preparationStatus(root),roll=owner.rolloverStatus(root);bar.hidden=!status.enabled;$('#auto-rollover-bar').hidden=!(roll.hasApproval||roll.pending||roll.arrived);$('#auto-rollover-note').textContent=roll.pending?'自动建窗请求待核对（含提交前中止）；不会自动重试。':roll.arrived?'此窗由一次 600K 许可创建；当前内容仍是未发送草稿。':roll.note||'已保存一次许可，等待有效 600K 观测及本窗空闲。';$('#auto-rollover-review').hidden=roll.arrived;$('#continuation-preparation-note').textContent=status.note||(status.hasDraft?'已有接续材料草稿，待本人核对。':'已启用 500K 自动准备，等待符合条件的观测。');
     if(prepActive||prepTimer!==null&&prepClient===owner&&prepSession===owner.state.active)return;
     clearTimeout(prepTimer);prepTimer=null;prepClient=owner;prepSession=owner.state.active;const initial=owner.state.active,attempt=++prepSerial;
     const current=()=>client===owner&&attempt===prepSerial&&owner.state.active===initial&&!document.hidden&&$('#app-shell').dataset.page==='chat'&&!$('#continuation-dialog').open;
-    prepActive=true;void owner.prepareContinuationDraft(root,{isCurrent:current}).finally(()=>{prepActive=false;if(current())prepTimer=setTimeout(()=>{prepTimer=null;updatePreparation();},15000);else updatePreparation();});
+    prepActive=true;void (async()=>{await owner.prepareContinuationDraft(root,{isCurrent:current});if(current())await owner.runAutoRollover(root,{isCurrent:current});})().finally(()=>{prepActive=false;if(current())prepTimer=setTimeout(()=>{prepTimer=null;updatePreparation();},15000);else updatePreparation();});
   }
+  $('#auto-rollover-review').onclick=()=>{$('#continuation-preparation-open').onclick();};
   $('#continuation-preparation-open').onclick=()=>{const owner=client,session=owner?.state.sessions.find(s=>s.id===owner.conversationOf());if(owner&&session)openContext(session,owner,'continuation');};
   window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)resetPreparation();});
   window.addEventListener('guiting:page-change',()=>{resetPreparation();updatePreparation();});
@@ -404,6 +406,7 @@
     if(!owner||owner!==client)return;const transport=relay;
     window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,provider:session.provider,
       autoPrepareEnabled:()=>owner.preparationStatus(session.id).enabled,setAutoPrepare:enabled=>owner.setAutoPrepare(session.id,enabled),
+      rolloverStatus:()=>owner.rolloverStatus(session.id),approveAutoRollover:enabled=>owner.approveAutoRollover(session.id,enabled),
       keepChat:()=>owner.keepChat(session.id),setKeepChat:enabled=>owner.setKeepChat(session.id,enabled),
       readingMode:()=>owner.readingMode(session.id),setReadingMode:enabled=>owner.setReadingMode(session.id,enabled),
       continuationDraft:()=>owner===client&&token?owner.continuationDraft(session.id):null,

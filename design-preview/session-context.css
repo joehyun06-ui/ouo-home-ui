@@ -59,3 +59,5 @@
 #continuation-preparation-bar[hidden],#budget-auto-preparation[hidden]{display:none}#budget-auto-preparation{margin:12px 0;font-size:13px;line-height:1.6}#budget-auto-preparation-status{overflow-wrap:anywhere}
 
 #continuous-chat-bar[hidden]{display:none}#continuous-chat-bar{overflow-wrap:anywhere}#continuous-chat-bar button{white-space:normal}
+
+#auto-rollover-bar[hidden]{display:none}#continuation-auto-rollover-status{overflow-wrap:anywhere}

@@ -17,6 +17,7 @@
     $('continuation-context-refresh').hidden=!record?.context_copy_requested&&!record?.context_snapshot;$('continuation-context-refresh').disabled=value||uncertain||!registration?.supported||!target?.captureContext;
     $('continuation-keep-reading').disabled=value||uncertain||!target?.setReadingMode||$('continuation-keep-chat').checked;
     $('continuation-keep-chat').disabled=value||uncertain||!target?.setKeepChat||!registration?.supported&&!$('continuation-keep-chat').checked;
+    const approval=target?.rolloverStatus?.();$('continuation-auto-rollover').checked=approval?.armed===true;$('continuation-auto-rollover').disabled=value||uncertain||unavailable||!record||!registration?.supported||!target?.approveAutoRollover||target?.provider!=='codex';
     const pending=target?.pendingContinuation?.();$('continuation-context-skip').hidden=!uncertain||!pending?.context_snapshot||pending.context_copy_skipped===true||!target?.reconcileDraft;
   }
   function contextPreview(snapshot){$('continuation-inherit-context').checked=!!snapshot;$('continuation-context-preview').hidden=!snapshot;$('continuation-context-preview').open=!!snapshot;$('continuation-context-value').textContent=snapshot?window.GuitingContextCopy.describe(snapshot):'';}
@@ -73,7 +74,7 @@
   async function open(next){
     if(dialog.open||!next?.isCurrent())return;
     ++serial;++saveSerial;target=next;focus=document.activeElement;uncertain=false;registration=null;record=null;unavailable=false;
-    $('continuation-text').value='';$('continuation-source').textContent=next.title||'当前会话';$('continuation-feedback').textContent='';$('continuation-draft-status').textContent='';$('continuation-recovery-note').hidden=true;$('continuation-sources').hidden=true;$('continuation-source-list').replaceChildren();$('continuation-sources').open=false;
+    $('continuation-text').value='';$('continuation-source').textContent=next.title||'当前会话';$('continuation-feedback').textContent='';$('continuation-draft-status').textContent='';$('continuation-auto-rollover-status').textContent='';$('continuation-recovery-note').hidden=true;$('continuation-sources').hidden=true;$('continuation-source-list').replaceChildren();$('continuation-sources').open=false;
     dialog.showModal();controls(true);$('continuation-keep-chat').checked=!!next.keepChat?.();$('continuation-keep-reading').checked=!!next.readingMode?.()||!!next.keepChat?.();$('continuation-keep-reading').disabled=!next.setReadingMode;
     contextPreview(null);
     const pending=next.pendingContinuation?.();if(pending){$('continuation-keep-reading').checked=pending.reading_mode===true;$('continuation-keep-chat').checked=pending.keep_chat===true;}
@@ -106,6 +107,7 @@
     if(!record||!target?.saveContinuationDraft||uncertain)return;
     const owner=target,attempt=serial,job=++saveSerial;$('continuation-draft-status').textContent='正在保存本机续窗包草稿…';
     void owner.saveContinuationDraft(structuredClone(record),{defer:true}).catch(()=>{if(current(owner,attempt)&&job===saveSerial)$('continuation-draft-status').textContent='本机保存尚未确认，请先复制续窗包。';});
+    $('continuation-auto-rollover').checked=false;$('continuation-auto-rollover-status').textContent='正文已编辑，600K 自动建窗须重新核对并勾选。';
     clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(current(owner,attempt))void save().catch(()=>{});},250);
   };
   $('continuation-inherit-context').onchange=async()=>{
@@ -119,6 +121,12 @@
   $('continuation-close').onclick=()=>{if(!busy)dialog.close();};
   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
   dialog.addEventListener('close',()=>{if(dialog.open)return;++serial;++saveSerial;clearTimeout(saveTimer);saveTimer=null;target=null;registration=null;record=null;contextPreview(null);$('continuation-text').value='';$('continuation-source-list').replaceChildren();$('continuation-draft-status').textContent='';if(focus?.isConnected)focus.focus({preventScroll:true});});
+  $('continuation-auto-rollover').onchange=async()=>{
+    const owner=target,attempt=serial,enabled=$('continuation-auto-rollover').checked;if(!owner?.approveAutoRollover||busy||uncertain)return;controls(true);
+    try{await save(false);await owner.approveAutoRollover(enabled);if(current(owner,attempt)){$('continuation-keep-chat').checked=!!owner.keepChat?.();$('continuation-keep-reading').checked=!!owner.keepChat?.()||!!owner.readingMode?.();$('continuation-auto-rollover-status').textContent=enabled?'本机一次许可已保存；关闭续窗包后才开始核对条件，材料仍未发送。':'本次许可已撤销。';}}
+    catch{if(current(owner,attempt))$('continuation-auto-rollover-status').textContent='许可未确认；请核对来源、材料或原创建请求，不会重复自动建窗。';}
+    finally{if(current(owner,attempt))controls(false);}
+  };
   $('continuation-copy').onclick=()=>window.GuitingDialogs.copy($('continuation-text').value);
   $('continuation-keep-chat').onchange=async()=>{
     if(busy||uncertain||!target?.setKeepChat)return;const owner=target,attempt=serial,value=$('continuation-keep-chat').checked;controls(true);
