@@ -69,7 +69,7 @@
     return {
       claimPreparation,finishPreparation,savePreparedDraft,rolloverClaim,reserveRollover,
       load:()=>operation('readonly',store=>store.get(scope)),
-      save:value=>operation('readwrite',store=>store.put(value,scope)),
+      save:value=>preparationWrite((store,done)=>{store.put(value,scope);for(const id of value.deletedIds||[])store.delete(rolloverKey(id));done(true);}),
       readJournal:()=>JSON.parse(localStorage.getItem(journalKey) || 'null'),
       journal:value=>localStorage.setItem(journalKey,JSON.stringify(value)),
       favoritesSignal:'guiting_favorites_revision:'+scope,
