@@ -16,6 +16,7 @@ from types import SimpleNamespace
 sys.path.insert(0,str(Path(sys.argv[1]).resolve()))
 from fastapi import FastAPI,HTTPException,Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 import uvicorn
 import httpx
 from backend import codex_generation_store as store
@@ -124,6 +125,14 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
     @app.get('/app/provider/capabilities')
     def capabilities(request:Request):
         auth(request);return {'contract_version':1,'web_sessions':{'provider_immutable':True,'providers':{'api':{'create':True},'codex':{'create':True}}}}
+    @app.get('/app/stream')
+    async def foreground_stream(request:Request):
+        if request.query_params.get('token')!='actions-offline-fixture':auth(request)
+        async def events():
+            while True:
+                yield ': synthetic foreground fixture\n\n'
+                await asyncio.sleep(5)
+        return StreamingResponse(events(),media_type='text/event-stream',headers={'Cache-Control':'private, no-store'})
     @app.get('/app/history')
     def history(request:Request):
         auth(request)
@@ -151,6 +160,17 @@ with tempfile.TemporaryDirectory(prefix='guiting-actions-offline-') as tmp:
             conn.execute('INSERT INTO messages VALUES (3,?,?,?,?,?)',(observed,'in','user','synthetic continuation source',json.dumps({'api_session':sid})))
             conn.execute('INSERT INTO messages VALUES (4,?,?,?,?,?)',(observed,'out','reply','synthetic continuation complete',json.dumps({'api_session':sid})))
             conn.execute('INSERT OR REPLACE INTO web_context_observations VALUES (?,?)',(sid,json.dumps({'model':'mock-native','canonical_message_id':3,'context_tokens':600000,'context_window':1000000,'usage':{},'observed_at':observed})))
+        return {'ok':True}
+    @app.post('/fixture/priority-observation')
+    def priority_observation(request:Request):
+        auth(request)
+        sid=request.query_params.get('sid');used=int(request.query_params.get('tokens','0'))
+        if authority.provider_for_session(sid)!='codex' or used not in (700000,800000):raise HTTPException(400)
+        with sqlite3.connect(relay) as conn:
+            row=conn.execute('SELECT payload FROM web_context_observations WHERE session_id=?',(sid,)).fetchone()
+            if not row:raise HTTPException(400)
+            value=json.loads(row[0]);value.update(context_tokens=used,observed_at=datetime.now(timezone.utc).isoformat())
+            conn.execute('UPDATE web_context_observations SET payload=? WHERE session_id=?',(json.dumps(value),sid))
         return {'ok':True}
     @app.get('/fixture/stats')
     def stats(request:Request):

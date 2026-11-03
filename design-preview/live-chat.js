@@ -27,7 +27,7 @@
   // Textarea ownership follows the rendered session, including the frame between
   // selecting another row and rendering it. Never write the old text to a new ID.
   function rememberDraft(){if(client&&shownSession)client.draft(input.value,file,shownSession);}
-  function inputChanged(){rememberDraft();resize();}
+  function inputChanged(){rememberDraft();resize();paintPriority();}
   function resize(){
     input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;
     const view=client?.view(),button=$('#send-button'),stop=!!view?.generationActive;
@@ -373,6 +373,59 @@
   $('#continuation-reading-stop').onclick=async()=>{const owner=client;if(!owner)return;try{await owner.setReadingMode(owner.conversationOf(),false);resetReading();}catch{ui.toast('阅读选择未保存，请稍后再试。');}};
   window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)resetReading();});
   window.addEventListener('guiting:page-change',()=>void updateReading());
+  // Read-only foreground advice is independent of both opt-in automations.
+  // It never creates, sends, stops a generation or writes a continuation draft.
+  let priorityState=null,priorityTimer=null,priorityJob=null,priorityAbort=null,prioritySerial=0;
+  const priorityVisible=owner=>owner&&owner===client&&active&&!!token&&!document.hidden&&navigator.onLine&&owner.state.status==='online'&&$('#app-shell').dataset.page==='chat'&&owner.view().session.provider==='codex';
+  function resetPriority(){
+    ++prioritySerial;clearTimeout(priorityTimer);priorityTimer=null;priorityAbort?.abort();priorityAbort=null;priorityJob=null;priorityState=null;
+    const bar=$('#rollover-priority-bar');bar.hidden=true;delete bar.dataset.stage;$('#rollover-priority-title').textContent='';$('#rollover-priority-note').textContent='';
+  }
+  function paintPriority(){
+    const state=priorityState,owner=state?.owner;
+    if(!state||!priorityVisible(owner)||owner.state.active!==state.version){if(state)resetPriority();return null;}
+    const bar=$('#rollover-priority-bar'),view=owner.view();let plan=null;
+    try{if(state.budget)plan=window.GuitingContextStages.analyze(state.budget,{id:state.version,provider:'codex'});}catch{}
+    const pending=!!owner.pendingContinuation(state.root),roll=owner.rolloverStatus(state.root),last=view.messages.filter(m=>m.kind!=='thinking').at(-1);
+    const busy=!!(view.versionBusy||view.loading||view.error||view.generationError||view.outbox||view.reconciling||view.generationActive||view.streams.size||last?.from==='human'&&!view.generation?.terminal);
+    const advice=window.GuitingContextStages.priority(plan,{pending,busy,hasDraft:!!(view.draft||view.file||view.fileMissing),armed:roll.armed,viewingVersion:state.version!==state.root});
+    if(advice)state.hadHigh=true;else if(plan?.available)state.hadHigh=false;
+    if(!advice&&!state.hadHigh){bar.hidden=true;delete bar.dataset.stage;return null;}
+    bar.hidden=false;bar.dataset.stage=advice?.stage||'unavailable';
+    $('#rollover-priority-title').textContent=advice?.headline||'换窗观测不可用，请重新核对上下文。';
+    $('#rollover-priority-note').textContent=advice?`${state.budget.context_tokens.toLocaleString('en-US')} / ${state.budget.context_window.toLocaleString('en-US')} Token · ${advice.detail}`:'先前的 700K／800K 阶段已撤下；当前输入、回复与接续材料继续保留。';
+    $('#rollover-priority-open').textContent=advice?.label||'核对上下文';
+    return advice;
+  }
+  function readPriority(){
+    if(priorityJob)return priorityJob;const state=priorityState;if(!state||!priorityVisible(state.owner))return Promise.resolve();
+    const attempt=prioritySerial,transport=relay,controller=new AbortController();priorityAbort=controller;
+    const current=()=>prioritySerial===attempt&&priorityState===state&&priorityVisible(state.owner)&&state.owner.state.active===state.version;
+    const timeout=setTimeout(()=>controller.abort(),20000);
+    const job=(async()=>{
+      try{const response=await transport.request(`/app/sessions/${encodeURIComponent(state.version)}/context-budget`,{cache:'no-store',redirect:'error',signal:controller.signal});const value=await response.json();if(!response.ok)throw Error('budget_unavailable');if(!current())return;window.GuitingContextStages.analyze(value,{id:state.version,provider:'codex'});state.budget=value;}
+      catch{if(current())state.budget=null;}
+      finally{clearTimeout(timeout);if(current()){priorityJob=null;priorityAbort=null;paintPriority();priorityTimer=setTimeout(()=>{priorityTimer=null;void readPriority();},15000);}}
+    })();priorityJob=job;return job;
+  }
+  function updatePriority(){
+    const owner=client;if(!priorityVisible(owner)){resetPriority();return;}
+    if(priorityState?.owner!==owner||priorityState?.version!==owner.state.active){resetPriority();priorityState={owner,version:owner.state.active,root:owner.conversationOf(),budget:null,hadHigh:false};}
+    paintPriority();if(!priorityJob&&priorityTimer===null)void readPriority();
+  }
+  $('#rollover-priority-open').onclick=async()=>{
+    const state=priorityState;if(!state||!priorityVisible(state.owner))return;rememberDraft();clearTimeout(priorityTimer);priorityTimer=null;
+    const button=$('#rollover-priority-open');button.disabled=true;
+    try{await readPriority();if(priorityState!==state||!priorityVisible(state.owner)||state.owner.state.active!==state.version)return;
+      const advice=paintPriority(),session=state.owner.state.sessions.find(s=>s.id===state.root);if(!session)return;
+      if(state.version!==state.root){const transport=ledgerTarget({...session,id:state.version},state.owner);window.GuitingContext.openBudget({id:state.version,title:'当前消息版本 · '+session.title,provider:'codex',isCurrent:()=>priorityState===state&&priorityVisible(state.owner)&&state.owner.state.active===state.version,request:transport.request});}
+      else openContext(session,state.owner,advice?.action||'budget');
+    }finally{button.disabled=false;}
+  };
+  window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)resetPriority();});
+  window.addEventListener('guiting:page-change',()=>{resetPriority();updatePriority();});
+  document.addEventListener('visibilitychange',()=>{resetPriority();updatePriority();});
+  window.addEventListener('pagehide',resetPriority);
   let prepTimer=null,prepClient=null,prepSession='',prepActive=false,prepSerial=0;
   function resetPreparation(){clearTimeout(prepTimer);prepTimer=null;prepClient=null;prepSession='';++prepSerial;$('#continuation-preparation-bar').hidden=true;$('#auto-rollover-bar').hidden=true;}
   function updatePreparation(){
@@ -458,7 +511,7 @@
     window.GuitingContinuationLinks.update();
     window.GuitingContinuationHistory.update();
     void updateReading();
-    updatePreparation();
+    updatePreparation();updatePriority();
     updateContinuousChat();
     const view=client.view(), changedSession=shownSession!==client.state.active;
     const owner=client;
