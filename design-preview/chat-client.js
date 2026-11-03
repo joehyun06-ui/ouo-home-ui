@@ -140,7 +140,7 @@
       const versions=hasVersions()?await request('/app/conversation-versions'):null;
       if(closed || generation!==epoch || revision!==sessionRevision || renaming.size)return;
       if(versions)applyVersions(versions,data.sessions,selectedRevision!==selectionRevision);
-      verifiedContinuities=[];applySessions(data);await refreshContinuities();return data;
+      applySessions(data);await refreshContinuities();return data;
     }
     const hasVersions=()=>Object.values(state.capabilities?.web_sessions?.providers || {}).some(p=>p.message_versions===true);
     function applyVersions(data,sessions=state.sessions,preserveSelections=false){
@@ -225,8 +225,9 @@
     function displayTitle(id=state.active){const g=continuityInfo(id);return state.sessions.find(s=>s.id===(g?.anchor_id||id))?.title||'';}
     async function selectDisplay(id){
       if(!savedGroup(id))return select(id);
-      const initial=state.active,navigation=navigationRevision,had=savedGroup(id);await persist(true);if(state.storageError)throw Error('continuation_storage');await refreshSessions();
-      if(closed||initial!==state.active||navigation!==navigationRevision)throw Error('related_changed');const g=continuityInfo(id);if(had&&!g)throw Error('continuity_unavailable');await select(g?.target_id||id);
+      const initial=state.active,navigation=navigationRevision,revision=continuityRevision,had=savedGroup(id),current=()=>!closed&&initial===state.active&&navigation===navigationRevision&&revision===continuityRevision;
+      await persist(true);if(state.storageError)throw Error('continuation_storage');await refreshSessions();if(!current())throw Error('related_changed');const g=continuityInfo(id);if(had&&!g)throw Error('continuity_unavailable');
+      if(g){await continuousChat.verify([g],{...continuityContext(),normalize:continuationLinks.normalize,read:sid=>jsonRequest(`/app/sessions/${encodeURIComponent(sid)}/continuation/links`),isCurrent:current});const fresh=continuityInfo(id);if(!current()||!fresh||fresh.anchor_id!==g.anchor_id||fresh.target_id!==g.target_id||fresh.path.length!==g.path.length||!fresh.path.every((e,i)=>continuousChat.same(e,g.path[i])))throw Error('continuity_unavailable');}await select(g?.target_id||id);
     }
     async function detachContinuity(id){
       const old=continuitySpecs,verified=verifiedContinuities;if(!old)throw Error('continuity_unavailable');const group=savedGroup(id);if(!group)return;if(creating||continuousChat.nodes(group).some(sid=>rooms.get(sid)?.continuation))throw Error('session_busy');
