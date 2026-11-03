@@ -15,7 +15,8 @@
     $('continuation-reconcile').hidden=!uncertain||!registration?.supported||!target?.reconcileDraft;
     $('continuation-inherit-context').disabled=value||uncertain||unavailable||!record||!record.context_snapshot&&!record.context_copy_requested&&(!registration?.supported||!target?.captureContext);
     $('continuation-context-refresh').hidden=!record?.context_copy_requested&&!record?.context_snapshot;$('continuation-context-refresh').disabled=value||uncertain||!registration?.supported||!target?.captureContext;
-    $('continuation-keep-reading').disabled=value||uncertain||!target?.setReadingMode;
+    $('continuation-keep-reading').disabled=value||uncertain||!target?.setReadingMode||$('continuation-keep-chat').checked;
+    $('continuation-keep-chat').disabled=value||uncertain||!target?.setKeepChat||!registration?.supported;
     const pending=target?.pendingContinuation?.();$('continuation-context-skip').hidden=!uncertain||!pending?.context_snapshot||pending.context_copy_skipped===true||!target?.reconcileDraft;
   }
   function contextPreview(snapshot){$('continuation-inherit-context').checked=!!snapshot;$('continuation-context-preview').hidden=!snapshot;$('continuation-context-preview').open=!!snapshot;$('continuation-context-value').textContent=snapshot?window.GuitingContextCopy.describe(snapshot):'';}
@@ -73,9 +74,9 @@
     if(dialog.open||!next?.isCurrent())return;
     ++serial;++saveSerial;target=next;focus=document.activeElement;uncertain=false;registration=null;record=null;unavailable=false;
     $('continuation-text').value='';$('continuation-source').textContent=next.title||'当前会话';$('continuation-feedback').textContent='';$('continuation-draft-status').textContent='';$('continuation-recovery-note').hidden=true;$('continuation-sources').hidden=true;$('continuation-source-list').replaceChildren();$('continuation-sources').open=false;
-    dialog.showModal();controls(true);$('continuation-keep-reading').checked=!!next.readingMode?.();$('continuation-keep-reading').disabled=!next.setReadingMode;
+    dialog.showModal();controls(true);$('continuation-keep-chat').checked=!!next.keepChat?.();$('continuation-keep-reading').checked=!!next.readingMode?.()||!!next.keepChat?.();$('continuation-keep-reading').disabled=!next.setReadingMode;
     contextPreview(null);
-    const pending=next.pendingContinuation?.();if(pending)$('continuation-keep-reading').checked=pending.reading_mode===true;
+    const pending=next.pendingContinuation?.();if(pending){$('continuation-keep-reading').checked=pending.reading_mode===true;$('continuation-keep-chat').checked=pending.keep_chat===true;}
     if(pending){
       uncertain=true;
       if(pending.unavailable)$('continuation-feedback').textContent='本机待确认记录不可用，请查看会话列表核对；不会重新建窗。';
@@ -119,6 +120,12 @@
   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
   dialog.addEventListener('close',()=>{if(dialog.open)return;++serial;++saveSerial;clearTimeout(saveTimer);saveTimer=null;target=null;registration=null;record=null;contextPreview(null);$('continuation-text').value='';$('continuation-source-list').replaceChildren();$('continuation-draft-status').textContent='';if(focus?.isConnected)focus.focus({preventScroll:true});});
   $('continuation-copy').onclick=()=>window.GuitingDialogs.copy($('continuation-text').value);
+  $('continuation-keep-chat').onchange=async()=>{
+    if(busy||uncertain||!target?.setKeepChat)return;const owner=target,attempt=serial,value=$('continuation-keep-chat').checked;controls(true);
+    try{await owner.setKeepChat(value);if(current(owner,attempt)){$('continuation-keep-reading').checked=value||!!owner.readingMode?.();$('continuation-draft-status').textContent='对话入口选择已保存到本机；创建与发送仍需本人确认。';}}
+    catch{if(current(owner,attempt)){$('continuation-keep-chat').checked=!!owner.keepChat?.();$('continuation-draft-status').textContent='对话入口选择未保存，请稍后重试。';}}
+    finally{if(current(owner,attempt))controls(false);}
+  };
   $('continuation-keep-reading').onchange=async()=>{
     if(busy||uncertain||!target?.setReadingMode)return;const owner=target,attempt=serial,value=$('continuation-keep-reading').checked;controls(true);
     try{await owner.setReadingMode(value);if(current(owner,attempt))$('continuation-draft-status').textContent='阅读选择已保存在当前设备；续窗仍需本人确认。';}

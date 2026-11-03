@@ -14,7 +14,7 @@ test('provider-valid Unicode settings are bounded by code points and remain unmo
   const value=copy.capture(report('a',{...defaults(),tone:'🌿'.repeat(500)}),'a');assert.equal([...value.config.tone].length,500);assert.throws(()=>copy.capture(report('a',{...defaults(),tone:'🌿'.repeat(501)}),'a'));
 });
 function fixture(mode='api'){
-  const sessions=[{id:'a',provider:mode,title:'原窗'}],contexts=new Map([['a',report('a',{...defaults(),tone:'原窗语气',user_name:'原窗称呼',state_enabled:false,project:'关闭状态的私密原值'},4)]]),history=new Map(),calls=[];
+  const sessions=[{id:'a',provider:mode,title:'原窗'}],contexts=new Map([['a',report('a',{...defaults(),tone:'原窗语气',user_name:'原窗称呼',state_enabled:false,project:'关闭状态的私密原值'},4)]]),history=new Map(),calls=[],links=[];
   const faults={lostCreation:false,lostPatch:false,noWrite:false,targetEdited:false,saveFailure:false,lateDraft:false},storage={value:null,journalValue:null,async load(){return this.value?structuredClone(this.value):null;},async save(v){if(faults.saveFailure&&v.rooms.some(([,r])=>r.continuation?.context_copy_started))throw Error('disk');this.value=structuredClone(v);},journal(v){this.journalValue=structuredClone(v);},readJournal(){return this.journalValue?structuredClone(this.journalValue):null;}};
   const prep={budget:{ok:true,contract_version:1,api_session:'a',provider:mode,model:'synthetic',observed_at:new Date().toISOString(),usage:{},context_tokens:500000,context_window:1000000,stale:false,compaction:null},claims:new Map(),budgetReads:0,fail:false,foreign:false,hold:null};
   Object.assign(storage,{
@@ -29,17 +29,18 @@ function fixture(mode='api'){
     if(path==='/app/provider/capabilities')return response({contract_version:1,web_sessions:{provider_immutable:true,providers:{[mode]:{create:true}}}});
     if(path==='/app/sessions')return response({sessions,active_session:'a',legacy_available:false});
     if(path.startsWith('/app/history?')){const q=new URLSearchParams(path.split('?')[1]),sid=q.get('session_id');return response({messages:(history.get(sid)||[]).filter(m=>m.id>Number(q.get('since')))});}
+    if(path.endsWith('/continuation/links')){if(prep.linksUnavailable)return response({error:'synthetic links unavailable'},503);const sid=decodeURIComponent(path.split('/')[3]);return response({ok:true,contract_version:1,api_session:sid,supported:true,partial:false,relations:links.filter(e=>e.source_id===sid||e.target_id===sid)});}
     if(path.endsWith('/context-budget')){prep.onBudget?.(++prep.budgetReads);return response(prep.budget);}
     if(path.endsWith('/continuation')&&method==='GET'){if(prep.hold)await prep.hold;if(prep.fail)throw Error('synthetic lost read');return response({ok:true,contract_version:1,api_session:'a',text:'合成原文接续材料',kind:'editable_extract',created_at:prep.budget.observed_at,partial:false,sources:[],registration:{supported:true,source_version_id:prep.version||'a'},...prep.rawPatch});}
-    if(path.endsWith('/continuation')&&method==='POST'){const body=JSON.parse(o.body);factory++;target=mode+'-continuation-'+body.request_id.replaceAll('-','');sessions.push({id:target,provider:mode,title:'续窗'});contexts.set(target,report(target,faults.targetEdited?{...defaults(),tone:'新窗已修改'}:defaults(),faults.targetEdited?2:0));if(faults.lostCreation){faults.lostCreation=false;return response({error:'lost_creation'},504);}return response({ok:true,contract_version:1,api_session:'a',registered:true,created:sessions.at(-1)});}
-    if(path.endsWith('/continuation/reconcile'))return response({ok:true,contract_version:1,api_session:'a',registered:true,created:sessions.find(s=>s.id===target)});
+    if(path.endsWith('/continuation')&&method==='POST'){const sid=decodeURIComponent(path.split('/')[3]),body=JSON.parse(o.body);factory++;target=mode+'-continuation-'+body.request_id.replaceAll('-','');sessions.push({id:target,provider:mode,title:'续窗'});links.push({source_id:sid,source_version_id:body.source_version_id,target_id:target,provider:mode,created_at:'2026-11-03T00:00:00Z'});contexts.set(target,report(target,faults.targetEdited?{...defaults(),tone:'新窗已修改'}:defaults(),faults.targetEdited?2:0));if(faults.lostCreation){faults.lostCreation=false;return response({error:'lost_creation'},504);}return response({ok:true,contract_version:1,api_session:sid,registered:true,created:sessions.at(-1)});}
+    if(path.endsWith('/continuation/reconcile'))return response({ok:true,contract_version:1,api_session:decodeURIComponent(path.split('/')[3]),registered:true,created:sessions.find(s=>s.id===target)});
     if(path.endsWith('/context')){
       const id=decodeURIComponent(path.split('/')[3]);if(method==='GET'){if(faults.lateDraft&&id===target)client.draft('新窗后来写的草稿',null,target);return response(contexts.get(id));}
       if(method==='PATCH'){patches++;const pending=storage.value.rooms.find(([id])=>id==='a')[1].continuation;assert.equal(pending.context_copy_started,true,'copy intent must be durable before PATCH');const body=JSON.parse(o.body);if(body.revision!==contexts.get(id).revision)return response({error:'context_revision_conflict'},409);if(!faults.noWrite)contexts.set(id,report(id,structuredClone(body.config),1));if(faults.lostPatch){faults.lostPatch=false;return response({error:'lost_copy_ack'},504);}return response(contexts.get(id));}
     }
     return response({messages:[]});
   }};
-  return {prep,contexts,history,calls,faults,storage,get client(){return client;},get target(){return target;},get factory(){return factory;},get patches(){return patches;},async start(){client=create({api,storage});await client.start();client.state.status='online';return client;}};
+  return {sessions,links,prep,contexts,history,calls,faults,storage,get client(){return client;},get target(){return target;},get factory(){return factory;},get patches(){return patches;},async start(){client=create({api,storage});await client.start();client.state.status='online';return client;}};
 }
 const rid='8b57be8c-569d-42a3-b88a-bd38cf6e558d';
 async function begin(f){const c=await f.start();c.draft('保留原窗草稿');const snapshot=await c.captureContinuationContext('a');return {c,snapshot};}
@@ -133,4 +134,36 @@ test('foreign source IDs, unknown extract kinds and malformed raw text never pub
 });
 test('unreadable restored claim history blocks automation while leaving manual review available',async()=>{
   const f=fixture('codex'),c=await f.start();await c.setAutoPrepare('a',true);await c.close();for(const saved of [f.storage.value,f.storage.journalValue])saved.rooms.find(([sid])=>sid==='a')[1].prepAttempt={status:'ready'};const restored=await f.start();try{await restored.prepareContinuationDraft('a');assert.equal(extracts(f),0);assert.match(restored.preparationStatus('a').note,/记录不可用/);assert.equal(restored.continuationDraft('a'),null);}finally{await restored.close();}
+});
+
+test('opt-in continuous entry retains the original title and independent real windows in API and Codex',async()=>{
+  for(const mode of ['api','codex']){const f=fixture(mode),c=await f.start();try{assert.equal(c.keepChat('a'),false);c.draft('原窗普通草稿');await c.setKeepChat('a',true);await c.createContinuation('a','第一接续包','a',rid);const second=f.target;assert.equal(c.displayTitle(), '原窗');assert.equal(c.continuityInfo().anchor_id,'a');assert.equal(c.continuityInfo().target_id,second);assert.equal(c.readingMode(second),true);assert.equal(c.keepChat(second),true);assert.equal(c.displaySessions().length,1);assert.equal(c.visibleSessions().length,2);assert.equal(c.view('a').draft,'原窗普通草稿');assert.equal(c.view().draft,'第一接续包');assert.equal(f.calls.some(r=>r.path==='/app/send'),false);c.draft('第二窗编辑草稿');await c.createContinuation(second,'第二接续包',second,'3b57be8c-569d-42a3-b88a-bd38cf6e558d');assert.equal(c.continuityInfo().windows,3);assert.equal(c.displaySessions().length,1);assert.equal(c.view(second).draft,'第二窗编辑草稿');assert.equal(c.view().draft,'第二接续包');assert.equal(f.factory,2);}finally{await c.close();}}
+});
+test('unknown creation restores the original continuous identity intent without a second factory',async()=>{
+  const f=fixture('codex'),c=await f.start();await c.setKeepChat('a',true);f.faults.lostCreation=true;await assert.rejects(c.createContinuation('a','待核对接续包','a',rid));assert.equal(c.pendingContinuation('a').keep_chat,true);await c.setKeepChat('a',false);await c.close();const restored=await f.start();try{await restored.reconcileContinuation('a');assert.equal(restored.continuityInfo().anchor_id,'a');assert.equal(restored.displaySessions().length,1);assert.equal(f.factory,1);}finally{await restored.close();}
+});
+test('saved identities are rechecked after reload, and changed relations refuse late routing',async()=>{
+  const f=fixture(),c=await f.start();await c.setKeepChat('a',true);await c.createContinuation('a','接续草稿','a',rid);await c.close();const restored=await f.start();try{assert.equal(restored.displayTitle(),'原窗');const active=restored.state.active;f.links[0].created_at='2026-11-03T00:00:01Z';await assert.rejects(restored.selectDisplay('a'),/continuity_unavailable/);assert.equal(restored.state.active,active);assert.equal(restored.displaySessions().length,2);assert.equal(restored.continuityInfo(),null);assert.equal(restored.view().draft,'接续草稿');assert.equal(f.factory,1);}finally{await restored.close();}
+});
+test('a missing relation after creation preserves the UUID for read-only explicit recovery',async()=>{
+  const f=fixture(),c=await f.start();try{await c.setKeepChat('a',true);f.prep.linksUnavailable=true;await assert.rejects(c.createContinuation('a','创建后待核对','a',rid));assert.ok(c.pendingContinuation('a'));assert.equal(c.continuityInfo(),null);assert.equal(f.factory,1);f.prep.linksUnavailable=false;await c.reconcileContinuation('a');assert.equal(c.displayTitle(),'原窗');assert.equal(c.view().draft,'创建后待核对');assert.equal(f.factory,1);}finally{await c.close();}
+});
+test('continuous entry waits for the original reply, and cannot append from an old grouped window',async()=>{
+  const f=fixture(),c=await f.start();try{await c.setKeepChat('a',true);f.history.set('a',[{id:1,from:'human',kind:'user',text:'待回复',meta:{api_session:'a'}}]);await assert.rejects(c.createContinuation('a','等待的材料','a',rid),/continuation_source_busy/);assert.equal(f.factory,0);f.history.get('a').push({id:2,from:'ai',kind:'reply',text:'完成',meta:{api_session:'a'}});await c.createContinuation('a','已核对材料','a',rid);await c.select('a');await assert.rejects(c.createContinuation('a','旧窗不能追加','a','3b57be8c-569d-42a3-b88a-bd38cf6e558d'),/continuation_source_unavailable/);assert.equal(f.factory,1);assert.equal(c.view(f.target).draft,'已核对材料');}finally{await c.close();}
+});
+test('detaching a local group keeps every source, target, packet, draft and factory count',async()=>{
+  const f=fixture(),c=await f.start();try{c.draft('原草稿');await c.setKeepChat('a',true);await c.createContinuation('a','目标材料','a',rid);await c.detachContinuity(f.target);assert.equal(c.continuityInfo(),null);assert.equal(c.displaySessions().length,2);assert.equal(c.state.sessions.length,2);assert.equal(c.view('a').draft,'原草稿');assert.equal(c.view(f.target).draft,'目标材料');assert.equal(f.factory,1);}finally{await c.close();}
+});
+test('missing source versions and invalid restored identity records never merge unrelated windows',async()=>{
+  const f=fixture(),c=await f.start();await c.setKeepChat('a',true);await c.createContinuation('a','原包','a',rid);await c.close();for(const saved of [f.storage.value,f.storage.journalValue])saved.chatContinuities[0].path[0].provider='codex';const restored=await f.start();try{assert.equal(restored.continuityInfo(),null);assert.equal(restored.displaySessions().length,2);assert.equal(restored.view().draft,'原包');assert.equal(f.factory,1);}finally{await restored.close();}
+});
+
+test('failed local identity persistence preserves the original pending receipt for safe recovery',async()=>{
+ const f=fixture(),c=await f.start(),save=f.storage.save;try{await c.setKeepChat('a',true);f.storage.save=async function(v){if(v.chatContinuities?.length)throw Error('synthetic disk');return save.call(this,v);};await assert.rejects(c.createContinuation('a','身份待保存','a',rid),/continuation_storage/);assert.ok(c.pendingContinuation('a'));assert.equal(c.continuityInfo(),null);assert.equal(f.factory,1);f.storage.save=save;await c.reconcileContinuation('a');assert.equal(c.displayTitle(),'原窗');assert.equal(f.factory,1);}finally{f.storage.save=save;await c.close();}
+});
+test('a failed preference save rolls back opt-in before any creation or model request',async()=>{
+ const f=fixture(),c=await f.start(),save=f.storage.save;try{f.storage.save=async()=>{throw Error('synthetic disk');};await assert.rejects(c.setKeepChat('a',true),/continuation_storage/);assert.equal(c.keepChat('a'),false);assert.equal(f.factory,0);}finally{f.storage.save=save;await c.close();}
+});
+test('a group with an unknown subsequent creation cannot be detached while its original intent is pending',async()=>{
+ const f=fixture(),c=await f.start();try{await c.setKeepChat('a',true);await c.createContinuation('a','第一包','a',rid);const parent=f.target;f.faults.lostCreation=true;await assert.rejects(c.createContinuation(parent,'第二包',parent,'3b57be8c-569d-42a3-b88a-bd38cf6e558d'));await assert.rejects(c.detachContinuity(parent),/session_busy/);assert.equal(c.continuityInfo(parent).anchor_id,'a');assert.equal(f.factory,2);await c.reconcileContinuation(parent);assert.equal(c.continuityInfo().windows,3);assert.equal(f.factory,2);}finally{await c.close();}
 });

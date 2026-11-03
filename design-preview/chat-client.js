@@ -1,10 +1,10 @@
 /* Relay business protocol, independent of the view. SSE is live-only; only a
    completed history page may advance its durable cursor. POSTs never retry. */
 ((root,factory) => {
-  const common=typeof module==='object'&&module.exports,exported=factory(common?require('./context-copy.js'):root.GuitingContextCopy,common?require('./context-stages.js'):root.GuitingContextStages);
+  const common=typeof module==='object'&&module.exports,exported=factory(common?require('./context-copy.js'):root.GuitingContextCopy,common?require('./context-stages.js'):root.GuitingContextStages,common?require('./continuous-chat.js'):root.GuitingContinuousChat,common?require('./continuation-links.js'):root.GuitingContinuationLinks);
   if (typeof module==='object' && module.exports) module.exports=exported;
   else root.GuitingChat=exported;
-})(globalThis,(contextCopy,contextStages) => {
+})(globalThis,(contextCopy,contextStages,continuousChat,continuationLinks) => {
   'use strict';
   const LEGACY='__legacy__', PAGE=500;
   const sessionOf=m=>String(m?.meta?.api_session || LEGACY);
@@ -17,7 +17,7 @@
     const other=b[i];return item&&other&&['url','kind','mime','name'].every(key=>(item[key]??null)===(other[key]??null));
   });
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
-  const validCopy=value=>(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
+  const validCopy=value=>(value.keep_chat===undefined||typeof value.keep_chat==='boolean')&&(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
   const restoreContinuation=(value,id)=>value==null?null:validContinuation(value)&&validCopy(value)&&(!value.context_snapshot||value.context_snapshot.source_root_id===id)?structuredClone(value):{unavailable:true};
   const validContinuationDraft=value=>value?.contract_version===1&&['api','codex'].includes(value.provider)&&typeof value.text==='string'&&value.text.length<=12000&&typeof value.edited==='boolean'&&typeof value.partial==='boolean'&&(value.auto_prepared===undefined||typeof value.auto_prepared==='boolean')
     &&(value.creation_unknown===undefined||typeof value.creation_unknown==='boolean')
@@ -40,23 +40,23 @@
     let saveQueue=Promise.resolve(), savedRevision=0, journalRevision=0, revision=0, saveTimer=null,generationTimer=null;
     const generationReads=new Map();
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
-    let sessionRevision=0,selectionRevision=0,navigationRevision=0;
+    let sessionRevision=0,selectionRevision=0,navigationRevision=0,continuityRevision=0,continuityRead=0,continuitySpecs=[],verifiedContinuities=[];
     const pendingSelections=new Map(),selectionWrites=new Map();
-    const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,status:'connecting',error:'',storageError:false,cacheRestored:false};
+    const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,continuityError:'',status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,autoPrepare:false,prepAttempt:null,prepBusy:false,prepNote:'',loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,keepChat:false,autoPrepare:false,prepAttempt:null,prepBusy:false,prepNote:'',loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,chatContinuities:continuitySpecs,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
-      try {if(storage?.journal){storage.journal({version:1,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
-        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
+      try {if(storage?.journal){storage.journal({version:1,chatContinuities:continuitySpecs,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
+        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
@@ -140,7 +140,7 @@
       const versions=hasVersions()?await request('/app/conversation-versions'):null;
       if(closed || generation!==epoch || revision!==sessionRevision || renaming.size)return;
       if(versions)applyVersions(versions,data.sessions,selectedRevision!==selectionRevision);
-      applySessions(data);return data;
+      verifiedContinuities=[];applySessions(data);await refreshContinuities();return data;
     }
     const hasVersions=()=>Object.values(state.capabilities?.web_sessions?.providers || {}).some(p=>p.message_versions===true);
     function applyVersions(data,sessions=state.sessions,preserveSelections=false){
@@ -207,6 +207,43 @@
         claim.status='ready';r.continuationDraft=record;r.prepNote='接续材料已准备，尚未核对、创建或发送。';
       }catch{if(!closed&&rooms.get(id)===r){if(claim&&r.prepAttempt===claim){claim.status='unconfirmed';try{await storage.finishPreparation(id,claim.key,'unconfirmed');}catch{}}if(!r.continuationDraft&&!r.continuation){try{const saved=await storage.load(),journal=storage.readJournal?.(),value=journal?.rooms?.find(([sid])=>sid===id)?.[1]||saved?.rooms?.find(([sid])=>sid===id)?.[1];if(!r.continuationDraft&&value?.continuationDraft)r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);if(!r.continuation&&value?.continuation)r.continuation=restoreContinuation(value.continuation,id);}catch{}}r.prepNote='自动准备尚未确认，请打开续窗包手动核对；不会自动重试本次观测。';}}
       finally{r.prepBusy=false;if(!closed)notify();}
+    }
+    function restoreContinuities(value){try{continuitySpecs=continuousChat.restore(value===undefined?[]:value);}catch{continuitySpecs=null;state.continuityError='本机连续对话记录不可用，保留独立窗口。';}verifiedContinuities=[];continuityRevision++;}
+    const continuityContext=()=>({sessions:state.sessions,conversationOf});
+    function continuityInfo(id=state.active){if(closed||paused)return null;const root=conversationOf(id),g=verifiedContinuities.find(g=>continuousChat.nodes(g).includes(root));if(!g||!continuousChat.available(g,continuityContext()))return null;return {...structuredClone(g),target_id:continuousChat.leaf(g),at_latest:root===continuousChat.leaf(g),windows:g.path.length+1};}
+    const savedGroup=id=>continuitySpecs?.find(g=>continuousChat.nodes(g).includes(conversationOf(id)));
+    async function refreshContinuities(){
+      const attempt=++continuityRead,revision=continuityRevision,specs=continuitySpecs,generation=epoch;
+      if(!specs){state.continuityError='本机连续对话记录不可用，保留独立窗口。';verifiedContinuities=[];notify();return;}
+      if(!specs.length){verifiedContinuities=[];state.continuityError='';return;}
+      const current=()=>!closed&&generation===epoch&&revision===continuityRevision&&attempt===continuityRead;
+      try{const result=await continuousChat.verify(specs,{...continuityContext(),normalize:continuationLinks.normalize,read:id=>jsonRequest(`/app/sessions/${encodeURIComponent(id)}/continuation/links`),isCurrent:current});if(current()){verifiedContinuities=result;state.continuityError='';}}
+      catch{if(current()){verifiedContinuities=[];state.continuityError='连续对话来源暂不可核对，已显示独立窗口；草稿与原文仍保留。';}}if(current())notify();
+    }
+    function displaySessions(){const groups=(closed||paused?[]:verifiedContinuities).filter(g=>continuousChat.available(g,continuityContext())),hidden=new Set(groups.flatMap(g=>continuousChat.nodes(g).slice(1)));return visibleSessions().filter(s=>!hidden.has(s.id));}
+    function displayTarget(id){return continuityInfo(id)?.target_id||id;}
+    function displayTitle(id=state.active){const g=continuityInfo(id);return state.sessions.find(s=>s.id===(g?.anchor_id||id))?.title||'';}
+    async function selectDisplay(id){
+      if(!savedGroup(id))return select(id);
+      const initial=state.active,navigation=navigationRevision,had=savedGroup(id);await persist(true);if(state.storageError)throw Error('continuation_storage');await refreshSessions();
+      if(closed||initial!==state.active||navigation!==navigationRevision)throw Error('related_changed');const g=continuityInfo(id);if(had&&!g)throw Error('continuity_unavailable');await select(g?.target_id||id);
+    }
+    async function detachContinuity(id){
+      const old=continuitySpecs,verified=verifiedContinuities;if(!old)throw Error('continuity_unavailable');const group=savedGroup(id);if(!group)return;if(creating||continuousChat.nodes(group).some(sid=>rooms.get(sid)?.continuation))throw Error('session_busy');
+      continuitySpecs=old.filter(g=>g!==group);verifiedContinuities=verified.filter(g=>g.anchor_id!==group.anchor_id);continuityRevision++;await persist(true);
+      if(state.storageError){continuitySpecs=old;verifiedContinuities=verified;continuityRevision++;throw Error('continuation_storage');}notify();
+    }
+    function keepChat(id=state.active){return rooms.get(conversationOf(id))?.keepChat===true;}
+    async function setKeepChat(id,enabled){
+      id=conversationOf(id);if(closed||typeof enabled!=='boolean'||!state.sessions.some(s=>s.id===id)||typeof storage?.save!=='function')throw Error('continuity_unavailable');
+      const r=room(id),old=r.keepChat;r.keepChat=enabled;await persist(true);if(closed||state.storageError){r.keepChat=old;if(!closed)await persist(true);throw Error('continuation_storage');}notify();
+    }
+    async function continuationGroup(sourceId,attempt,targetId){
+      if(!continuitySpecs)throw Error('continuity_unavailable');const original=savedGroup(sourceId),group=continuityInfo(sourceId);
+      if(original&&(!group||group.target_id!==sourceId)||original?.path.length>=continuousChat.MAX_EDGES)throw Error('continuity_unavailable');
+      const report=continuationLinks.normalize(await jsonRequest(`/app/sessions/${encodeURIComponent(targetId)}/continuation/links`),targetId,attempt.provider),edge=report.relations.find(e=>e.source_id===sourceId&&e.source_version_id===attempt.source_version_id&&e.target_id===targetId);
+      if(!report.supported||!edge)throw Error('continuity_unavailable');const next={anchor_id:group?.anchor_id||sourceId,provider:attempt.provider,path:[...(group?.path||[]),edge]},specs=[...continuitySpecs.filter(g=>g.anchor_id!==next.anchor_id),next];
+      await continuousChat.verify(specs,{...continuityContext(),normalize:continuationLinks.normalize,read:id=>jsonRequest(`/app/sessions/${encodeURIComponent(id)}/continuation/links`),isCurrent:()=>!closed&&room(sourceId).continuation===attempt});return specs;
     }
     function visibleSessions(){return state.sessions.filter(s=>!state.versions.some(e=>e.version_id===s.id));}
     function selectedVersion(id){return state.versionSelections[id] || id;}
@@ -416,6 +453,7 @@
         const cached=await storage?.load();
         if(closed)return;
         if(cached?.version===1) {
+          restoreContinuities(cached.chatContinuities);
           for(const id of cached.deletedIds || [])deletedIds.add(id);
           state.active=String(cached.active || '');state.sessions=Array.isArray(cached.sessions)?cached.sessions:[];
           state.versions=Array.isArray(cached.versions)?cached.versions:[];state.versionSelections=cached.versionSelections || {};
@@ -425,7 +463,7 @@
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
             r.continuation=restoreContinuation(value.continuation,id);
             r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
-            r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;r.autoPrepare=value.autoPrepare===true;r.prepAttempt=restorePreparation(value.prepAttempt);
+            r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;r.keepChat=value.keepChat===true;r.autoPrepare=value.autoPrepare===true;r.prepAttempt=restorePreparation(value.prepAttempt);
             r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || [])merge(id,m);
@@ -436,6 +474,7 @@
       try {
         const journal=storage?.readJournal?.();
         if(journal?.version===1 && Array.isArray(journal.rooms)) {
+          if(Object.hasOwn(journal,'chatContinuities'))restoreContinuities(journal.chatContinuities);
           for(const id of journal.deletedIds || []){deletedIds.add(id);rooms.delete(id);}
           state.sessions=state.sessions.filter(s=>!deletedIds.has(s.id));
           if(deletedIds.has(LEGACY))state.legacyAvailable=false;
@@ -446,7 +485,7 @@
             // A synchronous journal may contain a newer cleared/pending receipt.
             if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation,id);
             if(Object.hasOwn(value,'continuationDraft'))r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
-            if(Object.hasOwn(value,'readingMode'))r.readingMode=value.readingMode===true;if(Object.hasOwn(value,'readingChosen'))r.readingChosen=value.readingChosen===true;if(Object.hasOwn(value,'autoPrepare'))r.autoPrepare=value.autoPrepare===true;if(Object.hasOwn(value,'prepAttempt'))r.prepAttempt=restorePreparation(value.prepAttempt);
+            if(Object.hasOwn(value,'readingMode'))r.readingMode=value.readingMode===true;if(Object.hasOwn(value,'readingChosen'))r.readingChosen=value.readingChosen===true;if(Object.hasOwn(value,'keepChat'))r.keepChat=value.keepChat===true;if(Object.hasOwn(value,'autoPrepare'))r.autoPrepare=value.autoPrepare===true;if(Object.hasOwn(value,'prepAttempt'))r.prepAttempt=restorePreparation(value.prepAttempt);
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
             const pending=value.outbox, binary=r.outbox?.file;
@@ -504,11 +543,12 @@
       if(room(sourceId).continuation)throw new Error('continuation_pending');
       if(sourceVersionId!==selectedVersion(sourceId))throw new Error('continuation_selection_changed');
       if(room(sourceId).continuationDraft?.context_copy_unavailable||room(sourceId).continuationDraft?.context_copy_requested===true&&contextSnapshot===undefined)throw Error('continuation_context_source_unavailable');
-      const attempt={request_id:requestId,source_version_id:sourceVersionId,text,provider,reading_mode:readingMode(sourceId)};
+      const attempt={request_id:requestId,source_version_id:sourceVersionId,text,provider,reading_mode:readingMode(sourceId)||keepChat(sourceId),keep_chat:keepChat(sourceId)};
       if(contextSnapshot!==undefined){if(!contextCopy.validSnapshot(contextSnapshot)||contextSnapshot.source_root_id!==sourceId)throw Error('continuation_context_source_unavailable');attempt.context_snapshot=structuredClone(contextSnapshot);}
       if(!validContinuation(attempt))throw new Error('continuation_invalid');
       creating=true;
       try{
+        if(attempt.keep_chat){await refreshContinuities();const saved=savedGroup(sourceId),g=continuityInfo(sourceId);if(!continuitySpecs||saved&&(!g||g.target_id!==sourceId||g.path.length>=continuousChat.MAX_EDGES)||!saved&&continuitySpecs.length>=continuousChat.MAX_GROUPS)throw Error('continuation_source_unavailable');}
         if(attempt.reading_mode){
           try{await sync(sourceVersionId);if(hasGenerationControls(sourceVersionId))await refreshGeneration(sourceVersionId);}catch{throw Error('continuation_source_unavailable');}
           if(closed)return;if(sourceVersionId!==selectedVersion(sourceId)||providerOf(state.sessions.find(s=>s.id===sourceId))!==provider)throw Error('continuation_selection_changed');
@@ -571,10 +611,13 @@
           beforeWrite:async()=>{await sync(row.id);if(hasGenerationControls(row.id))await refreshGeneration(row.id);pristine();attempt.context_copy_started=true;await persist(true);if(closed||state.storageError)throw Error('continuation_storage');pristine();}});
         await sync(row.id);if(hasGenerationControls(row.id))await refreshGeneration(row.id);pristine();
       }
+      const groupSpecs=attempt.keep_chat?await continuationGroup(sourceId,attempt,row.id):continuitySpecs;pristine();
+      const oldSpecs=continuitySpecs,oldVerified=verifiedContinuities,previousKeep=target.keepChat;
       const editor=room(sourceId).continuationDraft,previousReading=target.readingMode;
+      if(attempt.keep_chat){continuitySpecs=groupSpecs;verifiedContinuities=structuredClone(groupSpecs);continuityRevision++;target.keepChat=true;}
       if(!target.readingChosen)target.readingMode=attempt.reading_mode===true;target.draft=attempt.text;room(sourceId).continuation=null;room(sourceId).continuationDraft=null;
       await persist(true);
-      if(state.storageError){target.readingMode=previousReading;room(sourceId).continuation=attempt;room(sourceId).continuationDraft=editor;throw new Error('continuation_storage');}
+      if(state.storageError){continuitySpecs=oldSpecs;verifiedContinuities=oldVerified;continuityRevision++;target.keepChat=previousKeep;target.readingMode=previousReading;room(sourceId).continuation=attempt;room(sourceId).continuationDraft=editor;throw new Error('continuation_storage');}
       if(closed)return;await select(row.id,{exact:true});return row;
     }
     async function selectRelated(rootId,versionId,provider,{isCurrent=()=>true}={}){
@@ -833,7 +876,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};
