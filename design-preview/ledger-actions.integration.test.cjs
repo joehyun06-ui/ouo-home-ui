@@ -65,15 +65,16 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     await page.evaluate(()=>{
       window.actionLinkTarget=actionClient.state.active;
       window.openActionLinks=sid=>GuitingContinuationLinks.open({id:sid,title:'离线 Mock · 合成续窗关系',provider:'api',isCurrent:()=>true,
-        resolve:id=>actionClient.state.sessions.find(s=>s.id===id),read:()=>actionRequest(`/app/sessions/${sid}/continuation/links`),
+        resolve:id=>actionClient.state.sessions.find(s=>s.id===id),read:()=>actionRequest(`/app/sessions/${sid}/continuation/links`),readOutcome:link=>actionRequest(`/app/sessions/${link.source_id}/usage-ledger?mode=${link.provider}&scope=session`),
         navigate:async(link,incoming)=>{window.actionJumpId=await actionClient.selectRelated(incoming?link.source_id:link.target_id,incoming?link.source_version_id:null,'api');}});
       openActionLinks(actionLinkTarget);
     });
+    const outcomeBefore=await page.evaluate(()=>actionRequest('/fixture/stats'));await page.getByRole('button',{name:'核对接续结果',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#continuation-outcome-panel').dataset.stage==='target_created');assert.match(await page.locator('#continuation-outcome-values').textContent(),/尚未确认收件/);assert.match(await page.locator('#continuation-outcome-values').textContent(),/尚无.*独立核验/);assert.equal(await page.locator('#continuation-outcome-input').isHidden(),true);await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-outcomes-real-${engine.name()}.png`)});assert.deepEqual(await page.evaluate(()=>actionRequest('/fixture/stats')),outcomeBefore);
     await page.getByRole('button',{name:'回到来源对话',exact:true}).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>actionClient.state.active),'actions-api');assert.equal(await page.evaluate(()=>actionClient.view().draft),'保留原窗草稿');
-    await page.evaluate(()=>openActionLinks('actions-api'));await page.waitForFunction(()=>document.querySelectorAll('#continuation-links-list button').length===2);
+    await page.evaluate(()=>openActionLinks('actions-api'));await page.waitForFunction(()=>[...document.querySelectorAll('#continuation-links-list button')].filter(b=>b.textContent==='打开后续对话').length===2);
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-links-real-${engine.name()}.png`)});
-    const related=await page.evaluate(()=>actionLinkTarget);await page.locator(`#continuation-links-list [data-related-id="${related}"] button`).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});
+    const related=await page.evaluate(()=>actionLinkTarget);await page.locator(`#continuation-links-list [data-related-id="${related}"]`).getByRole('button',{name:'打开后续对话',exact:true}).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>actionClient.state.active),related);assert.equal(await page.evaluate(()=>actionClient.view().draft),'刷新后仍保留的合成续窗包');
     const linkedStats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(linkedStats.registrations,3);assert.equal(linkedStats.messages,1);assert.deepEqual(linkedStats.calls,[]);
     for(const mode of ['api','codex']){

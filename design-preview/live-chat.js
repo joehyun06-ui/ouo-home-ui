@@ -341,6 +341,8 @@
     window.GuitingContinuationLinks.open({id:session.id,title:session.title,provider:session.provider,isCurrent,
       resolve:id=>owner.state.sessions.find(s=>s.id===id),
       read:async()=>{await owner.refreshSessions();if(!isCurrent())throw Error('changed');return transport.request(`/app/sessions/${encodeURIComponent(session.id)}/continuation/links`);},
+      readOutcome:link=>ledgerTarget({id:link.source_id,provider:link.provider},owner).request(`/app/sessions/${encodeURIComponent(link.source_id)}/usage-ledger?`+new URLSearchParams({mode:link.provider,scope:'session'})),
+      openOutcomeMessage:async(link,messageId)=>{if(!isCurrent())throw Error('changed');rememberDraft();await openFavorite({source:{conversationId:link.target_id,sessionId:link.target_id,messageId}});},
       navigate,
       history:owner.conversationOf(initial)!==session.id?null:link=>{
         const value=historyDescriptor(session,owner,initial,link);if(!value.isCurrent())throw Error('changed');ui.showPage('chat');window.GuitingContinuationHistory.open(value,{continuous:owner.readingMode(session.id)});

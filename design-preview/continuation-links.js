@@ -8,11 +8,30 @@
       seen.add(r.target_id);return {source_id:r.source_id,source_version_id:r.source_version_id,target_id:r.target_id,provider:r.provider,created_at:r.created_at};
     });return {supported:value.supported,partial:value.partial,relations};
   }
-  let target=null,serial=0,dialog,feedback,list,refresh,source;
+  let target=null,serial=0,dialog,feedback,list,refresh,source,outcomeSerial=0,outcomeLink=null;
   const current=(owner,attempt)=>target===owner&&serial===attempt&&owner.isCurrent();
-  function clear(){++serial;target=null;list?.replaceChildren();if(feedback)feedback.textContent='';if(source)source.textContent='';}
+  const el=id=>document.getElementById(id);
+  function resetOutcome(){++outcomeSerial;outcomeLink=null;el('continuation-outcome-panel').hidden=true;delete el('continuation-outcome-panel').dataset.stage;el('continuation-outcome-pair').textContent='';el('continuation-outcome-status').textContent='';el('continuation-outcome-values').replaceChildren();el('continuation-outcome-input').hidden=true;el('continuation-outcome-reply').hidden=true;}
+  function clear(){++serial;target=null;list?.replaceChildren();if(feedback)feedback.textContent='';if(source)source.textContent='';resetOutcome();}
+  const same=(a,b)=>a.source_id===b.source_id&&a.source_version_id===b.source_version_id&&a.target_id===b.target_id&&a.provider===b.provider&&a.created_at===b.created_at;
+  async function inspectOutcome(link,receipt=null){
+    const owner=target,attempt=serial;if(!owner?.readOutcome||!current(owner,attempt))return;
+    resetOutcome();outcomeLink=link;const job=++outcomeSerial,live=()=>current(owner,attempt)&&job===outcomeSerial&&outcomeLink===link&&!document.hidden;
+    const panel=el('continuation-outcome-panel'),status=el('continuation-outcome-status');panel.hidden=false;status.textContent='正在核对关系与已有接续回执…';
+    el('continuation-outcome-pair').textContent=(owner.resolve(link.source_id)?.title||'来源窗口')+' → '+(owner.resolve(link.target_id)?.title||'后续窗口');
+    try{
+      const verify=async()=>{const value=normalize(await owner.read(),owner.id,owner.provider);if(!live())return false;if(!value.relations.some(r=>same(r,link))||![link.source_id,link.target_id].every(id=>owner.resolve(id)?.provider===link.provider))throw Error('outcome_relation_changed');return true;};
+      if(!await verify())return;const value=await owner.readOutcome(link);if(!live())return;
+      const result=window.GuitingContinuationOutcomes.normalize(value,link);if(!await verify()||!live())return;
+      if(receipt){const message=receipt==='input'?result.inputId:result.replyId;if(!message||!owner.openOutcomeMessage)throw Error('outcome_message_unavailable');await owner.openOutcomeMessage(link,message);if(target===owner&&serial===attempt)dialog.close();return;}
+      for(const [label,key]of [['新窗创建','creation'],['接续材料收件','delivery'],['首条回复','reply'],['重要记忆','memory']]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=result[key];el('continuation-outcome-values').append(dt,dd);}
+      status.textContent='已核对当前可读取回执；历史保留范围外或缺少的阶段保持未确认。';panel.dataset.stage=result.stage;
+      for(const [name,id]of [['input',result.inputId],['reply',result.replyId]]){const button=el('continuation-outcome-'+name);button.hidden=!id||!owner.openOutcomeMessage;button.onclick=()=>void inspectOutcome(link,name);}
+      panel.scrollIntoView({block:'nearest'});
+    }catch(error){if(live()){el('continuation-outcome-values').replaceChildren();el('continuation-outcome-input').hidden=true;el('continuation-outcome-reply').hidden=true;delete panel.dataset.stage;status.textContent='接续结果不可用，请刷新关系后重试；原消息与草稿保留，不会重发或再次建窗。';if(['401','403'].includes(error.message)){clear();dialog.close();}}}
+  }
   async function load(){
-    const owner=target;if(!owner?.isCurrent())return;const attempt=++serial;list.replaceChildren();refresh.disabled=true;feedback.textContent='正在读取已确认的续窗关系…';
+    const owner=target;if(!owner?.isCurrent())return;resetOutcome();const attempt=++serial;list.replaceChildren();refresh.disabled=true;feedback.textContent='正在读取已确认的续窗关系…';
     try{
       const value=normalize(await owner.read(),owner.id,owner.provider);if(!current(owner,attempt))return;
       if(!value.supported){feedback.textContent='此连接尚未提供可核对的续窗关系。';return;}
@@ -23,7 +42,7 @@
         button.type='button';button.textContent=incoming?'回到来源对话':'打开后续对话';button.disabled=!row||row.provider!==owner.provider;
         li.dataset.relatedId=other;li.append(title,note);if(incoming&&link.source_version_id===null){const missing=document.createElement('p');missing.textContent='来源版本已不可用，将打开来源对话当前版本。';li.append(missing);}li.append(button);list.append(li);
         const activate=async(operation)=>{
-          if(!current(owner,attempt))return;for(const b of list.querySelectorAll('button'))b.disabled=true;refresh.disabled=true;feedback.textContent='正在核对当前关系与会话归属…';
+          if(!current(owner,attempt))return;resetOutcome();for(const b of list.querySelectorAll('button'))b.disabled=true;refresh.disabled=true;feedback.textContent='正在核对当前关系与会话归属…';
           try{
             const fresh=normalize(await owner.read(),owner.id,owner.provider);if(!current(owner,attempt))return;
             const live=fresh.relations.find(r=>r.source_id===link.source_id&&r.target_id===link.target_id&&r.source_version_id===link.source_version_id);
@@ -32,6 +51,7 @@
           finally{if(target===owner&&serial===attempt)refresh.disabled=false;}
         };
         button.onclick=()=>activate(live=>owner.navigate(live,incoming));
+        if(owner.readOutcome){const result=document.createElement('button');result.type='button';result.textContent='核对接续结果';result.disabled=button.disabled;result.onclick=()=>void inspectOutcome(link);li.append(result);}
         if(incoming&&owner.history){const preview=document.createElement('button');preview.type='button';preview.textContent='在本窗回看原文';preview.disabled=button.disabled||link.source_version_id===null;preview.onclick=()=>activate(owner.history);li.append(preview);}
       }
     }catch{if(current(owner,attempt)){list.replaceChildren();feedback.textContent='续窗关系暂不可用，请联网后重试。';}}
@@ -40,8 +60,9 @@
   function mount(){
     dialog=document.getElementById('continuation-links-dialog');feedback=document.getElementById('continuation-links-feedback');list=document.getElementById('continuation-links-list');refresh=document.getElementById('continuation-links-refresh');source=document.getElementById('continuation-links-source');
     refresh.onclick=()=>void load();dialog.addEventListener('close',clear);window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected){clear();dialog.close();}});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)resetOutcome();});
   }
   function open(owner){clear();if(!owner?.isCurrent())return;target=owner;document.getElementById('continuation-links-source').textContent=owner.title;dialog.showModal();void load();}
-  function update(){if(!dialog?.open||!target)return;if(!target.isCurrent()){clear();dialog.close();return;}for(const li of list.children)if(!target.resolve(li.dataset.relatedId))li.remove();}
+  function update(){if(!dialog?.open||!target)return;if(!target.isCurrent()){clear();dialog.close();return;}for(const li of list.children)if(!target.resolve(li.dataset.relatedId))li.remove();if(outcomeLink&&![outcomeLink.source_id,outcomeLink.target_id].every(id=>target.resolve(id)?.provider===outcomeLink.provider))resetOutcome();}
   return {normalize,mount,open,update};
 });
