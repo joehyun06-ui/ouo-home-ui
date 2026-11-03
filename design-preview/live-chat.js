@@ -228,12 +228,12 @@
     for(const session of rows) {
       const view=client.view(client.selectedVersion(client.displayTarget(session.id))), last=view.messages.filter(m=>!m.streaming).at(-1), detail=last?.text || (session.provider==='codex'?'Codex CLI':session.provider==='api'?'API':'仅查看历史');
       function button(side) {
-        const b=document.createElement('button');b.type='button';b.dataset.sessionId=session.id;b.setAttribute('aria-current',String(session.id===(client.continuityInfo()?.anchor_id||client.conversationOf())));
+        const grouped=!!client.continuityInfo(session.id),b=document.createElement('button');b.type='button';b.dataset.sessionId=session.id;b.setAttribute('aria-current',String(session.id===(client.continuityInfo()?.anchor_id||client.conversationOf())));
         const avatar=document.createElement('span');avatar.className=side?'sidebar-avatar':'list-avatar';avatar.append(ui.icon('bunny'));window.GuitingAppearance.attachAvatar(avatar,'ai');
         const title=document.createElement('strong');title.textContent=session.title || '新的日常';const subtitle=document.createElement('small');subtitle.textContent=detail;
         if(side){const text=document.createElement('span');text.append(title,subtitle);b.append(avatar,text);}
         else{b.className='conversation-item';const stamp=document.createElement('time');stamp.textContent=window.GuitingHomeData.dayKey(last?.ts)===window.GuitingHomeData.dayKey(new Date().toISOString())?time(last?.ts):window.GuitingHomeData.dateLabel(last?.ts).split(' · ')[0];b.append(avatar,title,stamp,subtitle);}
-        b.onclick=async()=>{rememberDraft();try{const task=client.selectDisplay(session.id);render();ui.showPage('chat');await task;}catch(error){ui.toast(errorText(error));}};
+        b.onclick=async()=>{rememberDraft();try{const task=grouped?client.selectDisplay(session.id):client.select(session.id);render();ui.showPage('chat');await task;}catch(error){ui.toast(errorText(error));}};
         const row=document.createElement('div');row.className='session-row';row.append(b);
         const remove=document.createElement('button');remove.type='button';remove.className='session-delete';remove.dataset.deleteSession=session.id;
         remove.setAttribute('aria-label',`删除会话：${session.title || '新的日常'}`);remove.title='删除会话';remove.append(ui.icon('trash'));
@@ -392,7 +392,7 @@
   $('#continuation-dialog').addEventListener('close',()=>{resetPreparation();updatePreparation();});
   function updateContinuousChat(){
     const owner=client,bar=$('#continuous-chat-bar'),g=owner?.continuityInfo();bar.hidden=!owner||!token||!active||$('#app-shell').dataset.page!=='chat'||!g&&!owner.hasContinuity(owner.state.active);if(bar.hidden)return;
-    $('#continuous-chat-note').textContent=g?`连续对话 · 共 ${g.windows} 窗 · ${g.at_latest?'当前续窗':'正在查看旧窗'}；发送和窗口选项指向本窗。`:owner.state.continuityError||'正在核对本机连续对话来源…';
+    $('#continuous-chat-note').textContent=g?`连续对话 · 共 ${g.windows} 窗 · ${g.at_latest?'当前续窗':'正在查看旧窗'}；发送和窗口选项指向本窗。`:owner.state.continuityError||'连续对话来源尚待核对，当前按独立窗口显示。';
     $('#continuous-chat-current').textContent=g?'回到当前续窗':'重新核对分组';$('#continuous-chat-current').hidden=!!g?.at_latest;$('#continuous-chat-current').disabled=owner.state.status!=='online';
   }
   $('#continuous-chat-current').onclick=async()=>{const owner=client;if(!owner)return;rememberDraft();try{const g=owner.continuityInfo();if(g)await owner.selectDisplay(g.anchor_id);else await owner.refreshSessions();if(client===owner)render();}catch{if(client===owner)ui.toast('连续对话尚未核对，保留当前草稿与独立窗口。');}};

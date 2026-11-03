@@ -9,14 +9,14 @@
     busy=value;
     for(const el of dialog.querySelectorAll('button,textarea,input'))el.disabled=value;
     $('continuation-text').readOnly=uncertain;
-    $('continuation-create').disabled=value||uncertain||unavailable||!record||!$('continuation-text').value.trim()||!!record?.context_copy_unavailable||!!record?.context_copy_requested&&!record?.context_snapshot||!!record?.context_snapshot&&(!registration?.supported||!target?.captureContext);
+    $('continuation-create').disabled=value||uncertain||unavailable||$('continuation-keep-chat').checked&&!registration?.supported||!record||!$('continuation-text').value.trim()||!!record?.context_copy_unavailable||!!record?.context_copy_requested&&!record?.context_snapshot||!!record?.context_snapshot&&(!registration?.supported||!target?.captureContext);
     $('continuation-copy').disabled=value||!$('continuation-text').value.trim();
     $('continuation-refresh').disabled=value||uncertain;
     $('continuation-reconcile').hidden=!uncertain||!registration?.supported||!target?.reconcileDraft;
     $('continuation-inherit-context').disabled=value||uncertain||unavailable||!record||!record.context_snapshot&&!record.context_copy_requested&&(!registration?.supported||!target?.captureContext);
     $('continuation-context-refresh').hidden=!record?.context_copy_requested&&!record?.context_snapshot;$('continuation-context-refresh').disabled=value||uncertain||!registration?.supported||!target?.captureContext;
     $('continuation-keep-reading').disabled=value||uncertain||!target?.setReadingMode||$('continuation-keep-chat').checked;
-    $('continuation-keep-chat').disabled=value||uncertain||!target?.setKeepChat||!registration?.supported;
+    $('continuation-keep-chat').disabled=value||uncertain||!target?.setKeepChat||!registration?.supported&&!$('continuation-keep-chat').checked;
     const pending=target?.pendingContinuation?.();$('continuation-context-skip').hidden=!uncertain||!pending?.context_snapshot||pending.context_copy_skipped===true||!target?.reconcileDraft;
   }
   function contextPreview(snapshot){$('continuation-inherit-context').checked=!!snapshot;$('continuation-context-preview').hidden=!snapshot;$('continuation-context-preview').open=!!snapshot;$('continuation-context-value').textContent=snapshot?window.GuitingContextCopy.describe(snapshot):'';}

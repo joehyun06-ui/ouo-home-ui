@@ -548,7 +548,7 @@
       if(!validContinuation(attempt))throw new Error('continuation_invalid');
       creating=true;
       try{
-        if(attempt.keep_chat){await refreshContinuities();const saved=savedGroup(sourceId),g=continuityInfo(sourceId);if(!continuitySpecs||saved&&(!g||g.target_id!==sourceId||g.path.length>=continuousChat.MAX_EDGES)||!saved&&continuitySpecs.length>=continuousChat.MAX_GROUPS)throw Error('continuation_source_unavailable');}
+        if(attempt.keep_chat){await refreshContinuities();const saved=savedGroup(sourceId),g=continuityInfo(sourceId);if(!continuitySpecs||state.continuityError||saved&&(!g||g.target_id!==sourceId||g.path.length>=continuousChat.MAX_EDGES)||!saved&&continuitySpecs.length>=continuousChat.MAX_GROUPS)throw Error('continuation_source_unavailable');}
         if(attempt.reading_mode){
           try{await sync(sourceVersionId);if(hasGenerationControls(sourceVersionId))await refreshGeneration(sourceVersionId);}catch{throw Error('continuation_source_unavailable');}
           if(closed)return;if(sourceVersionId!==selectedVersion(sourceId)||providerOf(state.sessions.find(s=>s.id===sourceId))!==provider)throw Error('continuation_selection_changed');
