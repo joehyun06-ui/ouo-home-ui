@@ -74,7 +74,7 @@ for(const engine of [chromium,webkit])test(`offline real continuation factory an
     assert.equal(await page.evaluate(()=>actionClient.state.active),'actions-api');assert.equal(await page.evaluate(()=>actionClient.view().draft),'保留原窗草稿');
     await page.evaluate(()=>openActionLinks('actions-api'));await page.waitForFunction(()=>[...document.querySelectorAll('#continuation-links-list button')].filter(b=>b.textContent==='打开后续对话').length===2);
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-links-real-${engine.name()}.png`)});
-    const related=await page.evaluate(()=>actionLinkTarget);await page.locator(`#continuation-links-list [data-related-id="${related}"] button`).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});
+    const related=await page.evaluate(()=>actionLinkTarget);await page.locator(`#continuation-links-list [data-related-id="${related}"]`).getByRole('button',{name:'打开后续对话',exact:true}).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>actionClient.state.active),related);assert.equal(await page.evaluate(()=>actionClient.view().draft),'刷新后仍保留的合成续窗包');
     const linkedStats=await page.evaluate(()=>actionRequest('/fixture/stats'));assert.equal(linkedStats.registrations,3);assert.equal(linkedStats.messages,1);assert.deepEqual(linkedStats.calls,[]);
     for(const mode of ['api','codex']){
