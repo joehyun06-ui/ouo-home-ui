@@ -30,3 +30,19 @@ test('only scoped independent verification may report memory; conflicts remain u
  assert.match(read(report([{...memory,source:'manual_guess'}])).memory,/不可用/);
  assert.throws(()=>read(report([{...memory,mode:'codex'}])));
 });
+
+test('receipt timestamps remain exact and are separate from the time of this inspection',()=>{
+ const r=report(['target_created','message_received','reply_completed'].map(s=>event(s))),v=read(r);
+ assert.equal(v.checkedAt,new Date(now).toISOString());assert.equal(v.times.creation,r.events[0].at);assert.equal(v.times.delivery,r.events[1].at);assert.equal(v.times.reply,r.events[2].at);assert.equal(v.times.memory,null);assert.equal(v.creationTimeSource,'receipt');
+});
+test('missing or inconsistent evidence cannot acquire a timestamp from a different stage',()=>{
+ const empty=read(report());assert.equal(empty.times.creation,link('api').created_at);assert.equal(empty.creationTimeSource,'relation');assert.equal(empty.times.delivery,null);assert.equal(empty.times.reply,null);
+ const gap=read(report([event('reply_completed')]));assert.equal(gap.times.reply,null);assert.equal(gap.times.delivery,null);
+ const mismatch=read(report([event('content_unverified')]));assert.equal(mismatch.times.delivery,null);assert.equal(mismatch.times.reply,null);
+});
+test('memory verification times belong only to consistent independently scoped verdicts',()=>{
+ const m={event_id:'memory-time-1',session_id:'source',target_session_id:link('api').target_id,mode:'api',kind:'continuation',source:'independent_memory_verification',at:'2026-11-03T00:00:05Z',status:'observed',snapshot:null,memory_preserved:true};
+ const later={...m,event_id:'memory-time-2',at:'2026-11-03T00:00:06Z'};
+ assert.equal(read(report([m,later])).times.memory,later.at);assert.equal(read(report([m,{...later,memory_preserved:false}])).times.memory,null);
+ assert.equal(read(report([{...m,target_session_id:'foreign'}])).times.memory,null);
+});
