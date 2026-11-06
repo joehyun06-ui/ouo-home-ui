@@ -26,7 +26,6 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     page.on('console',message => { if (message.type() === 'error') errors.push(message.text()); });
     page.on('request',request => requests.push(request.url()));
     const base = `http://127.0.0.1:${server.address().port}`;
-    await page.addInitScript(()=>{const original=IDBDatabase.prototype.transaction;window.appearanceStorageErrors=[];IDBDatabase.prototype.transaction=function(...args){const tx=original.apply(this,args);for(const event of ['error','abort'])tx.addEventListener(event,e=>window.appearanceStorageErrors.push({event,name:e.target.error?.name,message:e.target.error?.message}));return tx;};});
     await page.goto(base+'?page=chat');
     await page.evaluate(() => window.GuitingAppearance.ready);
     assert.equal(await page.locator('#messages .message').count(),7);
@@ -54,12 +53,20 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     await tab('头像');
     await upload('human','my-avatar.png','image/png',human);
     await upload('ai','ouo-avatar.png','image/png',ai);
-    assert.equal(await page.locator('.message.human .custom-avatar').count(),3,(await page.locator('#appearance-feedback').textContent())+JSON.stringify(await page.evaluate(()=>window.appearanceStorageErrors)));
+    assert.equal(await page.locator('.message.human .custom-avatar').count(),3,await page.locator('#appearance-feedback').textContent());
     assert.equal(await page.locator('.message.ai .custom-avatar').count(),4);
     assert.equal(await page.locator('.profile-avatar .custom-avatar').count(),1);
     assert.equal(await page.locator('html').getAttribute('data-avatars'),'on');
     const dimensions=await page.locator('.message.human .custom-avatar').first().evaluate(async image => { await image.decode();return [image.naturalWidth,image.naturalHeight]; });
     assert.deepEqual(dimensions,[512,512]);
+    // Retain one real legacy Blob record while editing different appearance fields.
+    if(engine===chromium)await page.evaluate(()=>new Promise((resolve,reject)=>{
+      const open=indexedDB.open('guiting_design_appearance',1);open.onerror=reject;open.onsuccess=()=>{
+        const db=open.result,tx=db.transaction('settings','readwrite'),store=tx.objectStore('settings'),read=store.get('appearance');
+        read.onsuccess=()=>{const record=read.result,a=record.assets.human;record.assets.human={name:a.name,blob:new Blob([a.bytes],{type:a.type})};store.put(record,'appearance');};
+        tx.oncomplete=()=>{db.close();resolve();};tx.onabort=reject;
+      };
+    }));
     const avatarUrls=await page.locator('.message .custom-avatar').evaluateAll(images=>images.map(image=>image.src));
     const assertAvatars=async()=>{
       assert.deepEqual(await page.locator('.message .custom-avatar').evaluateAll(images=>images.map(image=>image.src)),avatarUrls,'wallpaper changes must not revoke or replace avatar URLs');

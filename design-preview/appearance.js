@@ -1,4 +1,4 @@
-/* Device-local appearance only. IndexedDB stores preferences and Blobs atomically. */
+/* Device-local appearance only. IndexedDB stores preferences and image/font bytes atomically; legacy Blobs remain readable. */
 (() => {
   'use strict';
   const $ = selector => document.querySelector(selector);

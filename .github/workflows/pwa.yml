@@ -26,10 +26,6 @@ jobs:
       - run: npm ci
       - name: API and session contracts
         run: npm test
-      - name: Focused appearance regression diagnosis
-        env:
-          TEST_FONT: /usr/share/fonts/truetype/freefont/FreeSans.ttf
-        run: node --test design-preview/appearance.browser.test.cjs
       - name: API settings, Codex login and model selection
         env:
           TEST_FONT: /usr/share/fonts/truetype/freefont/FreeSans.ttf
