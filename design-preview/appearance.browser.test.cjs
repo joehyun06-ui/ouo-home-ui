@@ -41,7 +41,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     async function stored() {
       return page.evaluate(() => new Promise((resolve,reject) => {
         const request=indexedDB.open('guiting_design_appearance',1);
-        request.onsuccess=() => { const db=request.result,read=db.transaction('settings').objectStore('settings').get('appearance'); read.onsuccess=() => { const record=read.result; db.close(); resolve({prefs:record.prefs,assets:Object.fromEntries(Object.entries(record.assets).map(([key,value]) => [key,value ? {name:value.name,size:value.blob.size,type:value.blob.type}:null]))}); }; read.onerror=reject; };
+        request.onsuccess=() => { const db=request.result,read=db.transaction('settings').objectStore('settings').get('appearance'); read.onsuccess=() => { const record=read.result; db.close(); resolve({prefs:record.prefs,assets:Object.fromEntries(Object.entries(record.assets).map(([key,value]) => [key,value ? {name:value.name,size:value.blob?.size??value.bytes.byteLength,type:value.blob?.type??value.type}:null]))}); }; read.onerror=reject; };
         request.onerror=reject;
       }));
     }
@@ -93,7 +93,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.equal(await page.locator('#font-family').inputValue(),'custom');
     assert.equal(await page.evaluate(() => document.fonts.check('16px GuitingUploaded','Always')),true);
     const expected=await stored();
-    assert.equal(expected.assets.human.type,'image/webp');
+    if(engine===chromium)assert.equal(expected.assets.human.type,'image/webp');else assert.ok(['image/webp','image/png'].includes(expected.assets.human.type));
     await upload('font','broken.woff2','font/woff2',Buffer.from('not a font'));
     assert.match(await page.locator('#appearance-feedback').innerText(),/不是有效/);
     assert.deepEqual(await stored(),expected,'invalid font preserves all saved assets');

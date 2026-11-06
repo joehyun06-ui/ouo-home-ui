@@ -42,8 +42,9 @@
     const next = {prefs:cleanPrefs(record?.prefs),assets:emptyAssets()};
     for (const key of assetKeys) {
       const asset = record?.assets?.[key];
-      if (asset?.blob instanceof Blob && asset.blob.size > 0 && asset.blob.size <= (key === 'font' ? 20 : 12)*1024*1024 && (key === 'font' || imageTypes.includes(asset.blob.type))) {
-        next.assets[key] = {blob:asset.blob,name:safeName(asset.name)};
+      const blob=asset?.blob instanceof Blob?asset.blob:asset?.bytes instanceof ArrayBuffer?new Blob([asset.bytes],{type:typeof asset.type==='string'?asset.type:''}):null;
+      if (blob && blob.size > 0 && blob.size <= (key === 'font' ? 20 : 12)*1024*1024 && (key === 'font' || imageTypes.includes(blob.type))) {
+        next.assets[key] = {blob,name:safeName(asset.name)};
       }
     }
     if (!next.assets.font && next.prefs.font === 'custom') next.prefs.font = 'system';
@@ -65,22 +66,26 @@
       request.onerror = () => reject(new Error('无法读取本机外观'));
     });
   }
-  function writeSaved(snapshot,patch) {
+  async function writeSaved(snapshot,patch) {
+    // Bytes avoid WebKit Blob/File serialization failures. Keep legacy Blobs readable.
+    const assets={...snapshot.assets};
+    for(const key of patch?.assets||assetKeys){const asset=assets[key];if(asset)assets[key]={name:asset.name,type:asset.blob.type,bytes:await asset.blob.arrayBuffer()};}
     return new Promise((resolve,reject) => {
       if (!db) { reject(new Error('浏览器未允许保存；请允许网站存储后重试')); return; }
       try {
         const transaction = db.transaction('settings','readwrite');
         const store=transaction.objectStore('settings');
-        if(!patch)store.put({version:3,prefs:snapshot.prefs,assets:snapshot.assets},'appearance');
+        if(!patch)store.put({version:4,prefs:snapshot.prefs,assets},'appearance');
         else {
           // Merge only the edited fields inside the same read/write transaction.
           // Another open page may own a newer avatar, wallpaper or preference.
           const request=store.get('appearance');
           request.onsuccess=()=>{
-            const next=readRecord(request.result||snapshot);
-            for(const key of patch.assets||[])next.assets[key]=snapshot.assets[key];
+            const saved=request.result;
+            const next={prefs:cleanPrefs(saved?.prefs||snapshot.prefs),assets:saved?.assets?{...saved.assets}:emptyAssets()};
+            for(const key of patch.assets||[])next.assets[key]=assets[key];
             for(const key of patch.prefs||[])next.prefs[key]=snapshot.prefs[key];
-            store.put({version:3,prefs:next.prefs,assets:next.assets},'appearance');
+            store.put({version:4,prefs:next.prefs,assets:next.assets},'appearance');
           };
         }
         transaction.oncomplete = resolve;
