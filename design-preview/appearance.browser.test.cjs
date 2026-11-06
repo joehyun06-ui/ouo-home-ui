@@ -26,6 +26,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     page.on('console',message => { if (message.type() === 'error') errors.push(message.text()); });
     page.on('request',request => requests.push(request.url()));
     const base = `http://127.0.0.1:${server.address().port}`;
+    await page.addInitScript(()=>{const original=IDBDatabase.prototype.transaction;window.appearanceStorageErrors=[];IDBDatabase.prototype.transaction=function(...args){const tx=original.apply(this,args);for(const event of ['error','abort'])tx.addEventListener(event,e=>window.appearanceStorageErrors.push({event,name:e.target.error?.name,message:e.target.error?.message}));return tx;};});
     await page.goto(base+'?page=chat');
     await page.evaluate(() => window.GuitingAppearance.ready);
     assert.equal(await page.locator('#messages .message').count(),7);
@@ -53,7 +54,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     await tab('头像');
     await upload('human','my-avatar.png','image/png',human);
     await upload('ai','ouo-avatar.png','image/png',ai);
-    assert.equal(await page.locator('.message.human .custom-avatar').count(),3,await page.locator('#appearance-feedback').textContent());
+    assert.equal(await page.locator('.message.human .custom-avatar').count(),3,(await page.locator('#appearance-feedback').textContent())+JSON.stringify(await page.evaluate(()=>window.appearanceStorageErrors)));
     assert.equal(await page.locator('.message.ai .custom-avatar').count(),4);
     assert.equal(await page.locator('.profile-avatar .custom-avatar').count(),1);
     assert.equal(await page.locator('html').getAttribute('data-avatars'),'on');
