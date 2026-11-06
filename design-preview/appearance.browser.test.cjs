@@ -19,7 +19,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   let browser;
   try {
-    browser = await engine.launch({headless:true,...(engine===chromium&&process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME} : {}),args:['--no-sandbox']});
+    browser = await engine.launch({headless:true,...(engine===chromium&&process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME} : {}),...(engine===chromium?{args:['--no-sandbox']}:{})});
     const context = await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     const page = await context.newPage(), errors = [], requests = [];
     page.on('pageerror',error => errors.push(error.message));
@@ -72,6 +72,10 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     await page.getByRole('button',{name:'关闭外观设置'}).click();
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-appearance-independent-${engine.name()}.png`)});
     await page.getByRole('button',{name:'调整聊天外观'}).click();await tab('壁纸');
+    const wallpaperUrl=await page.locator('html').evaluate(element=>element.style.getPropertyValue('--custom-wallpaper'));
+    await tab('头像');await upload('human','my-avatar.png','image/png',human);
+    assert.equal(await page.locator('html').evaluate(element=>element.style.getPropertyValue('--custom-wallpaper')),wallpaperUrl,'avatar changes must not replace or revoke the wallpaper URL');
+    await tab('壁纸');
     await page.locator('#wallpaper-fit').selectOption('contain');await settled();
     for (let i=0;i<3;i++) await page.locator('#wallpaper-opacity').press('ArrowRight');await settled();
     for (let i=0;i<5;i++) await page.locator('#wallpaper-blur').press('ArrowRight');await settled();
