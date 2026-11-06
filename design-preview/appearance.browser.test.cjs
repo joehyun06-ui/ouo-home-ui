@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const {chromium} = require('playwright');
+const {chromium,webkit} = require('playwright');
 
 // Exercise the actual isolated page, browser image/font decoders and IndexedDB.
-test('appearance uploads, persistence, recovery and mobile layout', {timeout:120000}, async () => {
+for(const engine of [chromium,webkit])test(`appearance uploads, persistence, recovery and mobile layout in ${engine.name()}`, {timeout:120000}, async () => {
   const allowed = new Set(['memory-evidence.js','memory-confirm-review.js','mcp-chat.js','mcp-chat.css','session-context.js','session-context.css','home-data.js','home-features.js','home-features.css','login-store.js','message-markdown.js','message-markdown.css','vendor/markdown-it-15.0.2.min.js','index.html','preview.js','preview.css','appearance.js','appearance.css','board.html','live-chat.css','live-chat.js','chat-client.js','chat-store.js','workspace-settings.js','settings-data.js','usage-data.js','account-usage.js','runtime-config.js','api-client.js','provider-settings.js','pwa.js','pwa.css','manifest.webmanifest','icons/bunny-apple-20261004.png','icons/bunny-192-20261004.png','icons/bunny-512-20261004.png','icons/bunny-favicon-20261004.png']);
   allowed.add('usage-ledger-data.js');allowed.add('usage-ledger.js');allowed.add('usage-ledger.css');
   allowed.add('continuation-editor.js');allowed.add('continuation-links.js');allowed.add('continuation-outcomes.js');allowed.add('continuation-history.js');allowed.add('continuation-search.js');allowed.add('context-copy.js');allowed.add('context-stages.js');allowed.add('continuous-chat.js');
@@ -19,7 +19,7 @@ test('appearance uploads, persistence, recovery and mobile layout', {timeout:120
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   let browser;
   try {
-    browser = await chromium.launch({headless:true,...(process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME} : {}),args:['--no-sandbox']});
+    browser = await engine.launch({headless:true,...(engine===chromium&&process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME} : {}),...(engine===chromium?{args:['--no-sandbox']}:{})});
     const context = await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     const page = await context.newPage(), errors = [], requests = [];
     page.on('pageerror',error => errors.push(error.message));
@@ -40,7 +40,7 @@ test('appearance uploads, persistence, recovery and mobile layout', {timeout:120
     async function stored() {
       return page.evaluate(() => new Promise((resolve,reject) => {
         const request=indexedDB.open('guiting_design_appearance',1);
-        request.onsuccess=() => { const db=request.result,read=db.transaction('settings').objectStore('settings').get('appearance'); read.onsuccess=() => { const record=read.result; db.close(); resolve({prefs:record.prefs,assets:Object.fromEntries(Object.entries(record.assets).map(([key,value]) => [key,value ? {name:value.name,size:value.blob.size,type:value.blob.type}:null]))}); }; read.onerror=reject; };
+        request.onsuccess=() => { const db=request.result,read=db.transaction('settings').objectStore('settings').get('appearance'); read.onsuccess=() => { const record=read.result; db.close(); resolve({prefs:record.prefs,assets:Object.fromEntries(Object.entries(record.assets).map(([key,value]) => [key,value ? {name:value.name,size:value.blob?.size??value.bytes.byteLength,type:value.blob?.type??value.type}:null]))}); }; read.onerror=reject; };
         request.onerror=reject;
       }));
     }
@@ -53,13 +53,37 @@ test('appearance uploads, persistence, recovery and mobile layout', {timeout:120
     await tab('头像');
     await upload('human','my-avatar.png','image/png',human);
     await upload('ai','ouo-avatar.png','image/png',ai);
-    assert.equal(await page.locator('.message.human .custom-avatar').count(),3);
+    assert.equal(await page.locator('.message.human .custom-avatar').count(),3,await page.locator('#appearance-feedback').textContent());
     assert.equal(await page.locator('.message.ai .custom-avatar').count(),4);
     assert.equal(await page.locator('.profile-avatar .custom-avatar').count(),1);
     assert.equal(await page.locator('html').getAttribute('data-avatars'),'on');
     const dimensions=await page.locator('.message.human .custom-avatar').first().evaluate(async image => { await image.decode();return [image.naturalWidth,image.naturalHeight]; });
     assert.deepEqual(dimensions,[512,512]);
-    await tab('壁纸'); await upload('wallpaper','my-wallpaper.png','image/png',wall);
+    // Retain one real legacy Blob record while editing different appearance fields.
+    if(engine===chromium)await page.evaluate(()=>new Promise((resolve,reject)=>{
+      const open=indexedDB.open('guiting_design_appearance',1);open.onerror=reject;open.onsuccess=()=>{
+        const db=open.result,tx=db.transaction('settings','readwrite'),store=tx.objectStore('settings'),read=store.get('appearance');
+        read.onsuccess=()=>{const record=read.result,a=record.assets.human;record.assets.human={name:a.name,blob:new Blob([a.bytes],{type:a.type})};store.put(record,'appearance');};
+        tx.oncomplete=()=>{db.close();resolve();};tx.onabort=reject;
+      };
+    }));
+    const avatarUrls=await page.locator('.message .custom-avatar').evaluateAll(images=>images.map(image=>image.src));
+    const assertAvatars=async()=>{
+      assert.deepEqual(await page.locator('.message .custom-avatar').evaluateAll(images=>images.map(image=>image.src)),avatarUrls,'wallpaper changes must not revoke or replace avatar URLs');
+      await page.locator('.message .custom-avatar').evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
+    };
+    await tab('壁纸'); await upload('wallpaper','my-wallpaper.png','image/png',wall);await assertAvatars();
+    await upload('wallpaper','replacement-wallpaper.png','image/png',human);await assertAvatars();
+    await page.locator('[data-remove="wallpaper"]').click();await settled();await assertAvatars();
+    await upload('wallpaper','my-wallpaper.png','image/png',wall);await assertAvatars();
+    fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
+    await page.getByRole('button',{name:'关闭外观设置'}).click();
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-appearance-independent-${engine.name()}.png`)});
+    await page.getByRole('button',{name:'调整聊天外观'}).click();await tab('壁纸');
+    const wallpaperUrl=await page.locator('html').evaluate(element=>element.style.getPropertyValue('--custom-wallpaper'));
+    await tab('头像');await upload('human','my-avatar.png','image/png',human);
+    assert.equal(await page.locator('html').evaluate(element=>element.style.getPropertyValue('--custom-wallpaper')),wallpaperUrl,'avatar changes must not replace or revoke the wallpaper URL');
+    await tab('壁纸');
     await page.locator('#wallpaper-fit').selectOption('contain');await settled();
     for (let i=0;i<3;i++) await page.locator('#wallpaper-opacity').press('ArrowRight');await settled();
     for (let i=0;i<5;i++) await page.locator('#wallpaper-blur').press('ArrowRight');await settled();
@@ -76,7 +100,7 @@ test('appearance uploads, persistence, recovery and mobile layout', {timeout:120
     assert.equal(await page.locator('#font-family').inputValue(),'custom');
     assert.equal(await page.evaluate(() => document.fonts.check('16px GuitingUploaded','Always')),true);
     const expected=await stored();
-    assert.equal(expected.assets.human.type,'image/webp');
+    if(engine===chromium)assert.equal(expected.assets.human.type,'image/webp');else assert.ok(['image/webp','image/png'].includes(expected.assets.human.type));
     await upload('font','broken.woff2','font/woff2',Buffer.from('not a font'));
     assert.match(await page.locator('#appearance-feedback').innerText(),/不是有效/);
     assert.deepEqual(await stored(),expected,'invalid font preserves all saved assets');
@@ -114,7 +138,24 @@ test('appearance uploads, persistence, recovery and mobile layout', {timeout:120
     await page.locator('[data-palette="pink"]').click();await settled();
     await other.waitForFunction(() => document.documentElement.dataset.palette==='pink');
     assert.equal(await other.locator('.profile-avatar .custom-avatar').count(),1);
+    // Keep the second editor open so it deliberately holds a stale asset snapshot.
+    await other.locator('#page-profile [data-open-appearance]').click();await other.getByRole('tab',{name:'壁纸',exact:true}).click();
+    await tab('头像');await upload('human','newer-avatar.png','image/png',ai);
+    await other.locator('#wallpaper-upload').setInputFiles({name:'other-wallpaper.png',mimeType:'image/png',buffer:wall});
+    await other.waitForFunction(()=>!document.querySelector('#appearance-controls').disabled);
+    assert.equal((await stored()).assets.human.name,'newer-avatar.png','a stale wallpaper editor must not erase the newer avatar');
+    await tab('头像');await upload('ai','newer-ai-avatar.png','image/png',human);
+    await other.locator('#wallpaper-opacity').press('ArrowRight');
+    await other.waitForFunction(()=>!['正在保存…','正在处理，请稍候…'].includes(document.querySelector('#appearance-feedback').textContent));
+    assert.equal((await stored()).assets.ai.name,'newer-ai-avatar.png','wallpaper preferences must not overwrite newer assets');
     await other.close();
+    await page.getByRole('button',{name:'关闭外观设置'}).click();
+    await page.waitForFunction(()=>!document.querySelector('#appearance-controls').disabled);
+    await page.reload();await page.evaluate(()=>window.GuitingAppearance.ready);
+    assert.equal((await stored()).assets.human.name,'newer-avatar.png');assert.equal((await stored()).assets.ai.name,'newer-ai-avatar.png');
+    assert.equal((await stored()).assets.wallpaper.name,'other-wallpaper.png');
+    await page.locator('.message .custom-avatar').evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
+    await page.getByRole('button',{name:'调整聊天外观'}).click();
     for (const width of [320,390,1440]) {
       await page.setViewportSize({width,height:width===320?568:960});
       for (const name of ['风格','字体','头像','壁纸']) {
@@ -140,4 +181,5 @@ test('appearance uploads, persistence, recovery and mobile layout', {timeout:120
     await context.close();
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
 });
+
 

@@ -1,4 +1,4 @@
-/* Device-local appearance only. IndexedDB stores preferences and Blobs atomically. */
+/* Device-local appearance only. IndexedDB stores preferences and image/font bytes atomically; legacy Blobs remain readable. */
 (() => {
   'use strict';
   const $ = selector => document.querySelector(selector);
@@ -42,8 +42,9 @@
     const next = {prefs:cleanPrefs(record?.prefs),assets:emptyAssets()};
     for (const key of assetKeys) {
       const asset = record?.assets?.[key];
-      if (asset?.blob instanceof Blob && asset.blob.size > 0 && asset.blob.size <= (key === 'font' ? 20 : 12)*1024*1024 && (key === 'font' || imageTypes.includes(asset.blob.type))) {
-        next.assets[key] = {blob:asset.blob,name:safeName(asset.name)};
+      const blob=asset?.blob instanceof Blob?asset.blob:asset?.bytes instanceof ArrayBuffer?new Blob([asset.bytes],{type:typeof asset.type==='string'?asset.type:''}):null;
+      if (blob && blob.size > 0 && blob.size <= (key === 'font' ? 20 : 12)*1024*1024 && (key === 'font' || imageTypes.includes(blob.type))) {
+        next.assets[key] = {blob,name:safeName(asset.name)};
       }
     }
     if (!next.assets.font && next.prefs.font === 'custom') next.prefs.font = 'system';
@@ -65,20 +66,36 @@
       request.onerror = () => reject(new Error('无法读取本机外观'));
     });
   }
-  function writeSaved(snapshot) {
+  async function writeSaved(snapshot,patch) {
+    // Bytes avoid WebKit Blob/File serialization failures. Keep legacy Blobs readable.
+    const assets={...snapshot.assets};
+    for(const key of patch?.assets||assetKeys){const asset=assets[key];if(asset)assets[key]={name:asset.name,type:asset.blob.type,bytes:await asset.blob.arrayBuffer()};}
     return new Promise((resolve,reject) => {
       if (!db) { reject(new Error('浏览器未允许保存；请允许网站存储后重试')); return; }
       try {
         const transaction = db.transaction('settings','readwrite');
-        transaction.objectStore('settings').put({version:3,prefs:snapshot.prefs,assets:snapshot.assets},'appearance');
+        const store=transaction.objectStore('settings');
+        if(!patch)store.put({version:4,prefs:snapshot.prefs,assets},'appearance');
+        else {
+          // Merge only the edited fields inside the same read/write transaction.
+          // Another open page may own a newer avatar, wallpaper or preference.
+          const request=store.get('appearance');
+          request.onsuccess=()=>{
+            const saved=request.result;
+            const next={prefs:cleanPrefs(saved?.prefs||snapshot.prefs),assets:saved?.assets?{...saved.assets}:emptyAssets()};
+            for(const key of patch.assets||[])next.assets[key]=assets[key];
+            for(const key of patch.prefs||[])next.prefs[key]=snapshot.prefs[key];
+            store.put({version:4,prefs:next.prefs,assets:next.assets},'appearance');
+          };
+        }
         transaction.oncomplete = resolve;
         transaction.onerror = transaction.onabort = () => reject(new Error('保存失败，可能是本机空间不足；原来的图片和字体仍保留'));
       } catch { reject(new Error('保存失败，请检查网站存储或设备空间；原来的图片和字体仍保留')); }
     });
   }
-  function persist(snapshot) {
+  function persist(snapshot,patch) {
     // Serialize writes so a slow slider save cannot overwrite a later upload/reset.
-    const operation = saveQueue.then(() => writeSaved(snapshot));
+    const operation = saveQueue.then(() => writeSaved(snapshot,patch));
     saveQueue = operation.catch(() => {});
     return operation;
   }
@@ -131,8 +148,8 @@
     $$('[data-avatar-role]').forEach(element => attachAvatar(element,element.dataset.avatarRole));
     $('meta[name="theme-color"]').content = prefs.palette === 'pink' ? '#faf7f8' : '#f6f5f6';
   }
-  function refreshUrls() {
-    for (const key of ['human','ai','wallpaper']) {
+  function refreshUrls(keys = ['human','ai','wallpaper']) {
+    for (const key of keys) {
       const previous = assetUrls[key];
       assetUrls[key] = state.assets[key] ? URL.createObjectURL(state.assets[key].blob) : '';
       if (previous) URL.revokeObjectURL(previous);
@@ -183,7 +200,7 @@
     const id = ++changeId;
     state = {...state,prefs:{...state.prefs,[key]:value}};
     render(); feedback('正在保存…');
-    try { await persist(state); notifySaved(); if (id === changeId) feedback('已保存在当前设备 ♡'); }
+    try { await persist(state,{prefs:[key]}); notifySaved(); if (id === changeId) feedback('已保存在当前设备 ♡'); }
     catch { if (id === changeId) feedback('当前效果尚未保存，刷新后可能丢失；请检查网站存储或设备空间',true); }
   }
   async function changeAsset(action) {
@@ -191,11 +208,11 @@
     lock(true); ++changeId; feedback('正在处理，请稍候…');
     try {
       await saveQueue;
-      const {next,font} = await action();
-      await persist(next);
+      const {next,font,patch} = await action();
+      await persist(next,patch);
       state = next;
       if (font !== undefined) useFont(font);
-      refreshUrls(); render(); notifySaved(); feedback('已保存在当前设备 ♡');
+      refreshUrls(patch ? (patch.assets||[]).filter(key=>key!=='font') : undefined); render(); notifySaved(); feedback('已保存在当前设备 ♡');
     } catch (error) { feedback(error.message || '未能保存，已保留原来的外观',true); }
     finally { lock(false); queueMicrotask(syncAppearance); }
   }
@@ -217,14 +234,14 @@
       const next = {prefs:{...state.prefs},assets:{...state.assets,[key]:{blob,name:safeName(file.name)}}};
       if (key === 'font') next.prefs.font = 'custom';
       if (key === 'human' || key === 'ai') next.prefs.avatars = true;
-      return {next,font};
+      return {next,font,patch:{assets:[key],prefs:key==='font'?['font']:['human','ai'].includes(key)?['avatars']:[]}};
     });
   }));
   $$('[data-remove]').forEach(button => button.addEventListener('click',() => changeAsset(async () => {
     const key = button.dataset.remove;
     const next = {prefs:{...state.prefs},assets:{...state.assets,[key]:null}};
     if (key === 'font' && next.prefs.font === 'custom') next.prefs.font = 'system';
-    return {next,font:key === 'font' ? null : undefined};
+    return {next,font:key === 'font' ? null : undefined,patch:{assets:[key],prefs:key==='font'?['font']:[]}};
   })));
   $('#reset-appearance').addEventListener('click',() => {
     if (!confirm('恢复默认外观？当前浏览器保存的字体、双方头像和壁纸也会移除。')) return;
@@ -277,3 +294,4 @@
   const ready = initialize();
   window.GuitingAppearance = Object.freeze({attachAvatar,ready});
 })();
+
