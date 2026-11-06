@@ -51,17 +51,27 @@
     function close(){closed=true;++epoch;pages.clear();state.rows=[];state.busy=false;state.loaded=false;}
     return {state,load,close};
   }
-  let owner=null,reader=null,panel,list,status,previous,next,retry,jump,heading,earlier,nearer,navigating=false,boundary='',continuous=false;
-  function clear(){globalThis.GuitingContinuationSearch?.clear();reader?.close();reader=null;owner=null;navigating=false;boundary='';if(panel)panel.hidden=true;list?.replaceChildren();if(status)status.textContent='';if(heading)heading.textContent='';}
+  let owner=null,reader=null,panel,list,status,previous,next,retry,jump,heading,earlier,nearer,navigating=false,boundary='',continuous=false,drawnIndex=-1;
+  function clear(){drawnIndex=-1;globalThis.GuitingContinuationSearch?.clear();reader?.close();reader=null;owner=null;navigating=false;boundary='';if(panel)panel.hidden=true;list?.replaceChildren();if(status)status.textContent='';if(heading)heading.textContent='';}
   function draw(state){
     if(!owner?.isCurrent()){clear();return;}
-    list.replaceChildren();
+    // Measure at completion, so scrolling while the request is in flight wins.
+    const scroller=continuous?document.getElementById('message-scroll'):list;
+    let anchor=null;
+    if(continuous&&!state.busy&&state.loaded&&!state.error&&state.index>drawnIndex&&drawnIndex>=0){
+      const retained=new Set(state.rows.map(m=>String(m.id))),bounds=scroller.getBoundingClientRect();
+      const candidates=[...list.children].filter(row=>retained.has(row.dataset.sourceMessageId));
+      const row=candidates.find(row=>{const box=row.getBoundingClientRect();return box.bottom>bounds.top&&box.top<bounds.bottom;})||candidates.at(-1);
+      if(row)anchor={id:row.dataset.sourceMessageId,top:row.getBoundingClientRect().top};
+    }
+    if(!state.busy){list.replaceChildren();
     for(const m of state.rows){
       const row=document.createElement('article'),label=document.createElement('p'),body=document.createElement('p');row.className='source-history-message';row.dataset.sourceMessageId=String(m.id);
       const stamp=new Date(m.ts);label.className='source-history-label';label.textContent=(m.from==='human'?'你':m.kind==='thinking'?'公开过程记录':'欧欧')+(Number.isFinite(stamp.getTime())?' · '+stamp.toLocaleString():'');
       body.className='source-history-text';body.textContent=m.text;row.append(label,body);if(m.attachments){const note=document.createElement('small');note.textContent=`包含 ${m.attachments} 个附件，可在来源版本查看。`;row.append(note);}list.append(row);
     }
-    if(!state.busy)list.scrollTop=0;
+    }
+    if(!state.busy){drawnIndex=state.loaded?state.index:-1;if(!continuous)list.scrollTop=0;}
     status.textContent=navigating?'正在核对来源链路…':state.busy?'正在核对关系并读取来源原文…':state.error?'原文暂不可用，当前草稿和发送对象保持不变。请重试核对。':state.loaded?`第 ${state.index+1} 页 · ${state.rows.length} 条${state.more?' · 后面还有原文':' · 已读至当前末尾'}${boundary?' · '+boundary:''}`:'';
     const busy=state.busy||navigating;previous.disabled=busy||state.index===0;next.disabled=busy||!state.more;retry.disabled=busy;jump.disabled=busy;
     if(continuous&&state.loaded&&!state.busy&&!state.error)status.textContent=`连续阅读 · 第 ${state.firstIndex+1}～${state.index+1} 页 · ${state.rows.length} 条${state.more?' · 后面还有原文':' · 已读至当前末尾'}${state.firstIndex?' · 更早页已收起，可查看上一段':''}${boundary?' · '+boundary:''}`;
@@ -69,6 +79,8 @@
     next.textContent=continuous?'继续展开原文':'下一页原文';previous.textContent=continuous?'查看上一段原文':'上一页原文';
     earlier.hidden=!owner.earlier;nearer.hidden=!owner.nearer;earlier.disabled=busy||!!boundary;nearer.disabled=busy;
     list.setAttribute('aria-busy',String(busy));
+    if(anchor){const row=[...list.children].find(row=>row.dataset.sourceMessageId===anchor.id);if(row)scroller.scrollTop+=row.getBoundingClientRect().top-anchor.top;}
+
   }
   async function move(kind){
     const target=owner;if(!target||reader.state.busy||navigating)return;navigating=true;draw(reader.state);
@@ -90,3 +102,4 @@
   function update(){if(owner&&!owner.isCurrent())clear();globalThis.GuitingContinuationSearch?.update();}
   return {SIZE,MAX_SOURCES,page,create,verifyPath,extendPath,mount,open,update,clear,isContinuous:()=>!!panel&&!panel.hidden&&continuous};
 });
+
