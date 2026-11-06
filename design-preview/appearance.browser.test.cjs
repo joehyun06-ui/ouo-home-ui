@@ -53,7 +53,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     await tab('头像');
     await upload('human','my-avatar.png','image/png',human);
     await upload('ai','ouo-avatar.png','image/png',ai);
-    assert.equal(await page.locator('.message.human .custom-avatar').count(),3);
+    assert.equal(await page.locator('.message.human .custom-avatar').count(),3,await page.locator('#appearance-feedback').textContent());
     assert.equal(await page.locator('.message.ai .custom-avatar').count(),4);
     assert.equal(await page.locator('.profile-avatar .custom-avatar').count(),1);
     assert.equal(await page.locator('html').getAttribute('data-avatars'),'on');
