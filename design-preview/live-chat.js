@@ -80,7 +80,7 @@
       const body=document.createElement('div');body.className='message-body';const bubble=document.createElement('div');bubble.className='bubble';body.append(bubble);article.append(avatar,body);nodes.set(String(m.id),article);
     }
     article.readingKey=readingKey(m);
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,client.state.status,window.GuitingHome.revision]);
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.version_usage,Object.prototype.hasOwnProperty.call(m.meta||{},'version_usage'),m.meta?.version_usage_complete,m.meta?.usage_complete,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -110,7 +110,7 @@
     // and horizontal code/table scroll positions survive each delta.
     for(const node of [...bubble.childNodes])if(!parts.includes(node))node.remove();
     parts.forEach((node,i)=>{if(bubble.childNodes[i]!==node)bubble.insertBefore(node,bubble.childNodes[i] || null);});
-    let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);
+    let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';article.querySelector('.message-body').append(usage);}const usageInfo=window.GuitingUsage.messageUsageInfo(m);usage.textContent=usageInfo.text;usage.title=usageInfo.title;usage.setAttribute('aria-label',usageInfo.text+'。'+usageInfo.title);
     let runInfo=article.querySelector('.message-run-info');
     const elapsed=m.meta?.generation?.elapsed_ms,model=m.meta?.api?.model;
     if(m.from==='ai'&&Number.isFinite(elapsed)&&elapsed>=0){
@@ -653,4 +653,5 @@
   // The three-page design board embeds this page; its iframes always stay sample-only.
   if(window.top===window)try{const base=window.GuiTingApi.create({apiBase:chatApiBase(),getToken:()=>''}).baseUrl,saved=login.saved(base);if(saved)void connect(saved.token,{automatic:true});}catch{}
 })();
+
 
