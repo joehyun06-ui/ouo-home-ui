@@ -18,6 +18,14 @@
 
 ## 下一步
 
+### 后续证据与可重复验收
+
+- `account-verification-20261110.json` 补记此前登录界面已核对的账户/目标令牌 default×1 和模型展示价格；旧快照的未核验标记保留当时状态。缓存创建展示 ¥1.5630、倍率推导 ¥1.5625 分别保留，不猜实际扣费精度。此记录不是新的账户访问。
+- `synthetic-usage-fixture.json` **不是服务商响应**，只把已有控制台计数映射成假设的 OpenAI 字段；其中明确写入零仅供反事实测试，不能变成真实观测。
+- 运行 `python scripts/verify-jiushi-ledger.py --backend-root /path/to/Tidal_Echo`，对五份固定后端模块核验 blob 后执行 14 项保护检查，不联网、不打开数据库、不发送模型请求。执行边界及结果见 `offline-replay-20261111.md`、`offline-replay-report.json`；同一命令已接入独立离线 CI。
+
+### 尚待取得
+
 核对去敏的 usage 字段/服务商文档、实际主备用/Web MCP 路由和价格币种；随后在当前生产组合上增量补齐凭据与持久化证据。无需在聊天里提供密钥；没有价格时 Token 采集可以独立推进，但不能宣称费用/预算完整。完整接线条件继续见 ../api-ledger-production-readiness-20261109.md（从本目录回到 docs 后阅读对应文件）。
 
 本批不启用 API 采集，不调用真实模型，不部署，不更改现有 Codex 或 GM 工作；v48/36/36/108/108 保持。

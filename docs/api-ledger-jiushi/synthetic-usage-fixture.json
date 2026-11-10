@@ -1,0 +1,26 @@
+{
+  "basis": "synthetic_mapping_of_historical_console_counts",
+  "is_provider_response": false,
+  "dialect_hypothesis": "openai_chat",
+  "usage": {
+    "prompt_tokens": 4725,
+    "completion_tokens": 38,
+    "prompt_tokens_details": {
+      "cached_tokens": 4224
+    }
+  },
+  "hypothetical_price": {
+    "currency": "CNY",
+    "price_id": "synthetic-console-replay-only",
+    "per_million": {
+      "input": "1.250000",
+      "output": "7.500000",
+      "cache_read": "0.125000"
+    }
+  },
+  "counterfactual_only": {
+    "cache_write_tokens": 0,
+    "warning": "Explicit zero is an unverified assumption used only to test the estimator; it is not an observed provider field."
+  },
+  "authorizes_production": false
+}
