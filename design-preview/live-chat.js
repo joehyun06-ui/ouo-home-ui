@@ -134,7 +134,14 @@
       button.type='button';button.title='局部改写预览';button.setAttribute('aria-label',button.title);
       button.setAttribute('aria-haspopup','dialog');button.append(ui.icon('edit'));
       button.onclick=()=>rewrite.open(m.text,()=>owner===client&&!!token&&sessionId===owner.state.active&&
-        $('#app-shell').dataset.page==='chat'&&owner.view().messages.some(row=>row.id===m.id&&row.text===m.text&&row.from==='ai'&&row.kind==='reply'&&!row.streaming&&!row.incomplete));
+        $('#app-shell').dataset.page==='chat'&&owner.view().messages.some(row=>row.id===m.id&&row.text===m.text&&row.from==='ai'&&row.kind==='reply'&&!row.streaming&&!row.incomplete),
+        owner.canRewrite()?{
+          hash:window.GuitingHomeData.hashText,
+          request:(range,save)=>{
+            if(save)rememberDraft();
+            return owner.rewriteReply({...range,message_id:m.id},{save});
+          }
+        }:null);
       actions.append(button);
     }
     const favorite=window.GuitingHome.buttonFor(m);if(favorite)actions.append(favorite);

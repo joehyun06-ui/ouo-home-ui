@@ -24,10 +24,11 @@
     const $=id=>document.getElementById('message-rewrite-'+id);
     const dialog=$('dialog'),source=$('source'),replacement=$('replacement'),preview=$('preview');
     const selectionStep=$('selection'),editStep=$('edit'),useSelection=$('use'),copy=$('copy'),feedback=$('feedback');
+    const instructions=$('instructions'),generate=$('generate'),save=$('save'),reselect=$('reselect');
     let editor=null;
     function reset(){
       editor=null;
-      source.value=replacement.value=preview.value='';
+      source.value=replacement.value=preview.value=instructions.value='';
       feedback.textContent='';
     }
     function close(){reset();if(dialog.open)dialog.close();}
@@ -36,7 +37,7 @@
       return editor;
     }
     function choose(){
-      if(!reconcile())return;
+      if(!reconcile()||editor.busy)return;
       editor.parts=null;
       editor.output='';
       selectionStep.hidden=false;editStep.hidden=true;
@@ -51,8 +52,20 @@
       const value=replacement.value===editor.initialValue?selected:replacement.value;
       editor.output=before+value+after;
       preview.value=editor.output;
-      copy.disabled=editor.output===editor.text;
+      buttons();
       feedback.textContent='';
+    }
+    function buttons(){
+      const {parts,busy,output,text,saved}=editor;
+      const eligible=!!parts&&parts.selected.length<=6000;
+      const changed=output!==text;
+      replacement.readOnly=instructions.readOnly=busy;
+      reselect.disabled=busy;
+      copy.disabled=busy||!changed;
+      generate.disabled=busy||!eligible||!parts.selected.trim();
+      save.disabled=busy||!eligible||!changed||!output.trim()||
+        [...replacement.value].length>6000||[...output].length>64000||
+        (saved?.parts===parts&&saved.output===output);
     }
     function onSelect(){
       if(editor&&!selectionStep.hidden)useSelection.disabled=source.selectionStart===source.selectionEnd;
@@ -70,8 +83,45 @@
       update();
       replacement.focus();replacement.select();
     };
-    $('reselect').onclick=choose;
+    reselect.onclick=choose;
     replacement.addEventListener('input',update);
+    async function submit(saving){
+      const current=reconcile(),button=saving?save:generate;
+      if(!current?.remote||!current.parts||button.disabled)return;
+      const {parts,output}=current,previous=current.saveAttempt;
+      const value=replacement.value===current.initialValue?parts.selected:replacement.value;
+      const id=saving&&previous?.parts===parts&&previous.output===output
+        ?previous.id:document.defaultView.crypto.randomUUID();
+      if(saving)current.saveAttempt={parts,output,id};
+      current.busy=true;buttons();
+      feedback.textContent=saving?'正在保存新回答…':'正在生成选区的替换文字…';
+      try{
+        const digest=await current.remote.hash(current.text);
+        if(reconcile()!==current)return;
+        const body={request_id:id,source_sha256:digest,start:parts.before.length,
+          end:parts.before.length+parts.selected.length};
+        const result=await current.remote.request(saving?{...body,replacement:value}:{...body,instructions:instructions.value},saving);
+        if(reconcile()!==current)return;
+        if(saving){
+          current.saved={parts,output};
+          feedback.textContent='已保存新回答，关闭后可用回答版本箭头切换。';
+        }else{
+          replacement.value=result;
+          update();
+          feedback.textContent='已生成替换文字。核对全文后可保存为新回答。';
+        }
+      }catch(error){
+        if(reconcile()!==current)return;
+        if(['rewrite_source_changed','rewrite_source_not_found','rewrite_source_unavailable'].includes(error?.message))
+          feedback.textContent='源回复已变化，请关闭后从最新原文重选。';
+        else if(saving)feedback.textContent='保存尚未确认。可保持替换文字并再次点击核对。';
+        else feedback.textContent='生成未确认。可手动填写，或再次点击发起新请求。';
+      }finally{
+        if(editor===current){current.busy=false;buttons();}
+      }
+    }
+    generate.onclick=()=>void submit(false);
+    save.onclick=()=>void submit(true);
     copy.onclick=async()=>{
       const current=reconcile();
       if(!current?.parts||copy.disabled)return;
@@ -86,9 +136,10 @@
       }
     };
     dialog.addEventListener('close',()=>{if(!dialog.open)reset();});
-    return {open(text,isCurrent){
+    return {open(text,isCurrent,remote=null){
       if(dialog.open||!isCurrent())return;
-      editor={text,isCurrent,parts:null,initialValue:'',output:''};
+      editor={text,isCurrent,remote,parts:null,initialValue:'',output:'',busy:false};
+      $('model').hidden=save.hidden=!remote;
       source.value=text;
       source.setSelectionRange(0,0);
       selectionStep.hidden=false;editStep.hidden=true;useSelection.disabled=true;feedback.textContent='';

@@ -744,6 +744,32 @@
         return result.created;
       }finally{creating=false;notify();}
     }
+    function canRewrite(){
+      const api=state.capabilities?.web_sessions?.providers?.api;
+      return activeProvider()==='api'&&api?.message_rewrite===true&&api.message_versions===true;
+    }
+    async function rewriteReply(body,{save=false}={}){
+      const source=state.active,r=room(source),root=conversationOf(source);
+      if(closed||state.status!=='online'||!canRewrite())throw new Error('rewrite_unavailable');
+      if(creating||deleting.size||renaming.size||r.outbox||r.streams.size||generationActive(r))throw new Error('session_busy');
+      if(r.messages.get(body.message_id)?.kind!=='reply')throw new Error('rewrite_source_not_found');
+      const path=`/app/sessions/${encodeURIComponent(source)}/rewrite/${save?'versions':'preview'}`;
+      if(!save){
+        const result=await request(path,body);
+        if(result.ok!==true||result.request_id!==body.request_id||typeof result.replacement!=='string'||!result.replacement.trim())throw new Error('rewrite_generation_failed');
+        return result.replacement;
+      }
+      creating=true;notify();
+      try{
+        const result=await request(path,body),id='api-fork-'+body.request_id.replaceAll('-','');
+        if(result.ok!==true||result.created?.id!==id||result.created.provider!=='api'||result.version?.version_id!==id||
+           result.version.parent_id!==source||result.version.root_id!==root||result.version.message_id!==body.message_id||
+           result.version.mode!=='regenerate')throw new Error('rewrite_save_unconfirmed');
+        await refreshSessions();
+        if(closed||state.active!==source||!state.versions.some(v=>v.version_id===id&&v.root_id===root))throw new Error('rewrite_save_unconfirmed');
+        return id;
+      }finally{creating=false;notify();}
+    }
     async function renameSession(id,value) {
       id=conversationOf(id);
       const title=typeof value==='string' ? value.trim() : '';
@@ -922,8 +948,9 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,canRewrite,rewriteReply,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};
 });
+

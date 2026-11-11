@@ -1,11 +1,13 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
+const {createHash}=require('node:crypto');
 const {chromium}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
 test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile layout',{timeout:120000},async()=>{
-  const streams=new Set(),requests=[],writes=[],errors=[];
+  const streams=new Set(),requests=[],writes=[],errors=[],rewriteCalls=[];
+  let version=null,versionRows=[],selected='a',dropFirstSave=true;
   const code='const letter = "'+ 'small-home-'.repeat(90)+'";\nconsole.log("<script>not HTML</script>");\n';
   const table='| 一 | 二 | 三 | 四 | 五 |\n| :-- | --: | :-: | -- | -- |\n| 内容一 | 内容二 | 内容三 | 内容四 | 内容五 |';
   const source=['# 小小的说明','','**粗体**、*斜体*、~~删除~~和 `inline()`。','第二行','','3. 列表第一项','4. 列表第二项','','- 无序列表','','> 一句引用','','---','',table,'','```js',code.trimEnd(),'```','','[官网](https://example.com/docs?q=1#part)','[危险](javascript:alert(1)) [凭证](https://name:password@example.com/) [相对](/relay/private)','![一张图](https://images.invalid/tracker.png)','','<img src=x onerror=alert(1)><script>alert(1)</script>'].join('\n');
@@ -13,16 +15,40 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
   const messages=[row(1,'**保留用户原文**','human','user'),row(2,source)];
   let streamOpened;const ready=new Promise(resolve=>{streamOpened=resolve;});
   const staticServer=createPreview({fixture:false,transform:(pathname,content)=>pathname==='/runtime-config.js'?"globalThis.GUITING_CONFIG={apiBase:location.origin+'/relay',previewApiBase:''};\n"+content:content});
-  const server=http.createServer((req,res)=>{
+  const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://test');requests.push(url.pathname);
-    const json=data=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(data));
+    const json=(data,status=200)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(data));
     if(url.pathname.startsWith('/relay/')){
       if(req.method!=='GET')writes.push(url.pathname);
       if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!=='Bearer markdown-fixture-secret'){res.writeHead(401).end();return;}
       const path=url.pathname.slice(6);
-      if(path==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:false}}}});return;}
-      if(path==='/app/sessions'){json({sessions:[{id:'a',title:'Markdown 检查',provider:'api',delete_allowed:true}],active_session:'a',legacy_available:false,legacy_delete_allowed:false});return;}
-      if(path==='/app/history'){json({messages:messages.filter(m=>m.id>Number(url.searchParams.get('since')))});return;}
+      if(path==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_versions:true,message_rewrite:true},codex:{create:false}}}});return;}
+      if(path==='/app/sessions'){
+        const sessions=[{id:'a',title:'Markdown 检查',provider:'api',delete_allowed:true}];
+        if(version)sessions.push({id:version.version_id,title:'新回答',provider:'api',delete_allowed:true});
+        json({sessions,active_session:'a',legacy_available:false,legacy_delete_allowed:false});return;
+      }
+      if(path==='/app/conversation-versions'){
+        json({ok:true,versions:version?[version]:[],selections:[{root_id:'a',version_id:selected}]});return;
+      }
+      if(path==='/app/history'){
+        const rows=url.searchParams.get('session_id')==='a'?messages:versionRows;
+        json({messages:rows.filter(m=>m.id>Number(url.searchParams.get('since')))});return;
+      }
+      if(path.startsWith('/app/sessions/a/rewrite/')||path==='/app/sessions/a/version-selection'){
+        let raw='';for await(const chunk of req)raw+=chunk;
+        const body=JSON.parse(raw);
+        if(path.endsWith('/version-selection')){selected=body.version_id;json({ok:true,root_id:'a',version_id:selected});return;}
+        rewriteCalls.push({path,body});
+        if(path.endsWith('/preview')){json({ok:true,request_id:body.request_id,replacement:'修订版'});return;}
+        const id='api-fork-'+body.request_id.replaceAll('-',''),original=messages.find(m=>m.id===body.message_id).text;
+        version={version_id:id,parent_id:'a',root_id:'a',message_id:body.message_id,point_key:body.message_id,prompt_key:1,mode:'regenerate'};
+        const text=original.slice(0,body.start)+body.replacement+original.slice(body.end);
+        versionRows=[row(11,'**保留用户原文**','human','user',{api_session:id,version_copy:true,version_key:1}),
+          row(12,text,'ai','reply',{api_session:id,version_usage:null,version_key:body.message_id})];
+        if(dropFirstSave){dropFirstSave=false;json({ok:false,error:'rewrite_save_unconfirmed'},502);return;}
+        json({ok:true,created:{id,provider:'api'},version,duplicate:true});return;
+      }
       if(path==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write(': ready\n\n');streams.add(res);req.on('close',()=>streams.delete(res));streamOpened();return;}
       json({});return;
     }
@@ -109,6 +135,31 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
     await page.locator('[data-message-id="4"] .live-message-text').getByText('已同步的新版本 🙂',{exact:true}).waitFor();
     assert.equal(await rewriteDialog.isVisible(),false);
     await rewriteButton.click();assert.equal(await sourceField.inputValue(),updated.text);
+    await sourceField.evaluate(el=>{const i=el.value.indexOf('新版本');el.setSelectionRange(i,i+3);});
+    await useSelection.click();
+    await rewriteDialog.getByLabel('改写要求（可选）').fill('保持语气');
+    await rewriteDialog.getByRole('button',{name:'生成替换文字',exact:true}).click();
+    await rewriteDialog.getByText('已生成替换文字。核对全文后可保存为新回答。',{exact:true}).waitFor();
+    assert.equal(await preview.inputValue(),'已同步的修订版 🙂');
+    assert.equal(version,null,'generation must not save a version');
+    const command=rewriteCalls[0].body;
+    assert.deepEqual(command,{request_id:command.request_id,message_id:4,start:4,end:7,instructions:'保持语气',
+      source_sha256:createHash('sha256').update(updated.text).digest('hex')});
+    const save=rewriteDialog.getByRole('button',{name:'保存为新回答',exact:true});
+    await save.click();
+    await rewriteDialog.getByText('保存尚未确认。可保持替换文字并再次点击核对。',{exact:true}).waitFor();
+    await save.click();
+    await rewriteDialog.getByText('已保存新回答，关闭后可用回答版本箭头切换。',{exact:true}).waitFor();
+    assert.deepEqual(rewriteCalls[1].body,rewriteCalls[2].body);
+    assert.equal(rewriteCalls[1].body.replacement,'修订版');
+    assert.equal(selected,'a');
+    await rewriteDialog.getByRole('button',{name:'关闭局部改写'}).click();
+    await page.locator('[data-message-id="4"]').getByRole('button',{name:'下一个版本',exact:true}).click();
+    await page.locator('[data-message-id="12"] .live-message-text').getByText('已同步的修订版 🙂',{exact:true}).waitFor();
+    await page.locator('[data-message-id="12"]').getByRole('button',{name:'上一个版本',exact:true}).click();
+    await page.locator('[data-message-id="4"] .live-message-text').getByText(updated.text,{exact:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'保留未发送草稿');
+    await rewriteButton.click();
     await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
     assert.equal(await rewriteDialog.isVisible(),false);
     assert.equal(await page.locator('#message-rewrite-source').inputValue(),'');

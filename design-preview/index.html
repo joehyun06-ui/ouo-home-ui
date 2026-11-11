@@ -396,11 +396,17 @@
       <div class="dialog-actions"><button type="button" id="message-rewrite-use" disabled>改写选中段落</button></div>
     </section>
     <section id="message-rewrite-edit" hidden>
+      <div id="message-rewrite-model" hidden>
+        <label class="field-label" for="message-rewrite-instructions">改写要求（可选）</label>
+        <textarea id="message-rewrite-instructions" rows="2" maxlength="800"></textarea>
+        <p class="field-note">生成时只发送选中的文字和改写要求。</p>
+        <div class="dialog-actions"><button type="button" id="message-rewrite-generate">生成替换文字</button></div>
+      </div>
       <label class="field-label" for="message-rewrite-replacement">替换文字</label>
       <textarea id="message-rewrite-replacement" rows="4"></textarea>
       <label class="field-label" for="message-rewrite-preview">改写后的全文</label>
       <textarea id="message-rewrite-preview" rows="6" readonly spellcheck="false"></textarea>
-      <div class="dialog-actions"><button type="button" id="message-rewrite-reselect">重选段落</button><button type="button" id="message-rewrite-copy" disabled>复制全文</button></div>
+      <div class="dialog-actions"><button type="button" id="message-rewrite-reselect">重选段落</button><button type="button" id="message-rewrite-copy" disabled>复制全文</button><button type="button" id="message-rewrite-save" hidden disabled>保存为新回答</button></div>
     </section>
     <p id="message-rewrite-feedback" class="dialog-feedback" role="status"></p>
   </dialog>
