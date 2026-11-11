@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   pwa:
-    runs-on: ubuntu-latest
+    # setup-python shares the host tool cache; match the Noble container's ABI.
+    runs-on: ubuntu-24.04
     # Match package-lock's Playwright version; avoid slow apt mirrors on runners.
     container:
       image: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
@@ -41,8 +42,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.11"
           # setup-python's pip cache requires lsb_release, absent in this image.
+      - name: Verify Python TLS support
+        run: python -c "import ssl; print(ssl.OPENSSL_VERSION)"
       - name: Install backend runtime and pinned Codex CLI
         run: python -m pip install -r .integration/backend/backend/requirements.txt
       - name: Offline ledger and mock P3 relay, CORS, SQLite and SSE
@@ -87,7 +90,8 @@ jobs:
 
   reviewed-backend:
     name: Reviewed backend full regression
-    runs-on: ubuntu-latest
+    # The pinned Python patch has an official Ubuntu 24.04 build.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -106,8 +110,10 @@ jobs:
             backend/requirements.txt
             backend/requirements-test.txt
 
-      - name: Show Python version
-        run: python --version
+      - name: Show Python and TLS versions
+        run: |
+          python --version
+          python -c "import ssl; print(ssl.OPENSSL_VERSION)"
 
       - name: Install dependencies
         run: |
