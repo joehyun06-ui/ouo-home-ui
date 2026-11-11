@@ -38,7 +38,7 @@ test('valid partial counts remain exact, do not fabricate totals, and leave raw 
  const m={from:'ai',meta:{api:{usage:{prompt_tokens:7,completion_tokens:3,prompt_tokens_details:{cached_tokens:0}}}}};
  const before=JSON.stringify(m);const info=usage.messageUsageInfo(m);
  assert.equal(info.text,'输入 7 · 输出 3 · 含缓存 0');assert.equal(info.metrics.total,null);
- assert.match(info.title,/来源：上游 API/);assert.equal(JSON.stringify(m),before);
+ assert.match(info.title,/来源：此消息保存的 API 用量，可包含多次上游请求/);assert.equal(JSON.stringify(m),before);
 });
 test('incomplete flags and source labels belong to the selected usage record',()=>{
  const api={usage:{total_tokens:999},usage_complete:false};

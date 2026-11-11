@@ -41,7 +41,7 @@ for(const engine of [chromium,webkit])test(`message usage stays source-bound and
   await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
   const usage=id=>page.locator(`[data-message-id="${id}"] .message-usage`);
   await usage(4).waitFor();assert.equal(await usage(1).innerText(),'140 Token · 输入 100 · 输出 40');
-  assert.match(await usage(1).getAttribute('title'),/来源：上游 API/);
+  assert.match(await usage(1).getAttribute('title'),/来源：此消息保存的 API 用量，可包含多次上游请求/);
   assert.equal(await usage(2).innerText(),'Token · 服务未提供');assert.match(await usage(2).getAttribute('aria-label'),/消息版本/);
   assert.match(await usage(3).innerText(),/输入 100 · 输出 40.*待核对/);assert.doesNotMatch(await usage(3).innerText(),/999|101|41/);
   assert.equal(await usage(4).innerText(),'0 Token · 输入 0 · 输出 0');

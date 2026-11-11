@@ -32,7 +32,7 @@
     if(message?.streaming)return result('Token · 回复完成后更新','pending','等待回复完成后的用量记录。');
     if(message?.kind==='thinking')return result('Token 计入本轮回复','included','计入对应回复的用量，不按文字长度估算。');
     const selected=sourceOf(meta),u=selected.value;
-    const labels={version:'此消息版本保存的用量记录',api:'上游 API 随此消息保存的用量记录',message:'此消息保存的用量记录',none:'服务未提供用量记录'};
+    const labels={version:'此消息版本保存的用量记录',api:'此消息保存的 API 用量，可包含多次上游请求',message:'此消息保存的用量记录',none:'服务未提供用量记录'};
     let title=`来源：${labels[selected.source]}。输入包含整轮上下文；缓存和推理为子项，不重复计入总量。`;
     if(!object(u))return result('Token · 服务未提供',selected.source,title+'此来源没有可确认的数值。');
     const fields={input:[['prompt_tokens'],['input_tokens'],['inputTokens']],output:[['completion_tokens'],['output_tokens'],['outputTokens']],

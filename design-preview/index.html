@@ -295,6 +295,14 @@
       <footer class="ledger-row"><p class="ledger-note">导出包含原始用量，空白表示不可用。</p><div><button type="button" id="ledger-export-json">导出 JSON</button><button type="button" id="ledger-export-csv">导出 CSV</button></div></footer>
     </div>
   </main>
+  <dialog id="ledger-raw-dialog" class="mcp-panel" aria-labelledby="ledger-raw-title" aria-describedby="ledger-raw-source ledger-raw-note">
+    <div class="sheet-header"><h2 id="ledger-raw-title">原始用量</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭原始用量">×</button></div>
+    <p id="ledger-raw-source" class="field-note"></p>
+    <p id="ledger-raw-note" class="field-note"></p>
+    <textarea id="ledger-raw-json" rows="9" readonly spellcheck="false" aria-label="原始用量 JSON"></textarea>
+    <p id="ledger-raw-feedback" class="field-note" role="status"></p>
+    <div class="dialog-actions"><button type="button" id="ledger-raw-copy">复制 JSON</button></div>
+  </dialog>
   <dialog id="budget-dialog" class="context-panel" aria-labelledby="budget-title">
     <div class="sheet-header"><div><span id="budget-session-name" class="context-session-name"></span><h2 id="budget-title">上下文用量</h2></div><button type="button" id="budget-close" class="icon-button" aria-label="关闭上下文用量"><svg><use href="#i-close"/></svg></button></div>
     <p id="budget-feedback" class="budget-note" role="status" aria-live="polite"></p><div id="budget-auto-preparation" hidden><label class="context-toggle"><input id="budget-auto-preparation-toggle" type="checkbox">本窗达到 500K 时自动准备接续材料</label><p class="budget-note">默认关闭，仅在本窗前台且观测有效、回复结束时读取原文摘录；保存为待核对草稿，不创建新窗、不调用模型。</p><p id="budget-auto-preparation-status" role="status"></p></div>
@@ -403,4 +411,3 @@
   </dialog>
 </body>
 </html>
-
