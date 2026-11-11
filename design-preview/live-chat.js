@@ -4,7 +4,7 @@
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
   const ui=window.GuitingPreview, input=$('#message-input'), scroll=$('#message-scroll');
   const login=window.GuitingLogin;
-  const rewrite=window.GuitingRewrite.create(document);
+  const rewrite=window.GuitingRewrite?.create(document);
   const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
   let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
   const nodes=new Map();let lastReplyId=0,displayEnd=null,referenceNavigation=0,searchJob=null,searchQuery='',searchLimit=50;
@@ -16,9 +16,7 @@
   $('#continuation-return').onclick=()=>{if(!continuationReturn)return;const {owner,id}=continuationReturn;const session=owner.state.sessions.find(s=>s.id===id);if(owner===client&&session)openContext(session,owner,'continuation');};
   $('#continuation-return-close').onclick=()=>{continuationReturn=null;updateContinuationReturn();};
   window.addEventListener('guiting:auth-change',event=>{if(!event.detail?.connected){continuationReturn=null;updateContinuationReturn();}});
-  window.addEventListener('guiting:auth-change',rewrite.close);
-  window.addEventListener('guiting:page-change',rewrite.close);
-  window.addEventListener('pagehide',rewrite.close);
+  if(rewrite)for(const event of ['guiting:auth-change','guiting:page-change','pagehide'])window.addEventListener(event,rewrite.close);
   const errorText=error=>{
     const message=String(error?.message || error || '');
     if(message==='401')return '通行密钥无效或已过期，请重新登录。';
@@ -130,7 +128,7 @@
     for(const [name,label,operation]of [['copy','复制',()=>window.GuitingDialogs.copy(m.text)], [m.from==='human'?'edit':'retry',m.from==='human'?'编辑':'重新生成',()=>messageAction(m,m.from==='human'?'edit':'regenerate')],['branch','创建分支',()=>messageAction(m,'branch')],['share','分享',()=>window.GuitingDialogs.share(m.text)]]) {
       const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(ui.icon(name));button.onclick=operation;if(['edit','retry','branch'].includes(name))button.disabled=view.versionBusy;actions.append(button);
     }
-    if(m.from==='ai'&&m.kind==='reply'&&m.text?.trim()&&!m.incomplete){
+    if(rewrite&&m.from==='ai'&&m.kind==='reply'&&m.text?.trim()&&!m.incomplete){
       const owner=client,sessionId=owner.state.active;
       const button=document.createElement('button');
       button.type='button';button.title='局部改写预览';button.setAttribute('aria-label',button.title);
@@ -522,7 +520,7 @@
   }
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
-    rewrite.reconcile();
+    rewrite?.reconcile();
     updateContinuationReturn();
     window.GuitingContinuationLinks.update();
     window.GuitingContinuationHistory.update();
