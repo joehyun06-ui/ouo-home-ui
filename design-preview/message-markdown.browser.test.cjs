@@ -134,12 +134,16 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
     const updated=row(4,'已同步的新版本 🙂');messages[messages.findIndex(m=>m.id===4)]=updated;emit(updated);
     await page.locator('[data-message-id="4"] .live-message-text').getByText('已同步的新版本 🙂',{exact:true}).waitFor();
     assert.equal(await rewriteDialog.isVisible(),false);
+    const finishedThought=row(5,'**过程**\n\n第一段\n\n第二段','ai','thinking',{stream_id:'thought'});
+    messages.push(finishedThought);emit(finishedThought);
+    await thinking.waitFor({state:'detached'});
     await rewriteButton.click();assert.equal(await sourceField.inputValue(),updated.text);
     await sourceField.evaluate(el=>{const i=el.value.indexOf('新版本');el.setSelectionRange(i,i+3);});
     await useSelection.click();
     await rewriteDialog.getByLabel('改写要求（可选）').fill('保持语气');
     await rewriteDialog.getByRole('button',{name:'生成替换文字',exact:true}).click();
-    await rewriteDialog.getByText('已生成替换文字。核对全文后可保存为新回答。',{exact:true}).waitFor();
+    await page.waitForFunction(()=>!document.querySelector('#message-rewrite-generate').disabled);
+    assert.equal(await rewriteDialog.getByRole('status').textContent(),'已生成替换文字。核对全文后可保存为新回答。');
     assert.equal(await preview.inputValue(),'已同步的修订版 🙂');
     assert.equal(version,null,'generation must not save a version');
     const command=rewriteCalls[0].body;

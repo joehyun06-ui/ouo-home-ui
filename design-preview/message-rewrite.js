@@ -114,6 +114,10 @@
         if(reconcile()!==current)return;
         if(['rewrite_source_changed','rewrite_source_not_found','rewrite_source_unavailable'].includes(error?.message))
           feedback.textContent='源回复已变化，请关闭后从最新原文重选。';
+        else if(error?.message==='session_busy'||error?.message==='generation_busy')
+          feedback.textContent='当前会话还有正在处理的回复，完成后再试。';
+        else if(error?.message==='rewrite_unavailable')
+          feedback.textContent='当前连接暂时不能生成或保存，可继续手动改写并复制全文。';
         else if(saving)feedback.textContent='保存尚未确认。可保持替换文字并再次点击核对。';
         else feedback.textContent='生成未确认。可手动填写，或再次点击发起新请求。';
       }finally{
