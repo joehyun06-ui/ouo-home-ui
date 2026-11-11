@@ -46,7 +46,7 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
         const text=original.slice(0,body.start)+body.replacement+original.slice(body.end);
         versionRows=[row(11,'**保留用户原文**','human','user',{api_session:id,version_copy:true,version_key:1}),
           row(12,text,'ai','reply',{api_session:id,version_usage:null,version_key:body.message_id})];
-        if(dropFirstSave){dropFirstSave=false;json({ok:false,error:'rewrite_save_unconfirmed'},502);return;}
+        if(dropFirstSave){dropFirstSave=false;json({ok:false,error:'rewrite_save_unconfirmed'});return;}
         json({ok:true,created:{id,provider:'api'},version,duplicate:true});return;
       }
       if(path==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write(': ready\n\n');streams.add(res);req.on('close',()=>streams.delete(res));streamOpened();return;}
