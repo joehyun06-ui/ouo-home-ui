@@ -40,9 +40,15 @@ for(const engine of [chromium,webkit])test(`offline ledger, actual SQLite routes
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-${engine.name()}.png`)});
     await card('总轮数').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-counts-${engine.name()}.png`)});
     await page.locator('#ledger-events').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-usage-ledger-continuation-${engine.name()}.png`)});
-    // Export uses the real backend and preserves raw provider usage and mode.
+    const rawPanel=page.locator('#ledger-raw-dialog');
+    await page.locator('#ledger-record-list').getByRole('button',{name:'查看原始用量',exact:true}).click();
+    const preview=JSON.parse(await page.locator('#ledger-raw-json').inputValue());
+    assert.match(await page.locator('#ledger-raw-source').textContent(),/API · 单次请求.*mock-a/);
+    await rawPanel.getByRole('button',{name:'关闭原始用量'}).click();
+    // The preview and export use the same retained SQLite record.
     const jsonDownload=page.waitForEvent('download');await page.locator('#ledger-export-json').click();const download=await jsonDownload;
     const saved=await download.path(),json=JSON.parse(fs.readFileSync(saved,'utf8'));assert.equal(json.records.length,1);assert.equal(json.records[0].raw_usage.input_tokens_details.cached_tokens,6692);assert.equal(json.records[0].mode,'api');
+    assert.deepEqual(preview,json.records[0].raw_usage);
     const csvDownload=page.waitForEvent('download');await page.locator('#ledger-export-csv').click();assert.match((await csvDownload).suggestedFilename(),/\.csv$/);
     await page.locator('#ledger-scope').selectOption('all');await page.locator('#ledger-body').waitFor({state:'visible'});assert.match(await page.locator('#ledger-coverage').textContent(),/2 次/);assert.equal(await page.locator('#ledger-context-percent').textContent(),'不可用');
     assert.equal(await card('总消息数').locator('dd').textContent(),'不可用');
