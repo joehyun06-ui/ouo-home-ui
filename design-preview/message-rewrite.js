@@ -39,6 +39,7 @@
     function choose(){
       if(!reconcile()||editor.busy)return;
       editor.parts=null;
+      editor.generated=null;
       editor.output='';
       selectionStep.hidden=false;editStep.hidden=true;
       feedback.textContent='';
@@ -46,11 +47,15 @@
       useSelection.disabled=source.selectionStart===source.selectionEnd;
       source.focus();
     }
+    function replacementText(){
+      const {generated,initialValue,parts}=editor;
+      if(generated?.display===replacement.value)return generated.text;
+      return replacement.value===initialValue?parts.selected:replacement.value;
+    }
     function update(){
       if(!reconcile()?.parts)return;
-      const {before,selected,after}=editor.parts;
-      const value=replacement.value===editor.initialValue?selected:replacement.value;
-      editor.output=before+value+after;
+      const {before,after}=editor.parts;
+      editor.output=before+replacementText()+after;
       preview.value=editor.output;
       buttons();
       feedback.textContent='';
@@ -64,7 +69,7 @@
       copy.disabled=busy||!changed;
       generate.disabled=busy||!eligible||!parts.selected.trim();
       save.disabled=busy||!eligible||!changed||!output.trim()||
-        [...replacement.value].length>6000||[...output].length>64000||
+        [...replacementText()].length>6000||[...output].length>64000||
         (saved?.parts===parts&&saved.output===output);
     }
     function onSelect(){
@@ -84,12 +89,15 @@
       replacement.focus();replacement.select();
     };
     reselect.onclick=choose;
-    replacement.addEventListener('input',update);
+    replacement.addEventListener('input',()=>{
+      if(editor?.generated&&editor.generated.display!==replacement.value)editor.generated=null;
+      update();
+    });
     async function submit(saving){
       const current=reconcile(),button=saving?save:generate;
       if(!current?.remote||!current.parts||button.disabled)return;
       const {parts,output}=current,previous=current.saveAttempt;
-      const value=replacement.value===current.initialValue?parts.selected:replacement.value;
+      const value=replacementText();
       const id=saving&&previous?.parts===parts&&previous.output===output
         ?previous.id:document.defaultView.crypto.randomUUID();
       if(saving)current.saveAttempt={parts,output,id};
@@ -107,6 +115,7 @@
           feedback.textContent='已保存新回答，关闭后可用回答版本箭头切换。';
         }else{
           replacement.value=result;
+          current.generated={display:replacement.value,text:result};
           update();
           feedback.textContent='已生成替换文字。核对全文后可保存为新回答。';
         }
@@ -142,7 +151,7 @@
     dialog.addEventListener('close',()=>{if(!dialog.open)reset();});
     return {open(text,isCurrent,remote=null){
       if(dialog.open||!isCurrent())return;
-      editor={text,isCurrent,remote,parts:null,initialValue:'',output:'',busy:false};
+      editor={text,isCurrent,remote,parts:null,generated:null,initialValue:'',output:'',busy:false};
       $('model').hidden=save.hidden=!remote;
       source.value=text;
       source.setSelectionRange(0,0);

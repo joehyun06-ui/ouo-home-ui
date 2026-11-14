@@ -7,6 +7,7 @@ const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
 test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile layout',{timeout:120000},async()=>{
   const streams=new Set(),requests=[],writes=[],errors=[],rewriteCalls=[];
+  const generatedReplacement='修订版\r\n第二行\r末行';
   let version=null,versionRows=[],selected='a',dropFirstSave=true;
   const code='const letter = "'+ 'small-home-'.repeat(90)+'";\nconsole.log("<script>not HTML</script>");\n';
   const table='| 一 | 二 | 三 | 四 | 五 |\n| :-- | --: | :-: | -- | -- |\n| 内容一 | 内容二 | 内容三 | 内容四 | 内容五 |';
@@ -40,7 +41,7 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
         const body=JSON.parse(raw);
         if(path.endsWith('/version-selection')){selected=body.version_id;json({ok:true,root_id:'a',version_id:selected});return;}
         rewriteCalls.push({path,body});
-        if(path.endsWith('/preview')){json({ok:true,request_id:body.request_id,replacement:'修订版'});return;}
+        if(path.endsWith('/preview')){json({ok:true,request_id:body.request_id,replacement:generatedReplacement});return;}
         const id='api-fork-'+body.request_id.replaceAll('-',''),original=messages.find(m=>m.id===body.message_id).text;
         version={version_id:id,parent_id:'a',root_id:'a',message_id:body.message_id,point_key:body.message_id,prompt_key:1,mode:'regenerate'};
         const text=original.slice(0,body.start)+body.replacement+original.slice(body.end);
@@ -144,7 +145,10 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
     await rewriteDialog.getByRole('button',{name:'生成替换文字',exact:true}).click();
     await page.waitForFunction(()=>!document.querySelector('#message-rewrite-generate').disabled);
     assert.equal(await rewriteDialog.getByRole('status').textContent(),'已生成替换文字。核对全文后可保存为新回答。');
-    assert.equal(await preview.inputValue(),'已同步的修订版 🙂');
+    const generatedFullText='已同步的'+generatedReplacement+' 🙂';
+    assert.equal(await preview.inputValue(),generatedFullText.replace(/\r\n?/g,'\n'));
+    await copyRewrite.click();
+    assert.equal(await page.evaluate(()=>window.__copied),generatedFullText);
     assert.equal(version,null,'generation must not save a version');
     const command=rewriteCalls[0].body;
     assert.deepEqual(command,{request_id:command.request_id,message_id:4,start:4,end:7,instructions:'保持语气',
@@ -155,11 +159,12 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
     await save.click();
     await rewriteDialog.getByText('已保存新回答，关闭后可用回答版本箭头切换。',{exact:true}).waitFor();
     assert.deepEqual(rewriteCalls[1].body,rewriteCalls[2].body);
-    assert.equal(rewriteCalls[1].body.replacement,'修订版');
+    assert.equal(rewriteCalls[1].body.replacement,generatedReplacement);
     assert.equal(selected,'a');
     await rewriteDialog.getByRole('button',{name:'关闭局部改写'}).click();
     await page.locator('[data-message-id="4"]').getByRole('button',{name:'下一个版本',exact:true}).click();
-    await page.locator('[data-message-id="12"] .live-message-text').getByText('已同步的修订版 🙂',{exact:true}).waitFor();
+    await page.locator('[data-message-id="12"]').getByRole('button',{name:'复制',exact:true}).click();
+    assert.equal(await page.evaluate(()=>window.__copied),generatedFullText);
     await page.locator('[data-message-id="12"]').getByRole('button',{name:'上一个版本',exact:true}).click();
     await page.locator('[data-message-id="4"] .live-message-text').getByText(updated.text,{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'保留未发送草稿');
