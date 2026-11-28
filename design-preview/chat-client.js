@@ -749,11 +749,11 @@
       }finally{creating=false;notify();}
     }
     function canRewrite(){
-      const api=state.capabilities?.web_sessions?.providers?.api;
-      return activeProvider()==='api'&&api?.message_rewrite===true&&api.message_versions===true;
+      const provider=state.capabilities?.web_sessions?.providers?.[activeProvider()];
+      return provider?.message_rewrite===true&&provider.message_versions===true;
     }
     async function rewriteReply(body,{save=false}={}){
-      const source=state.active,r=room(source),root=conversationOf(source);
+      const source=state.active,r=room(source),root=conversationOf(source),provider=activeProvider();
       if(closed||state.status!=='online'||!canRewrite())throw new Error('rewrite_unavailable');
       if(creating||deleting.size||renaming.size||r.outbox||r.streams.size||generationActive(r))throw new Error('session_busy');
       if(r.messages.get(body.message_id)?.kind!=='reply')throw new Error('rewrite_source_not_found');
@@ -765,8 +765,8 @@
       }
       creating=true;notify();
       try{
-        const result=await request(path,body),id='api-fork-'+body.request_id.replaceAll('-','');
-        if(result.ok!==true||result.created?.id!==id||result.created.provider!=='api'||result.version?.version_id!==id||
+        const result=await request(path,body),id=provider+'-fork-'+body.request_id.replaceAll('-','');
+        if(result.ok!==true||result.created?.id!==id||result.created.provider!==provider||result.version?.version_id!==id||
            result.version.parent_id!==source||result.version.root_id!==root||result.version.message_id!==body.message_id||
            result.version.mode!=='regenerate')throw new Error('rewrite_save_unconfirmed');
         await refreshSessions();

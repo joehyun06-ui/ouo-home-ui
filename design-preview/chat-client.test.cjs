@@ -602,3 +602,30 @@ test('app update waits for a reply and refuses to discard a draft after a storag
     f.storage.save=async()=>{throw new Error('quota');};f.client.draft('保存失败仍保留');await assert.rejects(f.client.prepareUpdate(),/update_storage/);assert.equal(f.client.view().draft,'保存失败仍保留');
   }finally{await f.client.close();}
 });
+
+test('Codex rewrite stays on its own provider and selects the saved answer only on request',async()=>{
+  const rid='c1a80b54-4d73-4d5a-8e91-6016c71d8763',id='codex-fork-'+rid.replaceAll('-','');
+  const sessions=[{id:'a',provider:'codex'}],versions=[];
+  const f=fixture((path,options)=>{
+    if(path==='/app/sessions')return {active_session:'a',sessions:[...sessions]};
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{...caps.web_sessions.providers,codex:{create:true,message_versions:true,message_rewrite:true}}}};
+    if(path==='/app/conversation-versions')return {ok:true,versions:[...versions],selections:[]};
+    if(path.startsWith('/app/history'))return {messages:path.includes('since=0')?[reply(2,'原答','a')]:[]};
+    if(path.endsWith('/rewrite/preview'))return {ok:true,request_id:rid,replacement:'  改\r\n'};
+    if(path.endsWith('/rewrite/versions')){
+      const version={version_id:id,root_id:'a',parent_id:'a',mode:'regenerate',message_id:2,point_key:2,prompt_key:1};
+      const created={id,provider:'codex'};
+      sessions.push(created);versions.push(version);
+      return {ok:true,created,version};
+    }
+  });
+  try{
+    await f.client.start();f.streams.at(-1).onopen();
+    const body={request_id:rid,message_id:2,start:0,end:1,source_sha256:'a'.repeat(64)};
+    const replacement=await f.client.rewriteReply({...body,instructions:'更清楚'});
+    assert.equal(await f.client.rewriteReply({...body,replacement},{save:true}),id);
+    assert.equal(f.client.state.active,'a');
+    assert.deepEqual(f.client.messageVersions(f.client.view().messages[0]).choices,['a',id]);
+    assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);
+  }finally{await f.client.close();}
+});
