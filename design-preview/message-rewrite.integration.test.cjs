@@ -1,0 +1,94 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {createHash,randomUUID}=require('node:crypto');
+const {once}=require('node:events');
+const http=require('node:http');
+const path=require('node:path');
+const {spawn}=require('node:child_process');
+const readline=require('node:readline');
+const {setTimeout:delay}=require('node:timers/promises');
+const {create}=require('./chat-client.js');
+const {selectionParts}=require('./message-rewrite.js');
+
+test('partial rewrite through the public relay preserves formatting and isolates follow-up edits',{timeout:60000},async t=>{
+  const backend=process.env.GUITING_BACKEND_ROOT;
+  assert.ok(backend,'set GUITING_BACKEND_ROOT');
+  const source='前缀🙂\r\n原文\r\n后缀', replacement='    pass\r\n\t';
+  const previews=[];
+  const upstream=http.createServer(async(req,res)=>{
+    const chunks=[];
+    for await(const chunk of req)chunks.push(chunk);
+    const body=JSON.parse(Buffer.concat(chunks).toString());
+    if(body.stream){
+      const delta={choices:[{delta:{content:source},finish_reason:null}]};
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.end('data: '+JSON.stringify(delta)+'\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+      return;
+    }
+    previews.push(JSON.parse(body.messages.at(-1).content));
+    const choice={message:{content:replacement},finish_reason:previews.length===1?'length':'stop'};
+    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({choices:[choice]}));
+  });
+  upstream.listen(0,'127.0.0.1');
+  await once(upstream,'listening');
+  t.after(()=>new Promise(resolve=>upstream.close(resolve)));
+  const origin='http://127.0.0.1:'+upstream.address().port;
+  const proc=spawn(process.env.TEST_PYTHON||'python3',[path.join(__dirname,'../tests/real-backend-preview.py'),backend,origin,origin+'/v1']);
+  const exited=once(proc,'exit');
+  let stderr='';
+  proc.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-4000);});
+  t.after(async()=>{if(proc.exitCode===null&&proc.signalCode===null)proc.kill('SIGTERM');await exited;});
+  const lines=readline.createInterface({input:proc.stdout});
+  const {relay}=await Promise.race([once(lines,'line').then(([line])=>JSON.parse(line)),exited.then(()=>{throw Error(stderr||'backend exited');})]);
+  let stream;
+  const client=create({api:{
+    request:(url,opts)=>fetch(relay+url,{...opts,headers:{...opts.headers,Authorization:'Bearer integration-relay-secret'}}),
+    openStream:()=>stream={close(){},addEventListener(){}}
+  }});
+  t.after(()=>client.close());
+  await client.start();
+  stream.onopen();
+
+  async function sendAndSync(text){
+    const sid=client.state.active;
+    const receipt=await client.request('/app/send',{session_id:sid,text});
+    assert.ok(receipt.id);
+    for(let i=0;i<100;i++){
+      const status=await client.request('/app/sessions/'+sid+'/generation');
+      if(status.generation?.canonical_message_id===receipt.id&&status.generation.terminal){
+        assert.equal(status.generation.status,'completed');
+        await client.sync();
+        await client.refreshGeneration(sid);
+        return receipt.id;
+      }
+      await delay(50);
+    }
+    assert.fail('timed out waiting for the isolated generation');
+  }
+
+  const root=await client.createSession('api');
+  await sendAndSync('原问题');
+  const reply=client.view().messages.find(m=>m.from==='ai');
+  assert.equal(reply.text,source);
+  const start=source.replaceAll('\r\n','\n').indexOf('原文');
+  const parts=selectionParts(source,start,start+2);
+  const range={message_id:reply.id,source_sha256:createHash('sha256').update(source).digest('hex'),
+    start:parts.before.length,end:parts.before.length+parts.selected.length};
+  const generate=()=>client.rewriteReply({...range,request_id:randomUUID(),instructions:'保留缩进'});
+  await assert.rejects(generate(),/rewrite_output_incomplete/);
+  const generated=await generate();
+  assert.equal(generated,replacement);
+  assert.deepEqual(previews,Array(2).fill({editing_request:'保留缩进',selected_passage:'原文'}));
+  const version=await client.rewriteReply({...range,request_id:randomUUID(),replacement:generated},{save:true});
+  assert.equal(client.state.active,root.id);
+  await client.selectVersion(version);
+  assert.equal(client.view().messages.at(-1).text,parts.before+replacement+parts.after);
+  const followup=await sendAndSync('独立的后续问题');
+  const edited=await client.forkSession(followup,'edit',randomUUID(),{version:true});
+  await client.selectVersion(version);
+  const messages=client.view().messages;
+  assert.equal(client.messageVersions(messages[0]),null);
+  assert.deepEqual(client.messageVersions(messages.find(m=>m.id===followup)).choices,[version,edited.id]);
+  await client.selectVersion(root.id);
+  assert.deepEqual(client.view().messages.map(m=>m.text),['原问题',source]);
+});

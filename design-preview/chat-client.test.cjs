@@ -527,6 +527,27 @@ test('API and Codex regenerate inside a single named row; arrows recover full ol
     }finally{await f.client.close();}
   }
 });
+test('editing a follow-up to a saved rewrite keeps its arrows on the follow-up',async()=>{
+  const f=versionFixture();
+  try{
+    const copied=human(10,'原问题','rewrite');
+    Object.assign(copied.meta,{version_copy:true,version_key:1});
+    const rewritten=reply(11,'局部改写','rewrite');
+    Object.assign(rewritten.meta,{source:'web_rewrite',version_key:2});
+    const followup=human(12,'独立的后续提问','rewrite');
+    f.sessions.push({id:'rewrite',provider:'api'},{id:'edited',provider:'api'});
+    f.versions.push(
+      {root_id:'a',parent_id:'a',version_id:'rewrite',mode:'regenerate',message_id:2,point_key:2,prompt_key:1},
+      {root_id:'a',parent_id:'rewrite',version_id:'edited',mode:'edit',message_id:12,point_key:12,prompt_key:12}
+    );
+    f.history.rewrite=[copied,rewritten,followup];
+    f.selections.a='rewrite';
+    await f.client.start();
+    assert.equal(f.client.messageVersions(copied),null);
+    assert.deepEqual(f.client.messageVersions(rewritten).choices,['a','rewrite']);
+    assert.deepEqual(f.client.messageVersions(followup).choices,['rewrite','edited']);
+  }finally{await f.client.close();}
+});
 test('server selection restores a message version on refresh and group deletion purges every local alternative',async()=>{
   const f=versionFixture();try{
     await f.client.start();f.streams.at(-1).onopen();await f.client.forkSession(2,'regenerate','uuid',{version:true});await f.client.flush();

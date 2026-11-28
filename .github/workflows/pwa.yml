@@ -33,11 +33,11 @@ jobs:
         run: npm run test:browser
       - name: PWA install, offline, update and resume
         run: npm run test:pwa
-      - name: Checkout the reviewed backend contract
+      - name: Checkout the paired rewrite backend
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: a6b8c5e74d975727c96116f4da1a78cae4be445a
+          ref: da2c508cdac846e926f9732763e11b22ab813ae5
           path: .integration/backend
           persist-credentials: false
       - uses: actions/setup-python@v5

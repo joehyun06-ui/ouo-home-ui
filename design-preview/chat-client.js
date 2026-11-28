@@ -347,9 +347,13 @@
       if(Number.isSafeInteger(message.meta?.version_key))return message.meta.version_key;
       const edge=state.versions.find(e=>e.version_id===id);
       if(!edge)return message.id;
-      const first=[...room(id).messages.values()].sort((a,b)=>a.id-b.id).find(m=>m.from===message.from && m.kind!=='thinking' && !m.meta?.version_copy);
-      if(edge && first?.id===message.id){
-        if(message.from==='human')return edge.mode==='regenerate'?edge.prompt_key:edge.point_key;
+      const fresh=[...room(id).messages.values()].filter(m=>['user','voice','reply'].includes(m.kind)&&!m.meta?.version_copy).sort((a,b)=>a.id-b.id);
+      const first=fresh.find(m=>m.from===message.from);
+      if(first?.id===message.id){
+        if(message.from==='human'){
+          if(fresh[0].id!==message.id)return message.id;
+          return edge.mode==='regenerate'?edge.prompt_key:edge.point_key;
+        }
         if(edge.mode==='regenerate')return edge.point_key;
       }
       return message.id;
