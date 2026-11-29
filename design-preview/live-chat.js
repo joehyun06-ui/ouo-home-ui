@@ -60,7 +60,7 @@
       await attempt.owner.steerGeneration(attempt.id,attempt.generationId,attempt.requestId,steerInput.value.trim(),attempt.revision,{confirm:attempt.confirm});
       if(steering!==attempt)return;
       attempt.finished=true;
-      steerFeedback.textContent=attempt.revision===undefined?'Codex 已收到指令。':'已接收补充指令，正在重新生成。';
+      steerFeedback.textContent=attempt.revision===undefined?'Codex 已收到指令。':'已接收补充指令。';
     }catch(error){
       if(steering!==attempt)return;
       attempt.finished=['generation_not_found','generation_not_steerable','generation_steer_limit','generation_steer_conflict','generation_request_invalid'].includes(error.message);

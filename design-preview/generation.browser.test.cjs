@@ -72,7 +72,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await page.getByRole('button',{name:provider==='api'?'按补充指令重答':'发送给当前回复',exact:true}).click();
     await page.getByText('送达待确认。再次点击会核对同一条指令。',{exact:true}).waitFor();
     await page.getByRole('button',{name:'核对送达',exact:true}).click();
-    await page.getByText(provider==='api'?'已接收补充指令，正在重新生成。':'Codex 已收到指令。',{exact:true}).waitFor();
+    await page.getByText(provider==='api'?'已接收补充指令。':'Codex 已收到指令。',{exact:true}).waitFor();
     assert.equal(steers.length,2);
     assert.deepEqual(steers[1],provider==='api'?{...steers[0],check_only:true}:steers[0]);
     assert.equal(steers[0].text,'先说结论');
