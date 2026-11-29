@@ -431,6 +431,15 @@
         throw error;
       }finally{r.stopping=false;if(!closed){notify();void refreshGeneration(id).catch(()=>{});}}
     }
+    async function steerGeneration(id, generationId, requestId, text){
+      if(closed||id!==state.active||!view(id).canSteer||room(id).generation.id!==generationId)
+        throw new Error('generation_not_steerable');
+      const result=await request(`/app/sessions/${encodeURIComponent(id)}/generation/steer`,
+        {generation_id:generationId,request_id:requestId,text});
+      if(result.ok!==true||result.api_session!==id||result.generation_id!==generationId||
+         result.request_id!==requestId||result.state!=='acknowledged')throw new Error('generation_steer_uncertain');
+      return result;
+    }
     function pollGenerations(){
       for(const id of new Set([state.active,...[...rooms].filter(([,r])=>generationActive(r)).map(([id])=>id)]))void refreshGeneration(id).catch(()=>{});
     }
@@ -838,6 +847,8 @@
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
       return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
         canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
+        canSteer:session.provider==='codex'&&state.capabilities?.web_sessions?.providers?.codex?.steer===true&&
+          state.status==='online'&&!r.generationError&&!r.stopping&&r.generation?.status==='running'&&r.generation.can_stop===true,
         session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
         versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.reconciling && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r))};
     }
@@ -953,7 +964,7 @@
       await persist(true);if(clear)await storage?.clear();
     }
     return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,canRewrite,rewriteReply,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
-      receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
+      receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,steerGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf};
 });
