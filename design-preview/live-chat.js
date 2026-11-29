@@ -17,6 +17,52 @@
   $('#continuation-return-close').onclick=()=>{continuationReturn=null;updateContinuationReturn();};
   window.addEventListener('guiting:auth-change',event=>{if(!event.detail?.connected){continuationReturn=null;updateContinuationReturn();}});
   if(rewrite)for(const event of ['guiting:auth-change','guiting:page-change','pagehide'])window.addEventListener(event,rewrite.close);
+  const steerButton=$('#live-steer'),steerDialog=$('#live-steer-dialog'),steerInput=$('#live-steer-text');
+  const steerFeedback=$('#live-steer-feedback'),steerSubmit=$('#live-steer-submit');
+  let steering=null;
+  function closeSteer(){
+    steering=null;steerInput.value='';steerFeedback.textContent='';
+    if(steerDialog.open)steerDialog.close();
+  }
+  for(const event of ['guiting:auth-change','guiting:page-change','pagehide'])window.addEventListener(event,closeSteer);
+  steerDialog.addEventListener('close',()=>{if(!steerDialog.open)closeSteer();});
+  function updateSteer(view){
+    steerButton.hidden=!view.canSteer||!window.crypto?.randomUUID;
+    const attempt=steering;
+    if(!attempt)return;
+    if(attempt.owner!==client||attempt.id!==client.state.active){closeSteer();return;}
+    const activeTurn=view.canSteer&&view.generation?.id===attempt.generationId;
+    steerSubmit.disabled=!activeTurn||attempt.busy||attempt.finished||!steerInput.value.trim();
+    if(!activeTurn&&!attempt.busy&&!attempt.finished)
+      steerFeedback.textContent='本次回复已无法接收纠偏。你可以复制指令。';
+  }
+  steerButton.onclick=()=>{
+    const view=client?.view();
+    if(!view?.canSteer)return;
+    steering={owner:client,id:client.state.active,generationId:view.generation.id,requestId:crypto.randomUUID()};
+    steerInput.value='';steerInput.readOnly=false;steerFeedback.textContent='';
+    steerDialog.showModal();steerInput.focus();updateSteer(view);
+  };
+  steerInput.addEventListener('input',()=>{if(client)updateSteer(client.view());});
+  $('#live-steer-form').onsubmit=async event=>{
+    event.preventDefault();
+    const attempt=steering;
+    if(!attempt||steerSubmit.disabled)return;
+    attempt.busy=true;steerInput.readOnly=true;steerFeedback.textContent='正在提交…';
+    updateSteer(client.view());
+    try{
+      await attempt.owner.steerGeneration(attempt.id,attempt.generationId,attempt.requestId,steerInput.value.trim());
+      if(steering!==attempt)return;
+      attempt.finished=true;
+      steerFeedback.textContent='Codex 已收到指令。';
+    }catch(error){
+      if(steering!==attempt)return;
+      attempt.finished=['generation_not_found','generation_not_steerable','generation_steer_limit'].includes(error.message);
+      steerFeedback.textContent=attempt.finished?'当前回复无法再接收这条指令。':'送达待确认。再次点击会核对同一条指令。';
+    }finally{
+      if(steering===attempt){attempt.busy=false;updateSteer(client.view());}
+    }
+  };
   const errorText=error=>{
     const message=String(error?.message || error || '');
     if(message==='401')return '通行密钥无效或已过期，请重新登录。';
@@ -535,6 +581,7 @@
     updatePreparation();updatePriority();
     updateContinuousChat();
     const view=client.view(), changedSession=shownSession!==client.state.active;
+    updateSteer(view);
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
     window.GuitingMcpChat?.update({sid:client.state.active,provider:view.session.provider,online:client.state.status==='online',generationActive:view.generationActive});
@@ -592,6 +639,7 @@
     const owner=client;client=null;
     if(owner)void owner.close({clear:reason==='device_changed'&&!login.saved(relay.baseUrl)}).catch(()=>feedback('登录已退出，但浏览器未能清除部分聊天缓存，请清除此网站的数据。',true));
     nodes.clear();$('#messages').replaceChildren();$('#conversation-list').replaceChildren();$('#sidebar-conversations').replaceChildren();input.value='';renderAttachment(null);updateLatestButton();
+    steerButton.hidden=true;closeSteer();
     $('#send-button').disabled=true;$('#live-settings').hidden=true;$('#live-login').hidden=false;$('#live-connect').disabled=false;
     $('#live-status').textContent='请重新连接';feedback(reason==='device_changed'?'此设备的登录已退出或发生变化，请重新连接。':errorText('401'),true);
     window.dispatchEvent(new Event('guiting:profile-close'));if(!$('#connection-dialog').open)$('#connection-dialog').showModal();

@@ -8,7 +8,7 @@ const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 const fixtureImage=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAMAAAACACAIAAADS5vE8AAAB6klEQVR4nO3SMRHDQADEQPMHFLep0oWCsZjBt6diZ8RAez33T4c+/68OXfND8eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4gEEEEAAAZRtfigeQAABBBBA2eaH4r2Ji6z0Q5a3RAAAAABJRU5ErkJggg==','base64');
 
 for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test(`${provider} streaming, reload and exact stop in ${engine.name()}`,{timeout:90000},async()=>{
-  const staticServer=createPreview({fixture:false}),streams=new Set(),messages=[],posts=[],stops=[],errors=[],uploads=[];
+  const staticServer=createPreview({fixture:false}),streams=new Set(),messages=[],posts=[],stops=[],steers=[],errors=[],uploads=[];
   let generation=null,progress=null,next=0;
   const emit=value=>{for(const stream of streams)stream.write(`data: ${JSON.stringify(value)}\n\n`);};
   const save=value=>{messages.push(value);emit(value);};
@@ -20,7 +20,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!=='Bearer generation-fixture'){json({error:'unauthorized'},401);return;}
     const endpoint=url.pathname.slice(6);
     if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});res.write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
-    if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,generation_controls:true},codex:{create:true,text_only:false,image_input:true,generation_controls:true}}}});return;}
+    if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,generation_controls:true},codex:{create:true,text_only:false,image_input:true,generation_controls:true,steer:true}}}});return;}
     if(endpoint==='/app/upload'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);uploads.push(Buffer.concat(chunks));
       assert.equal(req.headers['content-type'],'image/png');json({url:'/relay/uploads/att-abcdefghijklmn.png',kind:'image',mime:'image/png',name:'test.png',size:fixtureImage.length});return;
@@ -29,6 +29,13 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     if(endpoint==='/app/sessions'){json({sessions:[{id:'codex-chat',title:'阿晏',provider}],active_session:'codex-chat',legacy_available:false});return;}
     if(endpoint==='/app/history'){json({messages:messages.filter(m=>m.id>Number(url.searchParams.get('since')))});return;}
     if(endpoint.endsWith('/generation')){json(envelope());return;}
+    if(endpoint.endsWith('/generation/steer')){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      const body=JSON.parse(Buffer.concat(chunks));steers.push(body);
+      assert.equal(body.generation_id,generation.id);
+      if(steers.length===1){json({error:'generation_steer_uncertain'},409);return;}
+      json({ok:true,api_session:'codex-chat',generation_id:generation.id,request_id:body.request_id,state:'acknowledged'});return;
+    }
     if(endpoint.endsWith('/generation/stop')){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks));stops.push(body);
       if(body.generation_id!==generation.id){json({error:'generation_not_found'},404);return;}
@@ -59,6 +66,23 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal(await page.locator('#messages .ai').count(),1);
     await page.locator('#message-input').fill('下一条草稿');await page.locator('#message-input').press('Enter');
     assert.equal(stops.length,0);assert.equal(posts.length,1);
+    if(provider==='codex'){
+      await page.getByRole('button',{name:'纠偏',exact:true}).click();
+      await page.getByLabel('补充指令').fill('先说结论');
+      const submit=page.getByRole('button',{name:'发送给当前回复'});
+      await submit.click();
+      await page.getByText('送达待确认。再次点击会核对同一条指令。',{exact:true}).waitFor();
+      await submit.click();
+      await page.getByText('Codex 已收到指令。',{exact:true}).waitFor();
+      assert.equal(steers.length,2);
+      assert.deepEqual(steers[0],steers[1]);
+      assert.equal(steers[0].text,'先说结论');
+      assert.equal(posts.length,1);
+      await page.getByRole('button',{name:'关闭纠偏'}).click();
+      assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
+    }else{
+      assert.equal(await page.locator('#live-steer').isVisible(),false);
+    }
     await page.reload();await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
@@ -98,3 +122,4 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-images-layout-${provider}-${engine.name()}.png`)});
   }finally{await browser?.close();for(const stream of streams)stream.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
