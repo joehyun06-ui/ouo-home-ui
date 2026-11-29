@@ -431,13 +431,16 @@
         throw error;
       }finally{r.stopping=false;if(!closed){notify();void refreshGeneration(id).catch(()=>{});}}
     }
-    async function steerGeneration(id, generationId, requestId, text){
-      if(closed||id!==state.active||!view(id).canSteer||room(id).generation.id!==generationId)
+    async function steerGeneration(id, generationId, requestId, text, revision, {confirm=false}={}){
+      if(closed||id!==state.active||state.status!=='online'||(!confirm&&
+          (!view(id).canSteer||room(id).generation.id!==generationId||
+           (revision!==undefined&&room(id).generation.steer_revision!==revision))))
         throw new Error('generation_not_steerable');
       const result=await request(`/app/sessions/${encodeURIComponent(id)}/generation/steer`,
-        {generation_id:generationId,request_id:requestId,text});
+        {generation_id:generationId,request_id:requestId,text,...(revision===undefined?{}:{revision,...(confirm?{check_only:true}:{})})});
+      if(revision!==undefined&&!closed)void refreshGeneration(id).catch(()=>{});
       if(result.ok!==true||result.api_session!==id||result.generation_id!==generationId||
-         result.request_id!==requestId||result.state!=='acknowledged')throw new Error('generation_steer_uncertain');
+         result.request_id!==requestId||result.state!=='acknowledged'||result.revision!==revision)throw new Error('generation_steer_uncertain');
       return result;
     }
     function pollGenerations(){
@@ -847,8 +850,9 @@
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
       return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
         canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
-        canSteer:session.provider==='codex'&&state.capabilities?.web_sessions?.providers?.codex?.steer===true&&
-          state.status==='online'&&!r.generationError&&!r.stopping&&r.generation?.status==='running'&&r.generation.can_stop===true,
+        canSteer:state.capabilities?.web_sessions?.providers?.[session.provider]?.steer===true&&
+          state.status==='online'&&!r.generationError&&!r.stopping&&r.generation?.status==='running'&&
+          (session.provider==='api'?r.generation.can_steer===true&&Number.isSafeInteger(r.generation.steer_revision):r.generation.can_stop===true),
         session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
         versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.reconciling && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r))};
     }

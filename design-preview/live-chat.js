@@ -31,15 +31,21 @@
     const attempt=steering;
     if(!attempt)return;
     if(attempt.owner!==client||attempt.id!==client.state.active){closeSteer();return;}
-    const activeTurn=view.canSteer&&view.generation?.id===attempt.generationId;
-    steerSubmit.disabled=!activeTurn||attempt.busy||attempt.finished||!steerInput.value.trim();
-    if(!activeTurn&&!attempt.busy&&!attempt.finished)
+    const activeTurn=view.canSteer&&view.generation?.id===attempt.generationId&&
+      (attempt.revision===undefined||view.generation.steer_revision===attempt.revision);
+    const canConfirm=attempt.confirm&&client.state.status==='online';
+    steerSubmit.textContent=attempt.confirm?'核对送达':attempt.revision===undefined?'发送给当前回复':'按补充指令重答';
+    steerSubmit.disabled=!(activeTurn||canConfirm)||attempt.busy||attempt.finished||!steerInput.value.trim();
+    if(!activeTurn&&!attempt.confirm&&!attempt.busy&&!attempt.finished)
       steerFeedback.textContent='本次回复已无法接收纠偏。你可以复制指令。';
   }
   steerButton.onclick=()=>{
     const view=client?.view();
     if(!view?.canSteer)return;
-    steering={owner:client,id:client.state.active,generationId:view.generation.id,requestId:crypto.randomUUID()};
+    const isApi=view.session.provider==='api';
+    steering={owner:client,id:client.state.active,generationId:view.generation.id,requestId:crypto.randomUUID(),
+      revision:isApi?view.generation.steer_revision:undefined};
+    $('#live-steer-api-note').hidden=!isApi;
     steerInput.value='';steerInput.readOnly=false;steerFeedback.textContent='';
     steerDialog.showModal();steerInput.focus();updateSteer(view);
   };
@@ -51,14 +57,16 @@
     attempt.busy=true;steerInput.readOnly=true;steerFeedback.textContent='正在提交…';
     updateSteer(client.view());
     try{
-      await attempt.owner.steerGeneration(attempt.id,attempt.generationId,attempt.requestId,steerInput.value.trim());
+      await attempt.owner.steerGeneration(attempt.id,attempt.generationId,attempt.requestId,steerInput.value.trim(),attempt.revision,{confirm:attempt.confirm});
       if(steering!==attempt)return;
       attempt.finished=true;
-      steerFeedback.textContent='Codex 已收到指令。';
+      steerFeedback.textContent=attempt.revision===undefined?'Codex 已收到指令。':'已接收补充指令，正在重新生成。';
     }catch(error){
       if(steering!==attempt)return;
-      attempt.finished=['generation_not_found','generation_not_steerable','generation_steer_limit'].includes(error.message);
-      steerFeedback.textContent=attempt.finished?'当前回复无法再接收这条指令。':'送达待确认。再次点击会核对同一条指令。';
+      attempt.finished=['generation_not_found','generation_not_steerable','generation_steer_limit','generation_steer_conflict','generation_request_invalid'].includes(error.message);
+      attempt.confirm=!attempt.finished;
+      steerFeedback.textContent=attempt.finished?'当前回复无法再接收这条指令。':
+        error.message==='generation_steer_not_received'?'暂未查到接收记录。可以再次核对。':'送达待确认。再次点击会核对同一条指令。';
     }finally{
       if(steering===attempt){attempt.busy=false;updateSteer(client.view());}
     }

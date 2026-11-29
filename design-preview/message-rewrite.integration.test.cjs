@@ -10,18 +10,28 @@ const {setTimeout:delay}=require('node:timers/promises');
 const {create}=require('./chat-client.js');
 const {selectionParts}=require('./message-rewrite.js');
 
-test('partial rewrite through the public relay preserves formatting and isolates follow-up edits',{timeout:60000},async t=>{
+test('partial rewrite through the public relay preserves formatting, isolates follow-up edits and restarts a corrected answer',{timeout:60000},async t=>{
   const backend=process.env.GUITING_BACKEND_ROOT;
   assert.ok(backend,'set GUITING_BACKEND_ROOT');
   const source='前缀🙂\r\n原文\r\n后缀', replacement='    pass\r\n\t';
-  const previews=[];
+  const previews=[],steeredInputs=[];
+  let firstConnectionClosed=false;
   const upstream=http.createServer(async(req,res)=>{
     const chunks=[];
     for await(const chunk of req)chunks.push(chunk);
     const body=JSON.parse(Buffer.concat(chunks).toString());
     if(body.stream){
-      const delta={choices:[{delta:{content:source},finish_reason:null}]};
+      const latest=body.messages.at(-1).content;
       res.writeHead(200,{'Content-Type':'text/event-stream'});
+      if(latest==='解释这段代码'){
+        steeredInputs.push(body.messages);
+        res.on('close',()=>{firstConnectionClosed=true;});
+        res.write('data: '+JSON.stringify({choices:[{delta:{content:'原先的半段'},finish_reason:null}]})+'\n\n');
+        return;
+      }
+      const corrected=typeof latest==='string'&&latest.endsWith('先给结论');
+      if(corrected)steeredInputs.push(body.messages);
+      const delta={choices:[{delta:{content:corrected?'结论在这里。':source},finish_reason:null}]};
       res.end('data: '+JSON.stringify(delta)+'\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
       return;
     }
@@ -91,4 +101,35 @@ test('partial rewrite through the public relay preserves formatting and isolates
   assert.deepEqual(client.messageVersions(messages.find(m=>m.id===followup)).choices,[version,edited.id]);
   await client.selectVersion(root.id);
   assert.deepEqual(client.view().messages.map(m=>m.text),['原问题',source]);
+
+  const correctedRoom=await client.createSession('api');
+  client.draft('下一条普通草稿');
+  const prompt=await client.request('/app/send',{session_id:correctedRoom.id,text:'解释这段代码'});
+  for(let i=0;i<100;i++){
+    await client.refreshGeneration(correctedRoom.id);
+    if(client.view().canSteer&&client.view().messages.some(m=>m.streaming&&m.text==='原先的半段'))break;
+    await delay(50);
+  }
+  assert.equal(client.view().canSteer,true);
+  const generation=client.view().generation;
+  const rid=randomUUID(),instruction='先给结论';
+  await assert.rejects(client.steerGeneration(correctedRoom.id,generation.id,rid,instruction,0,{confirm:true}),
+    /generation_steer_not_received/);
+  assert.equal(steeredInputs.length,1);
+  const accepted=await client.steerGeneration(correctedRoom.id,generation.id,rid,instruction,generation.steer_revision);
+  assert.equal(accepted.state,'acknowledged');
+  for(let i=0;i<100&&!client.view().generation.terminal;i++){
+    await delay(50);await client.refreshGeneration(correctedRoom.id);
+  }
+  await client.sync();
+  assert.equal(client.view().generation.canonical_message_id,prompt.id);
+  assert.equal(client.view().generation.status,'completed');
+  assert.equal(client.view().generation.upstream_result_unknown,true);
+  assert.equal(client.view().draft,'下一条普通草稿');
+  assert.deepEqual(client.view().messages.map(m=>m.text),['解释这段代码','结论在这里。']);
+  assert.deepEqual(await client.steerGeneration(correctedRoom.id,generation.id,rid,instruction,0,{confirm:true}),accepted);
+  assert.equal(firstConnectionClosed,true);
+  assert.equal(steeredInputs.length,2);
+  assert.deepEqual(steeredInputs[1].slice(0,-1),steeredInputs[0]);
+  assert.match(steeredInputs[1].at(-1).content,/先给结论$/);
 });
