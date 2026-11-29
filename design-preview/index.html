@@ -389,6 +389,7 @@
   <dialog id="share-dialog" class="mcp-panel" aria-labelledby="share-title"><div class="sheet-header"><h2 id="share-title">分享消息</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭分享"><svg><use href="#i-close"/></svg></button></div><p class="field-note">预览本次分享的文字，只包含这条消息。附件、密钥、用量和其他对话不会带出。</p><textarea id="share-text" rows="8" readonly aria-label="分享预览"></textarea><div class="dialog-actions"><button type="button" id="share-copy">复制文字</button><button type="button" id="share-download">下载文本</button><button type="button" id="share-system">系统分享</button></div></dialog>
   <dialog id="live-steer-dialog" class="mcp-panel" aria-labelledby="live-steer-title">
     <div class="sheet-header"><h2 id="live-steer-title">给本次回复一点方向</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭纠偏">×</button></div>
+    <p id="live-steer-api-note" class="field-note" hidden>会停止接收当前回答，并用原问题和补充指令发起新请求。原请求仍可能计费。</p>
     <form id="live-steer-form">
       <label class="field-label" for="live-steer-text">补充指令</label>
       <textarea id="live-steer-text" rows="3" maxlength="800" required></textarea>

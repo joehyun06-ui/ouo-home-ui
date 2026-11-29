@@ -20,7 +20,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!=='Bearer generation-fixture'){json({error:'unauthorized'},401);return;}
     const endpoint=url.pathname.slice(6);
     if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});res.write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
-    if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,generation_controls:true},codex:{create:true,text_only:false,image_input:true,generation_controls:true,steer:true}}}});return;}
+    if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,generation_controls:true,steer:true},codex:{create:true,text_only:false,image_input:true,generation_controls:true,steer:true}}}});return;}
     if(endpoint==='/app/upload'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);uploads.push(Buffer.concat(chunks));
       assert.equal(req.headers['content-type'],'image/png');json({url:'/relay/uploads/att-abcdefghijklmn.png',kind:'image',mime:'image/png',name:'test.png',size:fixtureImage.length});return;
@@ -34,7 +34,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
       const body=JSON.parse(Buffer.concat(chunks));steers.push(body);
       assert.equal(body.generation_id,generation.id);
       if(steers.length===1){json({error:'generation_steer_uncertain'},409);return;}
-      json({ok:true,api_session:'codex-chat',generation_id:generation.id,request_id:body.request_id,state:'acknowledged'});return;
+      json({ok:true,api_session:'codex-chat',generation_id:generation.id,request_id:body.request_id,state:'acknowledged',revision:body.revision});return;
     }
     if(endpoint.endsWith('/generation/stop')){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks));stops.push(body);
@@ -44,7 +44,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     if(endpoint==='/app/send'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks));posts.push(body);
       const id=++next;save({id,from:'human',kind:'user',text:body.text,ts:new Date().toISOString(),meta:{api_session:'codex-chat',attachments:body.attachments||[]}});
-      generation={id:`${provider}-gen-${id}`,canonical_message_id:id,status:'running',terminal:false,can_stop:true,assistant_message_id:null};progress=null;
+      generation={id:`${provider}-gen-${id}`,canonical_message_id:id,status:'running',terminal:false,can_stop:true,assistant_message_id:null,...(provider==='api'?{can_steer:true,steer_revision:0}:{})};progress=null;
       json({id});return;
     }
     if(endpoint==='/provider/status'){json({connected:true,login_status:'succeeded',rate_limits:[]});return;}
@@ -66,23 +66,20 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal(await page.locator('#messages .ai').count(),1);
     await page.locator('#message-input').fill('下一条草稿');await page.locator('#message-input').press('Enter');
     assert.equal(stops.length,0);assert.equal(posts.length,1);
-    if(provider==='codex'){
-      await page.getByRole('button',{name:'纠偏',exact:true}).click();
-      await page.getByLabel('补充指令').fill('先说结论');
-      const submit=page.getByRole('button',{name:'发送给当前回复'});
-      await submit.click();
-      await page.getByText('送达待确认。再次点击会核对同一条指令。',{exact:true}).waitFor();
-      await submit.click();
-      await page.getByText('Codex 已收到指令。',{exact:true}).waitFor();
-      assert.equal(steers.length,2);
-      assert.deepEqual(steers[0],steers[1]);
-      assert.equal(steers[0].text,'先说结论');
-      assert.equal(posts.length,1);
-      await page.getByRole('button',{name:'关闭纠偏'}).click();
-      assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
-    }else{
-      assert.equal(await page.locator('#live-steer').isVisible(),false);
-    }
+    await page.getByRole('button',{name:'纠偏',exact:true}).click();
+    await page.getByLabel('补充指令').fill('先说结论');
+    assert.equal(await page.getByText('会停止接收当前回答，并用原问题和补充指令发起新请求。原请求仍可能计费。',{exact:true}).isVisible(),provider==='api');
+    await page.getByRole('button',{name:provider==='api'?'按补充指令重答':'发送给当前回复',exact:true}).click();
+    await page.getByText('送达待确认。再次点击会核对同一条指令。',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'核对送达',exact:true}).click();
+    await page.getByText(provider==='api'?'已接收补充指令。':'Codex 已收到指令。',{exact:true}).waitFor();
+    assert.equal(steers.length,2);
+    assert.deepEqual(steers[1],provider==='api'?{...steers[0],check_only:true}:steers[0]);
+    assert.equal(steers[0].text,'先说结论');
+    assert.equal(steers[0].revision,provider==='api'?0:undefined);
+    assert.equal(posts.length,1);
+    await page.getByRole('button',{name:'关闭纠偏'}).click();
+    assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
     await page.reload();await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
@@ -92,7 +89,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     const stopped={id:++next,from:'ai',kind:'reply',text:progress.text,ts:new Date().toISOString(),meta:{provider,api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id,finish_reason:'interrupted',usage:{input_tokens:8,output_tokens:6}}};
     generation={...generation,status:'interrupted',terminal:true,can_stop:false,assistant_message_id:stopped.id};progress=null;save(stopped);
     await page.locator('#messages').getByText(provider==='api'?'已停止接收':'已停止生成',{exact:true}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='send');
+    await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='send'&&document.querySelector('#live-steer').hidden);
     assert.equal(await page.locator('#messages .ai').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');assert.equal(posts.length,1);
     const overlap=await page.evaluate(()=>{const message=document.querySelector('#message-scroll').getBoundingClientRect(),button=document.querySelector('#send-button').getBoundingClientRect();return button.top<message.bottom;});assert.equal(overlap,false);
