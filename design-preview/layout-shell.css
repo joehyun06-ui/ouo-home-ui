@@ -1,0 +1,76 @@
+/* Guiting UI Redesign — Step 1 Layout Shell & Breathing-Room Baseline
+ * Pure visual hierarchy refinement without altering DOM structure, viewport geometry,
+ * or custom wallpaper/material contracts.
+ */
+
+@media (min-width: 761px) {
+  .app-shell {
+    box-shadow: var(--gt-shadow-shell);
+    border-color: var(--gt-glass-border);
+  }
+}
+
+.desktop-sidebar {
+  border-right-color: var(--gt-hairline);
+}
+
+.chat-header {
+  border-bottom-color: var(--gt-hairline);
+  transition: background-color var(--gt-dur-normal) var(--gt-ease-spatial);
+}
+
+.composer-area {
+  border-top-color: var(--gt-hairline);
+  box-shadow: var(--gt-shadow-composer);
+  transition: background-color var(--gt-dur-normal) var(--gt-ease-spatial);
+}
+
+.message-scroll {
+  line-height: var(--gt-leading-body);
+}
+
+.bubble {
+  line-height: var(--gt-leading-body);
+  box-shadow: var(--gt-shadow-bubble);
+  transition:
+    background-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    box-shadow var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+.letter-card,
+.profile-card,
+.saved-note,
+.quota-card {
+  border-radius: var(--gt-radius-lg);
+  border-color: var(--gt-hairline);
+  box-shadow: var(--gt-shadow-card);
+  transition:
+    box-shadow var(--gt-dur-normal) var(--gt-ease-spatial),
+    border-color var(--gt-dur-normal) var(--gt-ease-spatial);
+}
+
+.desktop-nav button,
+.bottom-nav button,
+.conversation-item,
+.profile-menu button {
+  transition:
+    background-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    color var(--gt-dur-fast) var(--gt-ease-spatial),
+    transform var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-header,
+  .composer-area,
+  .bubble,
+  .letter-card,
+  .profile-card,
+  .saved-note,
+  .quota-card,
+  .desktop-nav button,
+  .bottom-nav button,
+  .conversation-item,
+  .profile-menu button {
+    transition: none;
+  }
+}

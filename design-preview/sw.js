@@ -1,12 +1,12 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261128-73-provider-steer';
+const CACHE = 'guiting-preview-shell-20261207-74-ui-tokens';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
 const ASSETS = [
-  'index.html','manifest.webmanifest','preview.css','appearance.css','live-chat.css','pwa.css',
+  'index.html','manifest.webmanifest','preview.css','tokens.css','layout-shell.css','appearance.css','live-chat.css','pwa.css',
   'mcp-chat.js','mcp-chat.css','usage-ledger-data.js','usage-ledger.js','usage-ledger.css','home-data.js','home-features.js','home-features.css','continuation-editor.js','continuation-links.js','continuation-outcomes.js','continuation-history.js','continuation-search.js','context-stages.js','session-context.js','session-context.css','memory-evidence.js','memory-confirm-review.js',
   'message-markdown.js','message-markdown.css','message-rewrite.js','vendor/markdown-it-15.0.2.min.js',
   'preview.js','appearance.js','settings-data.js','workspace-settings.js','usage-data.js',
