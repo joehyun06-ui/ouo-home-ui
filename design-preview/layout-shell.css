@@ -323,3 +323,120 @@ dialog:is(
     padding: var(--gt-space-4) var(--gt-space-4) var(--gt-space-3);
   }
 }
+
+/* Step 4B — Pure CSS visual hierarchy refinement for real Memory UI (Option A)
+ * Strictly preserves DOM text, source_ids innerText readability, readonly contract,
+ * and XSS safety. No display:none, no visibility:hidden, no fake Gallery/Chapel states.
+ */
+
+/* A. #memory-evidence-dialog (L2 reading focus, secondary technical metadata) */
+#memory-evidence-dialog #memory-evidence-session {
+  color: var(--muted);
+  line-height: var(--gt-leading-ui);
+  margin-bottom: var(--gt-space-3);
+}
+
+#memory-evidence-dialog #memory-evidence-feedback {
+  padding: var(--gt-space-4) var(--gt-space-5);
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-md);
+  background-color: var(--gt-chat-tint-olive);
+  color: var(--muted);
+  line-height: var(--gt-leading-body);
+}
+
+#memory-evidence-dialog #memory-evidence-feedback:empty {
+  padding: 0;
+  border-color: transparent;
+  background-color: transparent;
+}
+
+#memory-evidence-dialog #memory-evidence-list {
+  display: grid;
+  gap: var(--gt-space-4);
+  margin-top: var(--gt-space-4);
+  padding: 0;
+  list-style: none;
+}
+
+#memory-evidence-dialog li.memory-evidence-item {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--gt-space-5) var(--gt-space-5) var(--gt-space-4);
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-lg);
+  background-color: var(--card);
+  box-shadow: var(--gt-shadow-card);
+  overflow-wrap: anywhere;
+}
+
+#memory-evidence-dialog .memory-evidence-answer {
+  color: var(--ink);
+  font-size: var(--font-size, 15px);
+  line-height: 1.75;
+  margin: var(--gt-space-2) 0 var(--gt-space-4);
+  white-space: pre-wrap;
+}
+
+#memory-evidence-dialog .memory-evidence-status {
+  display: inline-block;
+  font-size: 11px;
+  line-height: var(--gt-leading-ui);
+  color: var(--muted);
+  background-color: var(--gt-chat-tint-olive);
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-xs);
+  padding: 2px var(--gt-space-2);
+  margin-bottom: var(--gt-space-2);
+  opacity: 0.85;
+}
+
+#memory-evidence-dialog .memory-evidence-date {
+  font-size: 11.5px;
+  line-height: var(--gt-leading-ui);
+  color: var(--muted);
+  margin: 0 0 var(--gt-space-2);
+  opacity: 0.82;
+}
+
+#memory-evidence-dialog .memory-evidence-sources {
+  font-family: var(--gt-font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted);
+  padding-top: var(--gt-space-2);
+  border-top: 1px solid var(--gt-hairline);
+  margin: 0;
+  opacity: 0.72;
+  overflow-wrap: anywhere;
+}
+
+/* B. #memory-dialog (L3 connection settings — quiet visual unification only) */
+#memory-dialog {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-xl);
+  box-shadow: var(--gt-shadow-popover);
+}
+
+#memory-dialog .sheet-header {
+  border-bottom-color: var(--gt-hairline);
+  margin-bottom: var(--gt-space-4);
+}
+
+#memory-dialog p,
+#memory-dialog .field-note {
+  color: var(--muted);
+  line-height: var(--gt-leading-body);
+}
+
+#memory-dialog input,
+#memory-dialog select,
+#memory-dialog textarea {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#memory-dialog button {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
