@@ -572,3 +572,73 @@ dialog:is(
   border-color: var(--gt-hairline);
   border-radius: var(--gt-radius-sm);
 }
+
+/* Step 6B — Chat reading hierarchy and composer focus */
+
+/* Markdown surfaces retain their existing spacing and scrolling. */
+.message-markdown blockquote {
+  border-left-color: var(--gt-hairline-strong);
+  background-color: var(--gt-chat-tint-olive);
+}
+
+.message-markdown .md-code,
+.message-markdown .md-table {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+.message-timestamp,
+.bubble-time,
+.message-run-info,
+.message-usage {
+  opacity: 0.76;
+  transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+.message:hover :is(.message-timestamp, .bubble-time, .message-run-info, .message-usage),
+.message:focus-within :is(.message-timestamp, .bubble-time, .message-run-info, .message-usage) {
+  opacity: 1;
+}
+
+/* Copy and share use their existing exact accessible names. */
+@media (hover: hover) and (pointer: fine) {
+  .message-actions > button:is([aria-label="复制"], [aria-label="分享"]) {
+    opacity: 0.76;
+    transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
+  }
+
+  .message:hover .message-actions > button:is([aria-label="复制"], [aria-label="分享"]),
+  .message:focus-within .message-actions > button:is([aria-label="复制"], [aria-label="分享"]) {
+    opacity: 1;
+  }
+}
+
+html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell {
+  border-radius: var(--gt-radius-md);
+  border-color: var(--gt-hairline-strong);
+}
+
+html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:focus-within {
+  box-shadow: 0 0 0 3px var(--gt-chat-tint-olive);
+}
+
+.composer-meta {
+  opacity: 0.78;
+  transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+.composer-meta:hover,
+.composer-meta:focus-within {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-timestamp,
+  .bubble-time,
+  .message-run-info,
+  .message-usage,
+  .message-actions > button:is([aria-label="复制"], [aria-label="分享"]),
+  .composer-meta {
+    transition: none;
+  }
+}
