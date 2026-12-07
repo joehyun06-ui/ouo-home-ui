@@ -197,3 +197,129 @@ dialog:is(
     box-shadow: var(--gt-shadow-popover);
   }
 }
+
+/* Step 3B — #page-profile & #page-saved pure CSS visual hierarchy refinement */
+#page-profile .profile-card {
+  padding-top: var(--gt-space-10);
+}
+
+#page-profile .profile-avatar {
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-profile .profile-card h2 {
+  letter-spacing: var(--gt-tracking-tight);
+  margin-top: var(--gt-space-3);
+}
+
+#page-profile .profile-motto {
+  line-height: var(--gt-leading-body);
+  margin-bottom: var(--gt-space-3);
+}
+
+#page-profile .status-chip {
+  border-color: var(--gt-hairline);
+  background-color: var(--gt-chat-tint-olive);
+}
+
+#page-profile .profile-menu {
+  margin-top: var(--gt-space-8);
+}
+
+#page-profile .profile-menu button {
+  border-bottom-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  padding-inline: var(--gt-space-2);
+}
+
+#page-profile .profile-menu button:hover,
+#page-profile .profile-menu button:focus-visible {
+  background-color: var(--gt-chat-tint-olive);
+}
+
+#page-profile .profile-menu button[data-open-connection],
+#page-profile .profile-menu button[data-page="list"] {
+  margin-top: var(--gt-space-2);
+}
+
+#page-profile .profile-menu small {
+  opacity: 0.82;
+}
+
+#page-profile .profile-menu .chevron {
+  opacity: 0.6;
+}
+
+#page-profile .home-mode-setting {
+  border-top-color: var(--gt-hairline);
+}
+
+/* PR #59 frozen island: visual de-emphasis only, never touch display/visibility/layout */
+#page-profile .quota-card {
+  background-color: var(--shell);
+  border-color: var(--gt-hairline);
+  box-shadow: none;
+  opacity: 0.88;
+}
+
+#page-profile .profile-doodles,
+#page-profile .profile-footer {
+  opacity: 0.55;
+}
+
+/* #page-saved — calmer long-form reading space (strictly preserves sample vs real local favorites) */
+#page-saved .saved-note,
+#page-saved .real-favorite {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--gt-space-6) var(--gt-space-5) var(--gt-space-4);
+  margin-bottom: var(--gt-space-6);
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-lg);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-saved .saved-note::before {
+  opacity: 0.45;
+}
+
+#page-saved .saved-note p,
+#page-saved .real-favorite .favorite-copy {
+  line-height: 1.85;
+}
+
+#page-saved .saved-toolbar input {
+  box-sizing: border-box;
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-md);
+}
+
+#page-saved .saved-toolbar button {
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
+
+#page-saved .real-favorite .favorite-actions {
+  gap: var(--gt-space-2);
+  max-width: 100%;
+}
+
+#page-saved .real-favorite .favorite-actions button,
+#page-saved .real-favorite > button {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  min-width: 0;
+  max-width: 100%;
+}
+
+#page-saved .saved-device-note,
+#page-saved .page-note {
+  opacity: 0.82;
+}
+
+@media (max-width: 350px) {
+  #page-saved .saved-note,
+  #page-saved .real-favorite {
+    padding: var(--gt-space-4) var(--gt-space-4) var(--gt-space-3);
+  }
+}
