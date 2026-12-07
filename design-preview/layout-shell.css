@@ -642,3 +642,127 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:fo
     transition: none;
   }
 }
+
+/* Step 7B — Conversation list, desktop sidebar & mobile bottom nav visual hierarchy (Option A)
+ * Strictly preserves session/search/new-chat/delete behavior, sidebar border:0 semantics,
+ * disabled states, <=350px grid/button dimensions, and bottom-nav safe-area geometry.
+ */
+
+/* Conversation list dividers & reading hierarchy (scoped to #conversation-list only) */
+#conversation-list .session-row {
+  border-bottom-color: var(--gt-hairline);
+}
+
+#page-list .conversation-item {
+  border-bottom-color: var(--gt-hairline);
+}
+
+#page-list .conversation-item:hover,
+#sidebar-conversations .conversation-item:hover {
+  background-color: var(--gt-chat-tint-olive);
+}
+
+#page-list .conversation-item time,
+#page-list .conversation-item small {
+  opacity: 0.78;
+}
+
+/* Session actions (.session-delete / .session-more in both list & sidebar; fine-pointer only) */
+@media (hover: hover) and (pointer: fine) {
+  .session-row :is(.session-delete, .session-more):not(:disabled) {
+    opacity: 0.58;
+    transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
+  }
+
+  .session-row:hover :is(.session-delete, .session-more):not(:disabled),
+  .session-row:focus-within :is(.session-delete, .session-more):not(:disabled) {
+    opacity: 1;
+  }
+}
+
+/* Search mode visual distinction without altering layout or hidden contracts */
+#page-list .search-box {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-md);
+  transition:
+    border-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    box-shadow var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+#page-list .search-box:focus-within {
+  box-shadow: 0 0 0 3px var(--gt-chat-tint-olive);
+}
+
+#search-navigation {
+  background-color: var(--gt-chat-tint-olive);
+  border-radius: var(--gt-radius-sm);
+}
+
+#search-navigation button,
+#search-more {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+/* Decorative elements de-emphasis (opacity only, zero layout changes) */
+#page-list .card-deco,
+#page-list .card-signature,
+#page-list .page-note {
+  opacity: 0.62;
+}
+
+/* Desktop sidebar visual hierarchy (preserves width, grid track, min-height & overflow) */
+.desktop-sidebar .new-chat {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-md);
+  box-shadow: var(--gt-shadow-card);
+  transition:
+    background-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    border-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    box-shadow var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+.desktop-sidebar .new-chat:hover,
+.desktop-sidebar .new-chat:focus-visible {
+  background-color: var(--gt-chat-tint-olive);
+}
+
+.desktop-sidebar .sidebar-caption {
+  opacity: 0.72;
+}
+
+.desktop-sidebar .sidebar-note {
+  border-color: var(--gt-hairline);
+  opacity: 0.82;
+}
+
+.desktop-nav {
+  border-top-color: var(--gt-hairline);
+}
+
+.desktop-nav [aria-current="page"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Mobile bottom nav pure visual polish (preserves left/right/bottom/padding/radius/size/safe-area) */
+.bottom-nav {
+  border-color: var(--gt-hairline-strong);
+  box-shadow: var(--gt-shadow-card);
+}
+
+.bottom-nav [aria-current="page"] {
+  color: var(--ink);
+}
+
+.bottom-nav [aria-current="page"]::after {
+  background-color: var(--gt-chapel-gold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-row :is(.session-delete, .session-more):not(:disabled),
+  #page-list .search-box,
+  .desktop-sidebar .new-chat {
+    transition: none;
+  }
+}
