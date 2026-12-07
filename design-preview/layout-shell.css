@@ -74,3 +74,126 @@
     transition: none;
   }
 }
+
+/* Step 2B — Pure visual unification for chat status bars (non-geometric properties only) */
+#page-chat #live-toolbar {
+  background-color: var(--shell);
+  border-color: var(--gt-hairline);
+  color: var(--muted);
+}
+
+#page-chat #continuation-return-bar,
+#page-chat #auto-rollover-bar,
+#page-chat #continuous-chat-bar,
+#page-chat #continuation-preparation-bar,
+#page-chat #continuation-reading-bar {
+  background-color: var(--card);
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-md);
+  color: var(--ink);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-chat #rollover-priority-bar {
+  background-color: var(--card);
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-md);
+  color: var(--ink);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-chat #rollover-priority-bar[data-stage="emergency"] {
+  background-color: rgba(122, 46, 53, 0.08);
+  border-color: rgba(122, 46, 53, 0.28);
+  color: var(--ink);
+}
+
+#page-chat #rollover-priority-bar[data-stage="unavailable"] {
+  background-color: var(--shell);
+  border-color: var(--gt-hairline);
+  color: var(--muted);
+}
+
+#page-chat #mcp-chat-notice {
+  background-color: var(--card);
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-md);
+  color: var(--ink);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-chat #send-recovery {
+  background-color: var(--card);
+  border-color: rgba(122, 46, 53, 0.24);
+  border-radius: var(--gt-radius-md);
+  color: var(--ink);
+  box-shadow: var(--gt-shadow-card);
+}
+
+/* Step 2B — Static Desktop Right Drawer & Mobile Bottom Sheet reusing native <dialog> */
+dialog:is(
+  #context-dialog,
+  #budget-dialog,
+  #continuation-dialog,
+  #continuation-links-dialog,
+  #continuation-search-dialog,
+  #mcp-chat-dialog,
+  #memory-evidence-dialog
+)::backdrop {
+  background: rgba(13, 23, 22, 0.34);
+  backdrop-filter: blur(6px);
+}
+
+@media (min-width: 761px) {
+  dialog:is(
+    #context-dialog,
+    #budget-dialog,
+    #continuation-dialog,
+    #continuation-links-dialog,
+    #continuation-search-dialog,
+    #mcp-chat-dialog,
+    #memory-evidence-dialog
+  )[open] {
+    margin: 0 0 0 auto;
+    width: min(440px, 92vw);
+    max-width: 92vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: var(--gt-radius-xl) 0 0 var(--gt-radius-xl);
+    border-color: var(--gt-hairline-strong);
+    border-right-width: 0;
+    border-top-width: 0;
+    border-bottom-width: 0;
+    box-sizing: border-box;
+    overflow-x: hidden;
+    overflow-y: auto;
+    box-shadow: var(--gt-shadow-popover);
+  }
+}
+
+@media (max-width: 760px) {
+  dialog:is(
+    #context-dialog,
+    #budget-dialog,
+    #continuation-dialog,
+    #continuation-links-dialog,
+    #continuation-search-dialog,
+    #mcp-chat-dialog,
+    #memory-evidence-dialog
+  )[open] {
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 84dvh;
+    border-radius: var(--gt-radius-xl) var(--gt-radius-xl) 0 0;
+    border-color: var(--gt-hairline-strong);
+    border-left-width: 0;
+    border-right-width: 0;
+    border-bottom-width: 0;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    overflow-x: hidden;
+    overflow-y: auto;
+    box-shadow: var(--gt-shadow-popover);
+  }
+}
