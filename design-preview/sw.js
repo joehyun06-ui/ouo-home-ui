@@ -2,6 +2,7 @@
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
 const CACHE = 'guiting-preview-shell-20261207-75-ui-step2b';
+const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
 const ASSETS = [
