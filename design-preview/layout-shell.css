@@ -440,3 +440,135 @@ dialog:is(
   border-color: var(--gt-hairline);
   border-radius: var(--gt-radius-sm);
 }
+
+/* Step 5B — L3 Settings & Connections visual hierarchy unification (Option A)
+ * Scoped strictly to #connection-dialog, #mcp-dialog, #mcp-credentials-dialog,
+ * #pwa-dialog, and #pwa-update. Preserves native modal geometry, focus trap,
+ * DOM order, and all frozen islands (#appearance-dialog, #ledger-dialog, .quota-card).
+ */
+
+/* Outer L3 dialog chrome (no width/height/position/Drawer conversion) */
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-xl);
+  box-shadow: var(--gt-shadow-popover);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+)::backdrop {
+  background: rgba(13, 23, 22, 0.34);
+  backdrop-filter: blur(6px);
+}
+
+/* Internal form & typography hierarchy */
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) .sheet-header {
+  border-bottom-color: var(--gt-hairline);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) :is(p, .field-note) {
+  line-height: var(--gt-leading-body);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) :is(input, select, textarea) {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) button {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) :is(fieldset, li) {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-md);
+}
+
+/* Secondary technical metadata de-emphasis (always visible & innerText-readable) */
+#device-login-status,
+#mcp-storage-note,
+#mcp-storage-footnote,
+#pwa-offline-status,
+#pwa-version {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  background-color: var(--gt-chat-tint-olive);
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  padding: var(--gt-space-2) var(--gt-space-3);
+  opacity: 0.85;
+}
+
+:is(
+  #device-login-status,
+  #mcp-storage-note,
+  #mcp-storage-footnote,
+  #pwa-offline-status,
+  #pwa-version
+):empty {
+  padding: 0;
+  border-color: transparent;
+  background-color: transparent;
+}
+
+/* High-risk / logout actions (quiet burgundy semantic cue, never visual protagonist) */
+#live-logout,
+#mcp-credentials-remove,
+#mcp-oauth-logout {
+  color: var(--gt-chapel-burgundy);
+  border-color: rgba(122, 46, 53, 0.32);
+  background-color: rgba(122, 46, 53, 0.06);
+}
+
+:is(#live-logout, #mcp-credentials-remove, #mcp-oauth-logout):hover,
+:is(#live-logout, #mcp-credentials-remove, #mcp-oauth-logout):focus-visible {
+  border-color: rgba(122, 46, 53, 0.48);
+  background-color: rgba(122, 46, 53, 0.11);
+}
+
+/* PWA update banner visual unification only */
+#pwa-update {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-lg);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#pwa-update button {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
