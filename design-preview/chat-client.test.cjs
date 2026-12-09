@@ -347,6 +347,34 @@ test('SSE cannot advance history cursor; reconnect fills gaps across 500-row pag
     await f.client.flush();assert.equal(f.storage.value.rooms.find(([id])=>id==='a')[1].cursor,502);
   }finally{await f.client.close();}
 });
+test('message deletion drops a stale in-flight page, late reply echo and outdated offline cache',async()=>{
+  const pending=deferred(),entered=deferred();
+  const oldReply=reply(2,'已删除的回答'),question=human(1,'保留问题');
+  const change={api_session:'a',revision:1,previous_revision:0,after_id:1,through_id:2,reply_key:2};
+  let hold=false,deleted=false,restored;
+  const f=fixture(path=>{
+    if(!path.startsWith('/app/history'))return;
+    if(hold){hold=false;entered.resolve();return pending.promise;}
+    const since=Number(new URL('http://test'+path).searchParams.get('since'));
+    return deleted?{messages:since===0?[question]:[],message_deletion:{...change,regenerate:{prompt_id:1,reply_id:2}}}:
+      {messages:[question,oldReply].filter(m=>m.id>since)};
+  });
+  try{
+    await f.client.start();f.client.draft('保留草稿');await f.client.flush();
+    const oldCache=structuredClone(f.storage.value);
+    hold=true;const syncing=f.client.sync();await entered.promise;
+    deleted=true;f.client.receive({type:'message_deleted',...change});f.client.receive(oldReply);
+    pending.resolve({messages:[reply(3,'过时页面中的后续回答')]});await syncing;
+    assert.deepEqual(f.client.view().messages.map(m=>m.text),['保留问题']);
+    assert.equal(f.client.view().regenerate.reply_id,2);
+    assert.equal(f.client.view().draft,'保留草稿');
+    restored=fixture(()=>undefined,oldCache);
+    restored.storage.readJournal=()=>({version:1,active:'a',rooms:[['a',{draft:'保留草稿',messageDeletion:change}]]});
+    await restored.client.start({offline:true});
+    assert.equal(restored.client.view().messages.some(m=>m.id===2),false);
+    assert.equal(restored.client.view().draft,'保留草稿');
+  }finally{await f.client.close();await restored?.client.close();}
+});
 test('stream chunks preserve repeated characters; final replaces draft and rejects late deltas',async()=>{
   const f=fixture();try{await f.client.start();const delta={type:'reply_delta',api_session:'a',stream_id:'s1',text:'哈'};
     f.client.receive(delta);f.client.receive(delta);assert.equal(f.client.view().messages[0].text,'哈哈');

@@ -136,7 +136,8 @@
       const body=document.createElement('div');body.className='message-body';const bubble=document.createElement('div');bubble.className='bubble';body.append(bubble);article.append(avatar,body);nodes.set(String(m.id),article);
     }
     article.readingKey=readingKey(m);
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,client.state.status,window.GuitingHome.revision]);
+    const retryId=view.regenerate?.prompt_id===m.id?view.regenerate.reply_id:null;
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -182,6 +183,14 @@
     for(const [name,label,operation]of [['copy','复制',()=>window.GuitingDialogs.copy(m.text)], [m.from==='human'?'edit':'retry',m.from==='human'?'编辑':'重新生成',()=>messageAction(m,m.from==='human'?'edit':'regenerate')],['branch','创建分支',()=>messageAction(m,'branch')],['share','分享',()=>window.GuitingDialogs.share(m.text)]]) {
       const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(ui.icon(name));button.onclick=operation;if(['edit','retry','branch'].includes(name))button.disabled=view.versionBusy;actions.append(button);
     }
+    if(view.regenerate?.prompt_id===m.id){
+      const button=document.createElement('button');button.type='button';button.title='重新生成';button.setAttribute('aria-label',button.title);
+      button.append(ui.icon('retry'));button.disabled=!view.canDeleteMessage;button.onclick=()=>retryDeletedAnswer(m,view.regenerate.reply_id);actions.append(button);
+    }
+    if(view.canDeleteMessage&&Number.isSafeInteger(m.id)&&['user','voice','reply'].includes(m.kind)){
+      const button=document.createElement('button');button.type='button';button.title='删除消息';button.setAttribute('aria-label',button.title);
+      button.setAttribute('aria-haspopup','dialog');button.append(ui.icon('trash'));button.onclick=()=>askDeleteMessage(m);actions.append(button);
+    }
     if(rewrite&&m.from==='ai'&&m.kind==='reply'&&m.text?.trim()&&!m.incomplete){
       const owner=client,sessionId=owner.state.active;
       const button=document.createElement('button');
@@ -212,6 +221,38 @@
       if(offset<0)nav.append(button,count);else nav.append(button);
     }
     return nav;
+  }
+  async function askDeleteMessage(message){
+    const owner=client,source=owner.state.active;
+    let plan;
+    try{plan=await owner.messageDeletePlan(message.id);}
+    catch(error){if(owner===client&&source===owner.state.active)ui.toast(messageDeleteError(error,'暂时无法读取删除范围，请同步后重试。'));return;}
+    if(owner!==client||source!==owner.state.active||!owner.view().messages.some(m=>m.id===message.id))return;
+    const requestId=crypto.randomUUID();
+    window.GuitingDialogs.askDelete({title:'删除消息？',
+      description:plan.following?`删除这条消息会同时删除当前分支之后的 ${plan.following} 条消息。`:'确定删除这条消息？',
+      onDelete:async()=>{
+        if(owner!==client||source!==owner.state.active)throw Error('会话已切换，请重新选择要删除的消息。');
+        try{await owner.deleteMessage(plan,requestId);}
+        catch(error){throw Error(messageDeleteError(error,'删除结果尚未确认，请同步聊天后再查看。'));}
+        if(owner===client&&source===owner.state.active){displayEnd=null;render();ui.toast('已删除消息');}
+      }});
+  }
+  function messageDeleteError(error,fallback){
+    const messages={message_delete_changed:'聊天已更新，请重新查看删除范围。',message_delete_source_not_found:'聊天已更新，请重新查看删除范围。',
+      message_delete_busy:'请等当前回复结束后再删除。',message_delete_native_prompt_unavailable:'Codex 暂时无法保留这条带图提问的上下文，请从提问处删除。',
+      codex_fork_history_unavailable:'这个 Codex 会话缺少截断上下文所需的历史记录。'};
+    return Object.hasOwn(messages,error.message)?messages[error.message]:fallback;
+  }
+  async function retryDeletedAnswer(prompt,replyId){
+    const owner=client,view=owner.view();
+    if(!view.canDeleteMessage||view.regenerate?.reply_id!==replyId||view.regenerate.prompt_id!==prompt.id)return;
+    rememberDraft();
+    try{
+      const created=await owner.forkSession(replyId,'regenerate',crypto.randomUUID(),{version:true});
+      if(owner!==client||owner.state.active!==created.id)throw Error('fork_selection_changed');
+      owner.draft(prompt.text);render();await owner.send({retainedAttachments:prompt.meta?.attachments||[]});
+    }catch{if(owner===client)ui.toast('新回答尚未确认，请同步聊天后查看。');}
   }
   async function messageAction(message,mode){
     const owner=client,source=owner.state.active;
@@ -252,6 +293,7 @@
   }
   function renderMessages(view,changedSession,resetHistory=false) {
     $('#message-version-recovery')?.remove();
+    const previousPicker=$('#message-branch-picker');
     const stick=nearLatest(), previousTop=scroll.scrollTop;
     const anchor=!changedSession&&!resetHistory&&!stick?readingAnchor():null;
     let end=Math.min(displayEnd??view.messages.length,view.messages.length),start=Math.max(0,end-displayCount);
@@ -272,6 +314,21 @@
     }
     sequence.forEach((node,index)=>{const expected=$('#messages').childNodes[index];if(node!==expected)$('#messages').insertBefore(node,expected||null);});
     const pending=client.pendingVersion();if(pending){const recovery=document.createElement('div');recovery.id='message-version-recovery';recovery.className='message-version-recovery';recovery.append(document.createTextNode('新版本尚未完成 '),versionNav(pending));$('#messages').append(recovery);}
+    const branches=client.conversationBranches();
+    if(branches.length){
+      const picker=previousPicker||document.createElement('label');picker.id='message-branch-picker';picker.className='message-version-recovery';
+      const select=picker.querySelector('select')||document.createElement('select');select.setAttribute('aria-label','会话分支');
+      if(!previousPicker)picker.append(document.createTextNode('会话分支 '),select);
+      if(branches.map(b=>b.id).join(',')!==[...select.options].map(o=>o.value).join(',')){
+        select.replaceChildren(...branches.map(b=>new Option(b.label,b.id)));
+      }
+      select.value=client.state.active;select.disabled=view.versionBusy||!!view.outbox||view.streams.size>0||view.generationActive||client.state.status!=='online';
+      select.onchange=async()=>{const owner=client;rememberDraft();select.disabled=true;
+        try{await owner.selectVersion(select.value);}
+        catch{if(owner===client)ui.toast('分支暂未切换，请同步后再试。');}
+        if(owner===client)render();};
+      if($('#messages').lastChild!==picker)$('#messages').append(picker);
+    }else previousPicker?.remove();
     $('#load-earlier').hidden=start===0;$('#load-later').hidden=end>=view.messages.length;
     if(changedSession || resetHistory || stick)scroll.scrollTop=scroll.scrollHeight;
     else {
@@ -608,6 +665,7 @@
     else if(view.session.provider==='codex' && view.session.delete_allowed===true)status='此会话已归档，请新建对话';
     else if(view.generationError)status='正在核对回复状态，请稍候…';
     else if(view.generation && client.state.status==='online')status=({queued:'已送达，等待生成…',starting:'正在准备回复…',running:'正在回复…',stopping:'已请求停止，等待确认…',stop_uncertain:'停止结果待确认，正在核对…',dispatch_uncertain:'连接中断，正在核对回复…',callback_pending:'正在保存回复…',interrupted:'已停止生成',failed:'本次回复未完成，可核对后重试',completed:'已连接'})[view.generation.status]||status;
+    else if(view.regenerate&&client.state.status==='online')status='已保留提问，可重新生成';
     else if(view.messages.at(-1)?.from==='human' && client.state.status==='online')status='已送达，等待回复…';
     if(view.session.provider==='api'&&client.state.status==='online'&&view.generation?.status==='interrupted')status='已停止接收 · 上游计费以供应商为准';
     if(view.session.provider==='api'&&client.state.status==='online'&&view.generation?.status==='failed'&&view.generation.upstream_result_unknown)status='本次回复未完成 · 上游结果不确定，不会自动重发';

@@ -10,11 +10,11 @@ const {setTimeout:delay}=require('node:timers/promises');
 const {create}=require('./chat-client.js');
 const {selectionParts}=require('./message-rewrite.js');
 
-test('partial rewrite through the public relay preserves formatting, isolates follow-up edits and restarts a corrected answer',{timeout:60000},async t=>{
+test('public relay handles partial rewrite, steering and branch-local message deletion',{timeout:60000},async t=>{
   const backend=process.env.GUITING_BACKEND_ROOT;
   assert.ok(backend,'set GUITING_BACKEND_ROOT');
   const source='前缀🙂\r\n原文\r\n后缀', replacement='    pass\r\n\t';
-  const previews=[],steeredInputs=[];
+  const previews=[],steeredInputs=[],deletionInputs=[];
   let firstConnectionClosed=false;
   const upstream=http.createServer(async(req,res)=>{
     const chunks=[];
@@ -22,6 +22,7 @@ test('partial rewrite through the public relay preserves formatting, isolates fo
     const body=JSON.parse(Buffer.concat(chunks).toString());
     if(body.stream){
       const latest=body.messages.at(-1).content;
+      if(typeof latest==='string'&&latest.startsWith('删除验收'))deletionInputs.push(body.messages);
       res.writeHead(200,{'Content-Type':'text/event-stream'});
       if(latest==='解释这段代码'){
         steeredInputs.push(body.messages);
@@ -132,4 +133,34 @@ test('partial rewrite through the public relay preserves formatting, isolates fo
   assert.equal(steeredInputs.length,2);
   assert.deepEqual(steeredInputs[1].slice(0,-1),steeredInputs[0]);
   assert.match(steeredInputs[1].at(-1).content,/先给结论$/);
+
+  const deletionRoom=await client.createSession('api');
+  const firstPrompt=await sendAndSync('删除验收 · 保留问题');
+  const firstReply=client.view().messages.at(-1);
+  client.draft('尚未发送的草稿');
+  const tail=await client.messageDeletePlan(firstReply.id);
+  assert.equal(tail.following,0);
+  await client.deleteMessage(tail,randomUUID());
+  assert.deepEqual(client.view().messages.map(m=>m.id),[firstPrompt]);
+  assert.deepEqual(client.view().regenerate,{prompt_id:firstPrompt,reply_id:firstReply.id});
+  assert.equal(client.view().draft,'尚未发送的草稿');
+  assert.equal((await client.refreshGeneration()).generation,null);
+  client.receive(firstReply);
+  assert.deepEqual(client.view().messages.map(m=>m.id),[firstPrompt]);
+
+  const regenerated=await client.forkSession(firstReply.id,'regenerate',randomUUID(),{version:true});
+  const newPrompt=await sendAndSync('删除验收 · 保留问题');
+  assert.notEqual(newPrompt,firstPrompt);
+  assert.equal(deletionInputs.at(-1).some(m=>m.role==='assistant'&&m.content===firstReply.text),false);
+  await client.selectVersion(deletionRoom.id);
+  const nextPrompt=await sendAndSync('删除验收 · 在保留问题后接着问');
+  assert.equal(deletionInputs.at(-1).some(m=>m.role==='assistant'&&m.content===firstReply.text),false);
+  assert.equal(deletionInputs.at(-1).some(m=>m.role==='user'&&m.content==='删除验收 · 保留问题'),true);
+  const middle=await client.messageDeletePlan(firstPrompt);
+  assert.equal(middle.following,2);
+  assert.ok(nextPrompt>firstReply.id);
+  await client.deleteMessage(middle,randomUUID());
+  assert.deepEqual(client.view().messages,[]);
+  await client.selectVersion(regenerated.id);
+  assert.deepEqual(client.view().messages.map(m=>m.text),['删除验收 · 保留问题',source]);
 });
