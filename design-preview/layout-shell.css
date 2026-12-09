@@ -766,3 +766,127 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:fo
     transition: none;
   }
 }
+
+/* Step 8B — Contextual dialog visual hierarchy (#session-actions, #rename, #favorite, #share)
+ * Strictly ID-scoped. Preserves centered modal geometry, width/height/padding/margin/overflow,
+ * native showModal/ESC/focus-visible/disabled contracts, and all NO_FURTHER_CHANGE regions.
+ */
+
+/* Outer modal chrome for the 4 scoped contextual dialogs only */
+dialog:is(
+  #session-actions-dialog,
+  #rename-dialog,
+  #favorite-dialog,
+  #share-dialog
+) {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-xl);
+  box-shadow: var(--gt-shadow-popover);
+}
+
+dialog:is(
+  #session-actions-dialog,
+  #rename-dialog,
+  #favorite-dialog,
+  #share-dialog
+)::backdrop {
+  background: rgba(13, 23, 22, 0.34);
+  backdrop-filter: blur(6px);
+}
+
+/* #session-actions-dialog — equal weight for normal actions, clear burgundy cue for #session-remove */
+#session-actions-dialog button:not(#session-remove) {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
+
+#session-actions-dialog button:not(#session-remove):not(:disabled):hover {
+  background-color: var(--gt-chat-tint-olive);
+}
+
+#session-actions-dialog #session-remove {
+  color: var(--gt-chapel-burgundy);
+  border-color: rgba(122, 46, 53, 0.34);
+  background-color: rgba(122, 46, 53, 0.06);
+  border-radius: var(--gt-radius-sm);
+}
+
+#session-actions-dialog #session-remove:not(:disabled):hover {
+  border-color: rgba(122, 46, 53, 0.5);
+  background-color: rgba(122, 46, 53, 0.12);
+}
+
+/* #rename-dialog — clear visual distinction between Save and Cancel, original input size preserved */
+#rename-dialog #rename-input {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#rename-dialog button[type="submit"] {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+  background-color: var(--pink);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+#rename-dialog #rename-cancel {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  background-color: transparent;
+  color: var(--muted);
+}
+
+/* #favorite-dialog — clear action hierarchy, unmistakable delete cue, preserves snippet & textarea */
+#favorite-dialog #favorite-text {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#favorite-dialog #favorite-snippet summary {
+  color: var(--ink);
+  border-radius: var(--gt-radius-xs);
+}
+
+#favorite-dialog :is(#favorite-whole, #favorite-selection) {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#favorite-dialog #favorite-cancel {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  color: var(--muted);
+}
+
+#favorite-dialog #favorite-remove {
+  color: var(--gt-chapel-burgundy);
+  border-color: rgba(122, 46, 53, 0.34);
+  background-color: rgba(122, 46, 53, 0.06);
+  border-radius: var(--gt-radius-sm);
+}
+
+#favorite-dialog #favorite-remove:not(:disabled):hover {
+  border-color: rgba(122, 46, 53, 0.5);
+  background-color: rgba(122, 46, 53, 0.12);
+}
+
+/* #share-dialog — highlight primary Copy action while keeping Download & System Share clearly legible */
+#share-dialog #share-text {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#share-dialog #share-copy {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+  background-color: var(--pink);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+#share-dialog :is(#share-download, #share-system) {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  color: var(--ink);
+}
