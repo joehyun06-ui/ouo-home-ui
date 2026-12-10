@@ -52,12 +52,14 @@ function makeElement(id, extra = {}) {
     getAttribute(k) { return attrs.has(k) ? attrs.get(k) : (k === 'src' ? el.src : k === 'href' ? el.href : null); },
     removeAttribute(k) { attrs.delete(k); },
     hasAttribute(k) { return attrs.has(k); },
-    addEventListener(type, fn) {
+    addEventListener(type, fn, capture = false) {
       if (!listeners.has(type)) listeners.set(type, []);
-      listeners.get(type).push(fn);
+      listeners.get(type).push({ fn, capture });
     },
     dispatch(type, ev = {}) {
-      for (const fn of listeners.get(type) || []) fn(ev);
+      for (const { fn, capture } of listeners.get(type) || []) {
+        if (capture || ev.bubbles !== false || ev.target === el) fn(ev);
+      }
     },
     click() {
       if (typeof el.onclick === 'function') el.onclick();
@@ -142,6 +144,7 @@ function createHarness(opts = {}) {
     if (sel === 'a[href]') return currentMsgLinks;
     return [];
   };
+  messagesEl.contains = (image) => currentMsgAttachments.includes(image);
 
   class MockMutationObserver {
     constructor(cb) {
@@ -202,7 +205,7 @@ function createHarness(opts = {}) {
   };
 
   const documentObj = {
-    readyState: 'complete',
+    readyState: 'loading',
     activeElement: null,
     getElementById: (id) => elements.get(id) || null,
     querySelector: (sel) => {
@@ -222,7 +225,7 @@ function createHarness(opts = {}) {
     MutationObserver: MockMutationObserver,
     URL,
     Date,
-    queueMicrotask: (fn) => fn(),
+    queueMicrotask: opts.queueMicrotask || ((fn) => fn()),
     setTimeout: (fn) => { fn(); return 0; },
     setInterval: () => 0
   };
@@ -492,7 +495,7 @@ test('5. Chat preserves active conversation (zero newChat/createSession), explic
   vm.runInNewContext(`${swJs}\nthis.__nav = navigationAllowed;\nthis.__validAsset = validAsset;\nthis.__CACHE = CACHE;\nthis.__PREFIX = PREFIX;`, swSandbox);
 
   assert.equal(swSandbox.__PREFIX, 'guiting-preview-shell-');
-  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261209-84-relic-rc1-final');
+  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261209-85-relic-hero-load');
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?view=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=chat')), true);
@@ -542,4 +545,149 @@ test('6. Fixture server serves relic JPEG assets with image/jpeg and SW validAss
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+const heroPlaceholder = 'relic-assets/widget_hero_study_desk.jpg';
+
+function makeAttachmentImage(name, attributes = {}) {
+  return makeElement(name, {
+    src: `blob:https://guiting.test/${name}`,
+    complete: false,
+    naturalWidth: 0,
+    matches: (selector) => selector === 'a.live-attachment img[src]',
+    ...attributes
+  });
+}
+
+test('7. unloaded attachment stays a placeholder until a non-bubbling load event refreshes the Hero', () => {
+  const image = makeAttachmentImage('delayed-photo');
+  const h = createHarness({ liveActive: true, messageAttachmentImgs: [image] });
+
+  assert.equal(h.heroWidget.dataset.sourceState, 'placeholder');
+  assert.equal(h.heroImg.src, heroPlaceholder);
+
+  image.complete = true;
+  image.naturalWidth = 800;
+  assert.equal(h.heroImg.src, heroPlaceholder);
+  h.messagesEl.dispatch('load', { target: image, bubbles: false });
+
+  assert.equal(h.heroWidget.dataset.sourceState, 'real');
+  assert.equal(h.heroImg.src, image.src);
+  assert.deepEqual(h.showPageCalls, []);
+});
+
+test('8. preloaded attachments keep newest valid ordering and error events fall back honestly', () => {
+  const older = makeAttachmentImage('older-photo', { complete: true, naturalWidth: 320 });
+  const newest = makeAttachmentImage('newest-photo', { complete: true, naturalWidth: 640 });
+  const invalidUrl = makeAttachmentImage('insecure-photo', {
+    src: 'http://guiting.test/image.png', complete: true, naturalWidth: 480
+  });
+  const avatar = makeAttachmentImage('avatar', {
+    complete: true, naturalWidth: 128, closest: (selector) => selector === '.message-avatar' ? {} : null
+  });
+  const h = createHarness({ liveActive: true, messageAttachmentImgs: [older, newest, invalidUrl, avatar] });
+
+  assert.equal(h.heroImg.src, newest.src);
+  newest.naturalWidth = 0;
+  h.messagesEl.dispatch('error', { target: newest, bubbles: false });
+  assert.equal(h.heroImg.src, older.src);
+  assert.equal(h.heroWidget.dataset.sourceState, 'real');
+
+  older.naturalWidth = 0;
+  h.messagesEl.dispatch('error', { target: older, bubbles: false });
+  assert.equal(h.heroImg.src, heroPlaceholder);
+  assert.equal(h.heroWidget.dataset.sourceState, 'placeholder');
+});
+
+test('9. removed attachments cannot populate the Hero from an already queued or late image event', () => {
+  const image = makeAttachmentImage('removed-photo');
+  const queued = [];
+  const h = createHarness({
+    liveActive: true, messageAttachmentImgs: [image], queueMicrotask: (callback) => queued.push(callback)
+  });
+
+  image.complete = true;
+  image.naturalWidth = 800;
+  h.messagesEl.dispatch('load', { target: image, bubbles: false });
+  assert.equal(queued.length, 1);
+  h.setMessageAttachments([]);
+  queued.shift()();
+  assert.equal(h.heroImg.src, heroPlaceholder);
+
+  h.messagesEl.dispatch('load', { target: image, bubbles: false });
+  h.messagesEl.dispatch('error', { target: image, bubbles: false });
+  assert.equal(queued.length, 0);
+  assert.equal(h.heroWidget.dataset.sourceState, 'placeholder');
+});
+
+test('10. previous-session images stay unowned by the new session even while the old DOM is present', () => {
+  const oldImage = makeAttachmentImage('old-session-photo');
+  const newImage = makeAttachmentImage('new-session-photo', { complete: true, naturalWidth: 640 });
+  const queued = [];
+  const h = createHarness({
+    liveActive: true, sessionId: 'sess-a', messageAttachmentImgs: [oldImage],
+    queueMicrotask: (callback) => queued.push(callback)
+  });
+
+  oldImage.complete = true;
+  oldImage.naturalWidth = 800;
+  h.messagesEl.dispatch('load', { target: oldImage, bubbles: false });
+  assert.equal(queued.length, 1);
+
+  h.setSessionId('sess-b');
+  h.messagesEl.dispatch('load', { target: oldImage, bubbles: false });
+  assert.equal(queued.length, 1, 'stale image in the live container cannot queue a second hydration');
+  queued.shift()();
+  assert.equal(h.heroImg.src, heroPlaceholder);
+
+  h.observers.forEach((observer) => observer.trigger());
+  queued.shift()();
+  assert.equal(h.heroImg.src, heroPlaceholder, 'a DOM observation cannot rebind an old session image');
+
+  h.setMessageAttachments([newImage, oldImage]);
+  h.observers.forEach((observer) => observer.trigger());
+  queued.shift()();
+  assert.equal(h.heroImg.src, newImage.src);
+});
+
+test('11. auth switch clears a populated Hero, old link and details and discards late old-account events', () => {
+  const loaded = makeAttachmentImage('account-a-photo', { complete: true, naturalWidth: 640 });
+  const pending = makeAttachmentImage('account-a-delayed-photo');
+  const oldLink = makeElement('account-a-music', { href: 'https://open.spotify.com/track/123', textContent: 'A link' });
+  const queued = [];
+  const h = createHarness({
+    liveActive: true, sessionId: 'same-id', messageAttachmentImgs: [loaded, pending],
+    messageLinks: [oldLink], queueMicrotask: (callback) => queued.push(callback)
+  });
+
+  assert.equal(h.heroImg.src, loaded.src);
+  assert.equal(h.heroWidget.dataset.sourceState, 'real');
+  h.rootPage.dispatch('click', { target: { closest: () => h.musicWidget } });
+  assert.equal(h.spaceActions.children[0].href, oldLink.href);
+
+  pending.complete = true;
+  pending.naturalWidth = 800;
+  h.messagesEl.dispatch('load', { target: pending, bubbles: false });
+  assert.equal(queued.length, 1);
+  h.windowObj.dispatchEvent('guiting:auth-change');
+  queued.shift()();
+  h.messagesEl.dispatch('load', { target: pending, bubbles: false });
+  assert.equal(queued.length, 0, 'old account load cannot reach hydration during auth transition');
+  assert.equal(h.heroImg.src, heroPlaceholder);
+  assert.equal(h.heroWidget.dataset.sourceState, 'placeholder');
+  assert.equal(h.musicWidget.dataset.sourceUrl, undefined);
+  assert.equal(h.spaceDialog.open, false);
+  assert.equal(h.spaceActions.children.length, 0);
+  assert.equal(h.spaceTitle.textContent, '');
+  assert.equal(h.spaceStatus.textContent, '');
+  assert.equal(h.spaceBody.textContent, '');
+
+  // The new account can have the same session identifier. Leave A's nodes
+  // present to exercise the account guard as well as ordinary containment.
+  h.setMessageLinks([]);
+  h.windowObj.dispatchEvent('guiting:auth-change', { detail: { connected: true } });
+  h.messagesEl.dispatch('load', { target: pending, bubbles: false });
+  assert.equal(queued.length, 0);
+  assert.equal(h.heroImg.src, heroPlaceholder);
+  assert.equal(h.heroWidget.dataset.sourceState, 'placeholder');
 });

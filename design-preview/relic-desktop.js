@@ -157,6 +157,9 @@
     const themeToggle = document.getElementById('rd-theme-toggle');
     const clockEl = document.getElementById('rd-whisper-time');
     const dateEl = document.getElementById('rd-whisper-date');
+    const messagesSource = document.getElementById('messages');
+    const attachmentSelector = 'a.live-attachment img[src]';
+    const attachmentOwners = new WeakMap();
     const spaceDialog = document.getElementById('relic-space-dialog');
     const spaceTitle = document.getElementById('rd-dialog-title');
     const spaceStatus = document.getElementById('rd-dialog-status');
@@ -168,8 +171,10 @@
     let currentTheme = readSavedTheme();
     let lastFocusTrigger = null;
     let authEpoch = 0;
+    // A storage event invalidates queued work without necessarily changing accounts.
+    let attachmentAccountEpoch = 0;
     let authTransitioning = false;
-    let hydrateScheduled = false;
+    let pendingHydration = null;
 
     function clearSpaceDialog({ close = false } = {}) {
       if (spaceActions) spaceActions.replaceChildren();
@@ -402,6 +407,21 @@
       }
     }
 
+    function rememberAttachmentOwners(sessionId) {
+      if (!messagesSource || !sessionId) return;
+      const owner = { sessionId, epoch: attachmentAccountEpoch };
+      for (const image of messagesSource.querySelectorAll(attachmentSelector)) {
+        // Live chat replaces message nodes on session change. Never assign an
+        // existing node to a different account or session during a transition.
+        if (!attachmentOwners.has(image)) attachmentOwners.set(image, owner);
+      }
+    }
+
+    function isSessionAttachment(image, sessionId) {
+      const owner = attachmentOwners.get(image);
+      return owner?.epoch === attachmentAccountEpoch && owner.sessionId === sessionId;
+    }
+
     function hydrateWidgetsFromRealData(expectedEpoch) {
       if (expectedEpoch !== undefined && expectedEpoch !== authEpoch) {
         return;
@@ -440,8 +460,9 @@
       // 2. Hero Photo Widget: strictly read real message image attachments (a.live-attachment img[src]),
       //    never custom avatars (.message-avatar)
       if (messagesEl && heroImgEl) {
-        const attachmentImgs = [...messagesEl.querySelectorAll('a.live-attachment img[src]')];
+        const attachmentImgs = [...messagesEl.querySelectorAll(attachmentSelector)];
         const validImg = attachmentImgs.reverse().find((img) => {
+          if (!isSessionAttachment(img, activeSessionId)) return false;
           if (typeof img.closest === 'function' && img.closest('.message-avatar')) return false;
           const src = img.getAttribute('src') || '';
           return (src.startsWith('blob:') || src.startsWith('/uploads/') || src.startsWith('https://'))
@@ -485,17 +506,34 @@
       }
     }
 
-    function scheduleGuardedHydrate(epoch = authEpoch) {
-      if (hydrateScheduled) return;
-      hydrateScheduled = true;
+    function scheduleGuardedHydrate(sessionId) {
+      const epoch = authEpoch;
+      if (pendingHydration?.epoch === epoch && pendingHydration.sessionId === sessionId) return;
+      const scheduled = { epoch, sessionId };
+      pendingHydration = scheduled;
       const run = () => {
-        hydrateScheduled = false;
-        if (epoch !== authEpoch || authTransitioning || !hasAuthenticatedLiveSession()) return;
+        if (pendingHydration !== scheduled) return;
+        pendingHydration = null;
+        if (epoch !== authEpoch || authTransitioning || !hasAuthenticatedLiveSession()
+          || getActiveSessionId() !== sessionId) return;
         hydrateWidgetsFromRealData(epoch);
       };
       if (typeof queueMicrotask === 'function') queueMicrotask(run);
       else Promise.resolve().then(run);
     }
+
+    // Image completion does not mutate the DOM and these events do not bubble.
+    function onAttachmentSettled({ target: image }) {
+      const sessionId = getActiveSessionId();
+      if (authTransitioning || !hasAuthenticatedLiveSession() || !sessionId
+        || document.getElementById('messages') !== messagesSource
+        || !image?.matches?.(attachmentSelector) || !messagesSource.contains(image)
+        || image.closest('.message-avatar') || !isSessionAttachment(image, sessionId)) return;
+      scheduleGuardedHydrate(sessionId);
+    }
+
+    messagesSource?.addEventListener('load', onAttachmentSettled, true);
+    messagesSource?.addEventListener('error', onAttachmentSettled, true);
 
     // Observe real DOM sources so async refreshes, deletions, clears, or session switches update widgets timely
     let sourceObserver = null;
@@ -505,10 +543,12 @@
           resetWidgetsToPlaceholder();
           return;
         }
-        scheduleGuardedHydrate(authEpoch);
+        const sessionId = getActiveSessionId();
+        rememberAttachmentOwners(sessionId);
+        scheduleGuardedHydrate(sessionId);
       });
       const observeTargets = [
-        document.getElementById('messages'),
+        messagesSource,
         document.getElementById('saved-real'),
         document.getElementById('saved-items')
       ];
@@ -645,6 +685,7 @@
       if (ev.detail?.page === 'desktop') {
         updateClock();
         if (!authTransitioning && hasAuthenticatedLiveSession()) {
+          rememberAttachmentOwners(getActiveSessionId());
           hydrateWidgetsFromRealData(authEpoch);
         } else {
           resetWidgetsToPlaceholder();
@@ -659,11 +700,13 @@
     //   if authoritative session is connected.
     window.addEventListener('guiting:auth-change', (ev) => {
       authEpoch += 1;
+      attachmentAccountEpoch = authEpoch;
       resetWidgetsToPlaceholder({ closeDialog: true });
       if (ev?.detail?.connected === true) {
         authTransitioning = false;
         const epoch = authEpoch;
         if (hasAuthenticatedLiveSession()) {
+          rememberAttachmentOwners(getActiveSessionId());
           hydrateWidgetsFromRealData(epoch);
         }
       } else {
@@ -682,6 +725,7 @@
     applyTheme(currentTheme);
     setDesktopPage(0);
     updateClock();
+    if (hasAuthenticatedLiveSession()) rememberAttachmentOwners(getActiveSessionId());
     hydrateWidgetsFromRealData(authEpoch);
     syncFocusIsolation();
     setInterval(updateClock, 30000);
