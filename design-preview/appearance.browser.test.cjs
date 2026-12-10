@@ -10,7 +10,16 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
   const allowed = new Set(['memory-evidence.js','memory-confirm-review.js','mcp-chat.js','mcp-chat.css','session-context.js','session-context.css','home-data.js','home-features.js','home-features.css','login-store.js','message-markdown.js','message-markdown.css','vendor/markdown-it-15.0.2.min.js','index.html','preview.js','preview.css','appearance.js','appearance.css','board.html','live-chat.css','live-chat.js','chat-client.js','chat-store.js','workspace-settings.js','settings-data.js','usage-data.js','account-usage.js','runtime-config.js','api-client.js','provider-settings.js','pwa.js','pwa.css','manifest.webmanifest','icons/bunny-apple-20261004.png','icons/bunny-192-20261004.png','icons/bunny-512-20261004.png','icons/bunny-favicon-20261004.png']);
   allowed.add('usage-ledger-data.js');allowed.add('usage-ledger.js');allowed.add('usage-ledger.css');
   allowed.add('continuation-editor.js');allowed.add('continuation-links.js');allowed.add('continuation-outcomes.js');allowed.add('continuation-history.js');allowed.add('continuation-search.js');allowed.add('context-copy.js');allowed.add('context-stages.js');allowed.add('continuous-chat.js');
-  const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png'};
+  for (const resource of [
+    'tokens.css', 'layout-shell.css', 'relic-desktop.css', 'relic-desktop.js',
+    'relic-assets/01_clock_wall_round.png', 'relic-assets/02_will_clock_ivory.png', 'relic-assets/04_star_spark_ivory.png', 'relic-assets/05_intertwined_antlers_s.png',
+    'relic-assets/09_raven.png', 'relic-assets/10_moth.png', 'relic-assets/11_oval_lamb_frame.png', 'relic-assets/12_oval_skull_frame.png',
+    'relic-assets/13_heart_padlock.png', 'relic-assets/15_single_antler.png', 'relic-assets/18_human_tree_card.png', 'relic-assets/24_this_is_my_design_text.png',
+    'relic-assets/26_satin_bow_heart.png', 'relic-assets/34_moth_eye_heart.png', 'relic-assets/35_skull_tile_fragment.png', 'relic-assets/37_bat_book_page.png',
+    'relic-assets/38_glasses_ivory.png', 'relic-assets/44_butterflies_cluster.png', 'relic-assets/45_full_moon.png', 'relic-assets/dock4_antique_keyhole.png',
+    'relic-assets/hero_chapel_medallion_hd.png', 'relic-assets/hero_dried_roses.png', 'relic-assets/widget_hero_study_desk.jpg', 'relic-assets/widget_music_plate.jpg'
+  ]) allowed.add(resource);
+  const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg'};
   const server = http.createServer((req,res) => {
     const name = new URL(req.url,'http://local.test').pathname.slice(1) || 'index.html';
     if (!allowed.has(name)) { res.writeHead(404); res.end(); return; }

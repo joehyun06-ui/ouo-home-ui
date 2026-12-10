@@ -1,0 +1,892 @@
+/* Guiting UI Redesign — Step 1 Layout Shell & Breathing-Room Baseline
+ * Pure visual hierarchy refinement without altering DOM structure, viewport geometry,
+ * or custom wallpaper/material contracts.
+ */
+
+@media (min-width: 761px) {
+  .app-shell {
+    box-shadow: var(--gt-shadow-shell);
+    border-color: var(--gt-glass-border);
+  }
+}
+
+.desktop-sidebar {
+  border-right-color: var(--gt-hairline);
+}
+
+.chat-header {
+  border-bottom-color: var(--gt-hairline);
+  transition: background-color var(--gt-dur-normal) var(--gt-ease-spatial);
+}
+
+.composer-area {
+  border-top-color: var(--gt-hairline);
+  box-shadow: var(--gt-shadow-composer);
+  transition: background-color var(--gt-dur-normal) var(--gt-ease-spatial);
+}
+
+.message-scroll {
+  line-height: var(--gt-leading-body);
+}
+
+.bubble {
+  line-height: var(--gt-leading-body);
+  box-shadow: var(--gt-shadow-bubble);
+  transition:
+    background-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    box-shadow var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+.letter-card,
+.profile-card,
+.saved-note,
+.quota-card {
+  border-radius: var(--gt-radius-lg);
+  border-color: var(--gt-hairline);
+  box-shadow: var(--gt-shadow-card);
+  transition:
+    box-shadow var(--gt-dur-normal) var(--gt-ease-spatial),
+    border-color var(--gt-dur-normal) var(--gt-ease-spatial);
+}
+
+.desktop-nav button,
+.bottom-nav button,
+.conversation-item,
+.profile-menu button {
+  transition:
+    background-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    color var(--gt-dur-fast) var(--gt-ease-spatial),
+    transform var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-header,
+  .composer-area,
+  .bubble,
+  .letter-card,
+  .profile-card,
+  .saved-note,
+  .quota-card,
+  .desktop-nav button,
+  .bottom-nav button,
+  .conversation-item,
+  .profile-menu button {
+    transition: none;
+  }
+}
+
+/* Step 2B — Pure visual unification for chat status bars (non-geometric properties only) */
+#page-chat #live-toolbar {
+  background-color: var(--shell);
+  border-color: var(--gt-hairline);
+  color: var(--muted);
+}
+
+#page-chat #continuation-return-bar,
+#page-chat #auto-rollover-bar,
+#page-chat #continuous-chat-bar,
+#page-chat #continuation-preparation-bar,
+#page-chat #continuation-reading-bar {
+  background-color: var(--card);
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-md);
+  color: var(--ink);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-chat #rollover-priority-bar {
+  background-color: var(--card);
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-md);
+  color: var(--ink);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-chat #rollover-priority-bar[data-stage="emergency"] {
+  background-color: rgba(122, 46, 53, 0.08);
+  border-color: rgba(122, 46, 53, 0.28);
+  color: var(--ink);
+}
+
+#page-chat #rollover-priority-bar[data-stage="unavailable"] {
+  background-color: var(--shell);
+  border-color: var(--gt-hairline);
+  color: var(--muted);
+}
+
+#page-chat #mcp-chat-notice {
+  background-color: var(--card);
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-md);
+  color: var(--ink);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-chat #send-recovery {
+  background-color: var(--card);
+  border-color: rgba(122, 46, 53, 0.24);
+  border-radius: var(--gt-radius-md);
+  color: var(--ink);
+  box-shadow: var(--gt-shadow-card);
+}
+
+/* Step 2B — Static Desktop Right Drawer & Mobile Bottom Sheet reusing native <dialog> */
+dialog:is(
+  #context-dialog,
+  #budget-dialog,
+  #continuation-dialog,
+  #continuation-links-dialog,
+  #continuation-search-dialog,
+  #mcp-chat-dialog,
+  #memory-evidence-dialog
+)::backdrop {
+  background: rgba(13, 23, 22, 0.34);
+  backdrop-filter: blur(6px);
+}
+
+@media (min-width: 761px) {
+  dialog:is(
+    #context-dialog,
+    #budget-dialog,
+    #continuation-dialog,
+    #continuation-links-dialog,
+    #continuation-search-dialog,
+    #mcp-chat-dialog,
+    #memory-evidence-dialog
+  )[open] {
+    margin: 0 0 0 auto;
+    width: min(440px, 92vw);
+    max-width: 92vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: var(--gt-radius-xl) 0 0 var(--gt-radius-xl);
+    border-color: var(--gt-hairline-strong);
+    border-right-width: 0;
+    border-top-width: 0;
+    border-bottom-width: 0;
+    box-sizing: border-box;
+    overflow-x: hidden;
+    overflow-y: auto;
+    box-shadow: var(--gt-shadow-popover);
+  }
+}
+
+@media (max-width: 760px) {
+  dialog:is(
+    #context-dialog,
+    #budget-dialog,
+    #continuation-dialog,
+    #continuation-links-dialog,
+    #continuation-search-dialog,
+    #mcp-chat-dialog,
+    #memory-evidence-dialog
+  )[open] {
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 84dvh;
+    border-radius: var(--gt-radius-xl) var(--gt-radius-xl) 0 0;
+    border-color: var(--gt-hairline-strong);
+    border-left-width: 0;
+    border-right-width: 0;
+    border-bottom-width: 0;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    overflow-x: hidden;
+    overflow-y: auto;
+    box-shadow: var(--gt-shadow-popover);
+  }
+}
+
+/* Step 3B — #page-profile & #page-saved pure CSS visual hierarchy refinement */
+#page-profile .profile-card {
+  padding-top: var(--gt-space-10);
+}
+
+#page-profile .profile-avatar {
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-profile .profile-card h2 {
+  letter-spacing: var(--gt-tracking-tight);
+  margin-top: var(--gt-space-3);
+}
+
+#page-profile .profile-motto {
+  line-height: var(--gt-leading-body);
+  margin-bottom: var(--gt-space-3);
+}
+
+#page-profile .status-chip {
+  border-color: var(--gt-hairline);
+  background-color: var(--gt-chat-tint-olive);
+}
+
+#page-profile .profile-menu {
+  margin-top: var(--gt-space-8);
+}
+
+#page-profile .profile-menu button {
+  border-bottom-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  padding-inline: var(--gt-space-2);
+}
+
+#page-profile .profile-menu button:hover,
+#page-profile .profile-menu button:focus-visible {
+  background-color: var(--gt-chat-tint-olive);
+}
+
+#page-profile .profile-menu button[data-open-connection],
+#page-profile .profile-menu button[data-page="list"] {
+  margin-top: var(--gt-space-2);
+}
+
+#page-profile .profile-menu small {
+  opacity: 0.82;
+}
+
+#page-profile .profile-menu .chevron {
+  opacity: 0.6;
+}
+
+#page-profile .home-mode-setting {
+  border-top-color: var(--gt-hairline);
+}
+
+/* PR #59 frozen island: visual de-emphasis only, never touch display/visibility/layout */
+#page-profile .quota-card {
+  background-color: var(--shell);
+  border-color: var(--gt-hairline);
+  box-shadow: none;
+  opacity: 0.88;
+}
+
+#page-profile .profile-doodles,
+#page-profile .profile-footer {
+  opacity: 0.55;
+}
+
+/* #page-saved — calmer long-form reading space (strictly preserves sample vs real local favorites) */
+#page-saved .saved-note,
+#page-saved .real-favorite {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--gt-space-6) var(--gt-space-5) var(--gt-space-4);
+  margin-bottom: var(--gt-space-6);
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-lg);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#page-saved .saved-note::before {
+  opacity: 0.45;
+}
+
+#page-saved .saved-note p,
+#page-saved .real-favorite .favorite-copy {
+  line-height: 1.85;
+}
+
+#page-saved .saved-toolbar input {
+  box-sizing: border-box;
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-md);
+}
+
+#page-saved .saved-toolbar button {
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
+
+#page-saved .real-favorite .favorite-actions {
+  gap: var(--gt-space-2);
+  max-width: 100%;
+}
+
+#page-saved .real-favorite .favorite-actions button,
+#page-saved .real-favorite > button {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  min-width: 0;
+  max-width: 100%;
+}
+
+#page-saved .saved-device-note,
+#page-saved .page-note {
+  opacity: 0.82;
+}
+
+@media (max-width: 350px) {
+  #page-saved .saved-note,
+  #page-saved .real-favorite {
+    padding: var(--gt-space-4) var(--gt-space-4) var(--gt-space-3);
+  }
+}
+
+/* Step 4B — Pure CSS visual hierarchy refinement for real Memory UI (Option A)
+ * Strictly preserves DOM text, source_ids innerText readability, readonly contract,
+ * and XSS safety. No display:none, no visibility:hidden, no fake Gallery/Chapel states.
+ */
+
+/* A. #memory-evidence-dialog (L2 reading focus, secondary technical metadata) */
+#memory-evidence-dialog #memory-evidence-session {
+  color: var(--muted);
+  line-height: var(--gt-leading-ui);
+  margin-bottom: var(--gt-space-3);
+}
+
+#memory-evidence-dialog #memory-evidence-feedback {
+  padding: var(--gt-space-4) var(--gt-space-5);
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-md);
+  background-color: var(--gt-chat-tint-olive);
+  color: var(--muted);
+  line-height: var(--gt-leading-body);
+}
+
+#memory-evidence-dialog #memory-evidence-feedback:empty {
+  padding: 0;
+  border-color: transparent;
+  background-color: transparent;
+}
+
+#memory-evidence-dialog #memory-evidence-list {
+  display: grid;
+  gap: var(--gt-space-4);
+  margin-top: var(--gt-space-4);
+  padding: 0;
+  list-style: none;
+}
+
+#memory-evidence-dialog li.memory-evidence-item {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--gt-space-5) var(--gt-space-5) var(--gt-space-4);
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-lg);
+  background-color: var(--card);
+  box-shadow: var(--gt-shadow-card);
+  overflow-wrap: anywhere;
+}
+
+#memory-evidence-dialog .memory-evidence-answer {
+  color: var(--ink);
+  font-size: var(--font-size, 15px);
+  line-height: 1.75;
+  margin: var(--gt-space-2) 0 var(--gt-space-4);
+  white-space: pre-wrap;
+}
+
+#memory-evidence-dialog .memory-evidence-status {
+  display: inline-block;
+  font-size: 11px;
+  line-height: var(--gt-leading-ui);
+  color: var(--muted);
+  background-color: var(--gt-chat-tint-olive);
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-xs);
+  padding: 2px var(--gt-space-2);
+  margin-bottom: var(--gt-space-2);
+  opacity: 0.85;
+}
+
+#memory-evidence-dialog .memory-evidence-date {
+  font-size: 11.5px;
+  line-height: var(--gt-leading-ui);
+  color: var(--muted);
+  margin: 0 0 var(--gt-space-2);
+  opacity: 0.82;
+}
+
+#memory-evidence-dialog .memory-evidence-sources {
+  font-family: var(--gt-font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted);
+  padding-top: var(--gt-space-2);
+  border-top: 1px solid var(--gt-hairline);
+  margin: 0;
+  opacity: 0.72;
+  overflow-wrap: anywhere;
+}
+
+/* B. #memory-dialog (L3 connection settings — quiet visual unification only) */
+#memory-dialog {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-xl);
+  box-shadow: var(--gt-shadow-popover);
+}
+
+#memory-dialog .sheet-header {
+  border-bottom-color: var(--gt-hairline);
+  margin-bottom: var(--gt-space-4);
+}
+
+#memory-dialog p,
+#memory-dialog .field-note {
+  color: var(--muted);
+  line-height: var(--gt-leading-body);
+}
+
+#memory-dialog input,
+#memory-dialog select,
+#memory-dialog textarea {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#memory-dialog button {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
+
+/* Step 5B — L3 Settings & Connections visual hierarchy unification (Option A)
+ * Scoped strictly to #connection-dialog, #mcp-dialog, #mcp-credentials-dialog,
+ * #pwa-dialog, and #pwa-update. Preserves native modal geometry, focus trap,
+ * DOM order, and all frozen islands (#appearance-dialog, #ledger-dialog, .quota-card).
+ */
+
+/* Outer L3 dialog chrome (no width/height/position/Drawer conversion) */
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-xl);
+  box-shadow: var(--gt-shadow-popover);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+)::backdrop {
+  background: rgba(13, 23, 22, 0.34);
+  backdrop-filter: blur(6px);
+}
+
+/* Internal form & typography hierarchy */
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) .sheet-header {
+  border-bottom-color: var(--gt-hairline);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) :is(p, .field-note) {
+  line-height: var(--gt-leading-body);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) :is(input, select, textarea) {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) button {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
+
+dialog:is(
+  #connection-dialog,
+  #mcp-dialog,
+  #mcp-credentials-dialog,
+  #pwa-dialog
+) :is(fieldset, li) {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-md);
+}
+
+/* Secondary technical metadata de-emphasis (always visible & innerText-readable) */
+#device-login-status,
+#mcp-storage-note,
+#mcp-storage-footnote,
+#pwa-offline-status,
+#pwa-version {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  background-color: var(--gt-chat-tint-olive);
+  border: 1px solid var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  padding: var(--gt-space-2) var(--gt-space-3);
+  opacity: 0.85;
+}
+
+:is(
+  #device-login-status,
+  #mcp-storage-note,
+  #mcp-storage-footnote,
+  #pwa-offline-status,
+  #pwa-version
+):empty {
+  padding: 0;
+  border-color: transparent;
+  background-color: transparent;
+}
+
+/* High-risk / logout actions (quiet burgundy semantic cue, never visual protagonist) */
+#live-logout,
+#mcp-credentials-remove,
+#mcp-oauth-logout {
+  color: var(--gt-chapel-burgundy);
+  border-color: rgba(122, 46, 53, 0.32);
+  background-color: rgba(122, 46, 53, 0.06);
+}
+
+:is(#live-logout, #mcp-credentials-remove, #mcp-oauth-logout):hover,
+:is(#live-logout, #mcp-credentials-remove, #mcp-oauth-logout):focus-visible {
+  border-color: rgba(122, 46, 53, 0.48);
+  background-color: rgba(122, 46, 53, 0.11);
+}
+
+/* PWA update banner visual unification only */
+#pwa-update {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-lg);
+  box-shadow: var(--gt-shadow-card);
+}
+
+#pwa-update button {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
+
+/* Step 6B — Chat reading hierarchy and composer focus */
+
+/* Markdown surfaces retain their existing spacing and scrolling. */
+.message-markdown blockquote {
+  border-left-color: var(--gt-hairline-strong);
+  background-color: var(--gt-chat-tint-olive);
+}
+
+.message-markdown .md-code,
+.message-markdown .md-table {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+.message-timestamp,
+.bubble-time,
+.message-run-info,
+.message-usage {
+  opacity: 0.76;
+  transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+.message:hover :is(.message-timestamp, .bubble-time, .message-run-info, .message-usage),
+.message:focus-within :is(.message-timestamp, .bubble-time, .message-run-info, .message-usage) {
+  opacity: 1;
+}
+
+/* Copy and share use their existing exact accessible names. */
+@media (hover: hover) and (pointer: fine) {
+  .message-actions > button:is([aria-label="复制"], [aria-label="分享"]) {
+    opacity: 0.76;
+    transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
+  }
+
+  .message:hover .message-actions > button:is([aria-label="复制"], [aria-label="分享"]),
+  .message:focus-within .message-actions > button:is([aria-label="复制"], [aria-label="分享"]) {
+    opacity: 1;
+  }
+}
+
+html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell {
+  border-radius: var(--gt-radius-md);
+  border-color: var(--gt-hairline-strong);
+}
+
+html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:focus-within {
+  box-shadow: 0 0 0 3px var(--gt-chat-tint-olive);
+}
+
+.composer-meta {
+  opacity: 0.78;
+  transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+.composer-meta:hover,
+.composer-meta:focus-within {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-timestamp,
+  .bubble-time,
+  .message-run-info,
+  .message-usage,
+  .message-actions > button:is([aria-label="复制"], [aria-label="分享"]),
+  .composer-meta {
+    transition: none;
+  }
+}
+
+/* Step 7B — Conversation list, desktop sidebar & mobile bottom nav visual hierarchy (Option A)
+ * Strictly preserves session/search/new-chat/delete behavior, sidebar border:0 semantics,
+ * disabled states, <=350px grid/button dimensions, and bottom-nav safe-area geometry.
+ */
+
+/* Conversation list dividers & reading hierarchy (scoped to #conversation-list only) */
+#conversation-list .session-row {
+  border-bottom-color: var(--gt-hairline);
+}
+
+#page-list .conversation-item {
+  border-bottom-color: var(--gt-hairline);
+}
+
+#page-list .conversation-item:hover,
+#sidebar-conversations .conversation-item:hover {
+  background-color: var(--gt-chat-tint-olive);
+}
+
+#page-list .conversation-item time,
+#page-list .conversation-item small {
+  opacity: 0.78;
+}
+
+/* Session actions (.session-delete / .session-more in both list & sidebar; fine-pointer only) */
+@media (hover: hover) and (pointer: fine) {
+  .session-row :is(.session-delete, .session-more):not(:disabled) {
+    opacity: 0.58;
+    transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
+  }
+
+  .session-row:hover :is(.session-delete, .session-more):not(:disabled),
+  .session-row:focus-within :is(.session-delete, .session-more):not(:disabled) {
+    opacity: 1;
+  }
+}
+
+/* Search mode visual distinction without altering layout or hidden contracts */
+#page-list .search-box {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-md);
+  transition:
+    border-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    box-shadow var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+#page-list .search-box:focus-within {
+  box-shadow: 0 0 0 3px var(--gt-chat-tint-olive);
+}
+
+#search-navigation {
+  background-color: var(--gt-chat-tint-olive);
+  border-radius: var(--gt-radius-sm);
+}
+
+#search-navigation button,
+#search-more {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+/* Decorative elements de-emphasis (opacity only, zero layout changes) */
+#page-list .card-deco,
+#page-list .card-signature,
+#page-list .page-note {
+  opacity: 0.62;
+}
+
+/* Desktop sidebar visual hierarchy (preserves width, grid track, min-height & overflow) */
+.desktop-sidebar .new-chat {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-md);
+  box-shadow: var(--gt-shadow-card);
+  transition:
+    background-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    border-color var(--gt-dur-fast) var(--gt-ease-spatial),
+    box-shadow var(--gt-dur-fast) var(--gt-ease-spatial);
+}
+
+.desktop-sidebar .new-chat:hover,
+.desktop-sidebar .new-chat:focus-visible {
+  background-color: var(--gt-chat-tint-olive);
+}
+
+.desktop-sidebar .sidebar-caption {
+  opacity: 0.72;
+}
+
+.desktop-sidebar .sidebar-note {
+  border-color: var(--gt-hairline);
+  opacity: 0.82;
+}
+
+.desktop-nav {
+  border-top-color: var(--gt-hairline);
+}
+
+.desktop-nav [aria-current="page"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Mobile bottom nav pure visual polish (preserves left/right/bottom/padding/radius/size/safe-area) */
+.bottom-nav {
+  border-color: var(--gt-hairline-strong);
+  box-shadow: var(--gt-shadow-card);
+}
+
+.bottom-nav [aria-current="page"] {
+  color: var(--ink);
+}
+
+.bottom-nav [aria-current="page"]::after {
+  background-color: var(--gt-chapel-gold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-row :is(.session-delete, .session-more):not(:disabled),
+  #page-list .search-box,
+  .desktop-sidebar .new-chat {
+    transition: none;
+  }
+}
+
+/* Step 8B — Contextual dialog visual hierarchy (#session-actions, #rename, #favorite, #share)
+ * Strictly ID-scoped. Preserves centered modal geometry, width/height/padding/margin/overflow,
+ * native showModal/ESC/focus-visible/disabled contracts, and all NO_FURTHER_CHANGE regions.
+ */
+
+/* Outer modal chrome for the 4 scoped contextual dialogs only */
+dialog:is(
+  #session-actions-dialog,
+  #rename-dialog,
+  #favorite-dialog,
+  #share-dialog
+) {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-xl);
+  box-shadow: var(--gt-shadow-popover);
+}
+
+dialog:is(
+  #session-actions-dialog,
+  #rename-dialog,
+  #favorite-dialog,
+  #share-dialog
+)::backdrop {
+  background: rgba(13, 23, 22, 0.34);
+  backdrop-filter: blur(6px);
+}
+
+/* #session-actions-dialog — equal weight for normal actions, clear burgundy cue for #session-remove */
+#session-actions-dialog button:not(#session-remove) {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+}
+
+#session-actions-dialog button:not(#session-remove):not(:disabled):hover {
+  background-color: var(--gt-chat-tint-olive);
+}
+
+#session-actions-dialog #session-remove {
+  color: var(--gt-chapel-burgundy);
+  border-color: rgba(122, 46, 53, 0.34);
+  background-color: rgba(122, 46, 53, 0.06);
+  border-radius: var(--gt-radius-sm);
+}
+
+#session-actions-dialog #session-remove:not(:disabled):hover {
+  border-color: rgba(122, 46, 53, 0.5);
+  background-color: rgba(122, 46, 53, 0.12);
+}
+
+/* #rename-dialog — clear visual distinction between Save and Cancel, original input size preserved */
+#rename-dialog #rename-input {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#rename-dialog button[type="submit"] {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+  background-color: var(--pink);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+#rename-dialog #rename-cancel {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  background-color: transparent;
+  color: var(--muted);
+}
+
+/* #favorite-dialog — clear action hierarchy, unmistakable delete cue, preserves snippet & textarea */
+#favorite-dialog #favorite-text {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#favorite-dialog #favorite-snippet summary {
+  color: var(--ink);
+  border-radius: var(--gt-radius-xs);
+}
+
+#favorite-dialog :is(#favorite-whole, #favorite-selection) {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#favorite-dialog #favorite-cancel {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  color: var(--muted);
+}
+
+#favorite-dialog #favorite-remove {
+  color: var(--gt-chapel-burgundy);
+  border-color: rgba(122, 46, 53, 0.34);
+  background-color: rgba(122, 46, 53, 0.06);
+  border-radius: var(--gt-radius-sm);
+}
+
+#favorite-dialog #favorite-remove:not(:disabled):hover {
+  border-color: rgba(122, 46, 53, 0.5);
+  background-color: rgba(122, 46, 53, 0.12);
+}
+
+/* #share-dialog — highlight primary Copy action while keeping Download & System Share clearly legible */
+#share-dialog #share-text {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+}
+
+#share-dialog #share-copy {
+  border-color: var(--gt-hairline-strong);
+  border-radius: var(--gt-radius-sm);
+  background-color: var(--pink);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+#share-dialog :is(#share-download, #share-system) {
+  border-color: var(--gt-hairline);
+  border-radius: var(--gt-radius-sm);
+  color: var(--ink);
+}
