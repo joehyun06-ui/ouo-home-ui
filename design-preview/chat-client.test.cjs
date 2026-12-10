@@ -347,6 +347,69 @@ test('SSE cannot advance history cursor; reconnect fills gaps across 500-row pag
     await f.client.flush();assert.equal(f.storage.value.rooms.find(([id])=>id==='a')[1].cursor,502);
   }finally{await f.client.close();}
 });
+test('message deletion drops a stale in-flight page, late reply echo and outdated offline cache',async()=>{
+  const pending=deferred(),entered=deferred();
+  const oldReply=reply(2,'已删除的回答'),question=human(1,'保留问题');
+  const change={api_session:'a',revision:1,previous_revision:0,after_id:1,through_id:2,reply_key:2};
+  let hold=false,deleted=false,restored;
+  const f=fixture(path=>{
+    if(!path.startsWith('/app/history'))return;
+    if(hold){hold=false;entered.resolve();return pending.promise;}
+    const since=Number(new URL('http://test'+path).searchParams.get('since'));
+    return deleted?{messages:since===0?[question]:[],message_deletion:{...change,regenerate:{prompt_id:1,reply_id:2}}}:
+      {messages:[question,oldReply].filter(m=>m.id>since)};
+  });
+  try{
+    await f.client.start();f.client.draft('保留草稿');await f.client.flush();
+    const oldCache=structuredClone(f.storage.value);
+    hold=true;const syncing=f.client.sync();await entered.promise;
+    deleted=true;f.client.receive({type:'message_deleted',...change});f.client.receive(oldReply);
+    pending.resolve({messages:[reply(3,'过时页面中的后续回答')]});await syncing;
+    assert.deepEqual(f.client.view().messages.map(m=>m.text),['保留问题']);
+    assert.equal(f.client.view().regenerate.reply_id,2);
+    assert.equal(f.client.view().draft,'保留草稿');
+    restored=fixture(()=>undefined,oldCache);
+    restored.storage.readJournal=()=>({version:1,active:'a',rooms:[['a',{draft:'保留草稿',messageDeletion:change}]]});
+    await restored.client.start({offline:true});
+    assert.equal(restored.client.view().messages.some(m=>m.id===2),false);
+    assert.equal(restored.client.view().draft,'保留草稿');
+  }finally{await f.client.close();await restored?.client.close();}
+});
+test('regenerate resends a retained Codex image-only question using its existing upload reference',async()=>{
+  const attachments=[{kind:'image',mime:'image/png',url:'/uploads/att-abcdefghijklmn.png',name:'原图.png',size:73}];
+  const prompt=human(5,'','b');prompt.meta.attachments=attachments;
+  const branch={id:'b-fork',title:'重新生成',provider:'codex'};
+  const edge={root_id:'b',version_id:branch.id,parent_id:'b',mode:'regenerate',point_key:6,prompt_key:5,message_id:6};
+  const change={api_session:'b',revision:1,previous_revision:0,after_id:5,through_id:6,reply_key:6,regenerate:{prompt_id:5,reply_id:6}};
+  let created=false;
+  const f=fixture((path,opts)=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,
+      providers:{codex:{image_input:true,message_versions:true,generation_controls:true}}}};
+    if(path==='/app/sessions')return {sessions:[{id:'b',title:'B',provider:'codex'},...(created?[branch]:[])],active_session:'b',legacy_available:false};
+    if(path==='/app/conversation-versions')return {ok:true,versions:created?[edge]:[],selections:[]};
+    if(path.startsWith('/app/history')){
+      const query=new URL('http://test'+path).searchParams;
+      if(query.get('session_id')==='b')return {messages:Number(query.get('since'))<5?[prompt]:[],message_deletion:change};
+    }
+    if(path.endsWith('/generation'))return {ok:true,contract_version:1,api_session:path.split('/')[3],generation:null};
+    if(path.endsWith('/versions')){
+      assert.equal(JSON.parse(opts.body).message_id,6);created=true;return {ok:true,created:branch,version:edge};
+    }
+    if(path==='/app/send'){
+      const sent=JSON.parse(opts.body);
+      assert.equal(sent.session_id,branch.id);assert.equal(sent.text,'');assert.deepEqual(sent.attachments,attachments);
+      return {id:7};
+    }
+  });
+  try{
+    await f.client.start();f.streams.at(-1).onopen();await f.client.refreshGeneration();
+    const view=f.client.view(),original=view.messages.find(m=>m.id===view.regenerate.prompt_id);
+    await f.client.forkSession(view.regenerate.reply_id,'regenerate',crypto.randomUUID(),{version:true});
+    f.client.draft(original.text);await f.client.send({retainedAttachments:original.meta.attachments});
+    assert.equal(f.calls.filter(c=>c.path==='/app/send').length,1);
+    assert.equal(f.calls.filter(c=>c.path.startsWith('/app/upload')).length,0);
+  }finally{await f.client.close();}
+});
 test('stream chunks preserve repeated characters; final replaces draft and rejects late deltas',async()=>{
   const f=fixture();try{await f.client.start();const delta={type:'reply_delta',api_session:'a',stream_id:'s1',text:'哈'};
     f.client.receive(delta);f.client.receive(delta);assert.equal(f.client.view().messages[0].text,'哈哈');

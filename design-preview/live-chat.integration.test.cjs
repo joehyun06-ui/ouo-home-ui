@@ -279,8 +279,34 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     assert.equal(await page.locator('#message-input').inputValue(),'核对期间的新草稿');assert.equal(calls.length,callsBeforeReceipt+1);
     assert.equal(proxyRequests.filter(r=>r.path==='/app/send'&&r.method==='POST').length,postsBeforeReceipt+1);
     assert.equal(await page.locator('#messages .human').count(),1);await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-send-receipt-real.png')});
+    const rootBranch=frames.filter(frame=>frame.from==='human').at(-1).meta.api_session;
+    const tailDelete=page.locator('#messages .ai').last().getByRole('button',{name:'删除消息',exact:true});
+    await tailDelete.click();await page.locator('#delete-dialog').waitFor({state:'visible'});
+    assert.equal(await page.locator('#delete-description').textContent(),'确定删除这条消息？');
+    await page.locator('#delete-cancel').click();
+    assert.equal(proxyRequests.filter(r=>r.path.endsWith('/delete')&&r.method==='POST').length,0);
+    await tailDelete.click();await page.locator('#delete-confirm').click();
+    await page.locator('#delete-dialog').waitFor({state:'hidden'});
+    assert.equal(await page.locator('#messages .ai').count(),0);
+    assert.ok(frames.some(m=>m.type==='message_deleted'&&m.api_session===rootBranch));
+    assert.equal(await page.locator('#message-input').inputValue(),'核对期间的新草稿');
+    await page.locator('#messages .human').getByRole('button',{name:'重新生成',exact:true}).click();
+    await page.locator('#messages').getByText(`第 ${callsBeforeReceipt+2} 次回答。`,{exact:true}).waitFor();
+    await page.locator('#message-input').fill('当前分支后续问题');
+    await page.waitForFunction(()=>!document.querySelector('#send-button').disabled&&document.querySelector('#send-button').dataset.action!=='stop');
+    await page.getByRole('button',{name:'发送消息',exact:true}).click();
+    await page.locator('#messages').getByText(`第 ${callsBeforeReceipt+3} 次回答。`,{exact:true}).waitFor();
+    const firstQuestion=page.locator('#messages .human').first().getByRole('button',{name:'删除消息',exact:true});
+    await firstQuestion.click();await page.locator('#delete-dialog').waitFor({state:'visible'});
+    assert.equal(await page.locator('#delete-description').textContent(),'删除这条消息会同时删除当前分支之后的 3 条消息。');
+    await page.locator('#delete-confirm').click();await page.locator('#delete-dialog').waitFor({state:'hidden'});
+    assert.equal(await page.locator('#messages .message').count(),0);
+    await page.getByLabel('会话分支',{exact:true}).selectOption(rootBranch);
+    await page.locator('#messages').getByText('合成送达结果核对',{exact:true}).waitFor();
+    assert.equal(await page.locator('#messages .ai').count(),0);
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
 });
+
 
