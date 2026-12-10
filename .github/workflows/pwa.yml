@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   pwa:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Match package-lock's Playwright version; avoid slow apt mirrors on runners.
     container:
       image: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
@@ -87,7 +87,7 @@ jobs:
 
   reviewed-backend:
     name: Reviewed backend full regression
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
