@@ -482,7 +482,7 @@ test('5. Chat preserves active conversation (zero newChat/createSession) and the
   vm.runInNewContext(`${swJs}\nthis.__nav = navigationAllowed;\nthis.__validAsset = validAsset;\nthis.__CACHE = CACHE;\nthis.__PREFIX = PREFIX;`, swSandbox);
 
   assert.equal(swSandbox.__PREFIX, 'guiting-preview-shell-');
-  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261211-87-desktop-home');
+  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261211-88-global-theme');
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?view=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=chat')), true);

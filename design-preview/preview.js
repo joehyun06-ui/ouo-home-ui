@@ -145,8 +145,10 @@
     const atLatest = scroll.scrollHeight - previousTop - scroll.clientHeight < 48;
     root.style.setProperty('--visible-height', `${height}px`);
     root.style.setProperty('--viewport-top', `${top}px`);
+    const layoutHeight = Math.max(root.clientHeight, window.innerHeight);
+    root.style.setProperty('--viewport-bottom', `${Math.max(0, layoutHeight - top - height)}px`);
     root.classList.toggle('keyboard-open', mobileLayout.matches &&
-      Math.max(root.clientHeight, window.innerHeight) - height > 120);
+      layoutHeight - height > 120);
     if (mobileLayout.matches && page === 'chat') {
       // Keep the latest reply above the composer, but never pull a reader
       // away from older messages just because the keyboard changed size.

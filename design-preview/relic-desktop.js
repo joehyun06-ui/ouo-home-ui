@@ -136,10 +136,21 @@
     }
   }
 
+  function applySurfaceTheme(theme) {
+    const html = document.documentElement;
+    if (!html) return;
+    html.dataset.relicTheme = theme;
+    const chrome = document.querySelector('meta[name="theme-color"]');
+    if (chrome) chrome.content = theme === 'clean' ? '#dcd7dd' : '#0b0607';
+  }
+
   function mount() {
     const rootPage = document.getElementById('page-desktop');
     const appShell = document.getElementById('app-shell');
-    if (!rootPage) return null;
+    if (!rootPage) {
+      applySurfaceTheme(readSavedTheme());
+      return null;
+    }
 
     const track = document.getElementById('rd-pager-track');
     const viewport = document.getElementById('rd-pager-viewport');
@@ -196,6 +207,7 @@
 
     function applyTheme(next) {
       currentTheme = next === 'clean' ? 'clean' : 'hannibal';
+      applySurfaceTheme(currentTheme);
       rootPage.dataset.relicTheme = currentTheme;
       if (appShell) appShell.dataset.relicTheme = currentTheme;
       if (spaceDialog) spaceDialog.dataset.relicTheme = currentTheme;

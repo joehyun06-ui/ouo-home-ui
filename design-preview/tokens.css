@@ -19,11 +19,11 @@
   --gt-msg-gap: 18px;
 
   /* Natural corner radii */
-  --gt-radius-xs: 8px;
-  --gt-radius-sm: 12px;
-  --gt-radius-md: 16px;
-  --gt-radius-lg: 22px;
-  --gt-radius-xl: 28px;
+  --gt-radius-xs: 4px;
+  --gt-radius-sm: 8px;
+  --gt-radius-md: 10px;
+  --gt-radius-lg: 14px;
+  --gt-radius-xl: 16px;
   --gt-radius-pill: 9999px;
 
   /* Typography & reading rhythm */
@@ -33,12 +33,6 @@
   --gt-leading-body: 1.68;
   --gt-leading-ui: 1.42;
   --gt-tracking-tight: -0.01em;
-
-  /* L1 Chat subtle atmospheric tokens (calm, high-readability neutral warmth) */
-  --gt-hairline: rgba(77, 71, 78, 0.08);
-  --gt-hairline-strong: rgba(77, 71, 78, 0.14);
-  --gt-chat-tint-olive: rgba(62, 76, 68, 0.035);
-  --gt-chat-tint-gold: rgba(191, 160, 101, 0.06);
 
   /* L2 Memory Palace — Gallery / Uffizi tokens */
   --gt-gallery-bg: #1b201d;
@@ -54,8 +48,6 @@
   --gt-chapel-burgundy: #7a2e35;
 
   /* Foreground glass & blur (Apple interaction discipline) */
-  --gt-glass-bg: rgba(255, 255, 255, 0.72);
-  --gt-glass-border: rgba(255, 255, 255, 0.42);
   --gt-blur-sm: 12px;
   --gt-blur-md: 20px;
 
@@ -71,4 +63,96 @@
   --gt-dur-fast: 140ms;
   --gt-dur-normal: 240ms;
   --gt-dur-slow: 360ms;
+}
+
+/* Theme chrome is independent of the saved chat font, material, and wallpaper. */
+:root {
+  --gt-abyss: #0b0607;
+  --gt-wine: #491d20;
+  --gt-graphite: #2a262e;
+  --gt-mauve: #8c7e85;
+  --gt-mist: #dcd7dd;
+
+  color-scheme: dark;
+  background-color: var(--gt-canvas);
+  --gt-canvas: var(--gt-abyss);
+  --gt-surface: var(--gt-graphite);
+  --gt-raised: #342e38;
+  --gt-card: var(--gt-surface);
+  --gt-field: #211d25;
+  --gt-text: var(--gt-mist);
+  --gt-secondary: #bfb5c3;
+  --gt-divider: #59505d;
+  --gt-outline: #827689;
+  --gt-focus: #c9b5cc;
+  --gt-action: var(--gt-wine);
+  --gt-on-action: var(--gt-mist);
+  --gt-hover: #403744;
+  --gt-link: #e0c5dd;
+  --gt-danger: #f6bbc2;
+  --gt-danger-surface: #3d2630;
+  --gt-danger-line: #a76976;
+  --gt-warning: #f1c69f;
+  --gt-warning-surface: #3b2c29;
+  --gt-online: #9dc4ac;
+  --gt-backdrop: color-mix(in srgb, var(--gt-abyss) 68%, transparent);
+  --gt-warm-bubble: #3e2d37;
+  --gt-cool-bubble: #33323e;
+
+  /* Shared aliases for the existing shell and feature styles. */
+  --page: var(--gt-canvas);
+  --shell: var(--gt-surface);
+  --paper: var(--gt-surface);
+  --card: var(--gt-card);
+  --control: var(--gt-field);
+  --ai: var(--gt-raised);
+  --ink: var(--gt-text);
+  --muted: var(--gt-secondary);
+  --line: var(--gt-divider);
+  --dot: color-mix(in srgb, var(--gt-outline) 28%, transparent);
+  --danger: var(--gt-danger);
+  --gt-human-bubble: var(--gt-warm-bubble);
+  --gt-hairline: var(--gt-divider);
+  --gt-hairline-strong: var(--gt-outline);
+  --gt-glass-bg: color-mix(in srgb, var(--gt-surface) 62%, transparent);
+  --gt-glass-border: color-mix(in srgb, var(--gt-outline) 75%, transparent);
+  --gt-glass-bubble: color-mix(in srgb, var(--ai) 56%, transparent);
+  --gt-glass-human: color-mix(in srgb, var(--gt-human-bubble) 54%, transparent);
+  --gt-shadow-tint: rgb(11 6 7 / .16);
+  --gt-dialog-gap: 12px;
+  --gt-top-gap: max(var(--gt-dialog-gap), env(safe-area-inset-top, 0px));
+  --gt-bottom-gap: max(var(--gt-dialog-gap), env(safe-area-inset-bottom, 0px));
+  --gt-left-gap: max(var(--gt-dialog-gap), env(safe-area-inset-left, 0px));
+  --gt-right-gap: max(var(--gt-dialog-gap), env(safe-area-inset-right, 0px));
+}
+
+:root[data-relic-theme="clean"] {
+  color-scheme: light;
+  --gt-canvas: var(--gt-mist);
+  --gt-surface: var(--gt-mist);
+  --gt-raised: #ede9ee;
+  --gt-card: var(--gt-raised);
+  --gt-field: #e8e3e9;
+  --gt-text: var(--gt-graphite);
+  --gt-secondary: #554b58;
+  --gt-divider: #b4a9b5;
+  --gt-outline: #776b79;
+  --gt-focus: #53485a;
+  --gt-action: var(--gt-mauve);
+  --gt-on-action: var(--gt-abyss);
+  --gt-hover: #c9c0cc;
+  --gt-link: #493b52;
+  --gt-danger: #762d3c;
+  --gt-danger-surface: #ecd3d8;
+  --gt-danger-line: #a45e6c;
+  --gt-warning: #754923;
+  --gt-warning-surface: #eadbcf;
+  --gt-online: #365c48;
+  --gt-backdrop: color-mix(in srgb, var(--gt-abyss) 49%, transparent);
+  --gt-warm-bubble: #d0c5cf;
+  --gt-cool-bubble: #cfd0dc;
+}
+
+:root[data-palette="milk"] {
+  --gt-human-bubble: var(--gt-cool-bubble);
 }

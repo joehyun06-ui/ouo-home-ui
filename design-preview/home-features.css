@@ -1,14 +1,14 @@
 .home-mode-setting{margin-top:20px;padding:14px 0;border-top:1px solid var(--line);text-align:left}
 #home-mode{display:flex;align-items:center;justify-content:space-between;gap:15px;width:100%;padding:8px 4px;min-height:52px;font-size:14px;text-align:left}
 #home-mode small{display:block;color:var(--muted);font-size:11px;margin-top:5px}#home-mode-status{flex-shrink:0;padding:7px 12px;border-radius:20px;border:1px solid var(--line);font-size:11px;color:var(--muted)}
-#home-mode[aria-checked="true"] #home-mode-status{background:var(--pink);color:var(--ink)}
+#home-mode[aria-checked="true"] #home-mode-status{background:var(--gt-hover);color:var(--ink)}
 html[data-home-mode="cozy"] .message-usage,html[data-home-mode="cozy"] .message-run-info,html[data-home-mode="cozy"] .quota-card,html[data-home-mode="cozy"] .composer-meta>span,html[data-home-mode="cozy"] #model-label{display:none}
 html[data-home-mode="cozy"] #model-button:after{content:"连接"}
 html[data-home-mode="cozy"] #live-toolbar[data-status="online"][data-error="false"][data-idle="true"]{display:none}
 html[data-chat-mode="live"] .day-stamp{display:none}
 .message-timestamp{display:block;margin:0 2px 5px;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1.5;white-space:nowrap}.human .message-timestamp{text-align:right}.human .message-timestamp:after{content:" ✓"}
-.favorite-action[data-saved="true"]{color:#a45c7f}.favorite-action[data-saved="true"] svg{fill:var(--pink)}
-.message.favorite-target .bubble{outline:2px solid var(--pink-deep,#b3889d);outline-offset:4px}.message.favorite-target:focus{outline:none}
+.favorite-action[data-saved="true"]{color:var(--gt-link)}.favorite-action[data-saved="true"] svg{fill:var(--gt-hover)}
+.message.favorite-target .bubble{outline:2px solid var(--gt-focus);outline-offset:4px}.message.favorite-target:focus{outline:none}
 .saved-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.saved-toolbar label{flex:1;min-width:0}.saved-toolbar input{width:100%;min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:11px;font:inherit;font-size:16px}.saved-toolbar button{padding:9px 11px;border-radius:10px;background:var(--control);min-height:42px;font-size:12px}
 #saved-count,#saved-feedback,.favorite-source-state{font-size:11px;color:var(--muted);line-height:1.8}.saved-device-note{font-size:11px;color:var(--muted);line-height:1.8;margin:10px 0 18px}.real-favorite{margin:15px 0;min-width:0;overflow-wrap:anywhere}.real-favorite h2{font-size:14px;font-weight:500;margin:0 0 7px}.real-favorite .favorite-meta{font-size:10px;margin:0 0 10px;color:var(--muted)}
 .real-favorite .favorite-copy{white-space:pre-wrap;font-size:var(--font-size);line-height:1.85;margin:8px 0 12px}.favorite-source-state{display:block;margin-top:10px}.favorite-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.real-favorite .favorite-actions button,.real-favorite>button{display:inline-flex;align-items:center;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--control);font-size:11px;color:var(--ink)}
@@ -16,5 +16,5 @@ html[data-chat-mode="live"] .day-stamp{display:none}
 @media(max-width:350px){.favorite-actions{gap:5px}.real-favorite .favorite-actions button{padding:8px}.saved-toolbar{gap:5px}}
 
 .search-navigation{padding:12px 15px 4px}.search-navigation p{margin:0 0 8px;color:var(--muted);font-size:11px;line-height:1.8}.search-navigation>div{display:flex;gap:8px;flex-wrap:wrap}.search-navigation button,.search-more{min-height:38px;border:1px solid var(--line);border-radius:10px;background:var(--control);color:var(--ink);padding:7px 12px;font-size:12px}.search-more{display:block;margin:10px auto 16px}.search-result .list-avatar svg{width:20px;height:20px;color:var(--muted)}.search-result time{font-size:9px}.search-result small{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.7}.search-result:disabled{opacity:.65}.input-shell{padding-right:10px}
-#favorite-dialog .dialog-actions .danger-button{background:var(--control);color:#a65367;border-color:#dec7d0}#favorite-remove{margin-right:auto}.real-favorite .favorite-actions button{width:auto;flex:1;justify-content:center}
+#favorite-remove{margin-right:auto}.real-favorite .favorite-actions button{width:auto;flex:1;justify-content:center}
 @media(max-width:760px){.search-result{grid-template-columns:34px minmax(0,1fr);gap:4px 9px}.search-result .list-avatar{width:32px;height:34px;grid-row:span 3}.search-result time{grid-column:2;grid-row:2;justify-self:start}.search-result small{grid-column:2;grid-row:3}.message-timestamp{font-size:9px}}

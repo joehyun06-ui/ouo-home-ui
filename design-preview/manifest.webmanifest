@@ -2,13 +2,13 @@
   "id": "./",
   "name": "归汀",
   "short_name": "归汀",
-  "description": "把喜欢的日常，装进口袋里。",
+  "description": "归汀桌面与对话",
   "lang": "zh-CN",
   "start_url": "./?source=homescreen",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#faf7f8",
-  "theme_color": "#faf7f8",
+  "background_color": "#0b0607",
+  "theme_color": "#0b0607",
   "icons": [
     {"src": "icons/bunny-192-20261004.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
     {"src": "icons/bunny-512-20261004.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}

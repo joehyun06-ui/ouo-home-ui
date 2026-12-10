@@ -95,8 +95,8 @@
 }
 
 #page-chat #rollover-priority-bar[data-stage="emergency"] {
-  background-color: rgba(122, 46, 53, 0.08);
-  border-color: rgba(122, 46, 53, 0.28);
+  background-color: var(--gt-danger-surface);
+  border-color: var(--gt-danger-line);
   color: var(--ink);
 }
 
@@ -116,78 +116,10 @@
 
 #page-chat #send-recovery {
   background-color: var(--card);
-  border-color: rgba(122, 46, 53, 0.24);
+  border-color: var(--gt-danger-line);
   border-radius: var(--gt-radius-md);
   color: var(--ink);
   box-shadow: var(--gt-shadow-card);
-}
-
-/* Step 2B — Static Desktop Right Drawer & Mobile Bottom Sheet reusing native <dialog> */
-dialog:is(
-  #context-dialog,
-  #budget-dialog,
-  #continuation-dialog,
-  #continuation-links-dialog,
-  #continuation-search-dialog,
-  #mcp-chat-dialog,
-  #memory-evidence-dialog
-)::backdrop {
-  background: rgba(13, 23, 22, 0.34);
-  backdrop-filter: blur(6px);
-}
-
-@media (min-width: 761px) {
-  dialog:is(
-    #context-dialog,
-    #budget-dialog,
-    #continuation-dialog,
-    #continuation-links-dialog,
-    #continuation-search-dialog,
-    #mcp-chat-dialog,
-    #memory-evidence-dialog
-  )[open] {
-    margin: 0 0 0 auto;
-    width: min(440px, 92vw);
-    max-width: 92vw;
-    height: 100dvh;
-    max-height: 100dvh;
-    border-radius: var(--gt-radius-xl) 0 0 var(--gt-radius-xl);
-    border-color: var(--gt-hairline-strong);
-    border-right-width: 0;
-    border-top-width: 0;
-    border-bottom-width: 0;
-    box-sizing: border-box;
-    overflow-x: hidden;
-    overflow-y: auto;
-    box-shadow: var(--gt-shadow-popover);
-  }
-}
-
-@media (max-width: 760px) {
-  dialog:is(
-    #context-dialog,
-    #budget-dialog,
-    #continuation-dialog,
-    #continuation-links-dialog,
-    #continuation-search-dialog,
-    #mcp-chat-dialog,
-    #memory-evidence-dialog
-  )[open] {
-    margin: auto 0 0 0;
-    width: 100%;
-    max-width: 100%;
-    max-height: 84dvh;
-    border-radius: var(--gt-radius-xl) var(--gt-radius-xl) 0 0;
-    border-color: var(--gt-hairline-strong);
-    border-left-width: 0;
-    border-right-width: 0;
-    border-bottom-width: 0;
-    padding-bottom: calc(20px + env(safe-area-inset-bottom));
-    box-sizing: border-box;
-    overflow-x: hidden;
-    overflow-y: auto;
-    box-shadow: var(--gt-shadow-popover);
-  }
 }
 
 #page-profile .home-mode-setting {
@@ -270,7 +202,7 @@ dialog:is(
   padding: var(--gt-space-4) var(--gt-space-5);
   border: 1px solid var(--gt-hairline);
   border-radius: var(--gt-radius-md);
-  background-color: var(--gt-chat-tint-olive);
+  background-color: var(--gt-hover);
   color: var(--muted);
   line-height: var(--gt-leading-body);
 }
@@ -313,7 +245,7 @@ dialog:is(
   font-size: 11px;
   line-height: var(--gt-leading-ui);
   color: var(--muted);
-  background-color: var(--gt-chat-tint-olive);
+  background-color: var(--gt-hover);
   border: 1px solid var(--gt-hairline);
   border-radius: var(--gt-radius-xs);
   padding: 2px var(--gt-space-2);
@@ -341,113 +273,6 @@ dialog:is(
   overflow-wrap: anywhere;
 }
 
-/* B. #memory-dialog (L3 connection settings — quiet visual unification only) */
-#memory-dialog {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-xl);
-  box-shadow: var(--gt-shadow-popover);
-}
-
-#memory-dialog .sheet-header {
-  border-bottom-color: var(--gt-hairline);
-  margin-bottom: var(--gt-space-4);
-}
-
-#memory-dialog p,
-#memory-dialog .field-note {
-  color: var(--muted);
-  line-height: var(--gt-leading-body);
-}
-
-#memory-dialog input,
-#memory-dialog select,
-#memory-dialog textarea {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-sm);
-}
-
-#memory-dialog button {
-  border-color: var(--gt-hairline);
-  border-radius: var(--gt-radius-sm);
-}
-
-/* Step 5B — L3 Settings & Connections visual hierarchy unification (Option A)
- * Scoped strictly to #connection-dialog, #mcp-dialog, #mcp-credentials-dialog,
- * #pwa-dialog, and #pwa-update. Preserves native modal geometry, focus trap,
- * DOM order, and all frozen islands (#appearance-dialog, #ledger-dialog, .quota-card).
- */
-
-/* Outer L3 dialog chrome (no width/height/position/Drawer conversion) */
-dialog:is(
-  #connection-dialog,
-  #mcp-dialog,
-  #mcp-credentials-dialog,
-  #pwa-dialog
-) {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-xl);
-  box-shadow: var(--gt-shadow-popover);
-}
-
-dialog:is(
-  #connection-dialog,
-  #mcp-dialog,
-  #mcp-credentials-dialog,
-  #pwa-dialog
-)::backdrop {
-  background: rgba(13, 23, 22, 0.34);
-  backdrop-filter: blur(6px);
-}
-
-/* Internal form & typography hierarchy */
-dialog:is(
-  #connection-dialog,
-  #mcp-dialog,
-  #mcp-credentials-dialog,
-  #pwa-dialog
-) .sheet-header {
-  border-bottom-color: var(--gt-hairline);
-}
-
-dialog:is(
-  #connection-dialog,
-  #mcp-dialog,
-  #mcp-credentials-dialog,
-  #pwa-dialog
-) :is(p, .field-note) {
-  line-height: var(--gt-leading-body);
-}
-
-dialog:is(
-  #connection-dialog,
-  #mcp-dialog,
-  #mcp-credentials-dialog,
-  #pwa-dialog
-) :is(input, select, textarea) {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-sm);
-}
-
-dialog:is(
-  #connection-dialog,
-  #mcp-dialog,
-  #mcp-credentials-dialog,
-  #pwa-dialog
-) button {
-  border-color: var(--gt-hairline);
-  border-radius: var(--gt-radius-sm);
-}
-
-dialog:is(
-  #connection-dialog,
-  #mcp-dialog,
-  #mcp-credentials-dialog,
-  #pwa-dialog
-) :is(fieldset, li) {
-  border-color: var(--gt-hairline);
-  border-radius: var(--gt-radius-md);
-}
-
 /* Secondary technical metadata de-emphasis (always visible & innerText-readable) */
 #device-login-status,
 #mcp-storage-note,
@@ -457,7 +282,7 @@ dialog:is(
   font-size: 11.5px;
   line-height: 1.6;
   color: var(--muted);
-  background-color: var(--gt-chat-tint-olive);
+  background-color: var(--gt-hover);
   border: 1px solid var(--gt-hairline);
   border-radius: var(--gt-radius-sm);
   padding: var(--gt-space-2) var(--gt-space-3);
@@ -474,21 +299,6 @@ dialog:is(
   padding: 0;
   border-color: transparent;
   background-color: transparent;
-}
-
-/* High-risk / logout actions (quiet burgundy semantic cue, never visual protagonist) */
-#live-logout,
-#mcp-credentials-remove,
-#mcp-oauth-logout {
-  color: var(--gt-chapel-burgundy);
-  border-color: rgba(122, 46, 53, 0.32);
-  background-color: rgba(122, 46, 53, 0.06);
-}
-
-:is(#live-logout, #mcp-credentials-remove, #mcp-oauth-logout):hover,
-:is(#live-logout, #mcp-credentials-remove, #mcp-oauth-logout):focus-visible {
-  border-color: rgba(122, 46, 53, 0.48);
-  background-color: rgba(122, 46, 53, 0.11);
 }
 
 /* PWA update banner visual unification only */
@@ -508,7 +318,7 @@ dialog:is(
 /* Markdown surfaces retain their existing spacing and scrolling. */
 .message-markdown blockquote {
   border-left-color: var(--gt-hairline-strong);
-  background-color: var(--gt-chat-tint-olive);
+  background-color: var(--gt-hover);
 }
 
 .message-markdown .md-code,
@@ -549,7 +359,7 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell {
 }
 
 html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:focus-within {
-  box-shadow: 0 0 0 3px var(--gt-chat-tint-olive);
+  box-shadow: 0 0 0 3px var(--gt-hover);
 }
 
 .composer-meta {
@@ -584,7 +394,7 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:fo
 
 #page-list .conversation-item:hover,
 #sidebar-conversations .conversation-item:hover {
-  background-color: var(--gt-chat-tint-olive);
+  background-color: var(--gt-hover);
 }
 
 #page-list .conversation-item time,
@@ -615,11 +425,11 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:fo
 }
 
 #page-list .search-box:focus-within {
-  box-shadow: 0 0 0 3px var(--gt-chat-tint-olive);
+  box-shadow: 0 0 0 3px var(--gt-hover);
 }
 
 #search-navigation {
-  background-color: var(--gt-chat-tint-olive);
+  background-color: var(--gt-hover);
   border-radius: var(--gt-radius-sm);
 }
 
@@ -642,7 +452,7 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:fo
 
 .desktop-sidebar .new-chat:hover,
 .desktop-sidebar .new-chat:focus-visible {
-  background-color: var(--gt-chat-tint-olive);
+  background-color: var(--gt-hover);
 }
 
 .desktop-sidebar .sidebar-caption {
@@ -657,181 +467,21 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:fo
   }
 }
 
-/* Step 8B — Contextual dialog visual hierarchy (#session-actions, #rename, #favorite, #share)
- * Strictly ID-scoped. Preserves centered modal geometry, width/height/padding/margin/overflow,
- * native showModal/ESC/focus-visible/disabled contracts, and all NO_FURTHER_CHANGE regions.
- */
-
-/* Outer modal chrome for the 4 scoped contextual dialogs only */
-dialog:is(
-  #session-actions-dialog,
-  #rename-dialog,
-  #favorite-dialog,
-  #share-dialog
-) {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-xl);
-  box-shadow: var(--gt-shadow-popover);
-}
-
-dialog:is(
-  #session-actions-dialog,
-  #rename-dialog,
-  #favorite-dialog,
-  #share-dialog
-)::backdrop {
-  background: rgba(13, 23, 22, 0.34);
-  backdrop-filter: blur(6px);
-}
-
-/* #session-actions-dialog — equal weight for normal actions, clear burgundy cue for #session-remove */
-#session-actions-dialog button:not(#session-remove) {
-  border-color: var(--gt-hairline);
-  border-radius: var(--gt-radius-sm);
-}
-
-#session-actions-dialog button:not(#session-remove):not(:disabled):hover {
-  background-color: var(--gt-chat-tint-olive);
-}
-
-#session-actions-dialog #session-remove {
-  color: var(--gt-chapel-burgundy);
-  border-color: rgba(122, 46, 53, 0.34);
-  background-color: rgba(122, 46, 53, 0.06);
-  border-radius: var(--gt-radius-sm);
-}
-
-#session-actions-dialog #session-remove:not(:disabled):hover {
-  border-color: rgba(122, 46, 53, 0.5);
-  background-color: rgba(122, 46, 53, 0.12);
-}
-
-/* #rename-dialog — clear visual distinction between Save and Cancel, original input size preserved */
-#rename-dialog #rename-input {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-sm);
-}
-
-#rename-dialog button[type="submit"] {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-sm);
-  background-color: var(--pink);
-  color: var(--ink);
-  font-weight: 500;
-}
-
-#rename-dialog #rename-cancel {
-  border-color: var(--gt-hairline);
-  border-radius: var(--gt-radius-sm);
-  background-color: transparent;
-  color: var(--muted);
-}
-
-/* #favorite-dialog — clear action hierarchy, unmistakable delete cue, preserves snippet & textarea */
-#favorite-dialog #favorite-text {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-sm);
-}
-
-#favorite-dialog #favorite-snippet summary {
-  color: var(--ink);
-  border-radius: var(--gt-radius-xs);
-}
-
-#favorite-dialog :is(#favorite-whole, #favorite-selection) {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-sm);
-}
-
-#favorite-dialog #favorite-cancel {
-  border-color: var(--gt-hairline);
-  border-radius: var(--gt-radius-sm);
-  color: var(--muted);
-}
-
-#favorite-dialog #favorite-remove {
-  color: var(--gt-chapel-burgundy);
-  border-color: rgba(122, 46, 53, 0.34);
-  background-color: rgba(122, 46, 53, 0.06);
-  border-radius: var(--gt-radius-sm);
-}
-
-#favorite-dialog #favorite-remove:not(:disabled):hover {
-  border-color: rgba(122, 46, 53, 0.5);
-  background-color: rgba(122, 46, 53, 0.12);
-}
-
-/* #share-dialog — highlight primary Copy action while keeping Download & System Share clearly legible */
-#share-dialog #share-text {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-sm);
-}
-
-#share-dialog #share-copy {
-  border-color: var(--gt-hairline-strong);
-  border-radius: var(--gt-radius-sm);
-  background-color: var(--pink);
-  color: var(--ink);
-  font-weight: 500;
-}
-
-#share-dialog :is(#share-download, #share-system) {
-  border-color: var(--gt-hairline);
-  border-radius: var(--gt-radius-sm);
-  color: var(--ink);
-}
-
 #app-shell:not([data-page="chat"]) {
   grid-template-columns: minmax(0, 1fr);
 }
 
-body:has(#app-shell:not([hidden]) .workspace-page:not([hidden])) {
-  --workspace-surround: #e7e4dc;
-  --workspace-edge: #cbc8bd;
-  background: var(--workspace-surround);
-}
-
-body:has(#app-shell[data-relic-theme="hannibal"]:not([hidden]) .workspace-page:not([hidden])) {
-  --workspace-surround: #080808;
-  --workspace-edge: #534333;
-}
-
 #app-shell:is([data-page="list"], [data-page="profile"], [data-page="saved"]) {
-  border-color: var(--workspace-edge);
-  background-color: var(--workspace-surround);
+  border-color: var(--line);
+  background-color: var(--gt-canvas);
 }
 
 .workspace-page {
-  --page: #efede7;
-  --shell: #e7e4dc;
-  --card: #faf8f3;
-  --control: #eae7de;
-  --ink: #222624;
-  --muted: #505852;
-  --line: #d0cec3;
-  --pink: #dfe6dc;
-  --gt-hairline: var(--line);
-  --gt-hairline-strong: #959e94;
-  --gt-chat-tint-olive: #e4e8e0;
   position: relative;
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--page);
   color: var(--ink);
-}
-
-#app-shell[data-relic-theme="hannibal"] .workspace-page {
-  --page: #171311;
-  --shell: #211a16;
-  --card: #211b17;
-  --control: #2b221b;
-  --ink: #e6dac6;
-  --muted: #c2b39e;
-  --line: #534333;
-  --pink: #473624;
-  --gt-hairline-strong: #8b704f;
-  --gt-chat-tint-olive: #362b21;
-  color-scheme: dark;
 }
 
 html[data-wallpaper="custom"] .workspace-page {
@@ -899,7 +549,7 @@ html[data-wallpaper="custom"] .workspace-page {
 .workspace-back:hover,
 .settings-menu button:hover,
 .settings-content #home-mode:hover {
-  background: var(--gt-chat-tint-olive);
+  background: var(--gt-hover);
 }
 
 .workspace-back svg,
@@ -989,4 +639,231 @@ html[data-wallpaper="custom"] .workspace-page {
 
 .settings-content .quota-card {
   margin-top: 8px;
+}
+
+/* Native modal chrome. Both insets follow the visible viewport when iOS
+   resizes or pans it to keep a focused control above the keyboard. */
+dialog:modal {
+  position: fixed;
+  inset-block-start: calc(var(--viewport-top, 0px) + var(--gt-top-gap));
+  inset-block-end: calc(var(--viewport-bottom, 0px) + var(--gt-bottom-gap));
+  inset-inline-start: var(--gt-left-gap);
+  inset-inline-end: var(--gt-right-gap);
+  margin: auto;
+  box-sizing: border-box;
+  max-inline-size: calc(100% - var(--gt-left-gap) - var(--gt-right-gap));
+  max-block-size: max(0px, calc(var(--visible-height, 100dvh) - var(--gt-top-gap) - var(--gt-bottom-gap)));
+  padding-block-end: max(20px, var(--gt-bottom-gap));
+  background: var(--shell);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--gt-radius-xl);
+  box-shadow: var(--gt-shadow-popover);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 64px var(--gt-bottom-gap);
+  overflow-wrap: anywhere;
+}
+
+dialog::backdrop {
+  background: var(--gt-backdrop);
+  backdrop-filter: blur(var(--gt-blur-sm));
+}
+
+/* Keep the established full-height desktop drawers and mobile bottom sheets. */
+dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
+  #continuation-links-dialog, #continuation-search-dialog, #mcp-chat-dialog,
+  #memory-evidence-dialog):modal {
+  --gt-sheet-width: min(440px, 92vw);
+  inline-size: var(--gt-sheet-width);
+  margin-inline: auto 0;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+@media (min-width: 761px) {
+  dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
+    #continuation-links-dialog, #continuation-search-dialog, #mcp-chat-dialog,
+    #memory-evidence-dialog):modal {
+    inset: var(--viewport-top, 0px) 0 var(--viewport-bottom, 0px) auto;
+    block-size: var(--visible-height, 100dvh);
+    max-block-size: var(--visible-height, 100dvh);
+    border-block: 0;
+    border-inline-end: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
+    #continuation-links-dialog, #continuation-search-dialog, #mcp-chat-dialog,
+    #memory-evidence-dialog):modal {
+    inset-inline: 0;
+    inset-block-end: var(--viewport-bottom, 0px);
+    inline-size: 100%;
+    max-inline-size: 100%;
+    max-block-size: max(0px, min(84dvh, calc(var(--visible-height, 100dvh) - var(--gt-top-gap))));
+    margin: auto 0 0;
+    border-inline: 0;
+    border-block-end: 0;
+    border-radius: var(--gt-radius-xl) var(--gt-radius-xl) 0 0;
+    padding-block-end: calc(20px + env(safe-area-inset-bottom, 0px));
+    padding-inline: max(18px, env(safe-area-inset-left, 0px)) max(18px, env(safe-area-inset-right, 0px));
+  }
+}
+
+/* Common fields and action hierarchy; semantics stay with their owners. */
+:is(dialog, .ledger-panel) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  border: 1px solid var(--gt-outline);
+  border-radius: var(--gt-radius-sm);
+  background-color: var(--control);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+#connection-dialog #providerSettings :is(input, select) {
+  border-color: var(--gt-outline);
+  border-radius: var(--gt-radius-sm);
+}
+
+:is(input, textarea)::placeholder {
+  color: var(--muted);
+}
+
+:is(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+  accent-color: var(--gt-action);
+}
+
+:is(dialog, .ledger-panel) :is(input[type="checkbox"], input[type="radio"]):checked:not(:focus-visible) {
+  outline: 1px solid var(--gt-outline);
+  outline-offset: 1px;
+}
+
+:is(dialog, .ledger-panel) button,
+.pwa-update button {
+  min-block-size: 40px;
+  max-inline-size: 100%;
+  border-radius: var(--gt-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+:is(dialog, .ledger-panel, .pwa-update) :is(button[type="submit"], .primary-action, .provider-primary, [data-decision="approve"]),
+.composer-line .send-button,
+.desktop-sidebar .new-chat {
+  background: var(--gt-action);
+  color: var(--gt-on-action);
+  border-color: var(--gt-outline);
+  box-shadow: none;
+}
+
+:is(dialog, .ledger-panel) :is(.segmented button[aria-pressed="true"],
+  .appearance-tabs [aria-selected="true"], .palette-option[aria-pressed="true"],
+  .connection-options button[aria-pressed="true"]),
+.settings-content #home-mode[aria-checked="true"] #home-mode-status {
+  background: var(--gt-action);
+  color: var(--gt-on-action);
+  box-shadow: none;
+}
+
+.palette-option[aria-pressed="true"] small,
+.connection-options button[aria-pressed="true"] span {
+  color: inherit;
+}
+
+#connection-dialog #providerSettings .provider-actions :is(button, a) {
+  border: 1px solid var(--line);
+  border-radius: var(--gt-radius-sm);
+}
+
+#connection-dialog #providerSettings .provider-actions .provider-primary {
+  background: var(--gt-action);
+  color: var(--gt-on-action);
+  border-color: var(--gt-outline);
+  box-shadow: none;
+}
+
+:is(dialog, .ledger-panel) .danger-button,
+#connection-dialog #providerSettings .provider-actions #providerLogout {
+  color: var(--gt-danger);
+  background: var(--gt-danger-surface);
+  border-color: var(--gt-danger-line);
+}
+
+:is(dialog, .ledger-panel, .pwa-update) button:disabled {
+  opacity: .52;
+  cursor: default;
+}
+
+:is(dialog, .ledger-panel) :is(.sheet-header button[aria-label^="关闭"], .rd-dialog-close) {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-inline-size: 40px;
+  min-block-size: 40px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--ink);
+}
+
+dialog > .sheet-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding-block-end: 8px;
+  border-block-end: 1px solid var(--line);
+  background: var(--shell);
+  /* Fill the top padding behind the header while the form scrolls. */
+  box-shadow: 0 -13px 0 13px var(--shell);
+}
+
+:is(dialog, .ledger-panel, .pwa-update, .workspace-page) :focus-visible,
+#connection-dialog #providerSettings :focus-visible {
+  outline: 2px solid var(--gt-focus);
+  outline-offset: 2px;
+}
+
+:is(dialog, .ledger-panel) [data-error="true"] {
+  color: var(--gt-danger);
+}
+
+:is(dialog, .ledger-panel) a,
+.message-markdown a {
+  color: var(--gt-link);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(dialog, .ledger-panel, .pwa-update)
+    button:not(:disabled, [type="submit"], .primary-action, .provider-primary, .danger-button,
+      #providerLogout, [data-decision="approve"], [aria-pressed="true"], [aria-selected="true"]):hover {
+    background-color: var(--gt-hover);
+  }
+  .desktop-sidebar .new-chat:not(:disabled):hover {
+    background-color: var(--gt-action);
+    border-color: var(--gt-focus);
+  }
+}
+
+.ledger-panel {
+  inset-block-start: var(--viewport-top, 0px);
+  block-size: var(--visible-height, 100dvh);
+  max-block-size: var(--visible-height, 100dvh);
+  overscroll-behavior: contain;
+  scroll-padding-block: 72px var(--gt-bottom-gap);
+}
+
+.pwa-update {
+  top: calc(var(--viewport-top, 0px) + var(--gt-top-gap));
+}
+
+.oauth-result {
+  margin: var(--gt-space-5);
+  font: 16px/1.6 var(--gt-font-sans);
+  color: var(--ink);
+  background: var(--gt-canvas);
+}
+
+.oauth-result a {
+  color: var(--gt-link);
 }

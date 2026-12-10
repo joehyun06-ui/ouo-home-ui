@@ -104,6 +104,28 @@ for (const [name, engine] of Object.entries({chromium, webkit})) {
       g = await geometry();
       assert.ok(Math.abs(g.shell.top - 26) < 1);
       assert.ok(Math.abs(g.shell.height - 908) < 1);
+
+      // A native modal must fit the panned viewport, and long forms must scroll
+      // inside the top layer so their actions remain usable above the keyboard.
+      await page.setViewportSize({width:390,height:844});
+      await page.goto(origin + '/design-preview/?page=profile');
+      await page.locator('[data-open-mcp]').click();
+      await page.locator('#mcp-name').fill('键盘区域测试');
+      await page.locator('#mcp-url').fill('https://fixture.example/mcp');
+      await page.evaluate(() => window.setKeyboardViewport({height:310, offsetTop:132}));
+      await page.evaluate(() => window.setKeyboardViewport({offsetTop:210}, 'scroll'));
+      const mcp = page.locator('#mcp-dialog');
+      const bounds = await mcp.boundingBox();
+      assert.ok(bounds.y >= 210 && bounds.y + bounds.height <= 520, 'modal fits above the panned keyboard');
+      assert.ok(await mcp.evaluate(el => el.scrollHeight > el.clientHeight), 'the longer form scrolls inside the modal');
+      const save = page.locator('#mcp-save');
+      await save.scrollIntoViewIfNeeded();
+      const action = await save.boundingBox();
+      assert.ok(action.y >= bounds.y && action.y + action.height <= bounds.y + bounds.height, 'the full save action is reachable');
+      await save.click();
+      await page.getByText('配置已保存在本机，待后端接入后生效。', {exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await mcp.waitFor({state:'hidden'});
       assert.deepEqual(errors, []);
       await context.close();
     } finally {
