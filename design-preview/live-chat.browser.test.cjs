@@ -136,7 +136,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#quota-windows').getByText('每周额度 · codex',{exact:true}).waitFor();await page.locator('#quota-tokens').getByText('2,048',{exact:true}).waitFor();
     assert.equal(await page.locator('#quota-weekly').isHidden(),true);weeklyUsed=75;await page.locator('#quota-refresh').click();await page.locator('#quota-windows').getByText('已用 75% · 剩余 25%',{exact:true}).waitFor();
     quotaFailure=true;await page.locator('#quota-refresh').click();await page.waitForFunction(()=>document.querySelector('#quota-status').textContent.includes('上次结果'));assert.equal(await page.locator('#quota-windows').getByText('已用 75% · 剩余 25%',{exact:true}).count(),1);quotaFailure=false;
-    await page.locator('#bottom-nav [data-page="list"]').click();await page.locator('#conversation-list [data-session-id="a"]').click();
+    await page.locator('#page-profile .workspace-back').click();await page.locator('.rd-brand-mark').click();await page.locator('#conversation-list [data-session-id="a"]').click();
     await page.locator('#message-input').fill('<img src=x onerror=alert(1)>');await page.locator('#send-button').click();
     await page.locator('#messages').getByText('哈哈，完整回复：<img src=x onerror=alert(1)>',{exact:true}).waitFor();
     assert.equal(await page.locator('#messages img').count(),0);

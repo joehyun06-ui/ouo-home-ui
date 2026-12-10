@@ -10,7 +10,6 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const relicCss = fs.readFileSync(path.join(ROOT, 'relic-desktop.css'), 'utf8');
 const relicJs = fs.readFileSync(path.join(ROOT, 'relic-desktop.js'), 'utf8');
-const previewJs = fs.readFileSync(path.join(ROOT, 'preview.js'), 'utf8');
 const swJs = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const { createPreview } = require(path.join(REPO_ROOT, 'scripts/provider-settings-preview.cjs'));
 
@@ -115,8 +114,6 @@ function createHarness(opts = {}) {
   const musicArtist = reg(makeElement('rd-music-artist'));
   const musicWidget = reg(makeElement('rd-music-widget', { dataset: { relicAction: 'music', sourceState: 'preset' } }));
 
-  const bottomNav = reg(makeElement('bottom-nav'));
-  const sidebar = makeElement('sidebar');
   const searchInput = reg(makeElement('conversation-search'));
   const actionsDialog = reg(makeElement('session-actions-dialog'));
   const sessionMemBtn = reg(makeElement('session-memory', { hidden: true }));
@@ -209,7 +206,6 @@ function createHarness(opts = {}) {
     activeElement: null,
     getElementById: (id) => elements.get(id) || null,
     querySelector: (sel) => {
-      if (sel === '.desktop-sidebar') return sidebar;
       if (sel === '[data-open-memory]') return memoryConnBtn;
       return null;
     },
@@ -240,8 +236,6 @@ function createHarness(opts = {}) {
     rootPage,
     page1,
     page2,
-    sidebar,
-    bottomNav,
     searchInput,
     spaceDialog,
     spaceTitle,
@@ -287,7 +281,7 @@ test('1. frozen Dock order, unified 11 App icons, native button widgets, and non
   assert.match(indexHtml, /<button[^>]*type="button"[^>]*id="rd-hero-widget"/);
   assert.match(indexHtml, /<button[^>]*type="button"[^>]*id="rd-us-widget"/);
   assert.match(indexHtml, /<button[^>]*type="button"[^>]*id="rd-music-widget"/);
-  assert.match(relicCss, /#app-shell\[data-page="desktop"\] \.desktop-sidebar/);
+  assert.match(indexHtml, /<aside[^>]*class="desktop-sidebar"[^>]* hidden>/);
   assert.match(relicCss, /#app-shell\[data-page="desktop"\] \.main-area/);
   assert.doesNotMatch(relicCss, /\.desktop-rail|\.main-stage/);
 });
@@ -453,10 +447,8 @@ test('3. Real auth-change order (active still true + old DOM still present), ope
   assert.equal(h.spaceDialog.open, false);
 });
 
-test('4. Mobile off-page inert focus isolation & Desktop sidebar inert isolation', () => {
+test('4. Mobile off-page inert focus isolation and desktop dual-page focus', () => {
   const hMob = createHarness({ innerWidth: 390, initialPage: 'desktop' });
-  assert.equal(hMob.sidebar.inert, true);
-  assert.equal(hMob.bottomNav.inert, true);
   assert.equal(hMob.page1.inert, false);
   assert.equal(hMob.page2.inert, true);
   assert.equal(hMob.page2.getAttribute('aria-hidden'), 'true');
@@ -469,24 +461,19 @@ test('4. Mobile off-page inert focus isolation & Desktop sidebar inert isolation
   hMob.windowObj.dispatchEvent('resize');
   assert.equal(hMob.page1.inert, false);
   assert.equal(hMob.page2.inert, false);
-  assert.equal(hMob.sidebar.inert, true);
 
   hMob.api.openRealSettings();
-  assert.equal(hMob.sidebar.inert, false);
-  assert.equal(hMob.bottomNav.inert, false);
   assert.equal(hMob.page1.inert, true);
   assert.equal(hMob.page2.inert, true);
 });
 
-test('5. Chat preserves active conversation (zero newChat/createSession), explicit route precedence, and SW strict desktop whitelist', () => {
+test('5. Chat preserves active conversation (zero newChat/createSession) and the SW uses a strict navigation whitelist', () => {
   const h = createHarness({ liveActive: true, authenticated: true, sessionId: 'sess-1' });
   h.api.openRealChat();
   assert.equal(h.showPageCalls.at(-1).page, 'chat');
   assert.equal(h.createSessionCalls.length, 0);
   assert.equal(h.newChatCalls.length, 0);
 
-  assert.match(previewJs, /const explicitPage = \['desktop','chat','list','profile','saved'\]\.includes\(requestedPage\) \? requestedPage : null;/);
-  assert.match(previewJs, /const entryPage = explicitPage \|\| \(requestedDesktop \|\| relicHomePref \? 'desktop' : 'list'\);/);
 
   const swSandbox = {
     self: { location: { href: 'https://guiting.test/design-preview/sw.js' }, addEventListener() {} },
@@ -495,7 +482,7 @@ test('5. Chat preserves active conversation (zero newChat/createSession), explic
   vm.runInNewContext(`${swJs}\nthis.__nav = navigationAllowed;\nthis.__validAsset = validAsset;\nthis.__CACHE = CACHE;\nthis.__PREFIX = PREFIX;`, swSandbox);
 
   assert.equal(swSandbox.__PREFIX, 'guiting-preview-shell-');
-  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261210-86-relic-production-candidate');
+  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261211-87-desktop-home');
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?view=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=chat')), true);

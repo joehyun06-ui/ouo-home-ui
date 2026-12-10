@@ -37,8 +37,6 @@
     box-shadow var(--gt-dur-fast) var(--gt-ease-spatial);
 }
 
-.letter-card,
-.profile-card,
 .saved-note,
 .quota-card {
   border-radius: var(--gt-radius-lg);
@@ -49,10 +47,8 @@
     border-color var(--gt-dur-normal) var(--gt-ease-spatial);
 }
 
-.desktop-nav button,
-.bottom-nav button,
 .conversation-item,
-.profile-menu button {
+.settings-menu button {
   transition:
     background-color var(--gt-dur-fast) var(--gt-ease-spatial),
     color var(--gt-dur-fast) var(--gt-ease-spatial),
@@ -63,14 +59,10 @@
   .chat-header,
   .composer-area,
   .bubble,
-  .letter-card,
-  .profile-card,
   .saved-note,
   .quota-card,
-  .desktop-nav button,
-  .bottom-nav button,
   .conversation-item,
-  .profile-menu button {
+  .settings-menu button {
     transition: none;
   }
 }
@@ -198,58 +190,6 @@ dialog:is(
   }
 }
 
-/* Step 3B — #page-profile & #page-saved pure CSS visual hierarchy refinement */
-#page-profile .profile-card {
-  padding-top: var(--gt-space-10);
-}
-
-#page-profile .profile-avatar {
-  box-shadow: var(--gt-shadow-card);
-}
-
-#page-profile .profile-card h2 {
-  letter-spacing: var(--gt-tracking-tight);
-  margin-top: var(--gt-space-3);
-}
-
-#page-profile .profile-motto {
-  line-height: var(--gt-leading-body);
-  margin-bottom: var(--gt-space-3);
-}
-
-#page-profile .status-chip {
-  border-color: var(--gt-hairline);
-  background-color: var(--gt-chat-tint-olive);
-}
-
-#page-profile .profile-menu {
-  margin-top: var(--gt-space-8);
-}
-
-#page-profile .profile-menu button {
-  border-bottom-color: var(--gt-hairline);
-  border-radius: var(--gt-radius-sm);
-  padding-inline: var(--gt-space-2);
-}
-
-#page-profile .profile-menu button:hover,
-#page-profile .profile-menu button:focus-visible {
-  background-color: var(--gt-chat-tint-olive);
-}
-
-#page-profile .profile-menu button[data-open-connection],
-#page-profile .profile-menu button[data-page="list"] {
-  margin-top: var(--gt-space-2);
-}
-
-#page-profile .profile-menu small {
-  opacity: 0.82;
-}
-
-#page-profile .profile-menu .chevron {
-  opacity: 0.6;
-}
-
 #page-profile .home-mode-setting {
   border-top-color: var(--gt-hairline);
 }
@@ -262,11 +202,6 @@ dialog:is(
   opacity: 0.88;
 }
 
-#page-profile .profile-doodles,
-#page-profile .profile-footer {
-  opacity: 0.55;
-}
-
 /* #page-saved — calmer long-form reading space (strictly preserves sample vs real local favorites) */
 #page-saved .saved-note,
 #page-saved .real-favorite {
@@ -277,10 +212,6 @@ dialog:is(
   border-color: var(--gt-hairline);
   border-radius: var(--gt-radius-lg);
   box-shadow: var(--gt-shadow-card);
-}
-
-#page-saved .saved-note::before {
-  opacity: 0.45;
 }
 
 #page-saved .saved-note p,
@@ -312,8 +243,7 @@ dialog:is(
   max-width: 100%;
 }
 
-#page-saved .saved-device-note,
-#page-saved .page-note {
+#page-saved .saved-device-note {
   opacity: 0.82;
 }
 
@@ -643,11 +573,6 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:fo
   }
 }
 
-/* Step 7B — Conversation list, desktop sidebar & mobile bottom nav visual hierarchy (Option A)
- * Strictly preserves session/search/new-chat/delete behavior, sidebar border:0 semantics,
- * disabled states, <=350px grid/button dimensions, and bottom-nav safe-area geometry.
- */
-
 /* Conversation list dividers & reading hierarchy (scoped to #conversation-list only) */
 #conversation-list .session-row {
   border-bottom-color: var(--gt-hairline);
@@ -704,13 +629,6 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:fo
   border-radius: var(--gt-radius-sm);
 }
 
-/* Decorative elements de-emphasis (opacity only, zero layout changes) */
-#page-list .card-deco,
-#page-list .card-signature,
-#page-list .page-note {
-  opacity: 0.62;
-}
-
 /* Desktop sidebar visual hierarchy (preserves width, grid track, min-height & overflow) */
 .desktop-sidebar .new-chat {
   border-color: var(--gt-hairline-strong);
@@ -729,34 +647,6 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:fo
 
 .desktop-sidebar .sidebar-caption {
   opacity: 0.72;
-}
-
-.desktop-sidebar .sidebar-note {
-  border-color: var(--gt-hairline);
-  opacity: 0.82;
-}
-
-.desktop-nav {
-  border-top-color: var(--gt-hairline);
-}
-
-.desktop-nav [aria-current="page"] {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-/* Mobile bottom nav pure visual polish (preserves left/right/bottom/padding/radius/size/safe-area) */
-.bottom-nav {
-  border-color: var(--gt-hairline-strong);
-  box-shadow: var(--gt-shadow-card);
-}
-
-.bottom-nav [aria-current="page"] {
-  color: var(--ink);
-}
-
-.bottom-nav [aria-current="page"]::after {
-  background-color: var(--gt-chapel-gold);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -889,4 +779,214 @@ dialog:is(
   border-color: var(--gt-hairline);
   border-radius: var(--gt-radius-sm);
   color: var(--ink);
+}
+
+#app-shell:not([data-page="chat"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body:has(#app-shell:not([hidden]) .workspace-page:not([hidden])) {
+  --workspace-surround: #e7e4dc;
+  --workspace-edge: #cbc8bd;
+  background: var(--workspace-surround);
+}
+
+body:has(#app-shell[data-relic-theme="hannibal"]:not([hidden]) .workspace-page:not([hidden])) {
+  --workspace-surround: #080808;
+  --workspace-edge: #534333;
+}
+
+#app-shell:is([data-page="list"], [data-page="profile"], [data-page="saved"]) {
+  border-color: var(--workspace-edge);
+  background-color: var(--workspace-surround);
+}
+
+.workspace-page {
+  --page: #efede7;
+  --shell: #e7e4dc;
+  --card: #faf8f3;
+  --control: #eae7de;
+  --ink: #222624;
+  --muted: #505852;
+  --line: #d0cec3;
+  --pink: #dfe6dc;
+  --gt-hairline: var(--line);
+  --gt-hairline-strong: #959e94;
+  --gt-chat-tint-olive: #e4e8e0;
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--page);
+  color: var(--ink);
+}
+
+#app-shell[data-relic-theme="hannibal"] .workspace-page {
+  --page: #171311;
+  --shell: #211a16;
+  --card: #211b17;
+  --control: #2b221b;
+  --ink: #e6dac6;
+  --muted: #c2b39e;
+  --line: #534333;
+  --pink: #473624;
+  --gt-hairline-strong: #8b704f;
+  --gt-chat-tint-olive: #362b21;
+  color-scheme: dark;
+}
+
+html[data-wallpaper="custom"] .workspace-page {
+  background-color: color-mix(in srgb, var(--page) 74%, transparent);
+}
+
+.workspace-header,
+.workspace-content {
+  width: min(100%, 740px);
+  margin-inline: auto;
+  padding-inline: clamp(16px, 6vw, 46px);
+}
+
+.workspace-header {
+  padding-top: calc(20px + env(safe-area-inset-top));
+}
+
+.workspace-header h1 {
+  margin: 8px 0 14px;
+  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+  font-size: clamp(25px, 5vw, 36px);
+  font-weight: 500;
+  letter-spacing: .06em;
+}
+
+.workspace-content {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+.workspace-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.workspace-title-row .profile-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.workspace-title-row .profile-avatar .bunny {
+  width: 32px;
+  height: 32px;
+}
+
+.workspace-back {
+  display: inline-flex;
+  min-height: 44px;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 2px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.workspace-back:hover,
+.settings-menu button:hover,
+.settings-content #home-mode:hover {
+  background: var(--gt-chat-tint-olive);
+}
+
+.workspace-back svg,
+.settings-menu svg {
+  width: 18px;
+  height: 18px;
+}
+
+.workspace-page :is(button, input):focus-visible {
+  outline: 2px solid var(--gt-hairline-strong);
+  outline-offset: 2px;
+}
+
+.workspace-panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.workspace-note,
+.workspace-page .saved-device-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.workspace-page .search-box {
+  min-height: 44px;
+  background: var(--card);
+}
+
+.workspace-page .list-tools > button {
+  height: 44px;
+  width: 44px;
+  background: var(--control);
+  border-color: var(--line);
+}
+
+.workspace-page .saved-note {
+  background: var(--card);
+}
+
+.settings-group {
+  margin-bottom: 14px;
+  padding: 14px clamp(12px, 4vw, 20px);
+}
+
+.settings-group h2 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.settings-menu > button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 4px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.settings-menu > button + button {
+  border-top: 1px solid var(--line);
+}
+
+.settings-menu small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.settings-menu .chevron {
+  width: 14px;
+  color: var(--muted);
+}
+
+.settings-content .home-mode-setting {
+  margin: 0;
+  padding: 0;
+}
+
+.settings-content .quota-card {
+  margin-top: 8px;
 }

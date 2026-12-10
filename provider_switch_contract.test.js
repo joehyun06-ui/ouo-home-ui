@@ -6,7 +6,7 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 
 const switchSource = readFileSync(join(__dirname, "provider-switch.js"), "utf8");
-const workerSource = readFileSync(join(__dirname, "sw.js"), "utf8");
+const workerSource = readFileSync(join(__dirname, "android", "web", "sw.js"), "utf8");
 const buildSource = readFileSync(join(__dirname, "scripts", "build-web.mjs"), "utf8");
 const auditSource = readFileSync(join(__dirname, "scripts", "audit-android-build.mjs"), "utf8");
 const packageSource = JSON.parse(readFileSync(join(__dirname, "package.json"), "utf8"));
@@ -44,7 +44,7 @@ test("provider quick switch JavaScript parses", () => {
   assert.doesNotThrow(() => new Function(switchSource));
 });
 
-test("web worker and Android package provider switch between authority and lifecycle delete", () => {
+test("packaged worker and native build order provider switch between authority and lifecycle delete", () => {
   assert.match(workerSource, /companion-v17-message-versions-20261004/);
   assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20261003-pwa-1"/);
   assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1"/);

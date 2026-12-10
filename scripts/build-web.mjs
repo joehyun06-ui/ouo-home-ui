@@ -2,13 +2,13 @@ import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const root = process.cwd();
+const packagedShell = join(root, "android", "web");
 const output = join(root, "dist");
 
-// Audited against the current canonical HTML, manifest, service worker, and
+// Audited against the packaged Android HTML, manifest, service worker, and
 // autonomous/provider/lifecycle adapter injection. Keep this list explicit so a
 // missing runtime asset fails the Android build instead of producing a partial APK.
 const requiredRuntimeFiles = [
-  "index.html",
   "runtime-config.js",
   "api-client.js",
   "album.html",
@@ -16,7 +16,6 @@ const requiredRuntimeFiles = [
   "provider-switch.js",
   "lifecycle-delete.js",
   "provider-settings.js",
-  "sw.js",
   "manifest.webmanifest",
   "favicon.png",
   "apple-touch-icon.png",
@@ -52,6 +51,11 @@ await mkdir(output, { recursive: true });
 
 for (const file of requiredRuntimeFiles) {
   await cp(join(root, file), join(output, file));
+}
+
+// Retain the packaged Android shell and its local data contract.
+for (const file of ["index.html", "sw.js"]) {
+  await cp(join(packagedShell, file), join(output, file));
 }
 
 // Capacitor injects its native bridge before page scripts run. A service

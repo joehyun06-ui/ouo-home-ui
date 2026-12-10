@@ -6,7 +6,7 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 
 const lifecycleSource = readFileSync(join(__dirname, "lifecycle-delete.js"), "utf8");
-const workerSource = readFileSync(join(__dirname, "sw.js"), "utf8");
+const workerSource = readFileSync(join(__dirname, "android", "web", "sw.js"), "utf8");
 const buildSource = readFileSync(join(__dirname, "scripts", "build-web.mjs"), "utf8");
 const auditSource = readFileSync(join(__dirname, "scripts", "audit-android-build.mjs"), "utf8");
 

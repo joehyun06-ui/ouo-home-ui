@@ -556,7 +556,7 @@
     $('#sample-connection').hidden=true;$('#send-button').setAttribute('aria-label','发送消息');$('#add-image').setAttribute('aria-label','添加图片');$('#message-scroll').setAttribute('aria-label','聊天消息');
     $('#page-chat').setAttribute('aria-label','聊天');$('#model-button').setAttribute('aria-label','模型与连接');$('#conversation-search').setAttribute('aria-label','搜索对话');
     $$('.day-stamp>span:first-child').forEach(el=>{el.textContent='我们的日常';});$('.sidebar-caption>span').textContent='真实聊天';
-    $('#page-list .page-note').textContent='聊天记录来自归汀，断线后自动补回。';$('#page-profile .page-note').textContent='外观、模型和连接设置';
+    $('#conversation-note').textContent='聊天记录来自归汀，断线后自动补回。';
     $('#saved-samples').hidden=true;$('#saved-real').hidden=false;
     $$('[data-new-chat]').forEach(b=>b.setAttribute('aria-label','新建对话'));
     shownSession='';render();
@@ -592,7 +592,6 @@
       $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
       feedback(client.state.status==='offline'?'已打开本机记录。可以继续写草稿，联网后再发送。':'已连接归汀。这里的消息会写入真实聊天记录。');
       if(!automatic)$('#connection-dialog').close();
-      if(!automatic)ui.showPage(ui.entryPage,{focus:false});
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
   }
@@ -650,7 +649,7 @@
   setInterval(()=>{if(!document.hidden&&active&&client)scheduleRender();},60000);
   window.addEventListener('pageshow',checkDeviceLogin);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkDeviceLogin();});
-  // The three-page design board embeds this page; its iframes always stay sample-only.
+  // Embedded pages stay sample-only.
   if(window.top===window)try{const base=window.GuiTingApi.create({apiBase:chatApiBase(),getToken:()=>''}).baseUrl,saved=login.saved(base);if(saved)void connect(saved.token,{automatic:true});}catch{}
 })();
 

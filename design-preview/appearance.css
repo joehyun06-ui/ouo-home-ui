@@ -5,7 +5,7 @@ select{font:inherit;color:inherit}select:focus-visible{outline:2px solid var(--p
 .wallpaper-layer{position:absolute;inset:0;z-index:0;pointer-events:none;background-image:var(--custom-wallpaper,none);background-size:var(--wallpaper-fit,cover);background-position:center;background-repeat:no-repeat;opacity:var(--wallpaper-opacity,.6);filter:blur(var(--wallpaper-blur,0px))}
 html[data-wallpaper="custom"] .paper,html[data-wallpaper="custom"][data-material="glass"] .message-scroll{background:transparent}
 html[data-wallpaper="custom"] .day-stamp{width:max-content;max-width:100%;margin-left:auto;margin-right:auto;background:#fff9fbe8;border-radius:7px;padding:3px 7px}
-html[data-wallpaper="custom"] .chat-endmark,html[data-wallpaper="custom"] .page-note{background:#fff9fbd9;width:max-content;max-width:100%;margin-left:auto;margin-right:auto;border-radius:7px;padding:3px 9px}
+html[data-wallpaper="custom"] .chat-endmark{background:#fff9fbd9;width:max-content;max-width:100%;margin-left:auto;margin-right:auto;border-radius:7px;padding:3px 9px}
 .has-custom-avatar{overflow:hidden!important}.has-custom-avatar>svg{display:none!important}.custom-avatar{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit;flex-shrink:0}
 .sidebar-conversations button>.sidebar-avatar{width:33px;height:36px;border-radius:50%;display:grid;place-items:center;flex-shrink:0}.sidebar-avatar .bunny{width:33px;height:36px}
 .appearance-panel{width:400px;padding:25px;scrollbar-width:thin;overscroll-behavior:contain}.appearance-panel .sheet-intro{margin:8px 0 17px}.appearance-panel .sheet-header h2{font-size:20px}

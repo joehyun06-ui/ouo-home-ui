@@ -3,12 +3,16 @@ const http=require("node:http");
 const fs=require("node:fs");
 const path=require("node:path");
 const root=path.resolve(__dirname,"..");
-function createPreview({transform=(_pathname,content)=>content,failPaths=new Set(),fixture=true}={}){
+function createPreview({transform=(_pathname,content)=>content,failPaths=new Set(),fixture=true,nativeShell=false}={}){
   return http.createServer((req,res)=>{
     const pathname=new URL(req.url,"http://localhost").pathname;
     if(failPaths.has(pathname)){res.writeHead(503).end();return;}
-    const target=path.resolve(root,"."+(pathname.endsWith("/")?pathname+"index.html":pathname));
-    if(!target.startsWith(root+path.sep)){res.writeHead(403).end();return;}
+    const file=pathname.endsWith("/")?pathname+"index.html":pathname;
+    // The Android and historical-worker tests use their original packaged
+    // shell under its original URLs. The web fixture uses the web entry.
+    const packaged=nativeShell&&["/index.html","/sw.js"].includes(file);
+    const target=path.resolve(root,packaged?"./android/web"+file:"."+file);
+    if(!target.startsWith(root+path.sep)||pathname.startsWith("/android/web/")){res.writeHead(403).end();return;}
     try{
       let content=fs.readFileSync(target);
       if(fixture && path.extname(target)===".html")content=content.toString().replace("<head>","<head><script>"+fs.readFileSync(path.join(root,"tests/provider-fixture.js"),"utf8")+"</script>");

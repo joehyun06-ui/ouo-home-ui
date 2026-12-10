@@ -5,8 +5,8 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { test } = require("node:test");
 
-const indexSource = readFileSync(join(__dirname, "index.html"), "utf8");
-const workerSource = readFileSync(join(__dirname, "sw.js"), "utf8");
+const indexSource = readFileSync(join(__dirname, "android", "web", "index.html"), "utf8");
+const workerSource = readFileSync(join(__dirname, "android", "web", "sw.js"), "utf8");
 const adapterSource = readFileSync(join(__dirname, "autonomous-sync.js"), "utf8");
 const buildSource = readFileSync(join(__dirname, "scripts", "build-web.mjs"), "utf8");
 const auditSource = readFileSync(join(__dirname, "scripts", "audit-android-build.mjs"), "utf8");

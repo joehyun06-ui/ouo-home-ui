@@ -5,6 +5,21 @@
       "source": "/",
       "destination": "/design-preview/",
       "permanent": false
+    },
+    {
+      "source": "/index.html",
+      "destination": "/design-preview/",
+      "permanent": false
+    },
+    {
+      "source": "/design-preview/board.html",
+      "destination": "/design-preview/",
+      "permanent": false
+    },
+    {
+      "source": "/android/web/:path*",
+      "destination": "/design-preview/",
+      "permanent": false
     }
   ],
   "rewrites": [

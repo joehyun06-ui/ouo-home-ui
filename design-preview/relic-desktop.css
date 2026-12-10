@@ -1,11 +1,6 @@
-/* 归汀 · 私人遗物小手机桌面 (Visual Freeze Baseline 2026-12-09 — RC1 Integration Fix)
+/* 归汀 · 桌面 (Visual Freeze Baseline 2026-12-09 — RC1 Integration Fix)
    Scoped strictly to #page-desktop and #relic-space-dialog so existing
    chat/list/profile/saved/ledger/steer geometry remains 100% untouched. */
-
-#app-shell[data-page="desktop"] .desktop-sidebar,
-#app-shell[data-page="desktop"] #bottom-nav {
-  display: none !important;
-}
 
 #app-shell[data-page="desktop"] .main-area {
   max-width: none;

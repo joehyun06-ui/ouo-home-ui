@@ -1,4 +1,4 @@
-/* 归汀 · 私人遗物小手机桌面控制器 (RC1 Final Correction)
+/* 归汀 · 桌面控制器 (RC1 Final Correction)
    - Never calls #memory-evidence-dialog.showModal() directly; delegates through
      GuitingLive.sessionActions() -> #session-memory and verifies a fresh dialog
      open + newly bound handler so stale session handlers can never fire.
@@ -7,12 +7,11 @@
      and storage events strictly clear widgets & open dialogs without re-reading stale DOM.
    - Hero photo reads strictly real message attachments (#messages a.live-attachment img[src]),
      never custom avatars. Music links strictly represent links shared in conversation.
-   - Enforces mobile off-page inert isolation and desktop legacy-sidebar inert isolation. */
+   - Enforces mobile off-page inert isolation. */
 (() => {
   'use strict';
 
   const THEME_KEY = 'guiting_relic_desktop_theme';
-  const HOME_PREF_KEY = 'guiting_relic_desktop_home';
   const DEFAULT_HERO_IMG = 'relic-assets/widget_hero_study_desk.jpg';
   const DEFAULT_HERO_CAPTION = '“今天又想起这张。”';
   const DEFAULT_US_TEXT = '今天没有什么大事。';
@@ -68,7 +67,7 @@
     },
     deep_keepsakes: {
       title: '深层收藏',
-      status: 'PLANNED · 深层遗物柜',
+      status: 'PLANNED · 主题陈列',
       body: '比第一页「收藏」更私密、更沉淀的物件归档。当前已有真实收藏请从第一页「收藏」进入。'
     },
     chapel: {
@@ -125,14 +124,6 @@
     try { localStorage.setItem(THEME_KEY, theme); } catch {}
   }
 
-  function readHomePref() {
-    try { return localStorage.getItem(HOME_PREF_KEY) === '1'; } catch { return false; }
-  }
-
-  function saveHomePref(enabled) {
-    try { localStorage.setItem(HOME_PREF_KEY, enabled ? '1' : '0'); } catch {}
-  }
-
   function setElementInert(el, inert) {
     if (!el) return;
     if ('inert' in el) el.inert = Boolean(inert);
@@ -147,6 +138,7 @@
 
   function mount() {
     const rootPage = document.getElementById('page-desktop');
+    const appShell = document.getElementById('app-shell');
     if (!rootPage) return null;
 
     const track = document.getElementById('rd-pager-track');
@@ -187,16 +179,7 @@
     }
 
     function syncFocusIsolation() {
-      const appShell = document.getElementById('app-shell');
-      const desktopActive = appShell?.dataset?.page === 'desktop';
-      const sidebar = document.querySelector('.desktop-sidebar');
-      const bottomNav = document.getElementById('bottom-nav');
-
-      // Prevent focus from entering covered legacy navigation when desktop is active
-      setElementInert(sidebar, desktopActive);
-      if (desktopActive) setElementInert(bottomNav, true);
-      else if (appShell?.dataset?.page !== 'chat') setElementInert(bottomNav, false);
-
+      const desktopActive = appShell?.dataset.page === 'desktop';
       // Mobile off-page focus isolation (< 900px); Desktop (>= 900px) exposes both pages side-by-side
       const isDesktopDual = window.innerWidth >= 900;
       if (!desktopActive) {
@@ -214,6 +197,7 @@
     function applyTheme(next) {
       currentTheme = next === 'clean' ? 'clean' : 'hannibal';
       rootPage.dataset.relicTheme = currentTheme;
+      if (appShell) appShell.dataset.relicTheme = currentTheme;
       if (spaceDialog) spaceDialog.dataset.relicTheme = currentTheme;
       if (themeToggle) themeToggle.textContent = currentTheme === 'clean' ? 'Clean' : 'Hannibal';
       saveTheme(currentTheme);
@@ -655,29 +639,6 @@
           if (PLANNED_SPACES[action]) openSpaceDialog(action);
       }
     });
-
-    // Wire entry button in #page-profile to open #page-desktop
-    document.querySelectorAll('[data-open-relic-desktop]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (window.GuitingPreview?.showPage) window.GuitingPreview.showPage('desktop');
-      });
-    });
-
-    // Optional "默认进入遗物桌面" toggle in #page-profile
-    const homeSwitch = document.getElementById('relic-home-default');
-    if (homeSwitch) {
-      const syncSwitch = () => {
-        const on = readHomePref();
-        homeSwitch.setAttribute('aria-checked', String(on));
-        const st = document.getElementById('relic-home-default-status');
-        if (st) st.textContent = on ? '已开启' : '已关闭';
-      };
-      syncSwitch();
-      homeSwitch.addEventListener('click', () => {
-        saveHomePref(!readHomePref());
-        syncSwitch();
-      });
-    }
 
     // Re-hydrate & re-sync focus isolation on page-change, auth-change, storage clear, and viewport resize
     window.addEventListener('guiting:page-change', (ev) => {

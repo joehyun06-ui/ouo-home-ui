@@ -51,7 +51,12 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     await context.addInitScript(base=>{window.GUITING_CONFIG={apiBase:base};},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.clock.setFixedTime(new Date('2026-10-06T20:00:00Z'));
-    const openSaved=async()=>{if(await page.locator('#page-chat').isVisible())await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="saved"]').click();};
+    const openDesktop=async()=>{
+      if(await page.locator('#page-desktop').isVisible())return;
+      if(await page.locator('#page-chat').isVisible())await page.locator('#chat-back').click();
+      await page.locator('.workspace-page:visible .workspace-back').click();
+    };
+    const openSaved=async()=>{await openDesktop();await page.locator('[data-relic-action="saved"]').click();};
     await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('home-fixture-secret');await page.locator('#live-connect').click();
     await page.locator('[data-message-id="202"] .favorite-action').click();
     // A failed IndexedDB write must not claim success or destroy the source.
@@ -83,7 +88,7 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     assert.equal(await page.locator('#message-input').getAttribute('placeholder'),'写给阿晏');assert.equal(await page.locator('#emoji-toggle').count(),0);
     assert.equal(await page.locator('[data-message-id="2"] .bubble').evaluate(el=>getComputedStyle(el).borderTopLeftRadius),'18px');
     await page.locator('#message-input').fill('回到这里还要继续写的草稿');
-    await page.locator('#chat-back').click();assert.equal(await page.locator('#conversation-search').getAttribute('placeholder'),'回忆');
+    await page.locator('#chat-back').click();assert.equal(await page.locator('#conversation-search').getAttribute('placeholder'),'搜索对话');
     await page.locator('#conversation-search').fill('初夏散步');await page.locator('[data-search-message-id="600"]').waitFor();
     await page.waitForFunction(()=>!document.querySelector('#search-status').textContent.includes('正在'));
     fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});
@@ -177,9 +182,9 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await openSaved();await page.locator('#saved-search').fill('把这段话');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="2"].favorite-target').waitFor();
     await page.locator('#chat-back').click();await page.locator('#conversation-search').fill('阅读位置回归：补回第 106 条');await page.locator('[data-search-message-id="237"]').click();await page.locator('[data-message-id="237"].favorite-target').waitFor();
     assert.equal(await page.locator('#load-later').isVisible(),false);
-    await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="profile"]').click();await page.locator('#home-mode').click();
+    await openDesktop();await page.locator('#rd-dock [data-relic-action="settings"]').click();await page.locator('#home-mode').click();
     assert.equal(await page.locator('.quota-card').isVisible(),false);assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
-    await page.locator('#bottom-nav [data-page="list"]').click();await page.locator('#conversation-list [data-session-id="a"]').click();
+    await openDesktop();await page.locator('.rd-brand-mark').click();await page.locator('#conversation-list [data-session-id="a"]').click();
     assert.equal(await page.locator('.message-usage').first().isVisible(),false);
     await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.idle==='true');assert.equal(await page.locator('#live-toolbar').isVisible(),false);
     await page.locator('#message-scroll').evaluate(el=>{el.scrollTop=0;});await checkLatestControl();await jump.click();await checkAtLatest();
@@ -197,7 +202,7 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     const overflow=await page.evaluate(()=>[...document.querySelectorAll('.real-favorite,.favorite-actions')].some(el=>el.scrollWidth>el.clientWidth+1));assert.equal(overflow,false);
     await tab.close();
     await page.evaluate(async(base)=>{const own=await window.GuitingChatStore(base,'home-fixture-secret'),other=await window.GuitingChatStore(base,'other-fixture-secret');await other.putFavorite((await own.loadFavorites())[0]);},origin+'/relay');
-    await page.locator('#bottom-nav [data-page="profile"]').click();await page.locator('#page-profile [data-open-connection]').click();
+    await openDesktop();await page.locator('#rd-dock [data-relic-action="settings"]').click();await page.locator('#page-profile [data-open-connection]').click();
     page.once('dialog',dialog=>dialog.accept());await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     const counts=await page.evaluate(async(base)=>{const a=await window.GuitingChatStore(base,'home-fixture-secret'),b=await window.GuitingChatStore(base,'other-fixture-secret');return [(await a.loadFavorites()).length,(await b.loadFavorites()).length];},origin+'/relay');
     assert.deepEqual(counts,[0,1]);assert.equal(await page.locator('html').getAttribute('data-home-mode'),'cozy');
