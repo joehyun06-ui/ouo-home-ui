@@ -23,5 +23,10 @@
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "release/relic-desktop-ui-20261210": false
+    }
+  }
 }
