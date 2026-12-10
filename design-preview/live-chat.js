@@ -240,7 +240,8 @@
   }
   function messageDeleteError(error,fallback){
     const messages={message_delete_changed:'聊天已更新，请重新查看删除范围。',message_delete_source_not_found:'聊天已更新，请重新查看删除范围。',
-      message_delete_busy:'请等当前回复结束后再删除。',message_delete_native_prompt_unavailable:'Codex 暂时无法保留这条带图提问的上下文，请从提问处删除。',
+      message_delete_busy:'请等当前回复结束后再删除。',message_delete_native_prompt_unavailable:'这条提问缺少可保留的内容，已保留原消息。',
+      message_delete_attachment_unavailable:'原图暂不可读取，已保留原消息。',
       codex_fork_history_unavailable:'这个 Codex 会话缺少截断上下文所需的历史记录。'};
     return Object.hasOwn(messages,error.message)?messages[error.message]:fallback;
   }
