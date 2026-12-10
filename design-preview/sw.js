@@ -1,7 +1,7 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261207-81-ui-step8b';
+const CACHE = 'guiting-preview-shell-20261209-84-relic-rc1-final';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
@@ -13,7 +13,8 @@ const ASSETS = [
   'login-store.js','chat-store.js','context-copy.js','continuous-chat.js','chat-client.js','live-chat.js','account-usage.js','pwa.js',
   '../runtime-config.js','../api-client.js','../provider-settings.js',
   'icons/bunny-192-20261004.png','icons/bunny-512-20261004.png',
-  'icons/bunny-apple-20261004.png','icons/bunny-favicon-20261004.png'
+  'icons/bunny-apple-20261004.png','icons/bunny-favicon-20261004.png',
+  'relic-desktop.css','relic-desktop.js','relic-assets/01_clock_wall_round.png','relic-assets/02_will_clock_ivory.png','relic-assets/04_star_spark_ivory.png','relic-assets/05_intertwined_antlers_s.png','relic-assets/09_raven.png','relic-assets/10_moth.png','relic-assets/11_oval_lamb_frame.png','relic-assets/12_oval_skull_frame.png','relic-assets/13_heart_padlock.png','relic-assets/15_single_antler.png','relic-assets/18_human_tree_card.png','relic-assets/24_this_is_my_design_text.png','relic-assets/26_satin_bow_heart.png','relic-assets/34_moth_eye_heart.png','relic-assets/35_skull_tile_fragment.png','relic-assets/37_bat_book_page.png','relic-assets/38_glasses_ivory.png','relic-assets/44_butterflies_cluster.png','relic-assets/45_full_moon.png','relic-assets/dock4_antique_keyhole.png','relic-assets/hero_chapel_medallion_hd.png','relic-assets/hero_dried_roses.png','relic-assets/widget_hero_study_desk.jpg','relic-assets/widget_music_plate.jpg'
 ].map(path=>new URL(path,ROOT).href);
 const STATIC = new Set(ASSETS);
 const shellMarker = '<meta name="guiting-shell" content="paper-pwa">';
@@ -25,6 +26,7 @@ async function validAsset(url, response, html) {
   if(path.endsWith('.js'))return /javascript/.test(type);
   if(path.endsWith('.css'))return type.includes('text/css');
   if(path.endsWith('.png'))return type.includes('image/png');
+  if(path.endsWith('.jpg')||path.endsWith('.jpeg'))return type.includes('image/jpeg');
   if(path.endsWith('.webmanifest'))return /json|manifest/.test(type);
   return false;
 }
@@ -69,7 +71,8 @@ self.addEventListener('message',event=>{
 function navigationAllowed(url){
   if(![ROOT.pathname,new URL('index.html',ROOT).pathname].includes(url.pathname))return false;
   for(const [key,value] of url.searchParams){
-    if(key==='page'&&['chat','list','profile','saved'].includes(value))continue;
+    if(key==='page'&&['desktop','chat','list','profile','saved'].includes(value))continue;
+    if(key==='view'&&value==='desktop')continue;
     if(key==='source'&&value==='homescreen')continue;
     return false;
   }

@@ -33,14 +33,14 @@
   function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; },3000); }
   function rememberDraft() { if(window.GuitingLive?.active){window.GuitingLive.rememberDraft();return;} conversations[current].draft = input.value; conversations[current].attachment = attachment; }
   function showPage(next,{focus=true}={}) {
-    if (!['chat','list','profile','saved'].includes(next)) return;
+    if (!['desktop','chat','list','profile','saved'].includes(next)) return;
     if (page === 'chat') rememberDraft(); page = next; $('#app-shell').dataset.page = page;
-    $$('.page').forEach(el => { el.hidden = el.id !== `page-${page}`; }); $('#bottom-nav').hidden = page === 'chat';
+    $$('.page').forEach(el => { el.hidden = el.id !== `page-${page}`; }); $('#bottom-nav').hidden = page === 'chat' || page === 'desktop';
     $$('.desktop-nav [data-page],.bottom-nav [data-page]').forEach(b => { if (b.dataset.page === page || (page === 'chat' && b.dataset.page === 'list')) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
     if (page === 'chat') { $('#conversation-search').value=''; $('#search-navigation').hidden=true; $('#search-more').hidden=true; resizeInput(); }
     if (page === 'list' || page === 'chat') renderNavigation();
     window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page}}));
-    if (focus) { const heading = $(`#page-${page} h1`); heading.tabIndex = -1; heading.focus({preventScroll:true}); }
+    if (focus) { const heading = $(`#page-${page} h1`); if (heading) { heading.tabIndex = -1; heading.focus({preventScroll:true}); } }
   }
   $$('button[data-page]').forEach(b => b.addEventListener('click',() => showPage(b.dataset.page)));
   function openConversation(index) { rememberDraft(); current = index; renderConversation(); showPage('chat'); }
@@ -174,8 +174,13 @@
   });
   updateViewport();
   window.addEventListener('pagehide',e => { if (!e.persisted) urls.forEach(url => URL.revokeObjectURL(url)); });
-  const requestedPage = new URL(location.href).searchParams.get('page');
-  const entryPage = ['chat','list','profile','saved'].includes(requestedPage) ? requestedPage : 'list';
+  const entryUrl = new URL(location.href);
+  const requestedPage = entryUrl.searchParams.get('page');
+  const explicitPage = ['desktop','chat','list','profile','saved'].includes(requestedPage) ? requestedPage : null;
+  const requestedDesktop = !explicitPage && (entryUrl.searchParams.get('view') === 'desktop' || entryUrl.hash === '#desktop');
+  let relicHomePref = false;
+  try { relicHomePref = localStorage.getItem('guiting_relic_desktop_home') === '1'; } catch {}
+  const entryPage = explicitPage || (requestedDesktop || relicHomePref ? 'desktop' : 'list');
   renderConversation(); showPage(entryPage,{focus:false});
   window.GuitingPreview=Object.freeze({showPage,entryPage,icon,toast,prepareUpdate:()=>{rememberDraft();if(conversations.some(c=>c.draft||c.attachment))throw new Error('sample_draft');}});
 })();
