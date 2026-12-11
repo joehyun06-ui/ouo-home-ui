@@ -304,6 +304,40 @@ test('message versions preserve provider and source draft; Codex question branch
     }finally{await f.client.close();}
   }
 });
+test('an image branch recovered after a lost response keeps its draft once without uploading or sending',async()=>{
+  const sessions=[{id:'a',provider:'codex'}],attachments=[{kind:'image',url:'/uploads/att-abcdefghijklmn.png',mime:'image/png',size:72}];
+  const text='原文\r\n第二行',prompt={...human(1,text),meta:{api_session:'a',attachments}};
+  const requestId=crypto.randomUUID(),target='codex-fork-'+requestId.replaceAll('-','');
+  let lose=true;
+  function relay(path,options){
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,providers:{...caps.web_sessions.providers,codex:{create:true,message_fork:true,image_input:true,image_branch_draft:true}}}};
+    if(path==='/app/sessions')return {sessions,active_session:'a'};
+    if(path.startsWith('/app/history?'))return {messages:path.includes('session_id=a&since=0')?[prompt]:[]};
+    if(path.endsWith('/fork')){
+      const body=JSON.parse(options.body);
+      assert.deepEqual(body.image_draft,{text_sha256:require('node:crypto').createHash('sha256').update(text).digest('hex'),attachments});
+      assert.equal(body.request_id,requestId);
+      if(lose){sessions.push({id:target,provider:'codex'});lose=false;throw Error('lost response');}
+      return {ok:true,duplicate:true,created:sessions[1],draft_attachments:attachments};
+    }
+  }
+  const first=fixture(relay);let second;
+  try{
+    await first.client.start();first.streams.at(-1).onopen();
+    first.client.draft('源会话草稿');
+    await assert.rejects(first.client.forkSession(1,'branch',requestId),/lost response/);
+    await first.client.close();
+    second=fixture(relay,first.storage.value);await second.client.start();second.streams.at(-1).onopen();
+    assert.equal(second.client.view().draft,'源会话草稿');
+    assert.equal(second.client.view(target).draft,text);
+    assert.deepEqual(second.client.view(target).retainedAttachments,attachments);
+    assert.equal(second.calls.filter(c=>c.path.endsWith('/fork')).length,0);
+    await second.client.select(target);second.client.draft('',null,target,true);
+    await second.client.select('a');await second.client.forkSession(1,'branch',requestId);
+    assert.equal(second.client.view().draft,'');assert.deepEqual(second.client.view().retainedAttachments,[]);
+    assert.equal([...first.calls,...second.calls].filter(c=>c.path==='/app/send'||c.path.startsWith('/app/upload')).length,0);
+  }finally{await first.client.close();await second?.client.close();}
+});
 test('a Codex fork cannot silently become an API session',async()=>{
   const f=fixture(path=>path==='/app/provider/capabilities'?{...caps,web_sessions:{...caps.web_sessions,providers:{...caps.web_sessions.providers,codex:{create:true,text_only:true,message_fork:true}}}}:path.endsWith('/fork')?{ok:true,created:{id:'bad',provider:'api'}}:undefined);
   try{await f.client.start();await f.client.select('b');f.streams.at(-1).onopen();await assert.rejects(f.client.forkSession(12,'branch','request-fixture'),/fork_contract_mismatch/);assert.equal(f.client.state.active,'b');}finally{await f.client.close();}
