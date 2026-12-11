@@ -5,15 +5,19 @@ const {createHash}=require('node:crypto');
 const {chromium}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
-test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile layout',{timeout:120000},async()=>{
+for(const provider of ['api','codex'])test(`Markdown and reply versions with ${provider}: real SSE, source copy and mobile layout`,{timeout:120000},async()=>{
   const streams=new Set(),requests=[],writes=[],errors=[],rewriteCalls=[];
   const generatedReplacement='修订版\r\n第二行\r末行';
-  let version=null,versionRows=[],selected='a',dropFirstSave=true,missingImage=true;
+  let version=null,versionRows=[],selected='a',dropFirstSave=true;
+  const recorded=provider==='codex';
+  const recording={name:'原提问.wav',kind:'audio',mime:'audio/wav',url:'/relay/uploads/voice-abcdefghijklmn.wav',size:3244};
+  const saveErrors=recorded?['codex_fork_history_unavailable','rewrite_voice_transcript_unavailable','rewrite_voice_recording_unavailable']:['fork_history_attachment_unavailable'];
   const code='const letter = "'+ 'small-home-'.repeat(90)+'";\nconsole.log("<script>not HTML</script>");\n';
   const table='| 一 | 二 | 三 | 四 | 五 |\n| :-- | --: | :-: | -- | -- |\n| 内容一 | 内容二 | 内容三 | 内容四 | 内容五 |';
   const source=['# 小小的说明','','**粗体**、*斜体*、~~删除~~和 `inline()`。','第二行','','3. 列表第一项','4. 列表第二项','','- 无序列表','','> 一句引用','','---','',table,'','```js',code.trimEnd(),'```','','[官网](https://example.com/docs?q=1#part)','[危险](javascript:alert(1)) [凭证](https://name:password@example.com/) [相对](/relay/private)','![一张图](https://images.invalid/tracker.png)','','<img src=x onerror=alert(1)><script>alert(1)</script>'].join('\n');
   const row=(id,text,from='ai',kind='reply',meta={})=>({id,text,from,kind,ts:'2026-10-04T12:00:00Z',meta:{api_session:'a',...meta}});
-  const messages=[row(1,'**保留用户原文**','human','user'),row(2,source)];
+  const originalQuestion=row(1,'**保留用户原文**','human',recorded?'voice':'user',recorded?{attachments:[recording]}:{});
+  const messages=[originalQuestion,row(2,source)];
   let streamOpened;const ready=new Promise(resolve=>{streamOpened=resolve;});
   const staticServer=createPreview({fixture:false,transform:(pathname,content)=>pathname==='/runtime-config.js'?"globalThis.GUITING_CONFIG={apiBase:location.origin+'/relay',previewApiBase:''};\n"+content:content});
   const server=http.createServer(async(req,res)=>{
@@ -23,10 +27,10 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
       if(req.method!=='GET')writes.push(url.pathname);
       if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!=='Bearer markdown-fixture-secret'){res.writeHead(401).end();return;}
       const path=url.pathname.slice(6);
-      if(path==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_versions:true,message_rewrite:true},codex:{create:false}}}});return;}
+      if(path==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_versions:true,message_rewrite:true},codex:{create:false,message_versions:true,message_rewrite:true}}}});return;}
       if(path==='/app/sessions'){
-        const sessions=[{id:'a',title:'Markdown 检查',provider:'api',delete_allowed:true}];
-        if(version)sessions.push({id:version.version_id,title:'新回答',provider:'api',delete_allowed:true});
+        const sessions=[{id:'a',title:'Markdown 检查',provider,delete_allowed:true}];
+        if(version)sessions.push({id:version.version_id,title:'新回答',provider,delete_allowed:true});
         json({sessions,active_session:'a',legacy_available:false,legacy_delete_allowed:false});return;
       }
       if(path==='/app/conversation-versions'){
@@ -42,14 +46,14 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
         if(path.endsWith('/version-selection')){selected=body.version_id;json({ok:true,root_id:'a',version_id:selected});return;}
         rewriteCalls.push({path,body});
         if(path.endsWith('/preview')){json({ok:true,request_id:body.request_id,replacement:generatedReplacement});return;}
-        if(missingImage){missingImage=false;json({detail:JSON.stringify({ok:false,error:'fork_history_attachment_unavailable'})},409);return;}
-        const id='api-fork-'+body.request_id.replaceAll('-',''),original=messages.find(m=>m.id===body.message_id).text;
+        if(saveErrors.length){json({detail:JSON.stringify({ok:false,error:saveErrors.shift()})},409);return;}
+        const id=provider+'-fork-'+body.request_id.replaceAll('-',''),original=messages.find(m=>m.id===body.message_id).text;
         version={version_id:id,parent_id:'a',root_id:'a',message_id:body.message_id,point_key:body.message_id,prompt_key:1,mode:'regenerate'};
         const text=original.slice(0,body.start)+body.replacement+original.slice(body.end);
-        versionRows=[row(11,'**保留用户原文**','human','user',{api_session:id,version_copy:true,version_key:1}),
+        versionRows=[row(11,originalQuestion.text,'human',originalQuestion.kind,{...originalQuestion.meta,api_session:id,version_copy:true,version_key:1}),
           row(12,text,'ai','reply',{api_session:id,version_usage:null,version_key:body.message_id})];
         if(dropFirstSave){dropFirstSave=false;json({ok:false,error:'rewrite_save_unconfirmed'});return;}
-        json({ok:true,created:{id,provider:'api'},version,duplicate:true});return;
+        json({ok:true,created:{id,provider},version,duplicate:true});return;
       }
       if(path==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write(': ready\n\n');streams.add(res);req.on('close',()=>streams.delete(res));streamOpened();return;}
       json({});return;
@@ -159,21 +163,30 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
     assert.deepEqual(command,{request_id:command.request_id,message_id:4,start:4,end:7,instructions:'保持语气',
       source_sha256:createHash('sha256').update(updated.text).digest('hex')});
     const save=rewriteDialog.getByRole('button',{name:'保存为新回答',exact:true});
-    await save.click();
-    await rewriteDialog.getByText('原图暂不可读取，已保留原回答。可复制预览全文。',{exact:true}).waitFor();
-    assert.equal(version,null);
-    assert.equal(await preview.inputValue(),generatedFullText.replace(/\r\n?/g,'\n'));
+    const failedSaves=recorded?['这段对话缺少对应的 Codex 轮次记录。原回答已保留，可复制改写预览。',
+                                '无法核对这条语音当时发送的转写。原回答已保留，可复制改写预览。',
+                                '原录音暂不可读取。可复制改写预览，或在录音恢复后再次保存。']:
+                               ['原图暂不可读取，已保留原回答。可复制预览全文。'];
+    const recordingLink=id=>page.locator(`[data-message-id="${id}"]`).getByRole('link',{name:recording.name});
+    const originalUrl=recorded?await recordingLink(1).getAttribute('href'):null;
+    for(const message of failedSaves){
+      await save.click();
+      await rewriteDialog.getByText(message,{exact:true}).waitFor();
+      await copyRewrite.click();
+      assert.equal(await page.evaluate(()=>window.__copied),generatedFullText);
+      assert.equal(version,null);
+    }
     await save.click();
     await rewriteDialog.getByText('保存尚未确认。可保持替换文字并再次点击核对。',{exact:true}).waitFor();
     await save.click();
     await rewriteDialog.getByText('已保存新回答，关闭后可用回答版本箭头切换。',{exact:true}).waitFor();
-    assert.deepEqual(rewriteCalls[1].body,rewriteCalls[2].body);
-    assert.deepEqual(rewriteCalls[2].body,rewriteCalls[3].body);
+    for(const retry of rewriteCalls.slice(2))assert.deepEqual(retry.body,rewriteCalls[1].body);
     assert.equal(rewriteCalls[1].body.replacement,generatedReplacement);
     assert.equal(selected,'a');
     await rewriteDialog.getByRole('button',{name:'关闭局部改写'}).click();
     await page.locator('[data-message-id="4"]').getByRole('button',{name:'下一个版本',exact:true}).click();
     await page.locator('[data-message-id="12"]').getByRole('button',{name:'复制',exact:true}).click();
+    if(recorded)assert.equal(await recordingLink(11).getAttribute('href'),originalUrl);
     assert.equal(await page.evaluate(()=>window.__copied),generatedFullText);
     await page.locator('[data-message-id="12"]').getByRole('button',{name:'上一个版本',exact:true}).click();
     await page.locator('[data-message-id="4"] .live-message-text').getByText(updated.text,{exact:true}).waitFor();
