@@ -6,7 +6,7 @@
   const login=window.GuitingLogin;
   const rewrite=window.GuitingRewrite?.create(document);
   const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
-  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
+  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', retainedCount=0, shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
   const nodes=new Map();let lastReplyId=0,displayEnd=null,referenceNavigation=0,searchJob=null,searchQuery='',searchLimit=50;
   let continuationReturn=null;
   function updateContinuationReturn(){
@@ -90,7 +90,7 @@
     button.dataset.action=stop?'stop':'send';button.type=stop?'button':'submit';
     button.setAttribute('aria-label',stop?'停止生成':'发送消息');button.title=stop?'停止本次回复':'发送消息';
     button.querySelector('use').setAttribute('href',stop?'#i-stop':'#i-arrow');
-    button.disabled=stop?!view.canStop:!view?.canSend||(!input.value.trim()&&!file);
+    button.disabled=stop?!view.canStop:!view?.canSend||(!input.value.trim()&&!file&&!retainedCount)||!!(retainedCount&&!view.canAttachImage);
   }
   $('#send-button').addEventListener('click',async()=>{
     if(!active||!client?.view().generationActive)return;
@@ -245,15 +245,25 @@
       codex_fork_history_unavailable:'这个 Codex 会话缺少截断上下文所需的历史记录。'};
     return Object.hasOwn(messages,error.message)?messages[error.message]:fallback;
   }
+  function messageVersionError(error,fallback){
+    if(error.message==='fork_history_attachment_unavailable')return '原图暂不可读取，原消息已保留。';
+    if(error.message==='fork_attachment_resend_unavailable')return '暂时无法保留这条消息的附件。';
+    return fallback;
+  }
+  async function sendMessageVersion(owner,messageId,{mode,requestId,text,attachments}){
+    const created=await owner.forkSession(messageId,mode,requestId,{version:true});
+    if(owner!==client||owner.state.active!==created.id)throw Error('fork_selection_changed');
+    owner.draft(text);
+    const sending=owner.send({retainedAttachments:attachments});
+    render();
+    await sending;
+  }
   async function retryDeletedAnswer(prompt,replyId){
     const owner=client,view=owner.view();
     if(!view.canDeleteMessage||view.regenerate?.reply_id!==replyId||view.regenerate.prompt_id!==prompt.id)return;
     rememberDraft();
-    try{
-      const created=await owner.forkSession(replyId,'regenerate',crypto.randomUUID(),{version:true});
-      if(owner!==client||owner.state.active!==created.id)throw Error('fork_selection_changed');
-      owner.draft(prompt.text);render();await owner.send({retainedAttachments:prompt.meta?.attachments||[]});
-    }catch{if(owner===client)ui.toast('新回答尚未确认，请同步聊天后查看。');}
+    try{await sendMessageVersion(owner,replyId,{mode:'regenerate',requestId:crypto.randomUUID(),text:prompt.text,attachments:prompt.meta?.attachments||[]});}
+    catch(error){if(owner===client)ui.toast(messageVersionError(error,'新回答尚未确认，请同步聊天后查看。'));}
   }
   async function messageAction(message,mode){
     const owner=client,source=owner.state.active;
@@ -265,29 +275,47 @@
     }
     const view=owner.view();
     if(view.versionBusy||view.sending||view.outbox||view.generationActive||view.messages.some(m=>m.streaming)){ui.toast('请等当前回复结束并确认发送结果后操作');return;}
-    const index=view.messages.findIndex(m=>m.id===message.id),human=mode==='regenerate'?view.messages.slice(0,index).findLast(m=>m.from==='human'):message;
-    if(mode!=='branch'&&(!human||human.meta?.attachments?.length)){ui.toast('这条消息暂不支持重新发送，可以先创建分支');return;}
+    const index=view.messages.findIndex(m=>m.id===message.id);
+    if(index<0){ui.toast('消息已更新，请重新选择。');return;}
+    const human=mode==='regenerate'?view.messages.slice(0,index).findLast(m=>m.from==='human'):view.messages[index];
+    const attachments=human?.meta?.attachments||[];
+    if(mode!=='branch'){
+      if(!human||!Array.isArray(attachments)||(attachments.length&&(human.kind!=='user'||attachments.some(item=>item?.kind!=='image')))){
+        ui.toast('暂时无法保留这条消息的附件。');return;
+      }
+      if(attachments.length&&(!view.canAttachImage||owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.message_image_versions!==true)){
+        ui.toast('此连接暂不支持保留原图的新版本。');return;
+      }
+    }
     if(mode==='regenerate'){
       rememberDraft();
-      try{const created=await owner.forkSession(message.id,mode,crypto.randomUUID(),{version:true});if(owner!==client||owner.state.active!==created.id)throw new Error('fork_selection_changed');owner.draft(human.text);render();await owner.send();}
-      catch{ui.toast('新回答尚未确认完成，请同步后查看；原回答已保留，不会自动重发');}
+      try{await sendMessageVersion(owner,message.id,{mode,requestId:crypto.randomUUID(),text:human.text,attachments});}
+      catch(error){if(owner===client)ui.toast(messageVersionError(error,'新回答尚未确认完成，请同步后查看。原回答已保留，不会自动重发。'));}
       return;
     }
     const dialog=$('#message-action-dialog'),field=$('#message-action-text'),confirm=$('#message-action-confirm'),cancel=$('#message-action-cancel');
     const names={branch:'创建分支',edit:'编辑消息',regenerate:'重新生成'};$('#message-action-title').textContent=names[mode];
     $('#message-action-description').textContent=mode==='branch'?'保留到这条消息的上下文，在新的会话继续。原会话不变。':'保存为这条消息的新版本并发送。原文和后续对话会保留，可用左右箭头切换。';
     if(mode==='branch'&&owner.activeProvider()==='codex'&&message.from==='human')$('#message-action-description').textContent='保留此前已完成的对话，并将这条问题放入新会话草稿。发送后继续，原会话不变。';
-    field.value=mode==='regenerate'?human.text:message.text;field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':mode==='edit'?'保存并发送':'重新生成';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
+    if(mode==='edit'&&attachments.length)$('#message-action-description').textContent=`保存并发送文字的新版本，随新版本保留 ${attachments.length} 张原图。可用左右箭头找回原消息及后续对话。`;
+    field.value=view.messages[index].text;field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':'保存并发送';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
     const requestId=crypto.randomUUID();let attempted=false;
     cancel.onclick=()=>dialog.close();dialog.oncancel=e=>{if(dialog.dataset.busy==='true')e.preventDefault();};
     $('#message-action-form').onsubmit=async event=>{event.preventDefault();if(dialog.dataset.busy==='true'||attempted)return;
-      const text=field.value.trim();if(mode!=='branch'&&!text){$('#message-action-feedback').textContent='消息不能为空。';return;}
+      const text=field.value.trim();if(mode!=='branch'&&!text&&!attachments.length){$('#message-action-feedback').textContent='消息不能为空。';return;}
       if(owner!==client||owner.state.active!==source){$('#message-action-feedback').textContent='当前会话已变化，请关闭后重试。';return;}
       rememberDraft();attempted=true;dialog.dataset.busy='true';confirm.disabled=cancel.disabled=true;
-      try{const created=await owner.forkSession(message.id,mode,requestId,{version:mode!=='branch'});if(owner!==client||owner.state.active!==created.id)throw new Error('fork_selection_changed');render();ui.showPage('chat');
-        if(mode!=='branch'){owner.draft(text);render();await owner.send();}
+      try{
+        if(mode==='branch'){
+          const created=await owner.forkSession(message.id,mode,requestId);
+          if(owner!==client||owner.state.active!==created.id)throw Error('fork_selection_changed');
+          render();ui.showPage('chat');
+        }else await sendMessageVersion(owner,message.id,{mode,requestId,text,attachments});
         dialog.close();ui.toast(mode==='branch'?'已创建分支':'已创建新的消息版本');
-      }catch{confirm.disabled=true;$('#message-action-feedback').textContent='操作结果尚未确认，请取消后同步会话列表；若已进入新版本，请查看保留的草稿或发送提示。不会自动重发。';}
+      }catch(error){
+        if(error.message==='fork_history_attachment_unavailable'){attempted=false;confirm.disabled=false;}
+        $('#message-action-feedback').textContent=messageVersionError(error,'操作结果尚未确认，请取消后同步会话列表。若已进入新版本，请查看保留的草稿或发送提示。不会自动重发。');
+      }
       finally{dialog.dataset.busy='false';cancel.disabled=false;}
     };
     dialog.showModal();if(mode==='edit')field.focus();else cancel.focus();
@@ -339,12 +367,12 @@
     }
     updateLatestButton();
   }
-  function renderAttachment(next,missing=false) {
-    if(next===file && missing===fileMissing && ($('#attachment-preview').hidden===!(file||missing)))return;
-    if(fileUrl)URL.revokeObjectURL(fileUrl);fileUrl='';file=next;fileMissing=missing;
-    const preview=$('#attachment-preview');preview.replaceChildren();preview.hidden=!(file||missing);if(preview.hidden)return;
+  function renderAttachment(next,missing=false,count=0) {
+    if(next===file && missing===fileMissing && count===retainedCount && ($('#attachment-preview').hidden===!(file||missing||count)))return;
+    if(fileUrl)URL.revokeObjectURL(fileUrl);fileUrl='';file=next;fileMissing=missing;retainedCount=count;
+    const preview=$('#attachment-preview');preview.replaceChildren();preview.hidden=!(file||missing||count);if(preview.hidden)return;
     if(file){fileUrl=URL.createObjectURL(file);const image=document.createElement('img');image.src=fileUrl;image.alt='待发送的图片';preview.append(image);}
-    const name=document.createElement('span');name.textContent=file ? file.name : '图片尚未保存完整，请重新添加或移除';
+    const name=document.createElement('span');name.textContent=file ? file.name : missing ? '图片尚未保存完整，请重新添加或移除' : `已保留 ${count} 张原图`;
     const remove=document.createElement('button');remove.type='button';remove.className='icon-button';remove.setAttribute('aria-label','移除图片');remove.append(ui.icon('close'));
     remove.onclick=()=>{renderAttachment(null);client?.draft(input.value,null,shownSession,true);resize();};preview.append(name,remove);
   }
@@ -520,7 +548,7 @@
     try{if(state.budget)plan=window.GuitingContextStages.analyze(state.budget,{id:state.version,provider:'codex'});}catch{}
     const pending=!!owner.pendingContinuation(state.root),roll=owner.rolloverStatus(state.root),last=view.messages.filter(m=>m.kind!=='thinking').at(-1);
     const busy=!!(view.versionBusy||view.loading||view.error||view.generationError||view.outbox||view.reconciling||view.generationActive||view.streams.size||last?.from==='human'&&!view.generation?.terminal);
-    const advice=window.GuitingContextStages.priority(plan,{pending,busy,hasDraft:!!(view.draft||view.file||view.fileMissing),armed:roll.armed,viewingVersion:state.version!==state.root});
+    const advice=window.GuitingContextStages.priority(plan,{pending,busy,hasDraft:!!(view.draft||view.file||view.fileMissing||view.retainedAttachments.length),armed:roll.armed,viewingVersion:state.version!==state.root});
     if(advice)state.hadHigh=true;else if(plan?.available)state.hadHigh=false;
     if(!advice&&!state.hadHigh){bar.hidden=true;delete bar.dataset.stage;return null;}
     bar.hidden=false;bar.dataset.stage=advice?.stage||'unavailable';
@@ -676,7 +704,7 @@
     $('#live-toolbar').dataset.idle=String(status===labels.online);
     $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
     $('#message-input').readOnly=view.sending||!!view.reconciling;
-    input.value=view.draft;renderAttachment(view.file,view.fileMissing);resize();renderMessages(view,changedSession,resetHistory);renderNavigation();window.GuitingHome.renderSaved();
+    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments.length);resize();renderMessages(view,changedSession,resetHistory);renderNavigation();window.GuitingHome.renderSaved();
     $('#add-image').disabled=view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
     if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，可核对服务端记录；不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';

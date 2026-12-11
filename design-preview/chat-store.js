@@ -41,7 +41,7 @@
     function reserveRollover(id,approval,attempt){return preparationWrite((store,done,safe)=>{const claim=store.get(rolloverKey(id));claim.onsuccess=safe(()=>{if(claim.result){done(false);return;}const req=store.get(scope);req.onsuccess=safe(()=>{
       const value=req.result,journal=JSON.parse(localStorage.getItem(journalKey)||'null'),root=value?.rooms?.find(([sid])=>sid===id)?.[1],cached=journal?.rooms?.find(([sid])=>sid===id)?.[1],version=approval.packet.source_version_id;
       const source=value?.rooms?.find(([sid])=>sid===version)?.[1],draft=journal?.rooms?.find(([sid])=>sid===version)?.[1];
-      const empty=r=>r&&!r.draft&&!r.file&&!r.fileTag&&!r.fileMissing&&!r.outbox;
+      const empty=r=>r&&!r.draft&&!r.file&&!r.fileTag&&!r.fileMissing&&!r.retainedAttachments?.length&&!r.outbox;
       if(!root||!cached||!source||!draft||!root.keepChat||!cached.keepChat||!same(root.autoRollover,approval)||!same(cached.autoRollover,approval)||!same(root.continuationDraft,approval.packet)||!same(cached.continuationDraft,approval.packet)||root.continuation||cached.continuation||source.cursor!==approval.cursor||!empty(source)||!empty(draft)||(value.versionSelections?.[id]||id)!==version||attempt.request_id!==approval.request_id||attempt.source_version_id!==version||attempt.text!==approval.packet.text.trim()||attempt.auto_rollover!==true){done(false);return;}
       root.continuation=structuredClone(attempt);cached.continuation=structuredClone(attempt);store.put(value,scope);store.put({root_id:id,attempt:structuredClone(attempt)},rolloverKey(id));localStorage.setItem(journalKey,JSON.stringify(journal));done(true);
     });});});}

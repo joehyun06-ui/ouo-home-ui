@@ -10,11 +10,11 @@ const {setTimeout:delay}=require('node:timers/promises');
 const {create}=require('./chat-client.js');
 const {selectionParts}=require('./message-rewrite.js');
 
-test('public relay handles partial rewrite, steering and branch-local message deletion',{timeout:60000},async t=>{
+test('public relay handles rewrite, image versions, steering and branch-local message deletion',{timeout:60000},async t=>{
   const backend=process.env.GUITING_BACKEND_ROOT;
   assert.ok(backend,'set GUITING_BACKEND_ROOT');
   const source='前缀🙂\r\n原文\r\n后缀', replacement='    pass\r\n\t';
-  const previews=[],steeredInputs=[],deletionInputs=[];
+  const previews=[],steeredInputs=[],deletionInputs=[],imageInputs=[];
   let firstConnectionClosed=false;
   const upstream=http.createServer(async(req,res)=>{
     const chunks=[];
@@ -22,6 +22,7 @@ test('public relay handles partial rewrite, steering and branch-local message de
     const body=JSON.parse(Buffer.concat(chunks).toString());
     if(body.stream){
       const latest=body.messages.at(-1).content;
+      if(Array.isArray(latest))imageInputs.push(body.messages);
       if(typeof latest==='string'&&latest.startsWith('删除验收'))deletionInputs.push(body.messages);
       res.writeHead(200,{'Content-Type':'text/event-stream'});
       if(latest==='解释这段代码'){
@@ -60,9 +61,8 @@ test('public relay handles partial rewrite, steering and branch-local message de
   await client.start();
   stream.onopen();
 
-  async function sendAndSync(text){
+  async function waitForReply(receipt){
     const sid=client.state.active;
-    const receipt=await client.request('/app/send',{session_id:sid,text});
     assert.ok(receipt.id);
     for(let i=0;i<100;i++){
       const status=await client.request('/app/sessions/'+sid+'/generation');
@@ -75,6 +75,9 @@ test('public relay handles partial rewrite, steering and branch-local message de
       await delay(50);
     }
     assert.fail('timed out waiting for the isolated generation');
+  }
+  function sendAndSync(text){
+    return client.request('/app/send',{session_id:client.state.active,text}).then(waitForReply);
   }
 
   const root=await client.createSession('api');
@@ -163,4 +166,42 @@ test('public relay handles partial rewrite, steering and branch-local message de
   assert.deepEqual(client.view().messages,[]);
   await client.selectVersion(regenerated.id);
   assert.deepEqual(client.view().messages.map(m=>m.text),['删除验收 · 保留问题',source]);
+
+  const imageRoom=await client.createSession('api');
+  await client.refreshGeneration(imageRoom.id);
+  assert.equal(client.state.capabilities.web_sessions.providers.api.message_image_versions,true);
+  const images=[
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOwr7sOAAKUAZVrOwxfAAAAAElFTkSuQmCC',
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOoOmwIAAMpAW+LLJlRAAAAAElFTkSuQmCC'
+  ];
+  const attachments=[];
+  for(const [index,data] of images.entries()){
+    const upload=await fetch(`${relay}/app/upload?name=fixture-${index}.png`,{
+      method:'POST',headers:{Authorization:'Bearer integration-relay-secret','Content-Type':'image/png'},body:Buffer.from(data,'base64')
+    });
+    assert.equal(upload.ok,true);
+    attachments.push(await upload.json());
+  }
+  const originalCaption='原图说明';
+  client.draft(originalCaption);
+  const imagePromptId=await waitForReply(await client.send({retainedAttachments:attachments}));
+  const imageReplyId=client.view().messages.at(-1).id;
+  await sendAndSync('原版本后文');
+  const originalRows=client.view().messages;
+  const expectedImages=images.map(data=>({type:'image_url',image_url:{url:`data:image/png;base64,${data}`}}));
+
+  for(const [mode,point,caption] of [['edit',imagePromptId,''],['regenerate',imageReplyId,originalCaption]]){
+    const before=imageInputs.length;
+    const target=await client.forkSession(point,mode,randomUUID(),{version:true});
+    assert.equal(imageInputs.length,before);
+    assert.deepEqual(client.view().messages,[]);
+    client.draft(caption);
+    const sentId=await waitForReply(await client.send({retainedAttachments:attachments}));
+    assert.equal(imageInputs.length,before+1);
+    assert.deepEqual(imageInputs.at(-1).at(-1).content,[...(caption?[{type:'text',text:caption}]:[]),...expectedImages]);
+    assert.equal(imageInputs.at(-1).some(row=>row.role==='assistant'||row.content==='原版本后文'),false);
+    assert.deepEqual(client.view(target.id).messages.find(m=>m.id===sentId).meta.attachments,attachments);
+    await client.selectVersion(imageRoom.id);
+    assert.deepEqual(client.view().messages,originalRows);
+  }
 });
