@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: bc7b25652522b975df6c83f72019bdc5ac7c7c6b
+          ref: fbf19733192bd1cb058a270c65ff601cb1724700
           path: .integration/backend
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -98,7 +98,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: bc7b25652522b975df6c83f72019bdc5ac7c7c6b
+          ref: fbf19733192bd1cb058a270c65ff601cb1724700
           persist-credentials: false
 
       - name: Set up Python

@@ -129,6 +129,10 @@
           feedback.textContent='模型未返回完整替换文字。可缩小选区后重新生成，或手动改写。';
         else if(error?.message==='rewrite_unavailable')
           feedback.textContent='当前连接暂时不能生成或保存，可继续手动改写并复制全文。';
+        else if(error?.message==='rewrite_voice_transcript_unavailable')
+          feedback.textContent='无法核对这条语音当时发送的转写。原回答已保留，可复制改写预览。';
+        else if(error?.message==='rewrite_voice_recording_unavailable')
+          feedback.textContent='原录音暂不可读取。可复制改写预览，或在录音恢复后再次保存。';
         else if(error?.message==='fork_history_attachment_unavailable')
           feedback.textContent='原图暂不可读取，已保留原回答。可复制预览全文。';
         else if(error?.message==='fork_attachment_resend_unavailable')
