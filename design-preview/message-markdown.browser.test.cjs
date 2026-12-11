@@ -8,7 +8,7 @@ const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile layout',{timeout:120000},async()=>{
   const streams=new Set(),requests=[],writes=[],errors=[],rewriteCalls=[];
   const generatedReplacement='修订版\r\n第二行\r末行';
-  let version=null,versionRows=[],selected='a',dropFirstSave=true;
+  let version=null,versionRows=[],selected='a',dropFirstSave=true,missingImage=true;
   const code='const letter = "'+ 'small-home-'.repeat(90)+'";\nconsole.log("<script>not HTML</script>");\n';
   const table='| 一 | 二 | 三 | 四 | 五 |\n| :-- | --: | :-: | -- | -- |\n| 内容一 | 内容二 | 内容三 | 内容四 | 内容五 |';
   const source=['# 小小的说明','','**粗体**、*斜体*、~~删除~~和 `inline()`。','第二行','','3. 列表第一项','4. 列表第二项','','- 无序列表','','> 一句引用','','---','',table,'','```js',code.trimEnd(),'```','','[官网](https://example.com/docs?q=1#part)','[危险](javascript:alert(1)) [凭证](https://name:password@example.com/) [相对](/relay/private)','![一张图](https://images.invalid/tracker.png)','','<img src=x onerror=alert(1)><script>alert(1)</script>'].join('\n');
@@ -42,6 +42,7 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
         if(path.endsWith('/version-selection')){selected=body.version_id;json({ok:true,root_id:'a',version_id:selected});return;}
         rewriteCalls.push({path,body});
         if(path.endsWith('/preview')){json({ok:true,request_id:body.request_id,replacement:generatedReplacement});return;}
+        if(missingImage){missingImage=false;json({detail:JSON.stringify({ok:false,error:'fork_history_attachment_unavailable'})},409);return;}
         const id='api-fork-'+body.request_id.replaceAll('-',''),original=messages.find(m=>m.id===body.message_id).text;
         version={version_id:id,parent_id:'a',root_id:'a',message_id:body.message_id,point_key:body.message_id,prompt_key:1,mode:'regenerate'};
         const text=original.slice(0,body.start)+body.replacement+original.slice(body.end);
@@ -64,7 +65,11 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
     await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();external.push(route.request().url());return route.abort();});
     await context.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copied=text;}}}));
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
-    page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+    page.on('console',message=>{
+      if(message.type()!=='error')return;
+      const expected=message.location().url===origin+'/relay/app/sessions/a/rewrite/versions'&&message.text().includes('409 (Conflict)');
+      if(!expected)errors.push(message.text());
+    });
     await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('markdown-fixture-secret');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&!document.querySelector('#connection-dialog').open);await ready;
     const reply=page.locator('[data-message-id="2"]');
@@ -155,10 +160,15 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
       source_sha256:createHash('sha256').update(updated.text).digest('hex')});
     const save=rewriteDialog.getByRole('button',{name:'保存为新回答',exact:true});
     await save.click();
+    await rewriteDialog.getByText('原图暂不可读取，已保留原回答。可复制预览全文。',{exact:true}).waitFor();
+    assert.equal(version,null);
+    assert.equal(await preview.inputValue(),generatedFullText.replace(/\r\n?/g,'\n'));
+    await save.click();
     await rewriteDialog.getByText('保存尚未确认。可保持替换文字并再次点击核对。',{exact:true}).waitFor();
     await save.click();
     await rewriteDialog.getByText('已保存新回答，关闭后可用回答版本箭头切换。',{exact:true}).waitFor();
     assert.deepEqual(rewriteCalls[1].body,rewriteCalls[2].body);
+    assert.deepEqual(rewriteCalls[2].body,rewriteCalls[3].body);
     assert.equal(rewriteCalls[1].body.replacement,generatedReplacement);
     assert.equal(selected,'a');
     await rewriteDialog.getByRole('button',{name:'关闭局部改写'}).click();
