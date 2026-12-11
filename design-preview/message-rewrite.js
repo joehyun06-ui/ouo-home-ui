@@ -129,8 +129,10 @@
           feedback.textContent='模型未返回完整替换文字。可缩小选区后重新生成，或手动改写。';
         else if(error?.message==='rewrite_unavailable')
           feedback.textContent='当前连接暂时不能生成或保存，可继续手动改写并复制全文。';
+        else if(error?.message==='fork_history_attachment_unavailable')
+          feedback.textContent='原图暂不可读取，已保留原回答。可复制预览全文。';
         else if(error?.message==='fork_attachment_resend_unavailable')
-          feedback.textContent='当前仅支持保存纯文本提问的局部改写。可复制预览全文。';
+          feedback.textContent='这条提问的原始输入暂无法保留。可复制预览全文。';
         else if(saving)feedback.textContent='保存尚未确认。可保持替换文字并再次点击核对。';
         else feedback.textContent='生成未确认。可手动填写，或再次点击发起新请求。';
       }finally{
