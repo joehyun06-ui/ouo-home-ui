@@ -45,7 +45,7 @@ test("provider quick switch JavaScript parses", () => {
 });
 
 test("web worker and Android package provider switch between authority and lifecycle delete", () => {
-  assert.match(workerSource, /companion-v17-message-versions-20261004/);
+  assert.match(workerSource, /companion-v18-recorded-question-20261212/);
   assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20261003-pwa-1"/);
   assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1"/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2"/);

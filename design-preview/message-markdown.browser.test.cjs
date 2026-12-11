@@ -9,7 +9,7 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
   const streams=new Set(),requests=[],writes=[],errors=[],rewriteCalls=[];
   const generatedReplacement='修订版\r\n第二行\r末行';
   let version=null,versionRows=[],selected='a',dropFirstSave=true;
-  const recorded=provider==='codex';
+  const recorded=provider==='codex',voicePosts=[];
   const recording={name:'原提问.wav',kind:'audio',mime:'audio/wav',url:'/relay/uploads/voice-abcdefghijklmn.wav',size:3244};
   const saveErrors=recorded?['codex_fork_history_unavailable','rewrite_voice_transcript_unavailable','rewrite_voice_recording_unavailable']:['fork_history_attachment_unavailable'];
   const code='const letter = "'+ 'small-home-'.repeat(90)+'";\nconsole.log("<script>not HTML</script>");\n';
@@ -27,14 +27,23 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
       if(req.method!=='GET')writes.push(url.pathname);
       if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!=='Bearer markdown-fixture-secret'){res.writeHead(401).end();return;}
       const path=url.pathname.slice(6);
-      if(path==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_versions:true,message_rewrite:true},codex:{create:false,message_versions:true,message_rewrite:true}}}});return;}
+      if(path==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_versions:true,message_rewrite:true},codex:{create:false,message_versions:true,message_rewrite:true,recorded_questions:true}}}});return;}
       if(path==='/app/sessions'){
         const sessions=[{id:'a',title:'Markdown 检查',provider,delete_allowed:true}];
-        if(version)sessions.push({id:version.version_id,title:'新回答',provider,delete_allowed:true});
+        if(version)sessions.push({id:version.version_id,title:'新回答',provider,delete_allowed:!recorded});
         json({sessions,active_session:'a',legacy_available:false,legacy_delete_allowed:false});return;
       }
       if(path==='/app/conversation-versions'){
         json({ok:true,versions:version?[version]:[],selections:[{root_id:'a',version_id:selected}]});return;
+      }
+      if(path.endsWith('/voice')){
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);
+        const form=await new Response(Buffer.concat(chunks),{headers:{'Content-Type':req.headers['content-type']}}).formData();
+        const audio=Buffer.from(await form.get('audio').arrayBuffer());
+        voicePosts.push({path,id:form.get('request_id'),text:form.get('transcript'),audio});
+        if(!form.get('transcript'))return json({detail:'voice_transcript_required'},422);
+        if(voicePosts.length===2)return json({ok:false},502);
+        return json({ok:true,id:41,generation_id:'codex-gen-41',api_session:version.version_id});
       }
       if(path==='/app/history'){
         const rows=url.searchParams.get('session_id')==='a'?messages:versionRows;
@@ -64,15 +73,21 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
   let browser;
   try{
-    browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{}),args:['--no-sandbox']});
+    browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{}),args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
     const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),external=[];
     await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();external.push(route.request().url());return route.abort();});
+    if(recorded)await context.addInitScript(()=>{
+      const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia=async options=>{
+        const stream=await original(options);window.lastAudioTrack=stream.getAudioTracks()[0];return stream;
+      };
+    });
     await context.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copied=text;}}}));
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     page.on('console',message=>{
       if(message.type()!=='error')return;
       const expected=message.location().url===origin+'/relay/app/sessions/a/rewrite/versions'&&message.text().includes('409 (Conflict)');
-      if(!expected)errors.push(message.text());
+      if(!expected&&!message.location().url.endsWith('/voice'))errors.push(message.text());
     });
     await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('markdown-fixture-secret');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&!document.querySelector('#connection-dialog').open);await ready;
@@ -188,6 +203,32 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     await page.locator('[data-message-id="12"]').getByRole('button',{name:'复制',exact:true}).click();
     if(recorded)assert.equal(await recordingLink(11).getAttribute('href'),originalUrl);
     assert.equal(await page.evaluate(()=>window.__copied),generatedFullText);
+    if(recorded){
+      const dialog=page.getByRole('dialog',{name:'录音提问',exact:true});
+      const open=()=>page.getByRole('button',{name:'录音提问',exact:true}).click();
+      await open();await dialog.getByRole('button',{name:'开始录音'}).click();
+      await dialog.getByText('正在录音',{exact:true}).waitFor();
+      await page.locator('[data-message-id="12"]').getByRole('button',{name:'上一个版本',exact:true}).evaluate(el=>el.click());
+      await dialog.waitFor({state:'detached'});
+      await page.waitForFunction(()=>window.lastAudioTrack.readyState==='ended');
+      assert.equal(voicePosts.length,0);
+      await page.locator('[data-message-id="4"]').getByRole('button',{name:'下一个版本',exact:true}).click();
+      await page.locator('[data-message-id="12"]').waitFor();
+      await open();await dialog.getByRole('button',{name:'开始录音'}).click();
+      await dialog.getByText('正在录音',{exact:true}).waitFor();
+      await page.waitForTimeout(650);
+      await dialog.getByRole('button',{name:'停止录音'}).click();
+      await dialog.getByText('可以试听，确认后发送。',{exact:true}).waitFor();
+      const send=dialog.getByRole('button',{name:'发送到此会话'});
+      await send.click();await dialog.getByText('这段录音未能自动转写。请填写转写文字后发送。').waitFor();
+      await dialog.getByRole('textbox').fill('在这个回答版本里提问');
+      await send.click();await dialog.getByRole('button',{name:'核对这次发送'}).click();
+      await dialog.waitFor({state:'detached'});
+      assert.equal(voicePosts.length,3);
+      assert.ok(voicePosts.every(x=>x.path==='/app/sessions/'+version.version_id+'/voice'&&x.id===voicePosts[0].id&&x.audio.equals(voicePosts[0].audio)));
+      assert.ok(voicePosts[0].audio.length>0);
+      assert.equal(voicePosts[2].text,'在这个回答版本里提问');
+    }
     await page.locator('[data-message-id="12"]').getByRole('button',{name:'上一个版本',exact:true}).click();
     await page.locator('[data-message-id="4"] .live-message-text').getByText(updated.text,{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'保留未发送草稿');

@@ -4,7 +4,7 @@
 importScripts("./runtime-config.js");
 const API_URL = new URL(self.GUITING_CONFIG.apiBase, self.location.href);
 const AI_NAME = "欧欧"; // Keep in sync with index.html CONFIG.AI_NAME.
-const CACHE = "companion-v17-message-versions-20261004";
+const CACHE = "companion-v18-recorded-question-20261212";
 const SYNC_SCRIPT = "./autonomous-sync.js?v=20261003-pwa-1";
 const PROVIDER_SWITCH_SCRIPT = "./provider-switch.js?v=20260830-p3f-1";
 const LIFECYCLE_DELETE_SCRIPT = "./lifecycle-delete.js?v=20260830-p3g-2";
@@ -12,6 +12,7 @@ const PROVIDER_SETTINGS_SCRIPT = "./provider-settings.js?v=20261003-1";
 const PRECACHE = [
   "./runtime-config.js",
   "./api-client.js",
+  "./voice-question.js",
   PROVIDER_SETTINGS_SCRIPT,
   "./index.html",
   "./album.html",

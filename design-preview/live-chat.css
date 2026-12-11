@@ -55,3 +55,6 @@ html[data-chat-mode="live"] .sample-label{display:none}html[data-chat-mode="live
 #message-rewrite-dialog textarea{line-height:1.5;resize:vertical;max-height:35dvh}
 #message-rewrite-dialog .dialog-actions{flex-wrap:wrap}
 #message-rewrite-dialog button:disabled{opacity:.55;cursor:not-allowed}
+
+.voice-question{width:min(26rem,calc(100% - 2rem));max-height:90dvh;overflow:auto;padding:1.25rem;border:1px solid var(--line);border-radius:1rem;background:var(--card);color:var(--ink)}
+.voice-question label,.voice-question audio,.voice-question textarea{display:block;max-width:100%;margin:.6rem 0}.voice-question textarea,.voice-question audio{width:100%}.voice-question audio[hidden]{display:none}
