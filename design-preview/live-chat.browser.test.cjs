@@ -61,7 +61,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(endpoint==='/provider/usage'){json({lifetime_tokens:2048,peak_daily_tokens:512,current_streak_days:3});return;}
       if(endpoint==='/provider/models'){json({models:[{model:'fixture-codex',display_name:'Fixture Codex',is_default:true,reasoning_efforts:['low','high'],default_reasoning_effort:'low'}]});return;}
       if(endpoint==='/app/upload'){const chunks=[];for await(const chunk of req)chunks.push(chunk);uploads.push({type:req.headers['content-type'],size:Buffer.concat(chunks).length});json({url:'/relay/uploads/image.png',kind:'image',mime:'image/png',name:'image.png'});return;}
-      if(endpoint==='/uploads/image.png'){res.writeHead(200,{'Content-Type':'image/png'}).end(png);return;}
+      if(/^\/uploads\/image[1-4]?\.png$/.test(endpoint)){res.writeHead(200,{'Content-Type':'image/png'}).end(png);return;}
       if(endpoint.endsWith('/model')){json({session_id:decodeURIComponent(endpoint.split('/')[3]),model:'fixture-codex',reasoning_effort:'low'});return;}
       if(endpoint==='/app/send') {
         const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());posts.push(body);
@@ -199,25 +199,33 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
 
     codexImages=true;originalImageUnavailable=true;
     sessions.push({id:'codex-images',provider:'codex',title:'Codex 图片版本'});
-    const attachments=[{url:'/relay/uploads/image.png',name:'原图.png',kind:'image',mime:'image/png',size:png.length}];
+    const attachments=[1,2,3,4].map(n=>({url:`/relay/uploads/image${n}.png`,name:`原图 ${n}`,kind:'image',mime:'image/png',size:png.length}));
     const imagePrompt=row('','codex-images','human',{attachments}),imageReply=row('原图的回答','codex-images');
     messages.push(imagePrompt,imageReply);
     await page.locator('#live-refresh').click();await page.locator('#sidebar-conversations [data-session-id="codex-images"]').click();
     const originalPrompt=page.locator(`[data-message-id="${imagePrompt.id}"]`);
     const beforeBranchPosts=posts.length,beforeBranchUploads=uploads.length;
     await originalPrompt.getByRole('button',{name:'创建分支',exact:true}).click();
-    assert.match(await page.locator('#message-action-description').textContent(),/1 张原图放入分支草稿/);
+    assert.match(await page.locator('#message-action-description').textContent(),/4 张原图放入分支草稿/);
     await page.locator('#message-action-confirm').click();
     await page.locator('#message-action-feedback').getByText('原图暂不可读取，原消息已保留。').waitFor();
     originalImageUnavailable=false;
     await page.locator('#message-action-confirm').click();
-    await page.locator('#attachment-preview').getByText('已保留 1 张原图').waitFor();
+    await page.locator('#attachment-preview').getByText('已保留 4 张原图').waitFor();
+    await page.waitForFunction(()=>document.querySelector('#attachment-preview img[alt="原图 4"]')?.naturalWidth>0);
     assert.equal(forks.at(-1).request_id,forks.at(-2).request_id);
     assert.deepEqual(forks.at(-1).image_draft.attachments,attachments);
     assert.equal(await page.locator('#message-input').inputValue(),'');
     assert.equal(await page.locator('#messages .message').count(),0);
+    const previousViewport=page.viewportSize();
+    await page.setViewportSize({width:320,height:750});
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
-    await page.locator('#attachment-preview').getByText('已保留 1 张原图').waitFor();
+    await page.locator('#attachment-preview').getByText('已保留 4 张原图').waitFor();
+    await page.waitForFunction(()=>document.querySelector('#attachment-preview img[alt="原图 4"]')?.naturalWidth>0);
+    const preview=page.locator('#attachment-preview');
+    assert.deepEqual(await preview.locator('img').evaluateAll(imgs=>imgs.map(img=>new URL(img.src).pathname)),attachments.map(a=>a.url));
+    assert.ok(await preview.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await page.setViewportSize(previousViewport);
     assert.equal(posts.length,beforeBranchPosts);
     await page.locator('#send-button').click();
     await page.waitForFunction(()=>document.querySelectorAll('#messages .ai').length>0);
@@ -227,7 +235,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await originalPrompt.waitFor();originalImageUnavailable=true;
     const beforeImagePosts=posts.length,beforeImageUploads=uploads.length;
     await originalPrompt.getByRole('button',{name:'编辑',exact:true}).click();
-    assert.match(await page.locator('#message-action-description').textContent(),/保留 1 张原图/);
+    assert.match(await page.locator('#message-action-description').textContent(),/保留 4 张原图/);
     await page.locator('#message-action-text').fill('补上说明');await page.locator('#message-action-confirm').click();
     await page.locator('#message-action-feedback').getByText('原图暂不可读取，原消息已保留。').waitFor();
     assert.equal(posts.length,beforeImagePosts);

@@ -6,7 +6,7 @@
   const login=window.GuitingLogin;
   const rewrite=window.GuitingRewrite?.create(document);
   const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
-  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', retainedCount=0, shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
+  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', retainedImages=null, shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
   const nodes=new Map();let lastReplyId=0,displayEnd=null,referenceNavigation=0,searchJob=null,searchQuery='',searchLimit=50;
   let continuationReturn=null;
   function updateContinuationReturn(){
@@ -90,7 +90,7 @@
     button.dataset.action=stop?'stop':'send';button.type=stop?'button':'submit';
     button.setAttribute('aria-label',stop?'停止生成':'发送消息');button.title=stop?'停止本次回复':'发送消息';
     button.querySelector('use').setAttribute('href',stop?'#i-stop':'#i-arrow');
-    button.disabled=stop?!view.canStop:!view?.canSend||(!input.value.trim()&&!file&&!retainedCount)||!!(retainedCount&&!view.canAttachImage);
+    button.disabled=stop?!view.canStop:!view?.canSend||(!input.value.trim()&&!file&&!retainedImages)||!!(retainedImages&&!view.canAttachImage);
   }
   $('#send-button').addEventListener('click',async()=>{
     if(!active||!client?.view().generationActive)return;
@@ -370,12 +370,23 @@
     }
     updateLatestButton();
   }
-  function renderAttachment(next,missing=false,count=0) {
-    if(next===file && missing===fileMissing && count===retainedCount && ($('#attachment-preview').hidden===!(file||missing||count)))return;
-    if(fileUrl)URL.revokeObjectURL(fileUrl);fileUrl='';file=next;fileMissing=missing;retainedCount=count;
-    const preview=$('#attachment-preview');preview.replaceChildren();preview.hidden=!(file||missing||count);if(preview.hidden)return;
+  function renderAttachment(next,missing=false,images=null) {
+    const retained=images?.length?images:null, preview=$('#attachment-preview');
+    const visible=!!(next||missing||retained);
+    if(next===file&&missing===fileMissing&&retained===retainedImages&&preview.hidden===!visible)return;
+    if(fileUrl)URL.revokeObjectURL(fileUrl);
+    fileUrl='';file=next;fileMissing=missing;retainedImages=retained;
+    preview.replaceChildren();preview.hidden=!visible;if(!visible)return;
     if(file){fileUrl=URL.createObjectURL(file);const image=document.createElement('img');image.src=fileUrl;image.alt='待发送的图片';preview.append(image);}
-    const name=document.createElement('span');name.textContent=file ? file.name : missing ? '图片尚未保存完整，请重新添加或移除' : `已保留 ${count} 张原图`;
+    if(retained){
+      for(const [i,attachment] of retained.entries()){
+        if(attachment?.kind!=='image')continue;
+        const url=relay.attachmentUrl(attachment.url);if(!url)continue;
+        const image=document.createElement('img');image.referrerPolicy='no-referrer';
+        image.alt=attachment.name||`原图 ${i+1}`;image.src=url;preview.append(image);
+      }
+    }
+    const name=document.createElement('span');name.textContent=file ? file.name : missing ? '图片尚未保存完整，请重新添加或移除' : `已保留 ${retained.length} 张原图`;
     const remove=document.createElement('button');remove.type='button';remove.className='icon-button';remove.setAttribute('aria-label','移除图片');remove.append(ui.icon('close'));
     remove.onclick=()=>{renderAttachment(null);client?.draft(input.value,null,shownSession,true);resize();};preview.append(name,remove);
   }
@@ -707,7 +718,7 @@
     $('#live-toolbar').dataset.idle=String(status===labels.online);
     $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
     $('#message-input').readOnly=view.sending||!!view.reconciling;
-    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments.length);resize();renderMessages(view,changedSession,resetHistory);renderNavigation();window.GuitingHome.renderSaved();
+    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);resize();renderMessages(view,changedSession,resetHistory);renderNavigation();window.GuitingHome.renderSaved();
     $('#add-image').disabled=view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
     if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，可核对服务端记录；不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
