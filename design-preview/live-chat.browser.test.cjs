@@ -9,7 +9,7 @@ const root=path.resolve(__dirname,'..');
 test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill and uncertain sends',{timeout:120000},async()=>{
   const streams=new Set(),requests=[],posts=[],errors=[],uploads=[],forks=[],versions=[],selections={};
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZV1kAAAAASUVORK5CYII=','base64');
-  let next=10, loseResponse=false, rejectAuth=false, deletionBusy=false,weeklyUsed=61,quotaFailure=false;const deletions=[],retirements=[];
+  let next=10, loseResponse=false, rejectAuth=false, deletionBusy=false,weeklyUsed=61,quotaFailure=false,codexImages=false,originalImageUnavailable=false;const deletions=[],retirements=[];
   const sessions=[{id:'a',title:'日常 A',provider:'api',delete_allowed:true},{id:'b',title:'Codex B',provider:'codex',delete_allowed:false}];
   const messages=[{id:1,from:'ai',kind:'reply',text:'来自服务器的日常',ts:new Date().toISOString(),meta:{api_session:'a'}}];
   const row=(text,sid='a',from='ai',meta={})=>({id:++next,from,kind:from==='ai'?'reply':'user',text,ts:new Date().toISOString(),meta:{api_session:sid,...meta}});
@@ -32,11 +32,12 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
             answer:'<img src=x onerror=alert(1)>',as_of:'2026-10-24',
             source_ids:['memory-source-1']}]});return;
       }
-      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true,message_versions:true},codex:{create:true,text_only:true,message_fork:true,message_versions:true}}}});return;}
+      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true,message_versions:true},codex:{create:true,text_only:!codexImages,image_input:codexImages,message_image_versions:codexImages,message_fork:true,message_versions:true}}}});return;}
       if(endpoint==='/app/conversation-versions'){json({ok:true,versions,selections:Object.entries(selections).map(([root_id,version_id])=>({root_id,version_id}))});return;}
       if(endpoint.endsWith('/version-selection')){const chunks=[];for await(const chunk of req)chunks.push(chunk);const {version_id}=JSON.parse(Buffer.concat(chunks).toString()),root_id=decodeURIComponent(endpoint.split('/')[3]);selections[root_id]=version_id;json({ok:true,root_id,version_id});return;}
       if((endpoint.endsWith('/fork')||endpoint.endsWith('/versions'))&&req.method==='POST'){
         const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());const sid=decodeURIComponent(endpoint.split('/')[3]),source=sessions.find(s=>s.id===sid);forks.push({sid,...body});
+        if(sid==='codex-images'&&originalImageUnavailable){json({detail:JSON.stringify({error:'fork_history_attachment_unavailable'})},409);return;}
         const prefix=messages.filter(m=>m.meta.api_session===sid&&m.id<=body.message_id),selected=prefix.at(-1),prompt=body.mode==='regenerate'?prefix.findLast(m=>m.from==='human'):selected;
         const questionBranch=body.mode==='branch'&&selected.from==='human',kept=body.mode==='branch'&&!questionBranch?prefix:prefix.filter(m=>m.id<prompt.id);
         const created={id:'fork-'+(++next),title:'新的版本',provider:source.provider};sessions.push(created);
@@ -195,6 +196,40 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#messages .human').last().getByRole('button',{name:'创建分支',exact:true}).click();assert.match(await page.locator('#message-action-description').textContent(),/草稿/);await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
     assert.equal(await page.locator('#message-input').inputValue(),'Codex 改好的问题');assert.equal(posts.length,beforeForkPosts+2);assert.deepEqual(forks.map(f=>f.mode),['branch','edit','regenerate','branch']);
     assert.equal(messages.filter(m=>m.meta.api_session==='codex-actions').length,2);
+
+    codexImages=true;originalImageUnavailable=true;
+    sessions.push({id:'codex-images',provider:'codex',title:'Codex 图片版本'});
+    const attachments=[{url:'/relay/uploads/image.png',name:'原图.png',kind:'image',mime:'image/png',size:png.length}];
+    const imagePrompt=row('','codex-images','human',{attachments}),imageReply=row('原图的回答','codex-images');
+    messages.push(imagePrompt,imageReply);
+    await page.locator('#live-refresh').click();await page.locator('#sidebar-conversations [data-session-id="codex-images"]').click();
+    const originalPrompt=page.locator(`[data-message-id="${imagePrompt.id}"]`);
+    const beforeImagePosts=posts.length,beforeImageUploads=uploads.length;
+    await originalPrompt.getByRole('button',{name:'编辑',exact:true}).click();
+    assert.match(await page.locator('#message-action-description').textContent(),/保留 1 张原图/);
+    await page.locator('#message-action-text').fill('补上说明');await page.locator('#message-action-confirm').click();
+    await page.locator('#message-action-feedback').getByText('原图暂不可读取，原消息已保留。').waitFor();
+    assert.equal(posts.length,beforeImagePosts);
+    assert.equal(await page.locator('#message-action-text').inputValue(),'补上说明');
+    originalImageUnavailable=false;
+    await page.locator('#message-action-confirm').click();
+    await page.locator('#messages').getByText('哈哈，完整回复：补上说明',{exact:true}).waitFor();
+    assert.equal(forks.at(-1).request_id,forks.at(-2).request_id);
+    assert.equal(posts.at(-1).text,'补上说明');assert.deepEqual(posts.at(-1).attachments,attachments);
+    await page.locator('#messages .human').last().getByRole('button',{name:'上一个版本',exact:true}).click();
+    await originalPrompt.waitFor();
+    const originalReply=page.locator(`[data-message-id="${imageReply.id}"]`);
+    originalImageUnavailable=true;
+    await originalReply.getByRole('button',{name:'重新生成',exact:true}).click();
+    await page.getByText('原图暂不可读取，原消息已保留。',{exact:true}).filter({visible:true}).waitFor();
+    assert.equal(posts.length,beforeImagePosts+1);
+    assert.equal(await originalReply.isVisible(),true);
+    originalImageUnavailable=false;
+    await originalReply.getByRole('button',{name:'重新生成',exact:true}).click();
+    await page.locator('#messages .ai .message-version-nav').getByText('2 / 2',{exact:true}).waitFor();
+    assert.equal(posts.at(-1).text,'');assert.deepEqual(posts.at(-1).attachments,attachments);
+    assert.equal(posts.length,beforeImagePosts+2);assert.equal(uploads.length,beforeImageUploads);
+
     rejectAuth=true;await page.locator('#live-refresh').click();await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
     assert.equal(await page.locator('#messages .message').count(),0);assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     assert.deepEqual(errors,[]);

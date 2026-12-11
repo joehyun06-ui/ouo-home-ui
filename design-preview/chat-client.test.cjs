@@ -410,6 +410,38 @@ test('regenerate resends a retained Codex image-only question using its existing
     assert.equal(f.calls.filter(c=>c.path.startsWith('/app/upload')).length,0);
   }finally{await f.client.close();}
 });
+test('a retained image-only draft survives uncertain delivery and a manual restore',async()=>{
+  const attachments=[{kind:'image',mime:'image/png',url:'/uploads/att-abcdefghijklmn.png',size:73}];
+  const original=fixture(path=>{if(path==='/app/send')throw Error('lost response');});
+  let restoring,reopened;
+  try{
+    await original.client.start();original.streams.at(-1).onopen();
+    await assert.rejects(original.client.send({retainedAttachments:attachments}),/lost response/);
+    await original.client.close();
+    const legacyCache=structuredClone(original.storage.value);
+    delete legacyCache.rooms.find(([id])=>id==='a')[1].retainedAttachments;
+    restoring=fixture(()=>undefined,legacyCache);
+    await restoring.client.start({offline:true});
+    assert.equal(restoring.client.view().outbox.phase,'unknown');
+    restoring.client.dismissUncertain({restore:true});
+    assert.deepEqual(restoring.client.view().retainedAttachments,attachments);
+    assert.equal(restoring.client.view().draft,'');
+    assert.equal(restoring.calls.length,0);
+    await restoring.client.close();
+    reopened=fixture((path,opts)=>{
+      if(path!=='/app/send')return;
+      const sent=JSON.parse(opts.body);
+      assert.equal(sent.text,'');assert.deepEqual(sent.attachments,attachments);
+      return {id:71};
+    },restoring.storage.value);
+    await reopened.client.start();reopened.streams.at(-1).onopen();
+    assert.equal(reopened.calls.filter(c=>c.path==='/app/send').length,0);
+    await reopened.client.send();
+    assert.deepEqual(reopened.client.view().retainedAttachments,[]);
+    assert.equal(reopened.calls.filter(c=>c.path==='/app/send').length,1);
+    assert.equal(reopened.calls.filter(c=>c.path.startsWith('/app/upload')).length,0);
+  }finally{await original.client.close();await restoring?.client.close();await reopened?.client.close();}
+});
 test('stream chunks preserve repeated characters; final replaces draft and rejects late deltas',async()=>{
   const f=fixture();try{await f.client.start();const delta={type:'reply_delta',api_session:'a',stream_id:'s1',text:'哈'};
     f.client.receive(delta);f.client.receive(delta);assert.equal(f.client.view().messages[0].text,'哈哈');
