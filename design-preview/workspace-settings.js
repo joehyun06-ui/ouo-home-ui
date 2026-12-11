@@ -66,7 +66,7 @@
   $('#share-download').onclick=()=>download($('#share-text').value,'归汀-分享.txt');
   $('#share-system').onclick=async()=>{try{await navigator.share({title:'归汀',text:$('#share-text').value});}catch(error){if(error.name!=='AbortError')ui.toast('暂时无法打开系统分享，可以复制或下载。');}};
   window.GuitingDialogs=Object.freeze({askDelete,askRename,sessionActions,copy,share});
-  $('#call-button').onclick=()=>$('#call-dialog').showModal();
+  $('#call-button').onclick=()=>{if(!window.GuitingLive?.openVoiceQuestion?.())$('#call-dialog').showModal();};
 
   const KEY='guiting_mcp_drafts_v1';let entries=[],editing='',loadFailed=false,remote=false,revision=0,busy=false,serial=0;
   const inspections=new Map();

@@ -682,6 +682,7 @@
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
     rewrite?.reconcile();
+    window.GuitingVoiceQuestion?.reconcile();
     updateContinuationReturn();
     window.GuitingContinuationLinks.update();
     window.GuitingContinuationHistory.update();
@@ -689,6 +690,9 @@
     updatePreparation();updatePriority();
     updateContinuousChat();
     const view=client.view(), changedSession=shownSession!==client.state.active;
+    const voiceEnabled=client.activeProvider()==='codex'&&client.state.capabilities?.web_sessions?.providers?.codex?.recorded_questions===true;
+    $('#call-button').setAttribute('aria-label',voiceEnabled?'录音提问':'语音通话');
+    $('#call-button').title=voiceEnabled?'录音提问':'语音通话';
     updateSteer(view);
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
@@ -789,7 +793,19 @@
     target.classList.add('favorite-target');target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:'instant'});
     updateLatestButton();
   }
-  window.GuitingLive={get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
+  function openVoiceQuestion(){
+    const owner=client,sid=owner?.state.active,transport=relay;
+    if(!active||!token||!owner||owner.activeProvider()!=='codex'||
+        owner.state.capabilities?.web_sessions?.providers?.codex?.recorded_questions!==true)return false;
+    const session=owner.state.sessions.find(row=>row.id===sid);
+    window.GuitingVoiceQuestion.open({sid,title:session?.title||owner.view().session.title,
+      maxBytes:owner.state.capabilities.web_sessions.providers.codex.recording_max_bytes,
+      valid:()=>owner===client&&!!token&&owner.state.active===sid&&owner.activeProvider()==='codex',
+      canSend:()=>owner.view().canSend,request:transport.request,
+      onSaved:async()=>{ui.toast('录音已发送');await owner.sync(sid);await owner.refreshGeneration(sid);}});
+    return true;
+  }
+  window.GuitingLive={openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
     prepareUpdate:async()=>{if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
   window.GuiTingProviderHost={request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};
