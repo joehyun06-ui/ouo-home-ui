@@ -247,6 +247,8 @@
   }
   function messageVersionError(error,fallback){
     if(error.message==='fork_history_attachment_unavailable')return '原图暂不可读取，原消息已保留。';
+    if(error.message==='fork_draft_changed')return '原提问已更新，请同步后再创建分支。';
+    if(error.message==='fork_draft_storage')return '无法保存带图草稿，请检查本机存储后重试。';
     if(error.message==='fork_attachment_resend_unavailable')return '暂时无法保留这条消息的附件。';
     return fallback;
   }
@@ -279,12 +281,13 @@
     if(index<0){ui.toast('消息已更新，请重新选择。');return;}
     const human=mode==='regenerate'?view.messages.slice(0,index).findLast(m=>m.from==='human'):view.messages[index];
     const attachments=human?.meta?.attachments||[];
-    if(mode!=='branch'){
+    const questionBranch=mode==='branch'&&owner.activeProvider()==='codex'&&message.from==='human';
+    if(mode!=='branch'||questionBranch){
       if(!human||!Array.isArray(attachments)||(attachments.length&&(human.kind!=='user'||attachments.some(item=>item?.kind!=='image')))){
         ui.toast('暂时无法保留这条消息的附件。');return;
       }
-      if(attachments.length&&(!view.canAttachImage||owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.message_image_versions!==true)){
-        ui.toast('此连接暂不支持保留原图的新版本。');return;
+      if(attachments.length&&(!view.canAttachImage||owner.state.capabilities?.web_sessions?.providers?.[owner.activeProvider()]?.[questionBranch?'image_branch_draft':'message_image_versions']!==true)){
+        ui.toast(questionBranch?'此连接暂不支持带原图创建分支。':'此连接暂不支持保留原图的新版本。');return;
       }
     }
     if(mode==='regenerate'){
@@ -296,7 +299,7 @@
     const dialog=$('#message-action-dialog'),field=$('#message-action-text'),confirm=$('#message-action-confirm'),cancel=$('#message-action-cancel');
     const names={branch:'创建分支',edit:'编辑消息',regenerate:'重新生成'};$('#message-action-title').textContent=names[mode];
     $('#message-action-description').textContent=mode==='branch'?'保留到这条消息的上下文，在新的会话继续。原会话不变。':'保存为这条消息的新版本并发送。原文和后续对话会保留，可用左右箭头切换。';
-    if(mode==='branch'&&owner.activeProvider()==='codex'&&message.from==='human')$('#message-action-description').textContent='保留此前已完成的对话，并将这条问题放入新会话草稿。发送后继续，原会话不变。';
+    if(questionBranch)$('#message-action-description').textContent=attachments.length?`将这条提问和 ${attachments.length} 张原图放入分支草稿。可以修改说明，点发送后再继续。`:'保留此前已完成的对话，并将这条问题放入新会话草稿。发送后继续，原会话不变。';
     if(mode==='edit'&&attachments.length)$('#message-action-description').textContent=`保存并发送文字的新版本，随新版本保留 ${attachments.length} 张原图。可用左右箭头找回原消息及后续对话。`;
     field.value=view.messages[index].text;field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':'保存并发送';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
     const requestId=crypto.randomUUID();let attempted=false;
@@ -313,7 +316,7 @@
         }else await sendMessageVersion(owner,message.id,{mode,requestId,text,attachments});
         dialog.close();ui.toast(mode==='branch'?'已创建分支':'已创建新的消息版本');
       }catch(error){
-        if(error.message==='fork_history_attachment_unavailable'){attempted=false;confirm.disabled=false;}
+        if(['fork_history_attachment_unavailable','fork_draft_storage'].includes(error.message)){attempted=false;confirm.disabled=false;}
         $('#message-action-feedback').textContent=messageVersionError(error,'操作结果尚未确认，请取消后同步会话列表。若已进入新版本，请查看保留的草稿或发送提示。不会自动重发。');
       }
       finally{dialog.dataset.busy='false';cancel.disabled=false;}

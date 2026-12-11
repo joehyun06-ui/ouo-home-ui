@@ -32,7 +32,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
             answer:'<img src=x onerror=alert(1)>',as_of:'2026-10-24',
             source_ids:['memory-source-1']}]});return;
       }
-      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true,message_versions:true},codex:{create:true,text_only:!codexImages,image_input:codexImages,message_image_versions:codexImages,message_fork:true,message_versions:true}}}});return;}
+      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true,message_versions:true},codex:{create:true,text_only:!codexImages,image_input:codexImages,image_branch_draft:codexImages,message_image_versions:codexImages,message_fork:true,message_versions:true}}}});return;}
       if(endpoint==='/app/conversation-versions'){json({ok:true,versions,selections:Object.entries(selections).map(([root_id,version_id])=>({root_id,version_id}))});return;}
       if(endpoint.endsWith('/version-selection')){const chunks=[];for await(const chunk of req)chunks.push(chunk);const {version_id}=JSON.parse(Buffer.concat(chunks).toString()),root_id=decodeURIComponent(endpoint.split('/')[3]);selections[root_id]=version_id;json({ok:true,root_id,version_id});return;}
       if((endpoint.endsWith('/fork')||endpoint.endsWith('/versions'))&&req.method==='POST'){
@@ -40,12 +40,12 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
         if(sid==='codex-images'&&originalImageUnavailable){json({detail:JSON.stringify({error:'fork_history_attachment_unavailable'})},409);return;}
         const prefix=messages.filter(m=>m.meta.api_session===sid&&m.id<=body.message_id),selected=prefix.at(-1),prompt=body.mode==='regenerate'?prefix.findLast(m=>m.from==='human'):selected;
         const questionBranch=body.mode==='branch'&&selected.from==='human',kept=body.mode==='branch'&&!questionBranch?prefix:prefix.filter(m=>m.id<prompt.id);
-        const created={id:'fork-'+(++next),title:'新的版本',provider:source.provider};sessions.push(created);
+        const created={id:body.image_draft?'codex-fork-'+body.request_id.replaceAll('-',''):'fork-'+(++next),title:'新的版本',provider:source.provider};sessions.push(created);
         const version=endpoint.endsWith('/versions'),root=versions.find(e=>e.version_id===sid)?.root_id || sid;
         for(const old of kept)messages.push(row(old.text,created.id,old.from,{branch_origin:{session_id:sid,message_id:old.id},...(version?{version_copy:true,version_key:old.meta.version_key || old.id}:{})}));
         const edge={version_id:created.id,root_id:root,parent_id:sid,mode:body.mode,message_id:body.message_id,point_key:selected.id,prompt_key:prompt.id};
         if(version){versions.push(edge);selections[root]=created.id;}
-        json({ok:true,created,...(version?{version:edge}:{}),...(questionBranch?{draft:prompt.text}:{})});return;
+        json({ok:true,created,...(version?{version:edge}:{}),...(body.image_draft?{draft_attachments:prompt.meta.attachments}:questionBranch?{draft:prompt.text}:{})});return;
       }
       if(endpoint==='/app/sessions' && req.method==='GET'){json({sessions,active_session:sessions[0]?.id || '',legacy_available:false,legacy_delete_allowed:false});return;}
       if(endpoint.endsWith('/retire')){const id=decodeURIComponent(endpoint.split('/')[3]);retirements.push(id);if(deletionBusy){json({error:'web_session_delete_job_active'},409);return;}const item=sessions.find(s=>s.id===id);item.delete_allowed=true;json({ok:true,retired:{...item,status:'retired'}});return;}
@@ -204,6 +204,27 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     messages.push(imagePrompt,imageReply);
     await page.locator('#live-refresh').click();await page.locator('#sidebar-conversations [data-session-id="codex-images"]').click();
     const originalPrompt=page.locator(`[data-message-id="${imagePrompt.id}"]`);
+    const beforeBranchPosts=posts.length,beforeBranchUploads=uploads.length;
+    await originalPrompt.getByRole('button',{name:'创建分支',exact:true}).click();
+    assert.match(await page.locator('#message-action-description').textContent(),/1 张原图放入分支草稿/);
+    await page.locator('#message-action-confirm').click();
+    await page.locator('#message-action-feedback').getByText('原图暂不可读取，原消息已保留。').waitFor();
+    originalImageUnavailable=false;
+    await page.locator('#message-action-confirm').click();
+    await page.locator('#attachment-preview').getByText('已保留 1 张原图').waitFor();
+    assert.equal(forks.at(-1).request_id,forks.at(-2).request_id);
+    assert.deepEqual(forks.at(-1).image_draft.attachments,attachments);
+    assert.equal(await page.locator('#message-input').inputValue(),'');
+    assert.equal(await page.locator('#messages .message').count(),0);
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.locator('#attachment-preview').getByText('已保留 1 张原图').waitFor();
+    assert.equal(posts.length,beforeBranchPosts);
+    await page.locator('#send-button').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#messages .ai').length>0);
+    assert.equal(posts.length,beforeBranchPosts+1);assert.equal(posts.at(-1).text,'');
+    assert.deepEqual(posts.at(-1).attachments,attachments);assert.equal(uploads.length,beforeBranchUploads);
+    await page.locator('#sidebar-conversations [data-session-id="codex-images"]').click();
+    await originalPrompt.waitFor();originalImageUnavailable=true;
     const beforeImagePosts=posts.length,beforeImageUploads=uploads.length;
     await originalPrompt.getByRole('button',{name:'编辑',exact:true}).click();
     assert.match(await page.locator('#message-action-description').textContent(),/保留 1 张原图/);

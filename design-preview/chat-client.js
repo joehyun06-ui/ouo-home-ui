@@ -1,10 +1,11 @@
 /* Relay business protocol, independent of the view. SSE is live-only; only a
    completed history page may advance its durable cursor. POSTs never retry. */
 ((root,factory) => {
-  const common=typeof module==='object'&&module.exports,exported=factory(common?require('./context-copy.js'):root.GuitingContextCopy,common?require('./context-stages.js'):root.GuitingContextStages,common?require('./continuous-chat.js'):root.GuitingContinuousChat,common?require('./continuation-links.js'):root.GuitingContinuationLinks);
+  const common=typeof module==='object'&&module.exports,exported=factory(common?require('./context-copy.js'):root.GuitingContextCopy,common?require('./context-stages.js'):root.GuitingContextStages,common?require('./continuous-chat.js'):root.GuitingContinuousChat,common?require('./continuation-links.js'):root.GuitingContinuationLinks,
+    text=>(common?require('./home-data.js'):root.GuitingHomeData).hashText(text));
   if (typeof module==='object' && module.exports) module.exports=exported;
   else root.GuitingChat=exported;
-})(globalThis,(contextCopy,contextStages,continuousChat,continuationLinks) => {
+})(globalThis,(contextCopy,contextStages,continuousChat,continuationLinks,hashText) => {
   'use strict';
   const LEGACY='__legacy__', PAGE=500;
   const sessionOf=m=>String(m?.meta?.api_session || LEGACY);
@@ -24,6 +25,9 @@
     const other=b[i];return item&&other&&['url','kind','mime','name'].every(key=>(item[key]??null)===(other[key]??null));
   });
   const pendingImages=item=>!item?.file&&!item?.fileMissing&&Array.isArray(item?.attachments)?item.attachments:[];
+  const imageForkId=attempt=>'codex-fork-'+attempt.requestId.replaceAll('-','');
+  const isImageList=items=>Array.isArray(items)&&items.length>0&&items.length<=4&&items.every(item=>item?.kind==='image'&&typeof item.url==='string');
+  const restoreImageForks=items=>Array.isArray(items)?items.filter(a=>a&&validSendId(a.requestId)&&typeof a.source==='string'&&positiveId(a.messageId)&&typeof a.text==='string'&&isImageList(a.attachments)):[];
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
   const validCopy=value=>(value.auto_rollover===undefined||typeof value.auto_rollover==='boolean')&&(value.keep_chat===undefined||typeof value.keep_chat==='boolean')&&(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
   const restoreContinuation=(value,id)=>value==null?null:validContinuation(value)&&validCopy(value)&&(!value.context_snapshot||value.context_snapshot.source_root_id===id)?structuredClone(value):{unavailable:true};
@@ -48,6 +52,7 @@
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, journalRevision=0, revision=0, saveTimer=null,generationTimer=null;
+    let pendingImageForks=[];
     const generationReads=new Map();
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0,selectionRevision=0,navigationRevision=0,continuityRevision=0,continuityRead=0,continuitySpecs=[],verifiedContinuities=[];
@@ -59,13 +64,13 @@
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,chatContinuities:continuitySpecs,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,removedAnswerChoices:state.removedAnswerChoices,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,messageDeletion:r.messageDeletion,draft:r.draft,file:r.file,fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,pendingImageForks,chatContinuities:continuitySpecs,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,removedAnswerChoices:state.removedAnswerChoices,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,messageDeletion:r.messageDeletion,draft:r.draft,file:r.file,fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
-      try {if(storage?.journal){storage.journal({version:1,chatContinuities:continuitySpecs,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,messageDeletion:r.messageDeletion,
+      try {if(storage?.journal){storage.journal({version:1,pendingImageForks,chatContinuities:continuitySpecs,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,messageDeletion:r.messageDeletion,
         continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
@@ -74,14 +79,14 @@
       saveQueue=saveQueue.catch(()=>{}).then(()=>storage?.save(value)).then(()=>{savedRevision=current;state.storageError=false;},()=>{state.storageError=true;notify();});
       return saveQueue;
     }
-    async function saveSendReceipt(){
+    async function saveReceipt(storageError='send_storage'){
       const saving=persist(true),required=revision;
-      // The small synchronous journal contains the complete send identity and
+      // The synchronous journal contains the request identity and
       // uploaded references even when a browser cannot cache a File in IDB.
       // Binary cache failure remains visible; never pretend a file was saved.
       if(journalRevision>=required)return;
       await saving;
-      if(savedRevision<required&&journalRevision<required)throw new Error('send_storage');
+      if(savedRevision<required&&journalRevision<required)throw new Error(storageError);
     }
     async function jsonRequest(path,options={}) {
       const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),options.method ? writeTimeout : readTimeout);
@@ -159,6 +164,18 @@
     function applySessions(data) {
       if(!Array.isArray(data.sessions) || data.sessions.some(s=>!s?.id || providerOf(s)==='invalid'))throw new Error('invalid_sessions');
       state.sessions=data.sessions;
+      // The branch may have been published while its response was lost or the page was closed.
+      pendingImageForks=pendingImageForks.filter(attempt=>{
+        const targetId=imageForkId(attempt);
+        if(deletedIds.has(targetId))return false;
+        if(!data.sessions.some(s=>s.id===targetId&&s.provider==='codex'))return data.sessions.some(s=>s.id===attempt.source);
+        const target=room(targetId);
+        if(!target.draft&&!target.file&&!target.fileMissing&&!target.retainedAttachments.length&&!target.outbox){
+          target.draft=attempt.text;
+          target.retainedAttachments=attempt.attachments;
+        }
+        return false;
+      });
       state.legacyAvailable=data.legacy_available!==false;state.legacyDeleteAllowed=data.legacy_delete_allowed===true;
       if(state.legacyAvailable)deletedIds.delete(LEGACY);
       for(const id of rooms.keys())if(id===LEGACY ? !state.legacyAvailable : !data.sessions.some(s=>s.id===id)){rooms.delete(id);deletedIds.add(id);}
@@ -567,6 +584,7 @@
         const cached=await storage?.load();
         if(closed)return;
         if(cached?.version===1) {
+          pendingImageForks=restoreImageForks(cached.pendingImageForks);
           restoreContinuities(cached.chatContinuities);
           for(const id of cached.deletedIds || [])deletedIds.add(id);
           state.active=String(cached.active || '');state.sessions=Array.isArray(cached.sessions)?cached.sessions:[];
@@ -595,6 +613,7 @@
           for(const id of journal.deletedIds || []){deletedIds.add(id);rooms.delete(id);}
           state.sessions=state.sessions.filter(s=>!deletedIds.has(s.id));
           if(deletedIds.has(LEGACY))state.legacyAvailable=false;
+          pendingImageForks=restoreImageForks(journal.pendingImageForks);
           state.active=String(journal.active || state.active);
           for(const [id,value] of journal.rooms) {
             if(deletedIds.has(id))continue;
@@ -803,11 +822,36 @@
       const source=state.active,provider=activeProvider();
       if(!state.capabilities?.web_sessions?.providers?.[activeProvider()]?.[version?'message_versions':'message_fork'])throw new Error('fork_unavailable');
       if(creating || deleting.size || renaming.size || room(source).outbox || generationActive(room(source)))throw new Error('session_busy');
+      const message=room(source).messages.get(messageId);
+      const images=!version&&mode==='branch'&&provider==='codex'&&message?.from==='human'?message.meta?.attachments:null;
+      if(images?.length&&(!canAttachImage(source)||!state.capabilities.web_sessions.providers.codex.image_branch_draft||
+          message.kind!=='user'||!isImageList(images)))throw Error('fork_attachment_resend_unavailable');
+      let attempt;
       creating=true;notify();
       try {
-        const result=await request(`/app/sessions/${encodeURIComponent(source)}/${version?'versions':'fork'}`,{message_id:messageId,mode,request_id:requestId});
+        const body={message_id:messageId,mode,request_id:requestId};
+        if(images?.length){
+          attempt=pendingImageForks.find(a=>a.source===source&&a.messageId===messageId);
+          const newRequest=!attempt;
+          if(newRequest){
+            if(!validSendId(requestId))throw Error('invalid_fork_request');
+            attempt={requestId,source,messageId,text:message.text,attachments:images};
+          }
+          body.image_draft={text_sha256:await hashText(attempt.text),attachments:attempt.attachments};
+          if(closed||state.active!==source)throw Error('fork_selection_changed');
+          if(newRequest&&!state.sessions.some(s=>s.id===imageForkId(attempt)))pendingImageForks=[...pendingImageForks,attempt];
+          await saveReceipt('fork_draft_storage');
+          if(closed||state.active!==source){
+            if(newRequest&&!closed){pendingImageForks=pendingImageForks.filter(a=>a!==attempt);persist(true);}
+            throw Error('fork_selection_changed');
+          }
+          body.request_id=attempt.requestId;
+        }
+        const result=await request(`/app/sessions/${encodeURIComponent(source)}/${version?'versions':'fork'}`,body);
         if(closed)throw new Error('fork_closed');
         if(result.ok!==true || result.created?.provider!==provider || result.created.id===source || (result.draft!==undefined&&typeof result.draft!=='string'))throw new Error('fork_contract_mismatch');
+        if(attempt&&(result.created.id!==imageForkId(attempt)||
+            !sameAttachments(result.draft_attachments,attempt.attachments)))throw Error('fork_contract_mismatch');
         await refreshSessions();
         if(version && !state.versions.some(e=>e.version_id===result.created.id && e.root_id===conversationOf(source)))throw new Error('invalid_versions');
         // Do not redirect a user who has selected another session meanwhile.
@@ -817,9 +861,14 @@
         // Wait for the new context's status before enabling that explicit send.
         await refreshGeneration(result.created.id);
         if(closed)throw new Error('fork_closed');
-        if(typeof result.draft==='string'&&!room(result.created.id).draft)draft(result.draft,null,result.created.id);
+        if(!attempt&&typeof result.draft==='string'&&!room(result.created.id).draft)draft(result.draft,null,result.created.id);
         if(state.active!==result.created.id)throw new Error('fork_selection_changed');
         return result.created;
+      }catch(error){
+        if(!closed&&attempt&&(error.message==='fork_draft_storage'||(error.status>=400&&error.status<500&&error.message!=='codex_fork_result_unknown'))){
+          pendingImageForks=pendingImageForks.filter(a=>a!==attempt);persist(true);
+        }
+        throw error;
       }finally{creating=false;notify();}
     }
     function canRewrite(){
@@ -971,7 +1020,7 @@
       const item=r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString(),request_id:crypto.randomUUID(),since:r.cursor,attachments:originalAttachments};notify();
       let posted=false;
       try {
-        await saveSendReceipt();
+        await saveReceipt();
         let attachments=originalAttachments;
         if(file) {
           const uploaded=await jsonRequest(`/app/upload?name=${encodeURIComponent(file.name || 'image')}`,{method:'POST',headers:{'Content-Type':file.type || 'application/octet-stream'},body:file});
@@ -980,7 +1029,7 @@
         }
         if(closed)return;
         item.attachments=attachments;
-        await saveSendReceipt();
+        await saveReceipt();
         if(closed||deletedIds.has(id)||rooms.get(id)!==r)return;
         posted=true;
         const result=await request('/app/send',{text,session_id:id,client_request_id:item.request_id,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(attachments.length?{attachments}:{})});
@@ -1038,7 +1087,7 @@
         const canonical=Number(candidate.id);
         if(hasGenerationControls(id)&&(!r.generation||r.generation.canonical_message_id<canonical))r.generation={id:`${generationProvider(id)}-gen-${canonical}`,canonical_message_id:canonical,status:'starting',terminal:false,can_stop:false};
         if(matchesSendDraft(r,item))clearSentDraft(r);
-        try{await saveSendReceipt();}
+        try{await saveReceipt();}
         catch(error){if(!closed&&rooms.get(id)===r&&!r.outbox){r.outbox=item;Object.assign(r,before);persist();}throw error;}
         notify();void refreshGeneration(id).catch(()=>{});return {id:Number(candidate.id)};
       }finally{r.reconciling=false;notify();}
