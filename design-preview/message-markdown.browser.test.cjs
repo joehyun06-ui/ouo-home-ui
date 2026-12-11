@@ -11,7 +11,7 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
   let version=null,versionRows=[],selected='a',dropFirstSave=true;
   const recorded=provider==='codex';
   const recording={name:'原提问.wav',kind:'audio',mime:'audio/wav',url:'/relay/uploads/voice-abcdefghijklmn.wav',size:3244};
-  const saveErrors=recorded?['rewrite_voice_transcript_unavailable','rewrite_voice_recording_unavailable']:['fork_history_attachment_unavailable'];
+  const saveErrors=recorded?['codex_fork_history_unavailable','rewrite_voice_transcript_unavailable','rewrite_voice_recording_unavailable']:['fork_history_attachment_unavailable'];
   const code='const letter = "'+ 'small-home-'.repeat(90)+'";\nconsole.log("<script>not HTML</script>");\n';
   const table='| 一 | 二 | 三 | 四 | 五 |\n| :-- | --: | :-: | -- | -- |\n| 内容一 | 内容二 | 内容三 | 内容四 | 内容五 |';
   const source=['# 小小的说明','','**粗体**、*斜体*、~~删除~~和 `inline()`。','第二行','','3. 列表第一项','4. 列表第二项','','- 无序列表','','> 一句引用','','---','',table,'','```js',code.trimEnd(),'```','','[官网](https://example.com/docs?q=1#part)','[危险](javascript:alert(1)) [凭证](https://name:password@example.com/) [相对](/relay/private)','![一张图](https://images.invalid/tracker.png)','','<img src=x onerror=alert(1)><script>alert(1)</script>'].join('\n');
@@ -163,7 +163,8 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     assert.deepEqual(command,{request_id:command.request_id,message_id:4,start:4,end:7,instructions:'保持语气',
       source_sha256:createHash('sha256').update(updated.text).digest('hex')});
     const save=rewriteDialog.getByRole('button',{name:'保存为新回答',exact:true});
-    const failedSaves=recorded?['无法核对这条语音当时发送的转写。原回答已保留，可复制改写预览。',
+    const failedSaves=recorded?['这段对话缺少对应的 Codex 轮次记录。原回答已保留，可复制改写预览。',
+                                '无法核对这条语音当时发送的转写。原回答已保留，可复制改写预览。',
                                 '原录音暂不可读取。可复制改写预览，或在录音恢复后再次保存。']:
                                ['原图暂不可读取，已保留原回答。可复制预览全文。'];
     const recordingLink=id=>page.locator(`[data-message-id="${id}"]`).getByRole('link',{name:recording.name});

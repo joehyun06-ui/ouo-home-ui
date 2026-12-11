@@ -129,6 +129,8 @@
           feedback.textContent='模型未返回完整替换文字。可缩小选区后重新生成，或手动改写。';
         else if(error?.message==='rewrite_unavailable')
           feedback.textContent='当前连接暂时不能生成或保存，可继续手动改写并复制全文。';
+        else if(error?.message==='codex_fork_history_unavailable')
+          feedback.textContent='这段对话缺少对应的 Codex 轮次记录。原回答已保留，可复制改写预览。';
         else if(error?.message==='rewrite_voice_transcript_unavailable')
           feedback.textContent='无法核对这条语音当时发送的转写。原回答已保留，可复制改写预览。';
         else if(error?.message==='rewrite_voice_recording_unavailable')
