@@ -267,6 +267,10 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-reading-position.png`)});
     await jump.click();await checkAtLatest();assert.equal(await page.locator('#messages .message').last().getAttribute('data-message-id'),'237');
     await openSaved();await page.locator('#saved-search').fill('把这段话');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="2"].favorite-target').waitFor();
+    // Reopening the same session must discard a reference-centered slice.
+    await page.locator('#chat-back').click();await page.locator('#conversation-list [data-session-id="a"]').click();
+    await checkAtLatest();assert.equal(await page.locator('#messages .message').last().getAttribute('data-message-id'),'237');
+    assert.equal(await page.locator('#messages .favorite-target').count(),0);
     await page.locator('#chat-back').click();await page.locator('#conversation-search').fill('阅读位置回归：补回第 106 条');await page.locator('[data-search-message-id="237"]').click();await page.locator('[data-message-id="237"].favorite-target').waitFor();
     assert.equal(await page.locator('#load-later').isVisible(),false);
     await openDesktop();await page.locator('#rd-dock [data-relic-action="settings"]').click();
@@ -300,4 +304,109 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     assert.equal(writes.filter(w=>w.endpoint==='/app/send').length,0);assert.deepEqual(errors,[]);
     await context.close();
   }finally{holdNetwork=false;releaseNetwork();await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+for(const engine of [chromium,webkit])test(`opening API and Codex chats resets the history window in ${engine.name()}`,{timeout:90000},async()=>{
+  const server=require('../scripts/provider-settings-preview.cjs').createPreview({fixture:false});
+  const serve=server.listeners('request')[0],streams=new Set(),writes=[],errors=[];
+  const sessions=['api','codex'].map(provider=>({id:provider,title:provider+' 对话',provider}));
+  const counts={api:145,codex:145};
+  server.removeAllListeners('request');
+  server.on('request',(req,res)=>{
+    const url=new URL(req.url,'http://fixture');
+    if(!url.pathname.startsWith('/relay/'))return serve(req,res);
+    if(req.method!=='GET')writes.push(url.pathname);
+    const json=v=>res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(v));
+    const endpoint=url.pathname.slice(6);
+    if(endpoint==='/app/provider/capabilities')return json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true}}}});
+    if(endpoint==='/app/sessions')return json({sessions,active_session:'api',legacy_available:false});
+    if(endpoint==='/app/stream'){
+      res.writeHead(200,{'Content-Type':'text/event-stream'});res.write(': ready\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;
+    }
+    if(endpoint==='/app/history'){
+      const sid=url.searchParams.get('session_id'),since=Number(url.searchParams.get('since'));
+      const messages=Array.from({length:counts[sid]},(_,i)=>({id:i+1,from:'ai',kind:'reply',text:sid+' 消息 '+(i+1),
+        ts:new Date(Date.UTC(2026,11,1,0,i)).toISOString(),meta:{api_session:sid}}));
+      return json({messages:messages.slice(since,since+Number(url.searchParams.get('limit')))});
+    }
+    return json({});
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try{
+    browser=await engine.launch({headless:true});
+    const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    await context.addInitScript(base=>{
+      window.GUITING_CONFIG={apiBase:base};
+      sessionStorage.setItem('guiting_preview_login_v1',JSON.stringify({base,token:'synthetic-reopen'}));
+    },origin+'/relay');
+    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(origin+'/design-preview/');
+    await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+    const area=page.locator('#message-scroll'),draft=page.locator('#message-input');
+    const readOlder=async()=>{
+      await area.evaluate(el=>el.scrollTop=0);
+      await page.locator('#jump-latest').waitFor();
+    };
+    const check=async sid=>{
+      await page.waitForFunction(t=>{
+        const area=document.querySelector('#message-scroll'),messages=document.querySelectorAll('#messages .message');
+        return area.clientHeight>0 && messages.length===100 && messages[99].querySelector('.message-content')?.textContent===t &&
+          area.scrollHeight-area.clientHeight-area.scrollTop<2 && document.querySelector('#load-later').hidden && document.querySelector('#jump-latest').hidden;
+      },sid+' 消息 '+counts[sid],{timeout:8000});
+    };
+    for(const sid of ['api','codex']){
+      await page.setViewportSize({width:390,height:844});
+      if(sid==='api')await page.locator('#rd-dock [data-relic-action="chat"]').click();
+      else{
+        await page.locator('#chat-back').click();
+        await page.locator('#conversation-list [data-session-id="codex"]').click();
+      }
+      await check(sid);await draft.fill(sid+' 草稿');
+      await readOlder();await page.locator('#load-earlier').click();
+      assert.equal(await page.locator('#messages .message').count(),145);
+      await page.locator('#chat-back').click();
+      counts[sid]++;
+      await page.locator('#conversation-list [data-session-id="'+sid+'"]').click();
+      await check(sid);
+      await readOlder();await page.locator('#chat-back').click();await page.locator('#page-list .workspace-back').click();
+      await page.locator('#rd-dock [data-relic-action="chat"]').click();await check(sid);
+      // Simulate a delayed attachment changing the last bubble's height.
+      const grow=()=>page.locator('#messages .message').last().evaluate(el=>{
+        el.style.paddingBottom=(parseInt(el.style.paddingBottom||'0')+220)+'px';
+      });
+      await grow();await check(sid);
+      await readOlder();await grow();
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      assert.equal(await area.evaluate(el=>el.scrollTop),0);
+      await page.setViewportSize({width:1280,height:850});await readOlder();
+      await page.locator('#sidebar-conversations [data-session-id="'+sid+'"]').click();await check(sid);
+      // A background sync is not an entry. Keep the visible row anchored
+      // while the bounded window advances to include one more reply.
+      await page.setViewportSize({width:390,height:844});
+      const row=page.locator('#messages [data-message-id="85"]');
+      await row.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+      await page.locator('#jump-latest').waitFor();
+      const offset=()=>row.evaluate(el=>el.getBoundingClientRect().top-document.querySelector('#message-scroll').getBoundingClientRect().top);
+      const before=await offset();
+      const visibility=hidden=>page.evaluate(hidden=>{
+        Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+        Object.defineProperty(document,'visibilityState',{configurable:true,value:hidden?'hidden':'visible'});
+        document.dispatchEvent(new Event('visibilitychange'));
+      },hidden);
+      await visibility(true);await page.locator('#live-toolbar[data-status="offline"]').waitFor({state:'attached'});
+      counts[sid]++;
+      await visibility(false);await page.locator('#live-toolbar[data-status="online"]').waitFor({state:'attached'});
+      await page.locator('#messages [data-message-id="'+counts[sid]+'"]').waitFor();
+      assert.ok(Math.abs(await offset()-before)<2,'resume should keep the reading position');
+      await page.locator('#chat-back').click();
+      await page.locator('#conversation-list [data-session-id="'+sid+'"]').click();await check(sid);
+      assert.equal(await draft.inputValue(),sid+' 草稿');
+    }
+    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
+  }finally{
+    await browser?.close();for(const res of streams)res.end();server.closeAllConnections();await new Promise(r=>server.close(r));
+  }
 });

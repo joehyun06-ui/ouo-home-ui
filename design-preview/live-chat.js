@@ -107,6 +107,22 @@
   });
   function scheduleRender(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});}
   function nearLatest(){return scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100;}
+  let latestTop=null;
+  function liveChatVisible(){
+    return active && client && ['api','codex'].includes(client.activeProvider()) &&
+      $('#app-shell').dataset.page==='chat' && !$('#app-shell').hidden && scroll.clientHeight>0;
+  }
+  function alignLatest(){
+    scroll.scrollTop=scroll.scrollHeight;
+    latestTop=displayEnd===null && liveChatVisible()?scroll.scrollTop:null;
+  }
+  function showLatest(){
+    displayEnd=null;displayCount=100;
+    for(const node of $$('#messages .favorite-target')){
+      node.classList.remove('favorite-target');node.removeAttribute('tabindex');
+    }
+    render({resetHistory:true});
+  }
   function updateLatestButton(){
     $('#jump-latest').hidden=!active||!client||!scroll.clientHeight||(displayEnd===null&&nearLatest());
   }
@@ -444,8 +460,9 @@
     }else previousPicker?.remove();
     processUI.live(view,client.state.active,client.state.status==='online',end>=view.messages.length);
     $('#load-earlier').hidden=start===0;$('#load-later').hidden=end>=view.messages.length;
-    if(changedSession || resetHistory || stick)scroll.scrollTop=scroll.scrollHeight;
+    if(changedSession || resetHistory || stick)alignLatest();
     else {
+      latestTop=null;
       scroll.scrollTop=previousTop;
       const target=anchor&&sequence.find(node=>node.readingKey===anchor.key);
       if(target)scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top-anchor.offset;
@@ -624,7 +641,7 @@
       openOutcomeMessage:async(link,messageId)=>{if(!isCurrent())throw Error('changed');rememberDraft();await openFavorite({source:{conversationId:link.target_id,sessionId:link.target_id,messageId}});},
       navigate,
       history:owner.conversationOf(initial)!==session.id?null:link=>{
-        const value=historyDescriptor(session,owner,initial,link);if(!value.isCurrent())throw Error('changed');ui.showPage('chat');window.GuitingContinuationHistory.open(value,{continuous:owner.readingMode(session.id)});
+        const value=historyDescriptor(session,owner,initial,link);if(!value.isCurrent())throw Error('changed');ui.showPage('chat',{openLatest:false});window.GuitingContinuationHistory.open(value,{continuous:owner.readingMode(session.id)});
       }
     });
   }
@@ -897,10 +914,11 @@
     const verify=item.source.textHash?message=>window.GuitingHomeData.matchesFavorite(item.source,message):null;
     await owner.openReference(item.source,{isCurrent,verify});
     if(!isCurrent()||owner.state.active!==item.source.sessionId)throw new Error('reference_changed');
-    ui.showPage('chat');render();
+    ui.showPage('chat',{openLatest:false});render();
     const all=owner.view().messages,index=all.findIndex(m=>m.id===item.source.messageId);displayCount=100;displayEnd=index<all.length-100?Math.min(all.length,index+51):null;render({resetHistory:true});
     const target=nodes.get(String(item.source.messageId));if(!target)throw new Error('reference_missing');
     $$('.favorite-target').forEach(node=>node.classList.remove('favorite-target'));
+    latestTop=null;
     target.classList.add('favorite-target');target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:'instant'});
     updateLatestButton();
   }
@@ -945,12 +963,26 @@
   $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存、草稿和本机收藏？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;processUI.clear();window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
   $('#load-earlier').onclick=()=>{const oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop;displayCount+=100;render();scroll.scrollTop=oldTop+scroll.scrollHeight-oldHeight;updateLatestButton();};
   $('#load-later').onclick=()=>{const total=client.view().messages.length;displayEnd=Math.min(total,(displayEnd??0)+100);if(displayEnd===total)displayEnd=null;displayCount+=100;render();};
-  $('#jump-latest').onclick=()=>{if(!client)return;displayEnd=null;displayCount=100;render({resetHistory:true});updateLatestButton();scroll.focus({preventScroll:true});};
-  window.addEventListener('guiting:page-change',()=>{referenceNavigation++;if($('#app-shell').dataset.page!=='list'){searchJob=null;}updateLatestButton();});
-  scroll.addEventListener('scroll',updateLatestButton,{passive:true});
-  // Keyboard, composer and attachment resizing can change the distance to the
-  // latest message without a scroll event. Only update the control, not position.
-  const latestResize=new ResizeObserver(updateLatestButton);latestResize.observe(scroll);latestResize.observe($('#messages'));
+  $('#jump-latest').onclick=()=>{if(!client)return;showLatest();scroll.focus({preventScroll:true});};
+  window.addEventListener('guiting:page-change',event=>{
+    referenceNavigation++;latestTop=null;
+    if($('#app-shell').dataset.page!=='list')searchJob=null;
+    // The list can select the same session, or render it while hidden. Reset
+    // only once the chat is visible, without overruling an explicit reference.
+    if(event.detail?.openLatest && liveChatVisible())showLatest();
+    updateLatestButton();
+  });
+  scroll.addEventListener('scroll',()=>{
+    if(latestTop!==null && Math.abs(scroll.scrollTop-latestTop)>1)latestTop=null;
+    updateLatestButton();
+  },{passive:true});
+  // Late attachments and expanded history can move the bottom after opening.
+  // Only follow while the reader is still where we last placed them.
+  const latestResize=new ResizeObserver(()=>{
+    if(latestTop!==null && Math.abs(scroll.scrollTop-latestTop)<=1 && liveChatVisible())alignLatest();
+    updateLatestButton();
+  });
+  for(const el of [scroll,$('#messages'),$('#live-process'),$('#continuation-history-panel')])latestResize.observe(el);
   window.addEventListener('offline',()=>{cancelOfflineRetry();client?.pause();});window.addEventListener('online',()=>{if(checkDeviceLogin())void client?.resume();});
   document.addEventListener('visibilitychange',()=>{cancelOfflineRetry();if(!checkDeviceLogin()||!client)return;rememberDraft();if(document.hidden)client.pause();else void client.resume();});
   window.addEventListener('pagehide',()=>{cancelOfflineRetry();rememberDraft();client?.pause();});

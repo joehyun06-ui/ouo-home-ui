@@ -149,14 +149,14 @@
   }
   function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; },3000); }
   function rememberDraft() { if(window.GuitingLive?.active){window.GuitingLive.rememberDraft();return;} conversations[current].draft = input.value; conversations[current].attachment = attachment; }
-  function showPage(next,{focus=true}={}) {
+  function showPage(next,{focus=true,openLatest=true}={}) {
     if (!['desktop','chat','list','profile','saved'].includes(next)) return;
     if (page === 'chat') rememberDraft(); page = next; $('#app-shell').dataset.page = page;
     $$('.page').forEach(el => { el.hidden = el.id !== `page-${page}`; });
     $('.desktop-sidebar').hidden = page !== 'chat';
     if (page === 'chat') { $('#conversation-search').value=''; $('#search-navigation').hidden=true; $('#search-more').hidden=true; resizeInput(); }
     if (page === 'list' || page === 'chat') renderNavigation();
-    window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page}}));
+    window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page,openLatest:page==='chat'&&openLatest}}));
     if (focus) { const heading = $(`#page-${page} h1`); if (heading) { heading.tabIndex = -1; heading.focus({preventScroll:true}); } }
   }
   $$('button[data-page]').forEach(b => b.addEventListener('click',() => showPage(b.dataset.page)));
