@@ -88,6 +88,54 @@
   // Textarea ownership follows the rendered session, including the frame between
   // selecting another row and rendering it. Never write the old text to a new ID.
   function rememberDraft(){if(client&&shownSession)client.draft(input.value,file,shownSession);}
+  // Keep only a boolean and the visible row key. Never retain draft text or typing duration.
+  let typedHere=false, withdrawnTimer=0, observedRow=null;
+  const traceEnabled=()=>client?.state.capabilities?.trace_activity===true&&
+    !!token&&client.state.status==='online'&&liveChatVisible()&&!document.hidden;
+  function reportActivity(event,row){
+    if(!traceEnabled()||!row||!Number.isSafeInteger(row.id)||row.streaming||
+       row.meta?.api_session!==client.state.active||row.meta?.version_copy)return;
+    const payload={event,session_id:client.state.active,message_id:row.id};
+    void relay.request('/api/thoughts/activity',{method:'POST',cache:'no-store',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
+  }
+  function resetTraceInput(){clearTimeout(withdrawnTimer);typedHere=false;}
+  input.addEventListener('input',event=>{
+    clearTimeout(withdrawnTimer);
+    if(!traceEnabled()||event.isComposing){typedHere=false;return;}
+    const hasText=!!input.value.trim();
+    if(typedHere&&!hasText&&event.inputType?.startsWith('delete')){
+      const owner=client, sid=client.state.active, row=client.view().messages.at(-1);
+      withdrawnTimer=setTimeout(()=>{
+        if(owner===client&&sid===owner.state.active&&!input.value.trim()&&
+            row?.id===owner.view().messages.at(-1)?.id&&!owner.view().generationActive)
+          reportActivity('withdraw',row);
+      },2500);
+    }
+    typedHere=hasText;
+  });
+  for(const event of ['guiting:auth-change','guiting:page-change','pagehide'])window.addEventListener(event,resetTraceInput);
+  function checkSeen(){
+    if(!traceEnabled())return;
+    const row=client.view().messages.at(-1);
+    if(!row||row.from!=='ai'||row.meta?.autonomous!==true||row.meta.source!=='autonomous_wake'||
+       row.meta.reply_to||row.streaming||row.kind!=='reply')return;
+    const node=nodes.get(String(row.id));
+    if(!node||observedRow===node)return;
+    const rect=node.getBoundingClientRect(),pane=scroll.getBoundingClientRect();
+    if(rect.height>0&&Math.min(rect.bottom,pane.bottom)-Math.max(rect.top,pane.top)>=Math.min(32,rect.height)){
+      observedRow=node;
+      reportActivity('read',row);
+    }
+  }
+  let seenFrame=0;
+  function scheduleSeen(){
+    if(!seenFrame&&client?.state.capabilities?.trace_activity)
+      seenFrame=requestAnimationFrame(()=>{seenFrame=0;checkSeen();});
+  }
+  scroll.addEventListener('scroll',scheduleSeen,{passive:true});
+  document.addEventListener('visibilitychange',scheduleSeen);
+  window.addEventListener('guiting:page-change',scheduleSeen);
   function inputChanged(){rememberDraft();resize();paintPriority();}
   function resize(){
     input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;
@@ -830,7 +878,7 @@
       $('#live-login').hidden=true;$('#live-settings').hidden=false;
       if(!loginSaved)rememberLogin();
     }
-    if(changedSession){shownSession=client.state.active;displayCount=100;displayEnd=null;nodes.clear();$('#messages').replaceChildren();}
+    if(changedSession){resetTraceInput();shownSession=client.state.active;displayCount=100;displayEnd=null;nodes.clear();$('#messages').replaceChildren();}
     const labels={connecting:'正在连接…',online:'已连接',reconnecting:'连接中断，正在恢复…',offline:'离线 · 已保留草稿'};
     let status=labels[client.state.status] || '正在连接…';
     if(view.loading)status='正在同步聊天记录…';
@@ -850,7 +898,7 @@
     $('#live-toolbar').dataset.idle=String(status===labels.online);
     $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
     $('#message-input').readOnly=view.sending||!!view.reconciling;
-    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);resize();renderMessages(view,changedSession,resetHistory);renderNavigation();window.GuitingHome.renderSaved();
+    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);resize();renderMessages(view,changedSession,resetHistory);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
     $('#add-image').disabled=view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
     if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，可核对服务端记录；不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';

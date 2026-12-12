@@ -59,6 +59,8 @@ def main():
             "HEARTBEAT_ENABLED": "false", "AUTONOMOUS_WAKE_ENABLED": "false", "MEMORY_CORE_ENABLED": "false",
             "SUPERVISOR_SHUTDOWN_GRACE_SECONDS": "2",
         })
+        if "--trace-state" in sys.argv[4:]:
+            env["GUITING_TRACE_ENGINE"] = "full"
         codex_session = None
         if "--seed-codex-delete" in sys.argv[4:]:
             # Public creation requires an authenticated Codex account. Seed only

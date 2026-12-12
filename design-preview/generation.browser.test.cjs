@@ -11,6 +11,7 @@ const fixtureImage=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAMAAAACACAIAAADS5vE8AAAB
 for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test(`${provider} streaming, reload and exact stop in ${engine.name()}`,{timeout:90000},async()=>{
   const staticServer=createPreview({fixture:false}),streams=new Set(),messages=[],posts=[],stops=[],steers=[],errors=[],uploads=[];
   let generation=null,progress=null,next=0;
+  const signals=[];
   const tid='a'.repeat(32), chineseId='b'.repeat(32), translations=[], reads=[];
   const emit=value=>{for(const stream of streams)stream.write(`data: ${JSON.stringify(value)}\n\n`);};
   const save=value=>{messages.push(value);emit(value);};
@@ -35,8 +36,12 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
       if(translations.length===1){json({error:'unavailable'},503);return;}
       json({thought_id:tid,target_language:'zh-CN',translation:'停了一下。'});return;
     }
+    if(endpoint==='/api/thoughts/activity'){
+      const raw=[];for await(const chunk of req)raw.push(chunk);
+      signals.push(JSON.parse(Buffer.concat(raw)));json({ok:true});return;
+    }
     if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});res.write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
-    if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,generation_controls:true,steer:true},codex:{create:true,text_only:false,image_input:true,generation_controls:true,steer:true}}}});return;}
+    if(endpoint==='/app/provider/capabilities'){json({contract_version:1,trace_activity:true,web_sessions:{provider_immutable:true,providers:{api:{create:true,generation_controls:true,steer:true},codex:{create:true,text_only:false,image_input:true,generation_controls:true,steer:true}}}});return;}
     if(endpoint==='/app/upload'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);uploads.push(Buffer.concat(chunks));
       assert.equal(req.headers['content-type'],'image/png');json({url:'/relay/uploads/att-abcdefghijklmn.png',kind:'image',mime:'image/png',name:'test.png',size:fixtureImage.length});return;
@@ -241,6 +246,19 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal(await page.locator('[data-message-id="6"] .message-content').innerText(),'图片已收到');
     assert.equal(await page.locator('#messages article').count(),6);
     assert.equal(uploads.length,2);assert.equal(posts.length,3);assert.deepEqual(errors,[]);
+    // No signals for ordinary replies, typing, or a normal send.
+    assert.deepEqual(signals,[]);
+    save({id:++next,from:'ai',kind:'reply',text:'主动问候',ts:new Date().toISOString(),
+      meta:{api_session:'codex-chat',autonomous:true,source:'autonomous_wake'}});
+    const seen=page.locator('[data-message-id="7"]');
+    await seen.waitFor();await seen.scrollIntoViewIfNeeded();
+    const composer=page.locator('#message-input');
+    await composer.fill('local-only-no-transfer');
+    await composer.selectText();await composer.press('Backspace');
+    await page.waitForTimeout(3000);
+    assert.deepEqual(signals,[{event:'read',session_id:'codex-chat',message_id:7},
+                             {event:'withdraw',session_id:'codex-chat',message_id:7}]);
+    assert.deepEqual(errors,[]);
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-images-layout-${provider}-${engine.name()}.png`)});
   }finally{await browser?.close();for(const stream of streams)stream.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
