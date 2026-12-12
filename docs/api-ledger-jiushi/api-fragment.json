@@ -1,0 +1,27 @@
+{
+  "routes": [
+    {
+      "source": "web_chat",
+      "endpoint": "https://api.jiushi.xin/v1",
+      "model": "[Pro按量]gpt-5.6-sol",
+      "protocol": "chat"
+    }
+  ],
+  "profiles": [
+    {
+      "endpoint": "https://api.jiushi.xin/v1",
+      "model": "[Pro按量]gpt-5.6-sol",
+      "protocol": "chat",
+      "provider_id": "jiushi-api",
+      "dialect": "unknown",
+      "revision": "user-confirmed-route-v1",
+      "cache": {
+        "kind": "provider_default",
+        "ttl": null
+      },
+      "price": null
+    }
+  ],
+  "fingerprint_key_configured": false,
+  "dynamic_routes_reviewed": false
+}
