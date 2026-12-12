@@ -334,8 +334,50 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#messages').getByText('合成送达结果核对',{exact:true}).waitFor();
     assert.equal(await page.locator('#messages .ai').count(),0);
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
+    await checkAnswerDeletion({page,frames,auth,calls,ready,tailDelete});
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
 });
 
-
+async function checkAnswerDeletion({page,frames,auth,calls,ready,tailDelete}){
+  // Three answers end at the same question. A second client can continue
+  // one while confirmation is open, changing both the scope and its digest.
+  const start=calls.length,question='核对回答版本的删除范围';
+  await page.locator('#chat-back').click();await page.locator('#page-list [data-new-chat]').click();
+  await page.waitForFunction(()=>!document.querySelector('#messages .message')&&document.querySelector('#chat-name').textContent==='新的日常');
+  await page.locator('#message-input').fill(question);await page.locator('#send-button').click();
+  const branches=[];
+  for(let n=1;n<=3;n++){
+    if(n>1)await page.locator('#messages .ai').getByRole('button',{name:'重新生成',exact:true}).click();
+    await page.waitForFunction(text=>[...document.querySelectorAll('#messages .message.ai')].some(el=>
+      Number(el.dataset.messageId)>0&&el.querySelector('.live-message-text')?.textContent===text&&el.querySelector('[aria-label="删除消息"]')),
+      `第 ${start+n} 次回答。`);
+    branches.push(frames.filter(m=>m.from==='human'&&m.text===question).at(-1).meta.api_session);
+  }
+  assert.equal(new Set(branches).size,3);
+  const readBranch=async id=>(await fetch(ready.relay+'/app/history?since=0&session_id='+encodeURIComponent(id),{headers:auth})
+    .then(r=>r.json())).messages.filter(m=>['user','reply'].includes(m.kind)).map(m=>m.text);
+  await page.setViewportSize({width:320,height:640});
+  await tailDelete.click();await page.locator('#delete-dialog').waitFor({state:'visible'});
+  assert.match(await page.locator('#delete-description').textContent(),/当前回答和另外 2 个回答版本/);
+  await page.locator('#delete-cancel').click();
+  for(const id of branches)assert.equal((await readBranch(id)).length,2);
+  await tailDelete.click();await page.locator('#delete-dialog').waitFor({state:'visible'});
+  const followUp='另一个设备在原回答下继续';
+  const continued=await fetch(ready.relay+'/app/send',{method:'POST',headers:auth,body:JSON.stringify({
+    session_id:branches[0],text:followUp,client_request_id:crypto.randomUUID()})});
+  assert.equal(continued.status,200);
+  for(let i=0;i<80&&(await readBranch(branches[0])).length<4;i++)await new Promise(r=>setTimeout(r,100));
+  const kept=await readBranch(branches[0]);assert.deepEqual(kept,[question,`第 ${start+1} 次回答。`,followUp,`第 ${start+4} 次回答。`]);
+  await page.locator('#delete-confirm').click();
+  await page.locator('#delete-feedback').getByText('聊天已更新，请重新查看删除范围。',{exact:true}).waitFor();
+  assert.ok(await page.locator('#delete-confirm').isDisabled());
+  for(const id of branches.slice(1))assert.equal((await readBranch(id)).length,2);
+  await page.locator('#delete-cancel').click();
+  await tailDelete.click();await page.locator('#delete-dialog').waitFor({state:'visible'});
+  assert.equal(await page.locator('#delete-description').textContent(),'将删除当前回答和另外 1 个回答版本。原提问和已有后续对话的分支会保留。');
+  await page.locator('#delete-confirm').click();await page.locator('#delete-dialog').waitFor({state:'hidden'});
+  assert.deepEqual(await readBranch(branches[0]),kept);
+  for(const id of branches.slice(1))assert.deepEqual(await readBranch(id),[question]);
+  assert.equal(calls.length,start+4);
+}
