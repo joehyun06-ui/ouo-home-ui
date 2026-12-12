@@ -357,6 +357,9 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.waitForFunction(()=>!document.querySelector('#send-button').disabled&&document.querySelector('#send-button').dataset.action!=='stop');
     await page.getByRole('button',{name:'发送消息',exact:true}).click();
     await page.locator('#messages').getByText(`第 ${callsBeforeReceipt+3} 次回答。`,{exact:true}).waitFor();
+    // The last token can arrive before the generation and SSE stream settle.
+    // Opening the menu early captures actions that are unavailable during a reply.
+    await page.locator('#message-branch-picker select:enabled').waitFor({state:'attached'});
     const firstQuestion=page.locator('#messages .human').first();
     await chooseMessageAction(firstQuestion,'删除消息');await page.locator('#delete-dialog').waitFor({state:'visible'});
     assert.equal(await page.locator('#delete-description').textContent(),'删除这条消息会同时删除当前分支之后的 3 条消息。');
