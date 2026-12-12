@@ -338,6 +338,64 @@ test('an image branch recovered after a lost response keeps its draft once witho
     assert.equal([...first.calls,...second.calls].filter(c=>c.path==='/app/send'||c.path.startsWith('/app/upload')).length,0);
   }finally{await first.client.close();await second?.client.close();}
 });
+test('voice draft and send receipts survive lost replies without replaying the recording',async()=>{
+  const sessions=[{id:'a',provider:'codex'}];
+  const attachment={kind:'audio',url:'/uploads/voice-abcdefghijklmn.wav',mime:'audio/wav',size:123};
+  const original={...human(1,'🎤 原始转写'),kind:'voice',meta:{api_session:'a',attachments:[attachment]}};
+  const forkId=crypto.randomUUID(),target='codex-fork-'+forkId.replaceAll('-','');
+  const posted=[];
+  let accepted;
+  function relay(path,options){
+    if(path==='/app/provider/capabilities')return {contract_version:1,web_sessions:{
+      provider_immutable:true,providers:{codex:{create:true,message_fork:true,message_voice_versions:true}}}};
+    if(path==='/app/sessions')return {sessions,active_session:'a'};
+    if(path.startsWith('/app/history?')){
+      const params=new URL(path,'http://test').searchParams;
+      const message=params.get('session_id')==='a'?original:accepted;
+      return {messages:message&&message.id>Number(params.get('since'))?[message]:[]};
+    }
+    if(options.method!=='POST')return;
+    posted.push(path);
+    const body=JSON.parse(options.body);
+    if(path==='/app/sessions/a/fork'){
+      assert.deepEqual(body.voice_draft,{text_sha256:require('node:crypto').createHash('sha256').update(original.text).digest('hex'),attachments:[attachment]});
+      sessions.push({id:target,provider:'codex'});
+      throw Error('fork reply lost');
+    }
+    if(path===`/app/sessions/${target}/voice/reuse`){
+      assert.deepEqual(body.attachment,attachment);
+      accepted={...human(5,body.text,target),meta:{api_session:target,channel:'web',source:'relay',
+        client_request_id:body.request_id,attachments:[attachment]}};
+      throw Error('send reply lost');
+    }
+    throw Error('unexpected write');
+  }
+  const first=fixture(relay);
+  let second,third;
+  try{
+    await first.client.start();first.streams.at(-1).onopen();
+    first.client.draft('原会话草稿');
+    await assert.rejects(first.client.forkSession(1,'branch',forkId),/fork reply lost/);
+    await first.client.close();
+    second=fixture(relay,first.storage.value);await second.client.start();second.streams.at(-1).onopen();
+    assert.equal(second.client.view().draft,'原会话草稿');
+    await second.client.select(target);
+    assert.equal(second.client.view().draft,'原始转写');
+    assert.deepEqual(second.client.view().retainedAttachments,[attachment]);
+    second.client.draft(' ');
+    await assert.rejects(second.client.send(),/voice_transcript_required/);
+    second.client.draft('分支\n自定义提问');
+    await assert.rejects(second.client.send(),/send reply lost/);
+    await second.client.close();
+    third=fixture(relay,second.storage.value);await third.client.start();third.streams.at(-1).onopen();
+    assert.equal(third.client.view().outbox.phase,'unknown');
+    assert.equal((await third.client.reconcileSend()).id,5);
+    assert.equal(third.client.view().messages.at(-1).text,'分支\n自定义提问');
+    assert.equal(third.client.view().draft,'');
+    assert.deepEqual(third.client.view().retainedAttachments,[]);
+    assert.deepEqual(posted,['/app/sessions/a/fork',`/app/sessions/${target}/voice/reuse`]);
+  }finally{await first.client.close();await second?.client.close();await third?.client.close();}
+});
 test('a Codex fork cannot silently become an API session',async()=>{
   const f=fixture(path=>path==='/app/provider/capabilities'?{...caps,web_sessions:{...caps.web_sessions,providers:{...caps.web_sessions.providers,codex:{create:true,text_only:true,message_fork:true}}}}:path.endsWith('/fork')?{ok:true,created:{id:'bad',provider:'api'}}:undefined);
   try{await f.client.start();await f.client.select('b');f.streams.at(-1).onopen();await assert.rejects(f.client.forkSession(12,'branch','request-fixture'),/fork_contract_mismatch/);assert.equal(f.client.state.active,'b');}finally{await f.client.close();}

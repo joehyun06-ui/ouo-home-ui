@@ -6,7 +6,7 @@
   const login=window.GuitingLogin;
   const rewrite=window.GuitingRewrite?.create(document);
   const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
-  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', retainedImages=null, shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
+  let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', retainedAttachments=null, shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
   const nodes=new Map();let lastReplyId=0,displayEnd=null,referenceNavigation=0,searchJob=null,searchQuery='',searchLimit=50;
   let continuationReturn=null;
   function updateContinuationReturn(){
@@ -74,6 +74,10 @@
   const errorText=error=>{
     const message=String(error?.message || error || '');
     if(message==='401')return '通行密钥无效或已过期，请重新登录。';
+    if(message==='voice_transcript_required')return '请填写录音的转写文字。';
+    if(message==='voice_versions_unavailable')return '此连接暂不支持保留原录音，请刷新连接后重试。';
+    if(message==='rewrite_voice_recording_unavailable')return '原录音暂不可读取，草稿已保留。';
+    if(message==='voice_draft_changed')return '转写或录音与原提问不符，请重新打开原提问。';
     if(message==='text_only'||message==='image_input_unavailable')return '此连接尚未启用图片，请刷新连接后重试。';
     if(message==='provider_unavailable')return '服务器尚未启用这个连接，请先检查登录与配置。';
     if(message==='offline_cache_missing')return '此密钥下还没有离线记录，请联网后连接并同步一次。';
@@ -90,7 +94,9 @@
     button.dataset.action=stop?'stop':'send';button.type=stop?'button':'submit';
     button.setAttribute('aria-label',stop?'停止生成':'发送消息');button.title=stop?'停止本次回复':'发送消息';
     button.querySelector('use').setAttribute('href',stop?'#i-stop':'#i-arrow');
-    button.disabled=stop?!view.canStop:!view?.canSend||(!input.value.trim()&&!file&&!retainedImages)||!!(retainedImages&&!view.canAttachImage);
+    const recording=window.GuitingChat.isRecording(retainedAttachments);
+    const blocked=recording?!view?.canReuseRecording||!input.value.trim():retainedAttachments&&!view?.canAttachImage;
+    button.disabled=stop?!view.canStop:!view?.canSend||(!input.value.trim()&&!file&&!retainedAttachments)||!!blocked;
   }
   $('#send-button').addEventListener('click',async()=>{
     if(!active||!client?.view().generationActive)return;
@@ -246,14 +252,19 @@
     return Object.hasOwn(messages,error.message)?messages[error.message]:fallback;
   }
   function messageVersionError(error,fallback){
+    if(error.message==='rewrite_voice_recording_unavailable')return '原录音暂不可读取，原消息已保留。';
+    if(error.message==='rewrite_voice_transcript_unavailable')return '无法核对原转写，原消息已保留。';
+    if(['voice_versions_unavailable','voice_draft_changed','voice_transcript_required'].includes(error.message))return errorText(error);
     if(error.message==='fork_history_attachment_unavailable')return '原图暂不可读取，原消息已保留。';
     if(error.message==='fork_draft_changed')return '原提问已更新，请同步后再创建分支。';
-    if(error.message==='fork_draft_storage')return '无法保存带图草稿，请检查本机存储后重试。';
+    if(error.message==='fork_draft_storage')return '无法保存草稿，请检查本机存储后重试。';
     if(error.message==='fork_attachment_resend_unavailable')return '暂时无法保留这条消息的附件。';
     return fallback;
   }
   async function sendMessageVersion(owner,messageId,{mode,requestId,text,attachments}){
-    const created=await owner.forkSession(messageId,mode,requestId,{version:true});
+    const voiceDraft=window.GuitingChat.isRecording(attachments)?{text,attachments}:null;
+    if(voiceDraft&&!text.trim())throw Error('voice_transcript_required');
+    const created=await owner.forkSession(messageId,mode,requestId,{version:true,voiceDraft});
     if(owner!==client||owner.state.active!==created.id)throw Error('fork_selection_changed');
     owner.draft(text);
     const sending=owner.send({retainedAttachments:attachments});
@@ -264,7 +275,7 @@
     const owner=client,view=owner.view();
     if(!view.canDeleteMessage||view.regenerate?.reply_id!==replyId||view.regenerate.prompt_id!==prompt.id)return;
     rememberDraft();
-    try{await sendMessageVersion(owner,replyId,{mode:'regenerate',requestId:crypto.randomUUID(),text:prompt.text,attachments:prompt.meta?.attachments||[]});}
+    try{await sendMessageVersion(owner,replyId,{mode:'regenerate',requestId:crypto.randomUUID(),text:window.GuitingChat.transcriptOf(prompt),attachments:prompt.meta?.attachments||[]});}
     catch(error){if(owner===client)ui.toast(messageVersionError(error,'新回答尚未确认，请同步聊天后查看。'));}
   }
   async function messageAction(message,mode){
@@ -282,7 +293,10 @@
     const human=mode==='regenerate'?view.messages.slice(0,index).findLast(m=>m.from==='human'):view.messages[index];
     const attachments=human?.meta?.attachments||[];
     const questionBranch=mode==='branch'&&owner.activeProvider()==='codex'&&message.from==='human';
-    if(mode!=='branch'||questionBranch){
+    const recording=owner.activeProvider()==='codex'&&human?.from==='human'&&window.GuitingChat.isRecording(attachments);
+    if(recording&&(mode!=='branch'||questionBranch)){
+      if(!view.canReuseRecording){ui.toast(errorText('voice_versions_unavailable'));return;}
+    }else if(mode!=='branch'||questionBranch){
       if(!human||!Array.isArray(attachments)||(attachments.length&&(human.kind!=='user'||attachments.some(item=>item?.kind!=='image')))){
         ui.toast('暂时无法保留这条消息的附件。');return;
       }
@@ -292,20 +306,32 @@
     }
     if(mode==='regenerate'){
       rememberDraft();
-      try{await sendMessageVersion(owner,message.id,{mode,requestId:crypto.randomUUID(),text:human.text,attachments});}
+      try{await sendMessageVersion(owner,message.id,{mode,requestId:crypto.randomUUID(),text:window.GuitingChat.transcriptOf(human),attachments});}
       catch(error){if(owner===client)ui.toast(messageVersionError(error,'新回答尚未确认完成，请同步后查看。原回答已保留，不会自动重发。'));}
       return;
     }
     const dialog=$('#message-action-dialog'),field=$('#message-action-text'),confirm=$('#message-action-confirm'),cancel=$('#message-action-cancel');
     const names={branch:'创建分支',edit:'编辑消息',regenerate:'重新生成'};$('#message-action-title').textContent=names[mode];
     $('#message-action-description').textContent=mode==='branch'?'保留到这条消息的上下文，在新的会话继续。原会话不变。':'保存为这条消息的新版本并发送。原文和后续对话会保留，可用左右箭头切换。';
-    if(questionBranch)$('#message-action-description').textContent=attachments.length?`将这条提问和 ${attachments.length} 张原图放入分支草稿。可以修改说明，点发送后再继续。`:'保留此前已完成的对话，并将这条问题放入新会话草稿。发送后继续，原会话不变。';
-    if(mode==='edit'&&attachments.length)$('#message-action-description').textContent=`保存并发送文字的新版本，随新版本保留 ${attachments.length} 张原图。可用左右箭头找回原消息及后续对话。`;
-    field.value=view.messages[index].text;field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':'保存并发送';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
+    if(recording){
+      $('#message-action-description').textContent=questionBranch
+        ?'把原录音和转写放入分支草稿。可以先修改转写或移除录音，确认后再发送。'
+        :'按修改后的转写重新回答，并保留原录音。可用版本箭头找回原提问及后续对话。';
+    }else if(questionBranch){
+      $('#message-action-description').textContent=attachments.length?`将这条提问和 ${attachments.length} 张原图放入分支草稿。可以修改说明，点发送后再继续。`:'保留此前已完成的对话，并将这条问题放入新会话草稿。发送后继续，原会话不变。';
+    }else if(mode==='edit'&&attachments.length){
+      $('#message-action-description').textContent=`保存并发送文字的新版本，随新版本保留 ${attachments.length} 张原图。可用左右箭头找回原消息及后续对话。`;
+    }
+    $('#message-action-form label').textContent=recording?'转写文字':'消息内容';
+    field.value=recording?window.GuitingChat.transcriptOf(human):view.messages[index].text;
+    field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':'保存并发送';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
     const requestId=crypto.randomUUID();let attempted=false;
     cancel.onclick=()=>dialog.close();dialog.oncancel=e=>{if(dialog.dataset.busy==='true')e.preventDefault();};
     $('#message-action-form').onsubmit=async event=>{event.preventDefault();if(dialog.dataset.busy==='true'||attempted)return;
-      const text=field.value.trim();if(mode!=='branch'&&!text&&!attachments.length){$('#message-action-feedback').textContent='消息不能为空。';return;}
+      const text=field.value.trim();
+      if(mode!=='branch'&&!text&&(recording||!attachments.length)){
+        $('#message-action-feedback').textContent=recording?'请填写录音的转写文字。':'消息不能为空。';return;
+      }
       if(owner!==client||owner.state.active!==source){$('#message-action-feedback').textContent='当前会话已变化，请关闭后重试。';return;}
       rememberDraft();attempted=true;dialog.dataset.busy='true';confirm.disabled=cancel.disabled=true;
       try{
@@ -316,7 +342,7 @@
         }else await sendMessageVersion(owner,message.id,{mode,requestId,text,attachments});
         dialog.close();ui.toast(mode==='branch'?'已创建分支':'已创建新的消息版本');
       }catch(error){
-        if(['fork_history_attachment_unavailable','fork_draft_storage'].includes(error.message)){attempted=false;confirm.disabled=false;}
+        if(owner.state.active===source&&['fork_history_attachment_unavailable','rewrite_voice_recording_unavailable','fork_draft_storage'].includes(error.message)){attempted=false;confirm.disabled=false;}
         $('#message-action-feedback').textContent=messageVersionError(error,'操作结果尚未确认，请取消后同步会话列表。若已进入新版本，请查看保留的草稿或发送提示。不会自动重发。');
       }
       finally{dialog.dataset.busy='false';cancel.disabled=false;}
@@ -370,15 +396,23 @@
     }
     updateLatestButton();
   }
-  function renderAttachment(next,missing=false,images=null) {
-    const retained=images?.length?images:null, preview=$('#attachment-preview');
+  function renderAttachment(next,missing=false,attachments=null) {
+    const retained=attachments?.length?attachments:null, preview=$('#attachment-preview');
     const visible=!!(next||missing||retained);
-    if(next===file&&missing===fileMissing&&retained===retainedImages&&preview.hidden===!visible)return;
+    if(next===file&&missing===fileMissing&&retained===retainedAttachments&&preview.hidden===!visible)return;
     if(fileUrl)URL.revokeObjectURL(fileUrl);
-    fileUrl='';file=next;fileMissing=missing;retainedImages=retained;
+    fileUrl='';file=next;fileMissing=missing;retainedAttachments=retained;
     preview.replaceChildren();preview.hidden=!visible;if(!visible)return;
     if(file){fileUrl=URL.createObjectURL(file);const image=document.createElement('img');image.src=fileUrl;image.alt='待发送的图片';preview.append(image);}
-    if(retained){
+    const recording=window.GuitingChat.isRecording(retained);
+    if(recording){
+      const url=relay.attachmentUrl(retained[0].url);
+      if(url){
+        const audio=document.createElement('audio');
+        audio.controls=true;audio.preload='none';audio.src=url;
+        audio.setAttribute('aria-label','试听原录音');preview.append(audio);
+      }
+    }else if(retained){
       for(const [i,attachment] of retained.entries()){
         if(attachment?.kind!=='image')continue;
         const url=relay.attachmentUrl(attachment.url);if(!url)continue;
@@ -386,8 +420,9 @@
         image.alt=attachment.name||`原图 ${i+1}`;image.src=url;preview.append(image);
       }
     }
-    const name=document.createElement('span');name.textContent=file ? file.name : missing ? '图片尚未保存完整，请重新添加或移除' : `已保留 ${retained.length} 张原图`;
-    const remove=document.createElement('button');remove.type='button';remove.className='icon-button';remove.setAttribute('aria-label','移除图片');remove.append(ui.icon('close'));
+    const name=document.createElement('span');
+    name.textContent=file ? file.name : missing ? '图片尚未保存完整，请重新添加或移除' : recording?'已保留原录音':`已保留 ${retained.length} 张原图`;
+    const remove=document.createElement('button');remove.type='button';remove.className='icon-button';remove.setAttribute('aria-label',recording?'移除录音':'移除图片');remove.append(ui.icon('close'));
     remove.onclick=()=>{renderAttachment(null);client?.draft(input.value,null,shownSession,true);resize();};preview.append(name,remove);
   }
   function renderNavigation() {
