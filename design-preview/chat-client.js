@@ -783,7 +783,7 @@
       }
       persist();notify();void sync(id).catch(()=>{});return id;
     }
-    async function openReference(reference,{isCurrent=()=>true}={}){
+    async function openReference(reference,{isCurrent=()=>true,verify=null}={}){
       if(closed||creating||deleting.size||renaming.size)throw new Error('reference_busy');
       const {sessionId,conversationId,messageId}=reference||{};
       if(typeof sessionId!=='string'||typeof conversationId!=='string'||!Number.isSafeInteger(messageId)||messageId<=0)throw new Error('reference_invalid');
@@ -800,6 +800,8 @@
         if(current.outbox||current.streams.size||generationActive(current)||target.outbox||target.streams.size||generationActive(target))throw new Error('reference_busy');
         if(!message&&state.status==='online'){await sync(sessionId);check();message=room(sessionId).messages.get(messageId);}
         if(!message)throw new Error(state.status==='online'?'reference_missing':'reference_offline');
+        // Verify the pinned content before changing the active or persisted version.
+        if(verify&&(!await verify(message)||target.messages.get(messageId)!==message))throw new Error('reference_changed');
         check();if(!available())throw new Error('reference_missing');
         if(current.outbox||current.streams.size||generationActive(current)||target.outbox||target.streams.size||generationActive(target))throw new Error('reference_busy');
         const previous=selectedVersion(conversationId);

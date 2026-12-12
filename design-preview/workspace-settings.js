@@ -59,13 +59,93 @@
     $('#session-actions-dialog').showModal();
   }
   $('#session-settings').onclick=()=>{$('#session-actions-dialog').close();ui.showPage('profile');};
-  function download(text,name,type='text/plain') {const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  function download(text,name,type='text/plain') {const url=URL.createObjectURL(text instanceof Blob?text:new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   async function copy(text) {try{await navigator.clipboard.writeText(text);ui.toast('已复制');}catch{ui.toast('复制受浏览器限制，可以在分享预览中手动选择文字。');}}
-  function share(text){$('#share-text').value=text;$('#share-system').hidden=!navigator.share;$('#share-dialog').showModal();}
-  $('#share-copy').onclick=()=>copy($('#share-text').value);
-  $('#share-download').onclick=()=>download($('#share-text').value,'归汀-分享.txt');
-  $('#share-system').onclick=async()=>{try{await navigator.share({title:'归汀',text:$('#share-text').value});}catch(error){if(error.name!=='AbortError')ui.toast('暂时无法打开系统分享，可以复制或下载。');}};
-  window.GuitingDialogs=Object.freeze({askDelete,askRename,sessionActions,copy,share});
+  const shareDialog=$('#share-dialog'),choices=$('#share-choices'),preview=$('#share-image'),shareFeedback=$('#share-feedback');
+  const copyButton=$('#share-copy'),downloadButton=$('#share-download'),systemButton=$('#share-system');
+  let sharing=null;
+  function resetPreview(){
+    sharing?.controller?.abort();
+    if(preview.src)URL.revokeObjectURL(preview.src);
+    preview.removeAttribute('src');preview.hidden=true;
+    $('#share-text').value='';shareFeedback.textContent='';$('#share-retry').hidden=true;
+  }
+  function clearShare(){
+    resetPreview();sharing=null;choices.replaceChildren();
+    if(shareDialog.open)shareDialog.close();
+  }
+  shareDialog.addEventListener('close',()=>{if(!shareDialog.open)clearShare();});
+  function reconcileShare(){
+    if(sharing&&!sharing.current())clearShare();
+  }
+  for(const event of ['guiting:page-change','guiting:auth-change','pagehide'])window.addEventListener(event,clearShare);
+  function share(text,{imageCount=0,readImage,current=()=>true,copyImage=false}={}){
+    if(shareDialog.open||!current())return;
+    clearShare();
+    const hasText=!!text.trim(),first=hasText?-1:0;
+    if(!hasText&&!imageCount)return;
+    sharing={text,readImage,current,index:first};
+    $('#share-title').textContent=copyImage?'复制图片':'分享消息';
+    for(let index=first;index<imageCount;index++){
+      const button=document.createElement('button');button.type='button';
+      button.dataset.index=String(index);button.textContent=index<0?'文字':`图片 ${index+1}`;
+      button.onclick=()=>showChoice(index);choices.append(button);
+    }
+    choices.hidden=choices.childElementCount<2;
+    shareDialog.showModal();void showChoice(first);
+  }
+  async function showChoice(index){
+    reconcileShare();if(!sharing||!shareDialog.open)return;
+    resetPreview();
+    const job=sharing={...sharing,index,file:null,controller:new AbortController()};
+    const image=index>=0;
+    for(const button of choices.children)button.setAttribute('aria-pressed',String(Number(button.dataset.index)===index));
+    $('#share-note').textContent=image?'只导出当前预览的 PNG 图片，长边最多 4096 像素。动图取首帧，不含说明文字和原图链接。':'只分享这条消息的文字，附件不会一同分享。';
+    $('#share-text').hidden=image;
+    copyButton.textContent=image?'复制图片':'复制文字';downloadButton.textContent=image?'下载图片':'下载文本';
+    copyButton.disabled=downloadButton.disabled=image;
+    systemButton.hidden=image||!navigator.share;
+    if(!image){$('#share-text').value=job.text;return;}
+    shareFeedback.textContent='正在准备图片…';
+    try{
+      const file=await job.readImage(index,job.controller.signal);
+      if(job!==sharing||!shareDialog.open||!job.current())return;
+      preview.src=URL.createObjectURL(file);preview.alt=`图片 ${index+1} 预览`;preview.hidden=false;
+      await preview.decode();
+      if(job!==sharing||!shareDialog.open||!job.current())return;
+      job.file=file;downloadButton.disabled=false;
+      copyButton.disabled=!window.ClipboardItem||!navigator.clipboard?.write;
+      try{systemButton.hidden=!navigator.share||!navigator.canShare?.({files:[file]});}catch{systemButton.hidden=true;}
+      shareFeedback.textContent=copyButton.disabled?'浏览器不支持复制图片，可以下载后使用。':'';
+    }catch{
+      if(job!==sharing||!shareDialog.open)return;
+      resetPreview();shareFeedback.textContent='暂时无法读取这张图片，请重试或选择其他内容。';$('#share-retry').hidden=false;
+    }
+  }
+  $('#share-retry').onclick=()=>showChoice(sharing.index);
+  // The exact preview is ready before the click, preserving browser user activation.
+  function chosen(){
+    reconcileShare();
+    return shareDialog.open&&sharing&&(sharing.index<0||sharing.file)?sharing:null;
+  }
+  copyButton.onclick=async()=>{
+    const job=chosen();if(!job)return;
+    if(!job.file)return copy(job.text);
+    try{
+      await navigator.clipboard.write([new ClipboardItem({'image/png':job.file})]);
+      if(job===sharing)shareFeedback.textContent='已复制图片';
+    }catch{if(job===sharing)shareFeedback.textContent='浏览器未允许复制图片，可以下载后使用。';}
+  };
+  downloadButton.onclick=()=>{
+    const job=chosen();if(!job)return;
+    if(job.file)download(job.file,job.file.name);else download(job.text,'归汀-分享.txt');
+  };
+  systemButton.onclick=async()=>{
+    const job=chosen();if(!job)return;
+    try{await navigator.share(job.file?{files:[job.file]}:{title:'归汀',text:job.text});}
+    catch(error){if(job===sharing&&error.name!=='AbortError')shareFeedback.textContent='暂时无法打开系统分享，可以复制或下载。';}
+  };
+  window.GuitingDialogs=Object.freeze({askDelete,askRename,sessionActions,copy,share,reconcileShare});
   $('#call-button').onclick=()=>{if(!window.GuitingLive?.openVoiceQuestion?.())$('#call-dialog').showModal();};
 
   const KEY='guiting_mcp_drafts_v1';let entries=[],editing='',loadFailed=false,remote=false,revision=0,busy=false,serial=0;
