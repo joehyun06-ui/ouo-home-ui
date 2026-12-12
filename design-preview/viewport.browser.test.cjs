@@ -1,0 +1,252 @@
+const {chooseChatTool} = require('./chat-controls.browser.cjs');
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {chromium, webkit} = require('playwright');
+const {createPreview} = require('../scripts/provider-settings-preview.cjs');
+
+// Real browser layout with deterministic OS keyboard geometry. Playwright
+// cannot open an iPhone's native keyboard, so exercise its resize AND pan
+// events separately; shrinking the desktop window alone misses this bug.
+for (const [name, engine] of Object.entries({chromium, webkit})) {
+  test(`${name}: mobile keyboard, viewport pan, resume and chat reading position`, {timeout:60000}, async () => {
+    const server = createPreview({fixture:false});
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    let browser;
+    try {
+      browser = await engine.launch({headless:true, ...(name === 'chromium' ? {
+        args:['--no-sandbox'], ...(process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME} : {})
+      } : {})});
+      const context = await browser.newContext({viewport:{width:390,height:844}, isMobile:true, hasTouch:true, serviceWorkers:'block'});
+      await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await context.addInitScript(() => {
+        const viewport = new EventTarget();
+        Object.assign(viewport, {height:844, width:390, offsetTop:0, offsetLeft:0, scale:1});
+        Object.defineProperty(window, 'visualViewport', {value:viewport, configurable:true});
+        window.setKeyboardViewport = (values, event = 'resize') => {
+          Object.assign(viewport, values);
+          if (event === 'pageshow') window.dispatchEvent(new Event('pageshow'));
+          else if (event) viewport.dispatchEvent(new Event(event));
+          return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        };
+      });
+      const page = await context.newPage(), errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(origin + '/design-preview/?page=chat');
+      await page.evaluate(() => window.GuitingAppearance.ready);
+      const geometry = () => page.evaluate(() => {
+        const rect = selector => {
+          const r = document.querySelector(selector).getBoundingClientRect();
+          return {top:r.top, bottom:r.bottom, height:r.height};
+        };
+        const scroll = document.querySelector('#message-scroll');
+        return {shell:rect('#app-shell'), header:rect('.chat-header'), messages:rect('#message-scroll'),
+          composer:rect('.composer-area'), scrollTop:scroll.scrollTop,
+          latestGap:scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight,
+          keyboard:document.documentElement.classList.contains('keyboard-open')};
+      });
+      function fits(g, height, top = 0) {
+        assert.ok(Math.abs(g.shell.top - top) < 1, `shell starts at visible top: ${JSON.stringify(g)}`);
+        assert.ok(Math.abs(g.shell.height - height) < 1, 'shell fills visible height');
+        assert.ok(Math.abs(g.header.top - top) < 1, 'header stays on screen');
+        assert.ok(g.messages.height > 80, 'message area remains visible');
+        assert.ok(g.messages.top >= g.header.bottom - 1, 'header does not overlap messages');
+        assert.ok(Math.abs(g.messages.bottom - g.composer.top) < 1, 'messages meet composer');
+        assert.ok(Math.abs(g.composer.bottom - (top + height)) < 1, 'no gap between composer and keyboard');
+      }
+      fits(await geometry(), 844);
+      assert.equal(await page.locator('#messages .message').count(), 7);
+      assert.ok(await page.locator('#message-input').isVisible(), 'input visible before typing');
+      await page.locator('#message-input').fill('键盘切换时保留的草稿');
+      await page.evaluate(() => {
+        const messages = document.querySelector('#messages');
+        for (let i = 0; i < 30; i++) messages.append(messages.firstElementChild.cloneNode(true));
+        const scroll = document.querySelector('#message-scroll');
+        scroll.scrollTop = scroll.scrollHeight;
+      });
+      await page.evaluate(() => window.setKeyboardViewport({height:420, offsetTop:156}));
+      let g = await geometry(); fits(g, 420, 156);
+      assert.equal(g.keyboard, true);
+      assert.ok(g.latestGap < 2, 'latest message follows keyboard opening');
+      // iOS can pan after the resize without emitting another resize event.
+      await page.evaluate(() => window.setKeyboardViewport({offsetTop:230}, 'scroll'));
+      fits(await geometry(), 420, 230);
+      // Third-party keyboards change their candidate/accessory bar height.
+      await page.evaluate(() => window.setKeyboardViewport({height:364, offsetTop:100}));
+      fits(await geometry(), 364, 100);
+      await page.evaluate(() => window.setKeyboardViewport({height:844, offsetTop:0}));
+      g = await geometry(); fits(g, 844);
+      assert.equal(g.keyboard, false);
+      assert.ok(g.latestGap < 2, 'latest message follows keyboard dismissal');
+      // Reading history must not jump to the latest message on keyboard open.
+      await page.evaluate(() => { document.querySelector('#message-scroll').scrollTop = 120; });
+      await page.evaluate(() => window.setKeyboardViewport({height:420, offsetTop:170}));
+      assert.ok(Math.abs((await geometry()).scrollTop - 120) < 2, 'older reading position retained');
+      // Ignore transient zero sizes during PWA suspension, then recover on
+      // pageshow even when the browser supplies no viewport resize event.
+      await page.evaluate(() => window.setKeyboardViewport({height:0, offsetTop:0}));
+      fits(await geometry(), 420, 170);
+      await page.evaluate(() => window.setKeyboardViewport({height:844, offsetTop:0}, 'pageshow'));
+      fits(await geometry(), 844);
+      assert.equal(await page.locator('#message-input').inputValue(), '键盘切换时保留的草稿');
+      // Pinch zoom remains user controlled, with no forced shrink/reposition.
+      await page.evaluate(() => window.setKeyboardViewport({height:422, offsetTop:100, scale:2}));
+      fits(await geometry(), 844);
+      await page.evaluate(() => window.setKeyboardViewport({height:844, offsetTop:0, scale:1}));
+      // Dialogs and navigation still work after keyboard open/close cycles.
+      await chooseChatTool(page,'[data-open-appearance]');
+      await page.getByRole('button', {name:'关闭外观设置'}).click();
+      await page.locator('#chat-back').click();
+      await page.locator('#conversation-list .conversation-item').first().click();
+      fits(await geometry(), 844);
+      assert.equal(await page.locator('#message-input').inputValue(), '键盘切换时保留的草稿');
+      // The desktop card must retain its normal margins and full height.
+      await page.setViewportSize({width:1440,height:960});
+      g = await geometry();
+      assert.ok(Math.abs(g.shell.top - 26) < 1);
+      assert.ok(Math.abs(g.shell.height - 908) < 1);
+
+      // A native modal must fit the panned viewport, and long forms must scroll
+      // inside the top layer so their actions remain usable above the keyboard.
+      await page.setViewportSize({width:390,height:844});
+      await page.goto(origin + '/design-preview/?page=profile');
+      await page.locator('[data-open-mcp]').click();
+      await page.locator('#mcp-name').fill('键盘区域测试');
+      await page.locator('#mcp-url').fill('https://fixture.example/mcp');
+      await page.evaluate(() => window.setKeyboardViewport({height:310, offsetTop:132}));
+      await page.evaluate(() => window.setKeyboardViewport({offsetTop:210}, 'scroll'));
+      const mcp = page.locator('#mcp-dialog');
+      const bounds = await mcp.boundingBox();
+      assert.ok(bounds.y >= 210 && bounds.y + bounds.height <= 520, 'modal fits above the panned keyboard');
+      assert.ok(await mcp.evaluate(el => el.scrollHeight > el.clientHeight), 'the longer form scrolls inside the modal');
+      const save = page.locator('#mcp-save');
+      await save.scrollIntoViewIfNeeded();
+      const action = await save.boundingBox();
+      assert.ok(action.y >= bounds.y && action.y + action.height <= bounds.y + bounds.height, 'the full save action is reachable');
+      await save.click();
+      await page.getByText('配置已保存在本机，待后端接入后生效。', {exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await mcp.waitFor({state:'hidden'});
+      assert.deepEqual(errors, []);
+      await context.close();
+    } finally {
+      await browser?.close();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+}
+
+for (const [name,engine] of Object.entries({chromium,webkit})) {
+  test(`${name}: compact chat actions, keyboard focus and existing mode preference`, {timeout:60000}, async () => {
+    const server = createPreview({fixture:false});
+    await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    let browser;
+    try {
+      browser = await engine.launch({headless:true, ...(engine === chromium ? {
+        args:['--no-sandbox'], ...(process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME} : {})
+      } : {})});
+      const context = await browser.newContext({viewport:{width:320,height:520}, isMobile:true, hasTouch:true, serviceWorkers:'block'});
+      await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      const page = await context.newPage(), errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(origin + '/design-preview/?page=chat');
+      await page.evaluate(() => window.GuitingAppearance.ready);
+      const more = page.locator('#messages .message-more').last();
+      const menu = page.locator('#message-options-dialog'), tools = page.locator('#chat-tools-dialog');
+      const input = page.locator('#message-input');
+      const mode = () => page.locator('html').getAttribute('data-home-mode');
+      assert.equal(await mode(),'cozy');
+      assert.equal(await page.locator('#messages .message-usage:visible').count(),0);
+      assert.equal(await page.locator('#messages .message-actions button').count(),7);
+      assert.equal(await page.locator('.composer-line button:visible').count(),3);
+      await input.fill('保留这条草稿');
+      async function checkPanel(panel) {
+        assert.ok(await panel.evaluate(el => {
+          const r=el.getBoundingClientRect();
+          return el.scrollWidth<=el.clientWidth+1 && r.x>=-1 && r.right<=innerWidth+1 && r.top>=-1 && r.bottom<=innerHeight+1;
+        }), 'panel stays within the viewport without horizontal scrolling');
+        assert.ok(await panel.locator('button:visible,summary:visible').evaluateAll(buttons => buttons.every(button => {
+          const r=button.getBoundingClientRect();
+          return r.height>=44 && r.width>=44;
+        })), 'dialog touch targets');
+      }
+      for (const width of [320,350,390,1440]) {
+        await page.setViewportSize({width,height:width===320?520:844});
+        assert.ok(await page.locator('#message-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        assert.ok(await page.locator('.message-more,.composer-line button:visible').evaluateAll(buttons=>buttons.every(button=>{
+          const r=button.getBoundingClientRect();
+          return r.height>=44 && r.width>=44;
+        })));
+        await more.click();
+        assert.equal(await page.locator('#message-details').evaluate(el=>el.open),false);
+        await page.locator('#message-details summary').click();
+        await page.locator('#message-details-content').scrollIntoViewIfNeeded();
+        assert.match(await page.locator('#message-details-content').innerText(),/示例 · 未调用模型/);
+        await checkPanel(menu);
+        await page.keyboard.press('Escape');
+        await menu.waitFor({state:'hidden'});
+        assert.ok(await more.evaluate(el=>el===document.activeElement));
+        await page.locator('#chat-tools-button').click();
+        await checkPanel(tools);
+        assert.ok(await page.locator('#mcp-chat-button').isDisabled());
+        assert.ok(await page.locator('#chat-tools-refresh').isHidden());
+        await page.mouse.click(2,2);
+        await tools.waitFor({state:'hidden'});
+        assert.ok(await page.locator('#chat-tools-button').evaluate(el=>el===document.activeElement));
+        assert.equal(await input.inputValue(),'保留这条草稿');
+      }
+      // A nested edit returns directly to the selected message, even in WebKit.
+      const edit = page.locator('#messages .human .message-more').last();
+      await edit.focus(); await page.keyboard.press('Enter');
+      await menu.getByRole('button',{name:'编辑'}).click();
+      assert.equal(await page.locator('dialog[open]').count(),1);
+      await page.locator('#message-action-cancel').click();
+      assert.ok(await edit.evaluate(el=>el===document.activeElement));
+      assert.equal(await input.inputValue(),'保留这条草稿');
+      for (const [value,expected] of [['{"version":1,"cozy":false}','technical'],['bad json','cozy']]) {
+        await page.evaluate(pref=>localStorage.setItem('guiting_home_preferences_v1',pref),value);
+        await page.reload();
+        assert.equal(await mode(),expected);
+        assert.equal(await page.locator('#messages .message-usage').first().isVisible(),expected==='technical');
+        assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_home_preferences_v1')),value);
+      }
+      // A tap on the close button can cause WebKit to restore :focus-visible.
+      // The visible keyboard cue must survive on the same touchscreen device.
+      await page.setViewportSize({width:390,height:844});
+      await page.evaluate(() => {
+        localStorage.setItem('guiting_relic_desktop_theme','clean');
+        localStorage.setItem('guiting_design_preview_v2',JSON.stringify({material:'glass'}));
+      });
+      await page.reload();
+      await page.evaluate(() => window.GuitingAppearance.ready);
+      assert.equal(await page.locator('html').getAttribute('data-material'),'glass');
+      const glass = page.locator('#page-chat :is(.bubble,.input-shell,.glass-control,.send-button)');
+      assert.ok(await glass.evaluateAll(nodes => nodes.length >= 12 && nodes.every(el => {
+        const style = getComputedStyle(el);
+        return style.borderTopColor === 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '1px';
+      })), 'glass keeps its geometry without a dark stroke');
+      for (const [button, sheet] of [[more,menu],[page.locator('#chat-tools-button'),tools]]) {
+        await button.tap();
+        await sheet.locator('[data-close-dialog]').tap();
+        await sheet.waitFor({state:'hidden'});
+        assert.ok(await button.evaluate(el => {
+          const style = getComputedStyle(el);
+          return el === document.activeElement && style.outlineStyle === 'none' &&
+            style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none';
+        }), 'touch return keeps focus without a box');
+        await button.press('Enter');
+        await sheet.waitFor({state:'visible'});
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({state:'hidden'});
+        assert.ok(await button.evaluate(el => el === document.activeElement &&
+          getComputedStyle(el).backgroundImage.includes('radial-gradient')), 'keyboard focus cue restored');
+      }
+      assert.deepEqual(errors,[]);
+      await context.close();
+    } finally {
+      await browser?.close();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+}

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">欧欧之家</string>
-    <string name="title_activity_main">欧欧之家</string>
+    <string name="app_name">归汀</string>
+    <string name="title_activity_main">归汀</string>
     <string name="package_name">com.ouoalways.home</string>
     <string name="custom_url_scheme">com.ouoalways.home</string>
 </resources>

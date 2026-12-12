@@ -1,0 +1,47 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/design-preview/",
+      "permanent": false
+    },
+    {
+      "source": "/index.html",
+      "destination": "/design-preview/",
+      "permanent": false
+    },
+    {
+      "source": "/design-preview/board.html",
+      "destination": "/design-preview/",
+      "permanent": false
+    },
+    {
+      "source": "/android/web/:path*",
+      "destination": "/design-preview/",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/design-preview/relay/:path*",
+      "destination": "https://api.ouoalways.com/relay/:path*"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/design-preview/relay/:path*",
+      "headers": [
+        { "key": "Cache-Control", "value": "private, no-store, no-transform" },
+        { "key": "CDN-Cache-Control", "value": "no-store" },
+        { "key": "Vercel-CDN-Cache-Control", "value": "no-store" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    }
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "release/relic-desktop-ui-20261210": false
+    }
+  }
+}

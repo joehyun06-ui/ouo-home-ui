@@ -1,0 +1,136 @@
+/* Session opt-in and one-use confirmations. Private actions stay on the server. */
+(() => {
+  'use strict';
+  const $=s=>document.querySelector(s), dialog=$('#mcp-chat-dialog'), list=$('#mcp-chat-actions');
+  const labels={pending:'等待确认',approved:'已确认，准备执行',executing:'正在执行',completed:'已完成',failed:'未完成',denied:'已取消',cancelled:'已取消',expired:'确认已过期',unknown:'结果待核对 · 不会自动重试'};
+  let scope=null,epoch=0,settings=null,busy=false,reading=false,ready=false,fingerprint='',timer=null,actions=[];
+  const host=()=>window.GuiTingProviderHost;
+  function current(owner){return owner===epoch&&scope?.sid===host()?.sessionId()&&host()?.authenticated();}
+  function feedback(text){$('#mcp-chat-feedback').textContent=text;}
+  function updateLabel(label,warning=false){
+    $('#mcp-chat-label').textContent=label;
+    const tools=$('#chat-tools-button');
+    tools.toggleAttribute('data-plugin-warning',warning);
+    tools.title=warning?'聊天工具，插件需刷新':'聊天工具';
+    if(warning)tools.setAttribute('aria-description','插件需刷新');
+    else tools.removeAttribute('aria-description');
+  }
+  function controls(){
+    $('#mcp-chat-save').disabled=busy||!ready||!scope?.online;
+    $('#mcp-chat-refresh').disabled=busy;
+    for(const input of $('#mcp-chat-plugins').querySelectorAll('input'))input.disabled=busy||!ready||!scope?.online;
+    for(const button of list.querySelectorAll('button'))button.disabled=busy||!ready||!scope?.online;
+  }
+  async function request(path,options={}){
+    if(!host()?.authenticated())throw Error('请先连接归汀。');
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);
+    try{
+      const response=await host().request(path,{...options,cache:'no-store',signal:controller.signal});
+      if(!response.ok)throw Error(response.status===409?'状态已变化，请刷新后核对。':'暂时无法确认结果，请刷新核对。');
+      const data=await response.json();
+      if(data?.ok!==true||data.contract_version!==1||data.api_session!==scope?.sid)throw Error('插件状态格式不正确，请刷新核对。');
+      return data;
+    }catch(error){
+      if(['状态已变化，请刷新后核对。','插件状态格式不正确，请刷新核对。'].includes(error?.message))throw error;
+      throw Error('暂时无法确认结果，请刷新核对。');
+    }finally{clearTimeout(timeout);}
+  }
+  function path(){return '/app/sessions/'+encodeURIComponent(scope.sid)+'/mcp';}
+  function renderActions(values){
+    if(!Array.isArray(values)||values.length>24||values.some(a=>!a||typeof a.id!=='string'||!Number.isSafeInteger(a.revision)||!Object.hasOwn(labels,a.status)||typeof a.tool_name!=='string'||typeof a.url!=='string'||!a.arguments||typeof a.arguments!=='object'))throw Error('工具操作格式不正确。');
+    actions=values;
+    const pending=values.filter(a=>a.status==='pending').length;
+    $('#mcp-chat-notice').hidden=!pending;
+    $('#mcp-chat-notice').textContent=pending?'有 '+pending+' 项插件调用待确认':'';
+    updateLabel(pending?'插件 · 待确认':'插件');
+    const next=JSON.stringify(values);if(next===fingerprint)return;fingerprint=next;list.replaceChildren();
+    if(!values.length){const p=document.createElement('p');p.className='sheet-intro';p.textContent='此会话还没有工具调用。';list.append(p);}
+    for(const value of values){
+      const card=document.createElement('section');card.className='mcp-card';card.dataset.actionId=value.id;
+      const title=document.createElement('h3');title.textContent=value.plugin_name+' · '+value.tool_name;
+      const status=document.createElement('p');status.className='mcp-status';status.textContent=labels[value.status];
+      const address=document.createElement('p');address.className='mcp-address';address.textContent=value.url;
+      const source=document.createElement('small');source.textContent='对应消息 #'+value.message_id;
+      const details=document.createElement('details');details.open=value.status==='pending';
+      const summary=document.createElement('summary');summary.textContent='发送给插件的参数';
+      const args=document.createElement('pre');args.textContent=JSON.stringify(value.arguments,null,2);details.append(summary,args);
+      card.append(title,status,address,source,details);
+      if(value.result!==null&&value.result!==undefined){const result=document.createElement('details'),heading=document.createElement('summary'),text=document.createElement('pre');heading.textContent='插件返回内容';text.textContent=String(value.result);result.append(heading,text);card.append(result);}
+      if(value.status==='pending'){
+        const note=document.createElement('p');note.className='field-note';note.textContent='确认后会将上述参数发送到这个插件地址。仅授权本次调用。';
+        const buttons=document.createElement('div');buttons.className='dialog-actions';
+        for(const [decision,label] of [['deny','取消'],['approve','确认执行']]){
+          const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.decision=decision;
+          button.onclick=()=>void decide(value,decision);buttons.append(button);
+        }
+        card.append(note,buttons);
+      }
+      list.append(card);
+    }
+    controls();
+  }
+  async function readActions(){
+    if(reading||busy||!scope?.online)return;
+    const owner=epoch;reading=true;
+    try{const value=await request(path()+'/actions');if(current(owner))renderActions(value.actions);}
+    catch(error){if(current(owner)){ready=false;controls();$('#mcp-chat-notice').hidden=true;updateLabel('插件 · 需刷新',true);if(dialog.open)feedback(error.message);}}
+    finally{if(owner===epoch)reading=false;}
+  }
+  async function load(){
+    if(!scope||busy)return;
+    const owner=epoch;ready=false;controls();feedback('正在读取…');
+    try{
+      const value=await request(path());if(!current(owner))return;
+      if(value.supported===false){$('#mcp-chat-plugins').replaceChildren();feedback(value.reason==='codex_new_session_required'?'此旧 Codex 会话尚未注册插件工具，请新建 Codex 会话后选择插件。':'此会话暂不支持插件调用。');return;}
+      if(value.supported!==true||!Number.isSafeInteger(value.revision)||!Number.isSafeInteger(value.config_revision)||!Array.isArray(value.plugin_ids)||!Array.isArray(value.plugins))throw Error('插件选择格式不正确。');
+      settings=value;ready=true;const container=$('#mcp-chat-plugins');container.replaceChildren();
+      for(const plugin of value.plugins){
+        const label=document.createElement('label');label.className='mcp-preference';
+        const input=document.createElement('input');input.type='checkbox';input.value=plugin.id;input.checked=value.plugin_ids.includes(plugin.id);
+        const name=document.createElement('span');name.textContent=plugin.name+' · '+plugin.url;label.append(input,name);container.append(label);
+      }
+      if(!value.plugins.length)container.textContent='先在「我的 → MCP 插件设置」添加并启用插件。';
+      feedback(value.stale?'插件配置有变化，请核对选择后重新保存。':'选择从下一条消息生效，每次调用都需要单独确认。');
+      await readActions();
+    }catch(error){if(current(owner)){ready=false;feedback(error.message);}}
+    finally{if(current(owner))controls();}
+  }
+  async function save(){
+    if(busy||!ready||!settings)return;
+    const plugin_ids=[...$('#mcp-chat-plugins').querySelectorAll('input:checked')].map(input=>input.value);
+    if(plugin_ids.length>4){feedback('一个会话最多选择 4 个插件。');return;}
+    const owner=epoch;busy=true;controls();feedback('正在保存…');
+    try{
+      const value=await request(path(),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:settings.revision,config_revision:settings.config_revision,plugin_ids})});
+      if(current(owner)){settings=value;feedback('已保存，从下一条消息生效。');}
+    }catch(error){if(current(owner)){ready=false;feedback(error.message+' 不会自动重试保存。');}}
+    finally{if(current(owner)){busy=false;controls();}}
+  }
+  async function decide(value,decision){
+    if(busy||!ready)return;
+    const owner=epoch;busy=true;controls();feedback('正在提交…');
+    try{
+      const data=await request(path()+'/actions/'+encodeURIComponent(value.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:value.revision,decision})});
+      if(current(owner)){renderActions(data.actions);feedback(decision==='approve'?'已确认，等待执行结果。':'已取消本次调用。');}
+    }catch(error){if(current(owner)){ready=false;feedback(error.message+' 不会自动重发调用。');}}
+    finally{if(current(owner)){busy=false;controls();}}
+  }
+  function open(){if(!scope||!host()?.authenticated()){window.GuitingPreview?.toast('请先连接归汀。');return;}dialog.showModal();void load();}
+  function update(next){
+    const changed=scope?.sid!==next.sid||scope?.provider!==next.provider;
+    scope=next;
+    if(changed){epoch++;settings=null;busy=reading=ready=false;fingerprint='';actions=[];list.replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');if(dialog.open)dialog.close();if(next.online)void readActions();}
+    $('#mcp-chat-button').disabled=!next.sid||!next.online;
+    controls();
+    if(next.online&&(next.generationActive||dialog.open)){
+      if(!timer)timer=setTimeout(()=>{timer=null;void readActions();if(scope)update(scope);},2000);
+    }else{clearTimeout(timer);timer=null;}
+  }
+  $('#mcp-chat-button').onclick=open;$('#mcp-chat-notice').onclick=open;
+  $('#mcp-chat-save').onclick=()=>void save();$('#mcp-chat-refresh').onclick=()=>{if(!busy)void load();};
+  $('#mcp-chat-close').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>{if(scope)update(scope);});
+  window.addEventListener('guiting:auth-change',()=>{epoch++;clearTimeout(timer);timer=null;scope=null;settings=null;actions=[];ready=reading=busy=false;fingerprint='';list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');$('#mcp-chat-button').disabled=true;if(dialog.open)dialog.close();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&scope)void readActions();});
+  window.GuitingMcpChat=Object.freeze({update});
+})();

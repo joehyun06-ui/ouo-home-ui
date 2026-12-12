@@ -1,0 +1,116 @@
+/* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
+   changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
+'use strict';
+const CACHE = 'guiting-preview-shell-20261212-91-chat-process';
+const PREFIX = 'guiting-preview-shell-';
+const ROOT = new URL('./', self.location.href);
+const SHELL = new URL('index.html', ROOT).href;
+const ASSETS = [
+  'index.html','manifest.webmanifest','preview.css','appearance.css','live-chat.css','public-process.css','pwa.css',
+  'mcp-chat.js','mcp-chat.css','usage-ledger-data.js','usage-ledger.js','usage-ledger.css','home-data.js','home-features.js','home-features.css','continuation-editor.js','continuation-links.js','continuation-outcomes.js','continuation-history.js','continuation-search.js','context-stages.js','session-context.js','session-context.css','memory-evidence.js','memory-confirm-review.js',
+  'message-markdown.js','message-markdown.css','message-rewrite.js','../voice-question.js','vendor/markdown-it-15.0.2.min.js',
+  'preview.js','appearance.js','settings-data.js','workspace-settings.js','usage-data.js',
+  'login-store.js','chat-store.js','context-copy.js','continuous-chat.js','chat-client.js','public-process.js','live-chat.js','account-usage.js','pwa.js',
+  '../runtime-config.js','../api-client.js','../provider-settings.js',
+  'icons/bunny-192-20261004.png','icons/bunny-512-20261004.png',
+  'icons/bunny-apple-20261004.png','icons/bunny-favicon-20261004.png',
+    'tokens.css', 'layout-shell.css', 'relic-desktop.css', 'relic-desktop.js',
+    'relic-assets/01_clock_wall_round.png', 'relic-assets/02_will_clock_ivory.png', 'relic-assets/04_star_spark_ivory.png', 'relic-assets/05_intertwined_antlers_s.png',
+    'relic-assets/09_raven.png', 'relic-assets/10_moth.png', 'relic-assets/11_oval_lamb_frame.png', 'relic-assets/12_oval_skull_frame.png',
+    'relic-assets/13_heart_padlock.png', 'relic-assets/15_single_antler.png', 'relic-assets/18_human_tree_card.png', 'relic-assets/24_this_is_my_design_text.png',
+    'relic-assets/26_satin_bow_heart.png', 'relic-assets/34_moth_eye_heart.png', 'relic-assets/35_skull_tile_fragment.png', 'relic-assets/37_bat_book_page.png',
+    'relic-assets/38_glasses_ivory.png', 'relic-assets/44_butterflies_cluster.png', 'relic-assets/45_full_moon.png', 'relic-assets/dock4_antique_keyhole.png',
+    'relic-assets/hero_chapel_medallion_hd.png', 'relic-assets/hero_dried_roses.png', 'relic-assets/widget_hero_study_desk.jpg', 'relic-assets/widget_music_plate.jpg'
+].map(path=>new URL(path,ROOT).href);
+const STATIC = new Set(ASSETS);
+const shellMarker = '<meta name="guiting-shell" content="paper-pwa">';
+
+async function validAsset(url, response, html) {
+  if(!response.ok || response.redirected || response.type==='opaque')return false;
+  const path=new URL(url).pathname, type=response.headers.get('Content-Type') || '';
+  if(url===SHELL)return type.includes('text/html') && (html ?? await response.clone().text()).includes(shellMarker);
+  if(path.endsWith('.js'))return /javascript/.test(type);
+  if(path.endsWith('.css'))return type.includes('text/css');
+  if(path.endsWith('.png'))return type.includes('image/png');
+  if(path.endsWith('.jpg')||path.endsWith('.jpeg'))return type.includes('image/jpeg');
+  if(path.endsWith('.webmanifest'))return /json|manifest/.test(type);
+  return false;
+}
+async function fillCache(){
+  // Validate every response before publishing the bundle. Login redirects,
+  // error pages and failed downloads cannot replace the working offline UI.
+  const assets=await Promise.all(ASSETS.map(async url=>{
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+    try{
+      const response=await fetch(new Request(url,{cache:'reload',credentials:'same-origin',signal:controller.signal}));
+      // Drain each body immediately so queued downloads cannot be blocked by
+      // unconsumed response streams while the whole bundle is being validated.
+      const body=await response.arrayBuffer();
+      if(!await validAsset(url,response,url===SHELL?new TextDecoder().decode(body):undefined))throw new Error('shell_asset_unavailable');
+      return [url,new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers})];
+    }finally{clearTimeout(timer);}
+  }));
+  const cache=await caches.open(CACHE);
+  await Promise.all(assets.map(([url,response])=>cache.put(url,response)));
+}
+self.addEventListener('install',event=>{
+  event.waitUntil((async()=>{
+    try{await fillCache();}catch(error){await caches.delete(CACHE);throw error;}
+    // Updates wait for explicit approval or for all old windows to close.
+  })());
+});
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+  for(const name of await caches.keys())if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);
+  await self.clients.claim();
+})()));
+self.addEventListener('message',event=>{
+  if(event.data?.type==='GUITING_APPLY_UPDATE')event.waitUntil(self.skipWaiting());
+  if(event.data?.type==='GUITING_CACHE_STATUS')event.waitUntil((async()=>{
+    const cache=await caches.open(CACHE), ready=(await Promise.all(ASSETS.map(url=>cache.match(url)))).every(Boolean);
+    event.ports[0]?.postMessage({ready,version:CACHE});
+  })());
+  if(event.data?.type==='GUITING_REPAIR_CACHE')event.waitUntil((async()=>{
+    try{await fillCache();event.ports[0]?.postMessage({ready:true,version:CACHE});}
+    catch{event.ports[0]?.postMessage({ready:false,version:CACHE});}
+  })());
+});
+function navigationAllowed(url){
+  if(![ROOT.pathname,new URL('index.html',ROOT).pathname].includes(url.pathname))return false;
+  for(const [key,value] of url.searchParams){
+    if(key==='page'&&['desktop','chat','list','profile','saved'].includes(value))continue;
+    if(key==='view'&&value==='desktop')continue;
+    if(key==='source'&&value==='homescreen')continue;
+    return false;
+  }
+  return true;
+}
+async function navigation(request){
+  const cached=await (await caches.open(CACHE)).match(SHELL);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4500);
+  try{
+    const response=await fetch(request,{signal:controller.signal});
+    if(response.status>=500&&cached)return cached;
+    // Honor an explicit authentication wall. Do not replace a 401, redirect or
+    // login page with a cached shell when the host revokes access.
+    if(!await validAsset(SHELL,response))return response;
+    // Keep the document and scripts from the same installed bundle until the
+    // user applies an update; never mix a new HTML page with old cached scripts.
+    return cached || response;
+  }catch(error){if(cached)return cached;throw error;}
+  finally{clearTimeout(timer);}
+}
+self.addEventListener('fetch',event=>{
+  const request=event.request,url=new URL(request.url);
+  if(request.method!=='GET'||url.origin!==ROOT.origin||request.headers.has('Authorization'))return;
+  if(request.mode==='navigate'){
+    if(navigationAllowed(url))event.respondWith(navigation(request));
+    return;
+  }
+  if(!STATIC.has(url.href))return;
+  event.respondWith((async()=>{
+    const cached=await (await caches.open(CACHE)).match(url.href);
+    return cached || fetch(request);
+  })());
+});
+
+

@@ -1,6 +1,6 @@
-# 欧欧之家 Android
+# 归汀 Android
 
-这是与网页版共用同一套 HTML、图片和接口的 Android 工程。网页版仍由 Vercel 发布；Android 安装包使用 Capacitor 将仓库中的静态资源打进应用。
+Android 安装包使用 Capacitor 打包本地资源。入口源文件位于 `android/web/`，沿用原有应用接口与设备数据。由 Vercel 发布的归汀桌面使用 `design-preview/`。
 
 ## 本机准备
 
@@ -40,6 +40,8 @@ GitHub 上的 `Android` 检查也会自动编译测试 APK，并将其保存为�
 npm run android:sync
 ```
 
-应用标识为 `com.ouoalways.home`，应用名为“欧欧之家”。应用内部网页来源固定为 `https://ouoalways.com`，以复用现有 API 的 CORS 配置。
+应用标识为 `com.ouoalways.home`，应用名为“归汀”。应用内部网页使用 `https://ouoalways.com` 作为 Capacitor 虚拟来源；没有配置远程 `server.url`，网页资源来自 APK。
+
+构建脚本会对生成的 `dist/` 和同步后的 Android assets 执行 canonical transport 审计，确认聊天发送目标仍为 `https://api.ouoalways.com/relay/app/send`，并拒绝旧的 `/chat`、`APP_API_BASE` 和 Memory authority 路由。
 
 当前 Android 版保留聊天、附件、相机和录音能力。网页推送通知不会直接继承到 Android WebView；需要时再单独接入 Android 原生通知。

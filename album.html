@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<script src="./runtime-config.js"></script>
+<script src="./api-client.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>相册 · Album Archive</title>
@@ -406,9 +408,11 @@ button{ font:inherit; color:inherit; cursor:pointer; border:none; background:non
      POST /relay/app/trace                  → optional analytics (safe to ignore)
    Until then the gallery shows the key gate / empty state.
    ───────────────────────────────────────────────────────────── */
-const API_BASE="/relay";
 const LS_KEY="companion_secret";
 let secret=localStorage.getItem(LS_KEY)||"";
+const relayApi=GuiTingApi.create({apiBase:GUITING_CONFIG.apiBase,getToken:()=>secret,onUnauthorized:()=>{
+  secret="";localStorage.removeItem(LS_KEY);show("gate");
+}});
 
 /* sync the AI avatar + remark name from the PWA (same localStorage keys) */
 const peerAvatar=localStorage.getItem("companion_avatar");
@@ -440,22 +444,19 @@ let ALL=[];
 let hasGroups=false;
 let filterGroup="", filterText="";
 
-function imgUrl(p){
-  const u=(p&&p.img)?p.img:""; if(!u) return "";
-  return u+(u.indexOf("?")>=0?"&":"?")+"token="+encodeURIComponent(secret);
-}
-function authHeaders(extra){ return Object.assign({"Authorization":"Bearer "+secret}, extra||{}); }
+function imgUrl(p){ return relayApi.attachmentUrl(p && p.img); }
+function authHeaders(extra){ return relayApi.authHeaders(extra); }
+
 function trace(kind, fields){
   try{
-    fetch(API_BASE+"/app/trace",{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),
+    relayApi.request("/app/trace",{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),
       body:JSON.stringify({surface:"album",kind:kind,fields:fields||{}}),keepalive:true}).catch(function(){});
   }catch(_){}
 }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
 async function api(path,opts){
-  const r=await fetch(API_BASE+path, opts||{headers:authHeaders()});
-  if(r.status===401){ secret=""; localStorage.removeItem(LS_KEY); show("gate"); throw new Error("401"); }
+  const r=await relayApi.request(path, opts);
   if(!r.ok){ let d=""; try{ d=(await r.json()).detail; }catch(_){} throw new Error(d||("HTTP "+r.status)); }
   return r;
 }

@@ -1,0 +1,158 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {chromium,webkit}=require('playwright');
+const {createPreview}=require('../scripts/provider-settings-preview.cjs');
+
+for(const engine of [chromium,webkit])test(`pending continuation has an explicit recovery action and clears on identity change in ${engine.name()}`,{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
+    await page.evaluate(()=>{
+      window.recoveryCalls={create:0,reconcile:0,reads:0};window.recoveryHold=false;
+      const saved={request_id:'11111111-1111-4111-8111-111111111111',source_version_id:'source',text:'已核对、尚未发送的合成续窗包',provider:'api'};
+      window.openRecovery=()=>GuitingContext.openContinuation({id:'source',title:'合成恢复状态',isCurrent:()=>true,pendingContinuation:()=>saved,
+        request:async()=>{recoveryCalls.reads++;throw Error('must not replace saved request');},continueDraft:async()=>{recoveryCalls.create++;},
+        reconcileDraft:async()=>{recoveryCalls.reconcile++;if(recoveryHold)return new Promise(resolve=>window.releaseRecovery=resolve);throw Error('unknown');}});
+      openRecovery();
+    });
+    await page.locator('#continuation-reconcile').waitFor({state:'visible'});
+    assert.equal(await page.locator('#continuation-create').isDisabled(),true);assert.equal(await page.locator('#continuation-text').isEditable(),false);assert.equal(await page.locator('#continuation-copy').isDisabled(),false);
+    await page.locator('#continuation-reconcile').click();await page.getByText('仍未确认创建结果，续窗包继续保留。请稍后核对，或复制后查看会话列表；不会重复建窗。',{exact:true}).waitFor();
+    assert.equal(await page.locator('#continuation-text').inputValue(),'已核对、尚未发送的合成续窗包');assert.deepEqual(await page.evaluate(()=>recoveryCalls),{create:0,reconcile:1,reads:0});
+    await page.evaluate(()=>recoveryHold=true);await page.locator('#continuation-reconcile').click();await page.waitForFunction(()=>!!window.releaseRecovery);
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));assert.equal(await page.locator('#continuation-dialog').isVisible(),false);assert.equal(await page.locator('#continuation-text').inputValue(),'');
+    await page.evaluate(()=>releaseRecovery());assert.equal(await page.locator('#continuation-dialog').isVisible(),false);assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+for(const engine of [chromium,webkit])test(`manual compaction confirmation and editable continuation in ${engine.name()}`,{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
+    await page.evaluate(()=>{
+      window.actions={posts:[],drafts:[],fail:false,operation:null,canStart:true};
+      window.actionsTarget={id:'actions-a',title:'我们的日常',isCurrent:()=>true,continueDraft:async text=>{actions.drafts.push(text);if(actions.fail)throw Error('offline');},request:async(path,options)=>{
+        if(path.endsWith('/continuation'))return {ok:true,contract_version:1,api_session:'actions-a',text:'合成聊天摘录\n关键决定：',sources:[{message_id:1}],partial:true};
+        if(path.endsWith('/context-budget'))return {ok:true,contract_version:1,api_session:'actions-a',provider:'codex',usage:{},context_window:null};
+        if(options?.method==='POST'){
+          actions.posts.push({path,body:JSON.parse(options.body)});actions.canStart=false;
+          actions.operation={request_id:JSON.parse(options.body).request_id,status:path.endsWith('/reconcile')?'reconcile_queued':'queued'};
+          if(actions.fail)throw Error('offline');
+        }
+        return {ok:true,contract_version:1,api_session:'actions-a',supported:true,can_start:actions.canStart,operation:actions.operation};
+      }};
+      GuitingContext.openBudget(actionsTarget);
+    });
+    await page.waitForFunction(()=>!document.querySelector('#compact-start').disabled);
+    await page.locator('#compact-start').click();await page.locator('#compact-cancel').click();assert.equal(await page.evaluate(()=>actions.posts.length),0);
+    await page.locator('#compact-start').click();await page.locator('#compact-submit').click();await page.getByText('压缩已排队',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>actions.posts.length),1);assert.equal(await page.locator('#compact-start').isDisabled(),true);
+    await page.locator('#budget-close').click();await page.evaluate(()=>{actions.operation.status='unknown';GuitingContext.openBudget(actionsTarget);});
+    await page.locator('#compact-reconcile').waitFor();assert.equal(await page.evaluate(()=>actions.posts.length),1);
+    await page.locator('#compact-reconcile').click();await page.getByText('已排队核对结果',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>actions.posts.map(p=>p.body.request_id)),await page.evaluate(()=>[actions.operation.request_id,actions.operation.request_id]));
+    await page.locator('#budget-close').click();await page.evaluate(()=>{actions.operation.status='completed';actions.canStart=true;GuitingContext.openBudget(actionsTarget);});
+    await page.waitForFunction(()=>!document.querySelector('#compact-start').disabled);await page.evaluate(()=>actions.fail=true);
+    await page.locator('#compact-start').click();await page.locator('#compact-submit').click();await page.getByText('提交结果尚未确认，请刷新核对。不会自动重试压缩。',{exact:true}).waitFor();
+    await page.locator('#budget-refresh').click();await page.getByText('压缩已排队',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>actions.posts.length),3);
+    await page.locator('#budget-close').click();await page.evaluate(()=>{actions.fail=false;GuitingContext.openContinuation(actionsTarget);});
+    await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);
+    await page.locator('#continuation-text').fill('我核对后的背景\n下一步：继续做归汀。');
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#continuation-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-${engine.name()}.png`)});
+    await page.locator('#continuation-create').click();await page.waitForFunction(()=>!document.querySelector('#continuation-dialog').open);
+    assert.deepEqual(await page.evaluate(()=>actions.drafts),['我核对后的背景\n下一步：继续做归汀。']);
+    await page.evaluate(()=>{actions.fail=true;GuitingContext.openContinuation(actionsTarget);});await page.waitForFunction(()=>!document.querySelector('#continuation-create').disabled);
+    await page.locator('#continuation-text').fill('失败后保留的编辑');await page.locator('#continuation-create').click();await page.getByText('新窗创建结果尚未确认，请先查看会话列表。续窗包仍在这里，可以复制保存。',{exact:true}).waitFor();
+    assert.equal(await page.locator('#continuation-text').inputValue(),'失败后保留的编辑');assert.equal(await page.locator('#continuation-create').isDisabled(),true);assert.equal(await page.locator('#continuation-copy').isDisabled(),false);
+    await page.locator('#continuation-close').click();assert.deepEqual(errors,[]);await context.close();
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+for(const engine of [chromium,webkit])test(`context budget sources, unknowns and lifecycle in ${engine.name()}`,{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
+    await page.evaluate(()=>{
+      window.budgetFixture={ok:true,contract_version:1,api_session:'budget-a',provider:'codex',model:'fixture-model',usage:{input_tokens:1200,output_tokens:300,total_tokens:1500},context_tokens:1500,context_window:10000,observed_at:'2026-10-12T00:01:00Z',stale:false,compaction:null};
+      window.budgetReads=0;window.budgetFail=false;window.stageCreated=0;
+      window.openBudgetFixture=()=>GuitingContext.openBudget({id:'budget-a',title:'我们的日常',isCurrent:()=>true,continueDraft:async()=>stageCreated++,request:async path=>{budgetReads++;if(budgetFail)throw Error('offline');if(path.endsWith('/continuation'))return {ok:true,contract_version:1,api_session:'budget-a',text:'合成接续材料 · 尚未创建',partial:false,sources:[],created_at:new Date().toISOString()};return {...budgetFixture};}});
+      openBudgetFixture();
+    });
+    await page.getByText('约 15.0% 已用',{exact:true}).waitFor();assert.equal(await page.locator('#budget-remaining').textContent(),'8,500');
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#budget-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-budget-${engine.name()}.png`)});
+    await page.evaluate(()=>Object.assign(budgetFixture,{context_tokens:500000,context_window:1000000,observed_at:new Date().toISOString(),stale:false}));await page.locator('#budget-refresh').click();await page.getByText('已到 500K 准备线，可先整理并核对接续材料。',{exact:true}).waitFor();assert.match(await page.locator('#budget-stage-distance').textContent(),/100,000/);
+    await page.locator('#budget-stage-prepare').click();await page.locator('#continuation-dialog').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#continuation-text').value==='合成接续材料 · 尚未创建');assert.equal(await page.evaluate(()=>stageCreated),0);await page.locator('#continuation-close').click();await page.evaluate(()=>openBudgetFixture());await page.getByText('已到 500K 准备线，可先整理并核对接续材料。',{exact:true}).waitFor();
+    for(const [used,expected] of [[600000,'已到 600K 默认换窗线，建议换窗。'],[700000,'已超过 700K 日常兜底线，应优先换窗。'],[800000,'已到 800K 特殊应急线，不作为日常目标。']]){await page.evaluate(used=>budgetFixture.context_tokens=used,used);await page.locator('#budget-refresh').click();await page.getByText(expected,{exact:true}).waitFor();}
+    await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-context-stages-emergency-${engine.name()}.png`)});
+    await page.evaluate(()=>budgetFixture.stale=true);await page.locator('#budget-refresh').click();await page.getByText('历史或未确认观测，换窗阶段不可用。',{exact:true}).waitFor();assert.equal(await page.locator('#budget-stage-distance').textContent(),'距离换窗线：不可用');await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-context-stages-unavailable-${engine.name()}.png`)});
+    await page.evaluate(()=>{budgetFixture.compaction={status:'compacting'};budgetFixture.context_tokens=null;budgetFixture.context_window=null;});
+    await page.locator('#budget-refresh').click();await page.getByText('Codex 正在压缩上下文',{exact:true}).waitFor();assert.equal(await page.locator('#budget-meter').isVisible(),false);assert.equal(await page.locator('#budget-remaining').textContent(),'无法计算');
+    await page.evaluate(()=>{budgetFixture.provider='api';budgetFixture.usage={input_tokens:0,output_tokens:0};budgetFixture.compaction=null;});
+    await page.locator('#budget-refresh').click();await page.getByText('API 回复用量',{exact:true}).waitFor();assert.equal(await page.locator('#budget-input').textContent(),'0');assert.equal(await page.locator('#budget-total').textContent(),'尚未提供');assert.equal(await page.locator('#budget-meter').isVisible(),false);
+    await page.evaluate(()=>budgetFail=true);await page.locator('#budget-refresh').click();await page.getByText('暂时无法读取上下文用量，请联网后刷新。',{exact:true}).waitFor();assert.equal(await page.locator('#budget-details').isVisible(),false);
+    await page.locator('#budget-close').click();await page.evaluate(()=>{budgetFail=false;openBudgetFixture();});await page.getByText('API 回复用量',{exact:true}).waitFor();
+    // Close/reopen before the first delayed response: the old owner cannot paint.
+    await page.locator('#budget-close').click();
+    await page.evaluate(()=>{
+      GuitingContext.openBudget({id:'old',title:'old',isCurrent:()=>true,request:()=>new Promise(resolve=>window.resolveOldBudget=resolve)});
+      document.querySelector('#budget-dialog').close();openBudgetFixture();
+    });
+    await page.getByText('API 回复用量',{exact:true}).waitFor();
+    await page.evaluate(()=>resolveOldBudget({...budgetFixture,api_session:'old',model:'WRONG SESSION'}));
+    assert.notEqual(await page.locator('#budget-model').textContent(),'WRONG SESSION');
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));await page.locator('#budget-dialog').waitFor({state:'hidden'});assert.equal(await page.locator('#budget-stage-status').textContent(),'');assert.equal(await page.locator('#budget-stage').getAttribute('data-stage'),null);assert.deepEqual(errors,[]);await context.close();
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+for(const engine of [chromium,webkit])test(`session context save, conflict and mobile layout in ${engine.name()}`,{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
+    await page.evaluate(()=>{
+      const config={user_name:'',assistant_name:'',relationship:'',tone:'',avoid:'',mode:'',recent:'',project:'',agreements:'',timezone:'',state_enabled:true,relationship_enabled:true,time_enabled:true};
+      window.contextFixture={revision:0,config,current:true,fail:false,reads:0,writes:0};
+      window.openContextFixture=()=>window.GuitingContext.open({id:'fixture-session',title:'我们的日常',isCurrent:()=>contextFixture.current,request:async(path,options)=>{
+        const f=contextFixture;if(f.fail)throw Error('offline');if(options?.method==='PATCH'){
+          f.writes++;const body=JSON.parse(options.body);if(body.revision!==f.revision)throw Error('409');f.revision++;f.config=body.config;
+        }else f.reads++;
+        return {ok:true,contract_version:1,root_id:'fixture-session',revision:f.revision,config:{...f.config},updated_at:f.revision?'2026-10-11T12:00:00Z':null};
+      }});window.openContextFixture();
+    });
+    await page.waitForFunction(()=>!document.querySelector('#context-save').disabled);
+    await page.locator('[name="user_name"]').fill('汀汀');await page.locator('[name="assistant_name"]').fill('阿晏');
+    await page.locator('[name="project"]').fill('一起把归汀慢慢做好');await page.locator('[name="tone"]').fill('自然一点，直接一点');
+    await page.locator('[name="mode"]').fill('安静陪着');
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#context-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+    await page.setViewportSize({width:390,height:844});await page.locator('#context-save').click();await page.getByText('已保存，从下一条消息生效。',{exact:true}).waitFor();
+    fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.locator('#context-dialog').evaluate(el=>el.scrollTop=0);await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-context-${engine.name()}.png`)});
+    await page.locator('#context-close').click();await page.evaluate(()=>openContextFixture());await page.waitForFunction(()=>!document.querySelector('#context-save').disabled);
+    assert.equal(await page.locator('[name="project"]').inputValue(),'一起把归汀慢慢做好');
+    // An older form must not overwrite a newer device's save.
+    await page.evaluate(()=>{contextFixture.revision++;contextFixture.config.tone='另一设备的新语气';});
+    await page.locator('[name="tone"]').fill('旧页面');await page.locator('#context-save').click();await page.getByText('设置已在其他页面修改；请刷新后再编辑，避免覆盖。',{exact:true}).waitFor();
+    assert.equal(await page.locator('[name="tone"]').inputValue(),'旧页面');assert.equal(await page.evaluate(()=>contextFixture.config.tone),'另一设备的新语气');assert.equal(await page.locator('#context-save').isDisabled(),true);
+    await page.locator('#context-refresh').click();await page.waitForFunction(()=>!document.querySelector('#context-save').disabled);assert.equal(await page.locator('[name="tone"]').inputValue(),'另一设备的新语气');
+    await page.locator('[name="state_enabled"]').uncheck();await page.locator('[name="relationship_enabled"]').uncheck();await page.locator('[name="time_enabled"]').uncheck();await page.locator('#context-save').click();await page.getByText('已保存，从下一条消息生效。',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>contextFixture.config.relationship_enabled),false);assert.equal(await page.evaluate(()=>contextFixture.config.user_name),'汀汀');
+    await page.locator('#context-reset').click();assert.equal(await page.locator('[name="user_name"]').inputValue(),'');assert.equal(await page.evaluate(()=>contextFixture.config.user_name),'汀汀','reset needs an explicit save');
+    await page.evaluate(()=>contextFixture.fail=true);await page.locator('#context-refresh').click();await page.getByText('暂时无法读取设置，请联网后刷新。',{exact:true}).waitFor();assert.equal(await page.locator('#context-save').isDisabled(),true);
+    await page.locator('#context-close').click();assert.deepEqual(errors,[]);await context.close();
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
