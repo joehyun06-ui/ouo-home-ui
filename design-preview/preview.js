@@ -86,7 +86,9 @@
     actions.append(trigger);
     article.querySelector('.message-body').append(actions);
 
-    const valid = () => trigger.isConnected && (!isCurrent || isCurrent());
+    // Live status updates can replace the trigger while its sheet is open.
+    // Keep the sheet only while the same live message is still on screen.
+    const valid = () => article.isConnected && (isCurrent ? isCurrent() : trigger.isConnected);
     trigger.onclick = () => {
       if (!valid() || options.open) return;
       clearOptions();
