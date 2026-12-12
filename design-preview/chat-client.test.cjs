@@ -191,6 +191,10 @@ test('favorite navigation selects the pinned version, keeps the draft and never 
   });
   try{
     await f.client.start();f.streams.at(-1).onopen();f.client.draft('retain source draft');
+    await assert.rejects(f.client.openReference({conversationId:'a',sessionId:'v',messageId:20},
+      {verify:async row=>row.text==='changed'}),/reference_changed/);
+    assert.equal(f.client.state.active,'a');assert.equal(f.client.view().draft,'retain source draft');
+    assert.equal(f.calls.filter(c=>c.path.endsWith('/version-selection')).length,0);
     const row=await f.client.openReference({conversationId:'a',sessionId:'v',messageId:20});
     assert.equal(row.text,'saved version');assert.equal(f.client.state.active,'v');assert.equal(f.client.state.versionSelections.a,'v');assert.equal(f.client.view('a').draft,'retain source draft');
     assert.equal(f.calls.filter(c=>c.path==='/app/send'||c.path.endsWith('/versions')||c.path.endsWith('/fork')).length,0);

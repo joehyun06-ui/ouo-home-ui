@@ -183,10 +183,52 @@
     }else runInfo?.remove();
     renderMessageActions(article,m,view);return article;
   }
+  // Fetch only a validated relay upload. Never pass the authenticated URL,
+  // uploaded filename or the original file's metadata to the system share sheet.
+  async function shareImage(transport,attachment,signal){
+    const response=await transport.request(attachment.url.replace(/^\/relay\//,'/'),{signal,cache:'no-store'});
+    const max=8*1024*1024;
+    if(!response.ok||response.headers.get('content-type')?.split(';')[0]!==attachment.mime||
+       Number(response.headers.get('content-length'))>max)throw Error('image_unavailable');
+    const reader=response.body.getReader(),parts=[];
+    let length=0;
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      length+=value.byteLength;
+      if(length>max){await reader.cancel();throw Error('image_too_large');}
+      parts.push(value);
+    }
+    if(!length||(attachment.size!=null&&length!==attachment.size))throw Error('image_changed');
+    const bitmap=await createImageBitmap(new Blob(parts,{type:attachment.mime}));
+    const canvas=document.createElement('canvas');
+    try{
+      signal.throwIfAborted();
+      const scale=Math.min(1,4096/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+      const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if(!png)throw Error('image_encode_failed');
+      return new File([png],'归汀-图片.png',{type:'image/png'});
+    }finally{bitmap.close();canvas.width=canvas.height=0;}
+  }
+  function shareMessage(message,copyImage=false){
+    const owner=client,sessionId=owner.state.active,transport=relay;
+    const images=window.GuitingHomeData.questionImages(message);
+    const signature=JSON.stringify(images);
+    window.GuitingDialogs.share(message.text,{
+      copyImage,imageCount:images.length,
+      readImage:(index,signal)=>shareImage(transport,images[index],signal),
+      current:()=>owner===client&&!!token&&owner.state.active===sessionId&&$('#app-shell').dataset.page==='chat'&&
+        owner.view().messages.some(row=>row.id===message.id&&row.text===message.text&&
+          JSON.stringify(window.GuitingHomeData.questionImages(row))===signature)
+    });
+  }
   function renderMessageActions(article,m,view) {
     article.querySelector('.message-actions')?.remove();if(m.streaming)return;
     const actions=document.createElement('div');actions.className='message-actions';actions.setAttribute('aria-label','消息操作');
-    for(const [name,label,operation]of [['copy','复制',()=>window.GuitingDialogs.copy(m.text)], [m.from==='human'?'edit':'retry',m.from==='human'?'编辑':'重新生成',()=>messageAction(m,m.from==='human'?'edit':'regenerate')],['branch','创建分支',()=>messageAction(m,'branch')],['share','分享',()=>window.GuitingDialogs.share(m.text)]]) {
+    const hasText=!!m.text.trim(),canExport=hasText||window.GuitingHomeData.questionImages(m).length>0;
+    for(const [name,label,operation]of [['copy','复制',()=>hasText?window.GuitingDialogs.copy(m.text):shareMessage(m,true)], [m.from==='human'?'edit':'retry',m.from==='human'?'编辑':'重新生成',()=>messageAction(m,m.from==='human'?'edit':'regenerate')],['branch','创建分支',()=>messageAction(m,'branch')],['share','分享',()=>shareMessage(m)]]) {
+      if(!canExport&&(name==='copy'||name==='share'))continue;
       const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(ui.icon(name));button.onclick=operation;if(['edit','retry','branch'].includes(name))button.disabled=view.versionBusy;actions.append(button);
     }
     if(view.regenerate?.prompt_id===m.id){
@@ -716,6 +758,7 @@
   }
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
+    window.GuitingDialogs.reconcileShare();
     rewrite?.reconcile();
     window.GuitingVoiceQuestion?.reconcile();
     updateContinuationReturn();
@@ -817,9 +860,8 @@
   async function openFavorite(item){
     const owner=client,attempt=++referenceNavigation;if(!owner)throw new Error('reference_changed');rememberDraft();
     const isCurrent=()=>owner===client&&attempt===referenceNavigation;
-    const message=await owner.openReference(item.source,{isCurrent});
-    if(owner!==client||owner.state.active!==item.source.sessionId)throw new Error('reference_changed');
-    if(item.source.textHash&&await window.GuitingHomeData.hashText(message.text)!==item.source.textHash)throw new Error('reference_changed');
+    const verify=item.source.textHash?message=>window.GuitingHomeData.matchesFavorite(item.source,message):null;
+    await owner.openReference(item.source,{isCurrent,verify});
     if(!isCurrent()||owner.state.active!==item.source.sessionId)throw new Error('reference_changed');
     ui.showPage('chat');render();
     const all=owner.view().messages,index=all.findIndex(m=>m.id===item.source.messageId);displayCount=100;displayEnd=index<all.length-100?Math.min(all.length,index+51):null;render({resetHistory:true});

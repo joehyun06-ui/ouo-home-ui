@@ -171,6 +171,20 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const imageHistory=await fetch(ready.relay+`/app/history?since=0&session_id=${codexId}`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());
     assert.ok(imageHistory.messages.some(m=>m.from==='human'&&m.text===''&&m.meta.attachments?.[0]?.kind==='image'));
     assert.equal(calls.length,4,'Codex image never falls back to the API model');
+    // Copy the decoded image, never an empty string or a signed relay link.
+    await context.grantPermissions(['clipboard-read','clipboard-write'],{origin});
+    const writeCount=()=>proxyRequests.filter(r=>r.method==='POST'&&['/app/send','/app/upload'].includes(r.path)).length;
+    const beforeCopy=writeCount();
+    await page.locator('#messages .human').last().getByRole('button',{name:'复制',exact:true}).click();
+    await page.locator('#share-copy').click();
+    await page.locator('#share-feedback').getByText('已复制图片',{exact:true}).waitFor();
+    const clipboard=await page.evaluate(async()=>{
+      const [item]=await navigator.clipboard.read(),image=await createImageBitmap(await item.getType('image/png'));
+      const result=[item.types,image.width,image.height];image.close();return result;
+    });
+    assert.deepEqual(clipboard,[['image/png'],2,2]);
+    assert.equal(writeCount(),beforeCopy);
+    await page.getByRole('button',{name:'关闭分享'}).click();
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#chat-back').click();
     await page.locator('#conversation-list').locator(`[data-delete-session="${codexId}"]`).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
     state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===codexId));assert.equal(calls.length,4);
@@ -207,6 +221,21 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     assert.equal(imageParts[0].text,'看看这张图');assert.equal(imageParts[1].type,'image_url');
     assert.deepEqual(Buffer.from(imageParts[1].image_url.url.split(',')[1],'base64'),imageBytes);
     assert.equal(JSON.stringify(calls.at(-1)).includes('integration-relay-secret'),false);
+    const beforeShare=writeCount();
+    await page.locator('#messages .human').last().getByRole('button',{name:'分享',exact:true}).click();
+    assert.equal(await page.locator('#share-text').inputValue(),'看看这张图');
+    assert.equal(await page.locator('#share-image').getAttribute('src'),null);
+    await page.locator('#share-choices').getByText('图片 1',{exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#share-image').naturalWidth===2&&!document.querySelector('#share-download').disabled);
+    const [savedImage]=await Promise.all([page.waitForEvent('download'),page.locator('#share-download').click()]);
+    assert.equal(savedImage.suggestedFilename(),'归汀-图片.png');
+    const png=fs.readFileSync(await savedImage.path());
+    assert.equal(png.toString('ascii',1,4),'PNG');assert.equal(png.readUInt32BE(16),2);
+    assert.doesNotMatch(png.toString(),/fixture|integration-relay-secret|看看这张图|uploads/);
+    await page.locator('#share-choices').getByText('文字',{exact:true}).click();
+    assert.equal(await page.locator('#share-image').getAttribute('src'),null);
+    await page.getByRole('button',{name:'关闭分享'}).click();
+    assert.equal(writeCount(),beforeShare);assert.equal(calls.length,6);
     const continuationUrl=ready.relay+`/app/sessions/${apiSession}/continuation`,compactUrl=ready.relay+`/app/sessions/${apiSession}/compact`;
     const extractResponse=await fetch(continuationUrl,{headers:auth});assert.equal(extractResponse.status,200);assert.match(extractResponse.headers.get('cache-control'),/no-store/);
     const extract=await extractResponse.json();assert.ok(extract.sources.length>0);assert.ok(extract.text.includes('看看这张图'));assert.ok(extract.text.includes('附件未带入'));assert.equal(extract.text.includes('不可发送的停用称呼'),false);

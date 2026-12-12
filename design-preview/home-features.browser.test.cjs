@@ -6,6 +6,62 @@ const path=require('node:path');
 const {chromium,webkit}=require('playwright');
 const root=path.resolve(__dirname,'..');
 
+async function checkImageActions(page,openSaved,origin){
+  const prompt=page.locator('[data-message-id="201"]'),dialog=page.locator('#share-dialog');
+  await page.setViewportSize({width:320,height:640});
+  await page.evaluate(()=>{
+    window.exportsSeen=[];
+    Object.defineProperty(navigator,'canShare',{configurable:true,value:data=>data.files?.length===1});
+    Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
+      const [file]=data.files;
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      window.exportsSeen.push([Object.keys(data),data.files.length,file.name,file.type,bytes[19]]);
+    }});
+  });
+  await prompt.getByRole('button',{name:'分享',exact:true}).click();
+  const ready=width=>page.waitForFunction(n=>document.querySelector('#share-image').naturalWidth===n&&!document.querySelector('#share-download').disabled,width);
+  await ready(1);
+  assert.equal(await page.locator('#share-text').isVisible(),false);
+  await dialog.getByRole('button',{name:'图片 2'}).click();
+  await page.locator('#share-retry').waitFor();
+  assert.equal(await page.locator('#share-download').isDisabled(),true);
+  assert.equal(await page.locator('#share-system').isVisible(),false);
+  assert.equal(await page.locator('#share-image').getAttribute('src'),null);
+  await page.locator('#share-retry').click();await ready(2);
+  await dialog.getByRole('button',{name:'图片 4'}).click();await ready(4);
+  assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  await page.screenshot({path:path.join(root,'test-artifacts/home-'+page.context().browser().browserType().name()+'-image-preview.png')});
+  assert.deepEqual(await page.evaluate(()=>window.exportsSeen),[]);
+  await page.locator('#share-system').click();
+  await page.waitForFunction(()=>window.exportsSeen.length===1);
+  assert.deepEqual(await page.evaluate(()=>window.exportsSeen),[[['files'],1,'归汀-图片.png','image/png',4]]);
+  await page.getByRole('button',{name:'关闭分享'}).click();
+  await page.waitForFunction(()=>!document.querySelector('#share-image').hasAttribute('src'));
+  await prompt.getByRole('button',{name:'复制',exact:true}).click();await ready(1);
+  await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
+  assert.equal(await dialog.isVisible(),false);
+  assert.equal(await page.locator('#share-image').getAttribute('src'),null);
+  await prompt.locator('.favorite-action').click();
+  assert.equal(await page.locator('#favorite-snippet').isVisible(),false);
+  await page.locator('#favorite-whole').click();await prompt.locator('.favorite-action[data-saved="true"]').waitFor();
+  const rows=await page.evaluate(async base=>(await window.GuitingChatStore(base,'home-fixture-secret')).loadFavorites(),origin+'/relay');
+  assert.equal(rows.length,1);assert.doesNotMatch(JSON.stringify(rows),/uploads|\.png|home-fixture-secret/);
+  await page.locator('[data-message-id="202"] [aria-label="上一个版本"]').click();
+  await page.locator('[data-message-id="130"]').waitFor();
+  await page.evaluate(()=>window.GuitingLive.prepareUpdate());await page.reload();
+  await page.locator('[data-message-id="130"]').waitFor();
+  await openSaved();await page.locator('#saved-search').fill('图片');
+  const card=page.locator('.real-favorite');await card.getByText('4 张图片').waitFor();
+  assert.equal(await card.locator('img').count(),0);
+  assert.equal(await card.getByRole('button',{name:'复制'}).count(),0);
+  await card.getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="201"].favorite-target').waitFor();
+  assert.equal(await prompt.locator('.live-attachment img').count(),4);
+  await prompt.locator('.favorite-action').click();await page.locator('#favorite-remove').click();
+  await prompt.locator('.favorite-action[data-saved="false"]').waitFor();
+  await page.locator('#saved-search').evaluate(el=>{el.value='';});
+  await page.setViewportSize({width:390,height:844});
+}
+
 for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: favorites, latest navigation, offline, scope isolation and quiet mode`,{timeout:120000},async()=>{
   const streams=new Set(),writes=[],errors=[];
   let holdNetwork=false,networkGate=Promise.resolve(),releaseNetwork=()=>{},heldReads=0;
@@ -16,13 +72,18 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
   const messages=[row(1,'昨天的问题','a','2026-10-05T17:00:00Z','human'),row(2,source,'a','2026-10-05T17:35:00Z'),
     ...Array.from({length:128},(_,i)=>row(i+3,'今天第 '+(i+1)+' 条日常','a',new Date(Date.parse('2026-10-06T17:00:00Z')+i*60000).toISOString())),
     row(600,'从未打开过的聊天：初夏散步的时候想说的话','b','2026-06-06T17:00:00Z','human'),row(601,'这条最新消息不含关键词','b','2026-06-06T17:01:00Z'),
-    row(201,'新版本的问题','v','2026-10-06T17:00:00Z','human'),row(202,'这是版本二的回答。'+('长文要完整收藏。'.repeat(65)),'v','2026-10-06T17:35:00Z')];
+    row(201,'','v','2026-10-06T17:00:00Z','human'),row(202,'这是版本二的回答。'+('长文要完整收藏。'.repeat(65)),'v','2026-10-06T17:35:00Z')];
+  const images=new Map();let missing=true;
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://fixture');
     const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(body));};
     if(url.pathname.startsWith('/relay/')){
       if((req.headers.authorization||'Bearer '+url.searchParams.get('token'))!=='Bearer home-fixture-secret'){json({error:'unauthorized'},401);return;}
       const endpoint=url.pathname.slice(6);let body={};
+      if(images.has(endpoint)){
+        if(req.headers.authorization&&endpoint.endsWith('2.png')&&missing){missing=false;json({error:'missing'},404);return;}
+        res.writeHead(200,{'Content-Type':'image/png'}).end(images.get(endpoint));return;
+      }
       if(req.method!=='GET'){const chunks=[];for await(const chunk of req)chunks.push(chunk);body=chunks.length?JSON.parse(Buffer.concat(chunks)):{};writes.push({endpoint,method:req.method,body});}
       if(holdNetwork&&(['/app/history','/app/sessions','/app/conversation-versions'].includes(endpoint)||endpoint.endsWith('/version-selection'))){heldReads++;await networkGate;}
       if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'}).write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
@@ -46,13 +107,22 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
   let browser;
   try{
-    browser=await engine.launch({headless:true,...(engine===chromium?{args:['--no-sandbox']}:{} )});
+    browser=await engine.launch({headless:true,...(engine===chromium?{args:['--no-sandbox'],executablePath:process.env.TEST_CHROME}:{} )});
     const context=await browser.newContext({viewport:{width:390,height:844},timezoneId:'America/Los_Angeles',serviceWorkers:'block'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     await context.addInitScript(base=>{window.GUITING_CONFIG={apiBase:base};},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.clock.setFixedTime(new Date('2026-10-06T20:00:00Z'));
+    const pngs=await page.evaluate(()=>[1,2,3,4].map(n=>{
+      const canvas=document.createElement('canvas');canvas.width=n;canvas.height=2;
+      canvas.getContext('2d').fillRect(0,0,n,2);return canvas.toDataURL().split(',')[1];
+    }));
+    messages.find(m=>m.id===201).meta.attachments=pngs.map((base64,i)=>{
+      const key='/uploads/att-home'+(i+1)+'.png',bytes=Buffer.from(base64,'base64');images.set(key,bytes);
+      return {kind:'image',url:'/relay'+key,name:'original.png',mime:'image/png',size:bytes.length};
+    });
     const openSaved=async()=>{if(await page.locator('#page-chat').isVisible())await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="saved"]').click();};
     await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('home-fixture-secret');await page.locator('#live-connect').click();
+    await checkImageActions(page,openSaved,origin);
     await page.locator('[data-message-id="202"] .favorite-action').click();
     // A failed IndexedDB write must not claim success or destroy the source.
     await page.evaluate(()=>{window.oldFavoritePut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){if(this.name==='favorites')throw new DOMException('quota','QuotaExceededError');return window.oldFavoritePut.apply(this,args);};});

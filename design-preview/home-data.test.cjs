@@ -22,6 +22,29 @@ test('stream placeholders and empty content cannot become persistent favorites',
   for(const value of [{...message,streaming:true},{...message,id:'stream:1'},{...message,text:''}])await assert.rejects(data.favorite({...params,message:value}));
   const entry=await data.favorite(params);assert.equal(data.isFavorite({...entry,source:{...entry.source,sessionId:''}}),false);
 });
+test('image bookmarks pin the ordered uploads without saving file names, URLs or image bytes',async()=>{
+  const attachments=[1,2,3,4].map(n=>({kind:'image',name:'private.png',size:50,mime:'image/png',url:'/relay/uploads/att-'+n+'.png'}));
+  const prompt={...message,from:'human',kind:'user',text:'',meta:{attachments}};
+  const create=images=>data.favorite({...params,message:{...prompt,meta:{attachments:images}}});
+  const entry=await create(attachments);
+  assert.ok(data.isFavorite(entry));assert.equal(entry.source.imageCount,4);
+  assert.equal(entry.id,(await create(attachments)).id);
+  assert.doesNotMatch(JSON.stringify(entry),/private|uploads|\.png/);
+  const swapped=attachments.slice().reverse();
+  assert.notEqual(entry.id,(await create(swapped)).id);
+  assert.equal(await data.matchesFavorite(entry.source,prompt),true);
+  assert.equal(await data.matchesFavorite(entry.source,{...prompt,meta:{attachments:swapped}}),false);
+  assert.equal(await data.matchesFavorite(entry.source,{...prompt,text:'新说明'}),false);
+  assert.equal(data.isFavorite({...entry,source:{...entry.source,imageCount:0}}),false);
+  assert.equal(data.isFavorite({...entry,version:1}),false);
+  await assert.rejects(data.favorite({...params,message:prompt,range:{start:0,end:1}}));
+  for(const invalid of [[],[...attachments,attachments[0]],[null],[{...attachments[0],kind:'audio'}],
+    [{...attachments[0],mime:'image/svg+xml'}],...[ 'https://example.org/a.png','/app/sessions','/uploads/../x.png','/uploads/x.png?token=secret'].map(url=>[{...attachments[0],url}])]){
+    await assert.rejects(create(invalid));
+  }
+  const caption=await data.favorite({...params,message:{...prompt,text:'一段说明'}});
+  assert.equal(caption.version,1);assert.equal(caption.text,'一段说明');assert.equal(caption.hasAttachments,true);
+});
 test('relative dates use local calendar boundaries, including DST and year changes',()=>{
   assert.equal(data.dateLabel('2026-10-06T06:59:00Z',Date.parse('2026-10-06T07:01:00Z')),'昨天 · 10月5日');
   assert.equal(data.dateLabel('2026-11-01T07:30:00Z',Date.parse('2026-11-02T08:30:00Z')),'昨天 · 11月1日');
