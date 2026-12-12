@@ -9,7 +9,7 @@ const root=path.resolve(__dirname,'..');
 
 test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill and uncertain sends',{timeout:120000},async()=>{
   const streams=new Set(),requests=[],posts=[],errors=[],uploads=[],forks=[],versions=[],selections={};
-  const retainedVoicePosts=[];
+  const retainedVoicePosts=[],editAttempts=[];
   const wav=Buffer.alloc(3244);
   wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);
   wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);
@@ -43,7 +43,13 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(endpoint==='/app/conversation-versions'){json({ok:true,versions,selections:Object.entries(selections).map(([root_id,version_id])=>({root_id,version_id}))});return;}
       if(endpoint.endsWith('/version-selection')){const chunks=[];for await(const chunk of req)chunks.push(chunk);const {version_id}=JSON.parse(Buffer.concat(chunks).toString()),root_id=decodeURIComponent(endpoint.split('/')[3]);selections[root_id]=version_id;json({ok:true,root_id,version_id});return;}
       if((endpoint.endsWith('/fork')||endpoint.endsWith('/versions'))&&req.method==='POST'){
-        const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());const sid=decodeURIComponent(endpoint.split('/')[3]),source=sessions.find(s=>s.id===sid);forks.push({sid,...body});
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());const sid=decodeURIComponent(endpoint.split('/')[3]),source=sessions.find(s=>s.id===sid);
+        if(source.provider==='codex'&&body.mode==='edit'&&editAttempts.length<3){
+          editAttempts.push(body.request_id);
+          if(editAttempts.length===1){json({detail:JSON.stringify({error:'codex_generation_busy'})},409);return;}
+          if(editAttempts.length===2){json({detail:JSON.stringify({error:'codex_fork_unavailable'})},503);return;}
+        }
+        forks.push({sid,...body});
         if(sid==='codex-images'&&originalImageUnavailable){json({detail:JSON.stringify({error:'fork_history_attachment_unavailable'})},409);return;}
         if(sid==='codex-voice'&&recordingMissing){json({detail:JSON.stringify({error:'rewrite_voice_recording_unavailable'})},409);return;}
         const prefix=messages.filter(m=>m.meta.api_session===sid&&m.id<=body.message_id),selected=prefix.at(-1),prompt=body.mode==='regenerate'?prefix.findLast(m=>m.from==='human'):selected;
@@ -83,7 +89,12 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(endpoint.endsWith('/model')){json({session_id:decodeURIComponent(endpoint.split('/')[3]),model:'fixture-codex',reasoning_effort:'low'});return;}
       if(endpoint==='/app/send') {
         const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());posts.push(body);
-        const sent=row(body.text,body.session_id,'human',{attachments:body.attachments || []});save(sent);
+        const sent=row(body.text,body.session_id,'human',{attachments:body.attachments || [],
+          ...(body.text==='晚安'?{client_request_id:body.client_request_id,channel:'web',source:'relay'}:{})});save(sent);
+        if(body.text==='晚安'&&sent.meta.client_request_id===editAttempts[0]){
+          json({error:'dispatch_uncertain'},504);
+          setTimeout(()=>save(row('哈哈，完整回复：'+body.text,body.session_id)),150);return;
+        }
         // The relay accepted the write but its gateway timed out. A bare TCP
         // reset can be retried by Chromium's network stack before fetch sees it,
         // so use a definitive uncertain HTTP response for this UI assertion.
@@ -228,14 +239,24 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     const beforeForkPosts=posts.length;
     await chooseMessageAction(page.locator('#messages .ai').last(),'创建分支');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
     assert.equal(posts.length,beforeForkPosts);assert.equal(await page.locator('#add-image').isDisabled(),true);
-    await chooseMessageAction(page.locator('#messages .human').last(),'编辑');await page.locator('#message-action-text').fill('Codex 改好的问题');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
-    await page.locator('#messages').getByText('哈哈，完整回复：Codex 改好的问题',{exact:true}).waitFor();assert.equal(posts.at(-1).text,'Codex 改好的问题');assert.equal(sessions.find(s=>s.id===posts.at(-1).session_id).provider,'codex');
+    await chooseMessageAction(page.locator('#messages .human').last(),'编辑');await page.locator('#message-action-text').fill('晚安呀');
+    for(const hint of ['上一轮','准备新版本']){
+      await page.locator('#message-action-confirm').click();
+      await page.waitForFunction(text=>document.querySelector('#message-action-feedback').textContent.includes(text),hint);
+      assert.equal(await page.locator('#message-action-confirm').isDisabled(),false);
+      assert.equal(await page.locator('#message-action-text').inputValue(),'晚安呀');
+      assert.equal(posts.length,beforeForkPosts);
+    }
+    await page.locator('#message-action-text').fill('晚安');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
+    await page.locator('#messages').getByText('哈哈，完整回复：晚安',{exact:true}).waitFor();assert.equal(posts.at(-1).text,'晚安');assert.equal(sessions.find(s=>s.id===posts.at(-1).session_id).provider,'codex');
+    assert.equal(editAttempts.length,3);assert.equal(new Set(editAttempts).size,1);
+    assert.equal(posts.at(-1).client_request_id,editAttempts[0]);assert.equal(posts.length,beforeForkPosts+1);
     const visibleCount=await page.locator('#sidebar-conversations [data-session-id]').count(),oldReply=await page.locator('#messages .ai').last().getAttribute('data-message-id');
     await chooseMessageAction(page.locator('#messages .ai').last(),'重新生成');
     await page.waitForFunction(old=>[...document.querySelectorAll('#messages .ai')].some(el=>Number(el.dataset.messageId)>Number(old)),oldReply);assert.equal(posts.length,beforeForkPosts+2);
     assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),visibleCount);assert.equal(await page.locator('#messages .ai .message-version-nav>span').last().textContent(),'2 / 2');
     await chooseMessageAction(page.locator('#messages .human').last(),'创建分支');assert.match(await page.locator('#message-action-description').textContent(),/草稿/);await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
-    assert.equal(await page.locator('#message-input').inputValue(),'Codex 改好的问题');assert.equal(posts.length,beforeForkPosts+2);assert.deepEqual(forks.map(f=>f.mode),['branch','edit','regenerate','branch']);
+    assert.equal(await page.locator('#message-input').inputValue(),'晚安');assert.equal(posts.length,beforeForkPosts+2);assert.deepEqual(forks.map(f=>f.mode),['branch','edit','regenerate','branch']);
     assert.equal(messages.filter(m=>m.meta.api_session==='codex-actions').length,2);
 
     codexImages=true;originalImageUnavailable=true;
