@@ -24,10 +24,15 @@
   const sameAttachments=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((item,i)=>{
     const other=b[i];return item&&other&&['url','kind','mime','name'].every(key=>(item[key]??null)===(other[key]??null));
   });
-  const pendingImages=item=>!item?.file&&!item?.fileMissing&&Array.isArray(item?.attachments)?item.attachments:[];
-  const imageForkId=attempt=>'codex-fork-'+attempt.requestId.replaceAll('-','');
+  const pendingAttachments=item=>!item?.file&&!item?.fileMissing&&Array.isArray(item?.attachments)?item.attachments:[];
+  const attachmentForkId=attempt=>'codex-fork-'+attempt.requestId.replaceAll('-','');
   const isImageList=items=>Array.isArray(items)&&items.length>0&&items.length<=4&&items.every(item=>item?.kind==='image'&&typeof item.url==='string');
-  const restoreImageForks=items=>Array.isArray(items)?items.filter(a=>a&&validSendId(a.requestId)&&typeof a.source==='string'&&positiveId(a.messageId)&&typeof a.text==='string'&&isImageList(a.attachments)):[];
+  const isRecording=items=>Array.isArray(items)&&items.length===1&&items[0]?.kind==='audio'&&
+    typeof items[0].url==='string'&&typeof items[0].mime==='string'&&items[0].mime.startsWith('audio/')&&positiveId(items[0].size);
+  const transcriptOf=m=>m.kind==='voice'?m.text.replace(/^🎤 /,''):m.text;
+  const restoreAttachmentForks=items=>Array.isArray(items)?items.filter(a=>a&&validSendId(a.requestId)&&
+    typeof a.source==='string'&&positiveId(a.messageId)&&typeof a.text==='string'&&
+    (isImageList(a.attachments)||isRecording(a.attachments))):[];
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
   const validCopy=value=>(value.auto_rollover===undefined||typeof value.auto_rollover==='boolean')&&(value.keep_chat===undefined||typeof value.keep_chat==='boolean')&&(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
   const restoreContinuation=(value,id)=>value==null?null:validContinuation(value)&&validCopy(value)&&(!value.context_snapshot||value.context_snapshot.source_root_id===id)?structuredClone(value):{unavailable:true};
@@ -52,7 +57,7 @@
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, journalRevision=0, revision=0, saveTimer=null,generationTimer=null;
-    let pendingImageForks=[];
+    let pendingAttachmentForks=[];
     const generationReads=new Map();
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0,selectionRevision=0,navigationRevision=0,continuityRevision=0,continuityRead=0,continuitySpecs=[],verifiedContinuities=[];
@@ -64,13 +69,13 @@
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,pendingImageForks,chatContinuities:continuitySpecs,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,removedAnswerChoices:state.removedAnswerChoices,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,messageDeletion:r.messageDeletion,draft:r.draft,file:r.file,fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,pendingAttachmentForks,chatContinuities:continuitySpecs,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,removedAnswerChoices:state.removedAnswerChoices,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,messageDeletion:r.messageDeletion,draft:r.draft,file:r.file,fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
-      try {if(storage?.journal){storage.journal({version:1,pendingImageForks,chatContinuities:continuitySpecs,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,messageDeletion:r.messageDeletion,
+      try {if(storage?.journal){storage.journal({version:1,pendingAttachmentForks,chatContinuities:continuitySpecs,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,messageDeletion:r.messageDeletion,
         continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
@@ -165,8 +170,8 @@
       if(!Array.isArray(data.sessions) || data.sessions.some(s=>!s?.id || providerOf(s)==='invalid'))throw new Error('invalid_sessions');
       state.sessions=data.sessions;
       // The branch may have been published while its response was lost or the page was closed.
-      pendingImageForks=pendingImageForks.filter(attempt=>{
-        const targetId=imageForkId(attempt);
+      pendingAttachmentForks=pendingAttachmentForks.filter(attempt=>{
+        const targetId=attachmentForkId(attempt);
         if(deletedIds.has(targetId))return false;
         if(!data.sessions.some(s=>s.id===targetId&&s.provider==='codex'))return data.sessions.some(s=>s.id===attempt.source);
         const target=room(targetId);
@@ -584,7 +589,7 @@
         const cached=await storage?.load();
         if(closed)return;
         if(cached?.version===1) {
-          pendingImageForks=restoreImageForks(cached.pendingImageForks);
+          pendingAttachmentForks=restoreAttachmentForks(cached.pendingAttachmentForks ?? cached.pendingImageForks);
           restoreContinuities(cached.chatContinuities);
           for(const id of cached.deletedIds || [])deletedIds.add(id);
           state.active=String(cached.active || '');state.sessions=Array.isArray(cached.sessions)?cached.sessions:[];
@@ -595,7 +600,7 @@
             const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;r.fileMissing=!!value.fileMissing;
             if(validDeletion(value.messageDeletion,id))r.messageDeletion=value.messageDeletion;
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
-            r.retainedAttachments=Array.isArray(value.retainedAttachments)?value.retainedAttachments:pendingImages(r.outbox);
+            r.retainedAttachments=Array.isArray(value.retainedAttachments)?value.retainedAttachments:pendingAttachments(r.outbox);
             r.continuation=restoreContinuation(value.continuation,id);
             r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
             r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;r.keepChat=value.keepChat===true;r.autoPrepare=value.autoPrepare===true;r.prepAttempt=restorePreparation(value.prepAttempt);r.autoRollover=restoreRollover(value.autoRollover);r.autoArrival=value.autoArrival===true;
@@ -613,7 +618,7 @@
           for(const id of journal.deletedIds || []){deletedIds.add(id);rooms.delete(id);}
           state.sessions=state.sessions.filter(s=>!deletedIds.has(s.id));
           if(deletedIds.has(LEGACY))state.legacyAvailable=false;
-          pendingImageForks=restoreImageForks(journal.pendingImageForks);
+          pendingAttachmentForks=restoreAttachmentForks(journal.pendingAttachmentForks ?? journal.pendingImageForks);
           state.active=String(journal.active || state.active);
           for(const [id,value] of journal.rooms) {
             if(deletedIds.has(id))continue;
@@ -629,7 +634,7 @@
             r.outbox=pending ? {...pending,phase:pending.phase==='posting'?'unknown':pending.phase,
               file:pending.fileTag && fileTag(binary)===pending.fileTag ? binary : null,
               fileMissing:!!pending.fileMissing || (!!pending.fileTag && fileTag(binary)!==pending.fileTag)} : null;
-            r.retainedAttachments=Array.isArray(value.retainedAttachments)?value.retainedAttachments:pendingImages(r.outbox);
+            r.retainedAttachments=Array.isArray(value.retainedAttachments)?value.retainedAttachments:pendingAttachments(r.outbox);
           }
           if(journal.deletedIds?.length)persist(true);
           notify();
@@ -817,32 +822,43 @@
       if(reusable){await select(reusable.id);return reusable.id;}
       const created=await createSession(provider);return created?.id;
     }
-    async function forkSession(messageId,mode,requestId,{version=false}={}) {
+    async function forkSession(messageId,mode,requestId,{version=false,voiceDraft=null}={}) {
       if(closed || state.status!=='online')throw new Error('fork_offline');
       const source=state.active,provider=activeProvider();
       if(!state.capabilities?.web_sessions?.providers?.[activeProvider()]?.[version?'message_versions':'message_fork'])throw new Error('fork_unavailable');
       if(creating || deleting.size || renaming.size || room(source).outbox || generationActive(room(source)))throw new Error('session_busy');
       const message=room(source).messages.get(messageId);
-      const images=!version&&mode==='branch'&&provider==='codex'&&message?.from==='human'?message.meta?.attachments:null;
-      if(images?.length&&(!canAttachImage(source)||!state.capabilities.web_sessions.providers.codex.image_branch_draft||
-          message.kind!=='user'||!isImageList(images)))throw Error('fork_attachment_resend_unavailable');
+      const questionBranch=!version&&mode==='branch'&&provider==='codex'&&message?.from==='human';
+      const attachments=questionBranch?message.meta?.attachments:voiceDraft?.attachments;
+      const recording=isRecording(attachments);
+      if(recording&&!canReuseRecording(source))throw Error('voice_versions_unavailable');
+      if(attachments?.length&&!recording&&(!questionBranch||!canAttachImage(source)||
+          !state.capabilities.web_sessions.providers.codex.image_branch_draft||
+          message.kind!=='user'||!isImageList(attachments)))throw Error('fork_attachment_resend_unavailable');
       let attempt;
       creating=true;notify();
       try {
         const body={message_id:messageId,mode,request_id:requestId};
-        if(images?.length){
-          attempt=pendingImageForks.find(a=>a.source===source&&a.messageId===messageId);
+        if(attachments?.length){
+          attempt=pendingAttachmentForks.find(a=>a.source===source&&a.messageId===messageId&&
+            (a.mode||'branch')===mode&&(!version||a.requestId===requestId));
           const newRequest=!attempt;
           if(newRequest){
             if(!validSendId(requestId))throw Error('invalid_fork_request');
-            attempt={requestId,source,messageId,text:message.text,attachments:images};
+            const text=version?voiceDraft.text:transcriptOf(message);
+            attempt={requestId,source,messageId,mode,text,attachments};
           }
-          body.image_draft={text_sha256:await hashText(attempt.text),attachments:attempt.attachments};
+          if(questionBranch){
+            const key=recording?'voice_draft':'image_draft';
+            const sourceText=recording?message.text:attempt.text;
+            if(recording&&transcriptOf(message)!==attempt.text)throw Error('fork_draft_changed');
+            body[key]={text_sha256:await hashText(sourceText),attachments:attempt.attachments};
+          }
           if(closed||state.active!==source)throw Error('fork_selection_changed');
-          if(newRequest&&!state.sessions.some(s=>s.id===imageForkId(attempt)))pendingImageForks=[...pendingImageForks,attempt];
+          if(newRequest&&!state.sessions.some(s=>s.id===attachmentForkId(attempt)))pendingAttachmentForks=[...pendingAttachmentForks,attempt];
           await saveReceipt('fork_draft_storage');
           if(closed||state.active!==source){
-            if(newRequest&&!closed){pendingImageForks=pendingImageForks.filter(a=>a!==attempt);persist(true);}
+            if(newRequest&&!closed){pendingAttachmentForks=pendingAttachmentForks.filter(a=>a!==attempt);persist(true);}
             throw Error('fork_selection_changed');
           }
           body.request_id=attempt.requestId;
@@ -850,8 +866,8 @@
         const result=await request(`/app/sessions/${encodeURIComponent(source)}/${version?'versions':'fork'}`,body);
         if(closed)throw new Error('fork_closed');
         if(result.ok!==true || result.created?.provider!==provider || result.created.id===source || (result.draft!==undefined&&typeof result.draft!=='string'))throw new Error('fork_contract_mismatch');
-        if(attempt&&(result.created.id!==imageForkId(attempt)||
-            !sameAttachments(result.draft_attachments,attempt.attachments)))throw Error('fork_contract_mismatch');
+        if(attempt&&(result.created.id!==attachmentForkId(attempt)||
+            (questionBranch&&!sameAttachments(result.draft_attachments,attempt.attachments))))throw Error('fork_contract_mismatch');
         await refreshSessions();
         if(version && !state.versions.some(e=>e.version_id===result.created.id && e.root_id===conversationOf(source)))throw new Error('invalid_versions');
         // Do not redirect a user who has selected another session meanwhile.
@@ -866,7 +882,7 @@
         return result.created;
       }catch(error){
         if(!closed&&attempt&&(error.message==='fork_draft_storage'||(error.status>=400&&error.status<500&&error.message!=='codex_fork_result_unknown'))){
-          pendingImageForks=pendingImageForks.filter(a=>a!==attempt);persist(true);
+          pendingAttachmentForks=pendingAttachmentForks.filter(a=>a!==attempt);persist(true);
         }
         throw error;
       }finally{creating=false;notify();}
@@ -988,12 +1004,17 @@
     function canCreate(provider){return state.capabilities?.web_sessions?.providers?.[provider]?.create===true;}
     function activeProvider(){return providerOf(state.sessions.find(s=>s.id===state.active));}
     function canAttachImage(id=state.active){const s=state.sessions.find(s=>s.id===id);return providerOf(s)==='api'||providerOf(s)==='codex'&&s.delete_allowed!==true&&state.capabilities?.web_sessions?.providers?.codex?.image_input===true;}
+    function canReuseRecording(id){
+      const session=state.sessions.find(s=>s.id===id);
+      return session?.provider==='codex'&&session.delete_allowed!==true&&
+        state.capabilities?.web_sessions?.providers?.codex?.message_voice_versions===true;
+    }
     function view(id=state.active) {
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
       const messages=[...r.messages.values()].sort((a,b)=>a.id-b.id),retry=r.messageDeletion?.regenerate;
       return {...r,messages:messages.concat([...r.streams.values()]),canDeleteMessage:canDeleteMessage(id),
         regenerate:retry&&messages.findLast(m=>['user','voice','reply'].includes(m.kind))?.id===retry.prompt_id?retry:null,
-        canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
+        canReuseRecording:canReuseRecording(id),canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
         canSteer:state.capabilities?.web_sessions?.providers?.[session.provider]?.steer===true&&
           state.status==='online'&&!r.generationError&&!r.stopping&&r.generation?.status==='running'&&
           (session.provider==='api'?r.generation.can_steer===true&&Number.isSafeInteger(r.generation.steer_revision):r.generation.can_stop===true),
@@ -1016,7 +1037,12 @@
       if(retainedAttachments?.length&&!file&&!r.outbox&&!deletedIds.has(id)){r.retainedAttachments=retainedAttachments;persist();}
       const originalAttachments=r.retainedAttachments;
       if(!view().canSend || (!text&&!file&&!originalAttachments.length))throw new Error('send_unavailable');
-      if((file||originalAttachments.length) && !canAttachImage(id))throw new Error('image_input_unavailable');
+      const recording=isRecording(originalAttachments);
+      if(recording){
+        if(!canReuseRecording(id)||file)throw Error('voice_versions_unavailable');
+        if(!text)throw Error('voice_transcript_required');
+      }else if((file||originalAttachments.length)&&!canAttachImage(id))throw Error('image_input_unavailable');
+      if(!recording&&originalAttachments.length&&!isImageList(originalAttachments))throw Error('fork_attachment_resend_unavailable');
       const item=r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString(),request_id:crypto.randomUUID(),since:r.cursor,attachments:originalAttachments};notify();
       let posted=false;
       try {
@@ -1032,10 +1058,14 @@
         await saveReceipt();
         if(closed||deletedIds.has(id)||rooms.get(id)!==r)return;
         posted=true;
-        const result=await request('/app/send',{text,session_id:id,client_request_id:item.request_id,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(attachments.length?{attachments}:{})});
+        const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+        const result=recording
+          ? await request(`/app/sessions/${encodeURIComponent(id)}/voice/reuse`,{text,request_id:item.request_id,timezone,attachment:attachments[0]})
+          : await request('/app/send',{text,session_id:id,client_request_id:item.request_id,timezone,...(attachments.length?{attachments}:{})});
         if(closed)return;
         const canonical=Number(result.id || result.canonical_message_id);
         if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');
+        if(recording&&(result.ok!==true||result.api_session!==id||result.generation_id!==`codex-gen-${canonical}`))throw Error('invalid_send_ack');
         if(hasGenerationControls(id)&&canonical>(r.messageDeletion?.through_id??0)){
           const generationId=`${generationProvider(id)}-gen-${canonical}`;
           if(result.queued===true&&(result.generation_id!==generationId||result.api_session!==id))throw new Error('invalid_send_ack');
@@ -1051,6 +1081,9 @@
         return result;
       }catch(error) {
         if(closed)return;
+        if(recording&&error.status===409&&['rewrite_voice_recording_unavailable','voice_draft_changed','codex_generation_busy'].includes(error.message)){
+          r.outbox=null;persist(true);notify();throw error;
+        }
         r.outbox.phase=posted ? 'unknown' : 'failed';
         r.outbox.error=error.message;persist(true);notify();
         if(posted)void sync(id).catch(()=>{});
@@ -1096,7 +1129,7 @@
       const r=room(state.active), item=r.outbox;if(!item || item.phase==='posting'||r.reconciling)return;
       if(restore){
         r.draft=item.text;r.file=item.file || null;r.fileMissing=!!item.fileMissing;
-        r.retainedAttachments=pendingImages(item);
+        r.retainedAttachments=pendingAttachments(item);
       }else if(matchesSendDraft(r,item))clearSentDraft(r);
       r.outbox=null;persist(true);notify();
     }
@@ -1128,6 +1161,6 @@
     return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,steerGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
-  return {create,LEGACY,providerOf};
+  return {create,LEGACY,providerOf,isRecording,transcriptOf};
 });
 
