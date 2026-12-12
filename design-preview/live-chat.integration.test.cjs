@@ -246,7 +246,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const apiContext=await fetch(apiContextUrl,{headers:auth}).then(r=>r.json());
     const off=await fetch(apiContextUrl,{method:'PATCH',headers:auth,body:JSON.stringify({revision:apiContext.revision,config:{...apiContext.config,state_enabled:false,relationship_enabled:false,time_enabled:false,user_name:'不可发送的停用称呼'}})});assert.equal(off.status,200);
     await page.locator('#message-input').fill('看看这张图');await page.locator('#image-input').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:imageBytes});
-    await page.getByRole('button',{name:'发送消息',exact:true}).click();await page.locator('#messages').getByText('第 6 次回答。',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'发送消息',exact:true}).click();await waitForSavedReply(page, '第 6 次回答。');
     assert.equal(JSON.stringify(calls.at(-1)).includes('不可发送的停用称呼'),false);
     assert.ok(calls.at(-1).messages.some(m=>typeof m.content==='string'&&m.content.includes('"time":null')));
     const imageParts=calls.at(-1).messages.at(-1).content;
@@ -336,7 +336,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     loseSendResponse=true;await page.locator('#message-input').fill('合成送达结果核对');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
     await page.locator('#send-recovery').waitFor({state:'visible'});await page.reload();await page.locator('#send-recovery').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
     await page.locator('#message-input').fill('核对期间的新草稿');await page.locator('#recovery-check').click();await page.locator('#send-recovery').waitFor({state:'hidden'});
-    await page.locator('#messages').getByText(`第 ${callsBeforeReceipt+1} 次回答。`,{exact:true}).waitFor();
+    await waitForSavedReply(page, `第 ${callsBeforeReceipt+1} 次回答。`);
     assert.equal(await page.locator('#message-input').inputValue(),'核对期间的新草稿');assert.equal(calls.length,callsBeforeReceipt+1);
     assert.equal(proxyRequests.filter(r=>r.path==='/app/send'&&r.method==='POST').length,postsBeforeReceipt+1);
     assert.equal(await page.locator('#messages .human').count(),1);await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-send-receipt-real.png')});
@@ -356,7 +356,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#message-input').fill('当前分支后续问题');
     await page.waitForFunction(()=>!document.querySelector('#send-button').disabled&&document.querySelector('#send-button').dataset.action!=='stop');
     await page.getByRole('button',{name:'发送消息',exact:true}).click();
-    await page.locator('#messages').getByText(`第 ${callsBeforeReceipt+3} 次回答。`,{exact:true}).waitFor();
+    await waitForSavedReply(page, `第 ${callsBeforeReceipt+3} 次回答。`);
     // The last token can arrive before the generation and SSE stream settle.
     // Opening the menu early captures actions that are unavailable during a reply.
     await page.locator('#message-branch-picker select:enabled').waitFor({state:'attached'});
@@ -383,7 +383,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#message-input').fill('');
     await page.locator('#image-input').setInputFiles({name:'only.png',mimeType:'image/png',buffer:imageBytes});
     await page.getByRole('button',{name:'发送消息',exact:true}).click();
-    await page.locator('#messages').getByText(`第 ${start+1} 次回答。`,{exact:true}).waitFor();
+    await waitForSavedReply(page, `第 ${start+1} 次回答。`);
     const imagePrompt=page.locator('#messages .human').first();
     await chooseMessageAction(imagePrompt,'创建分支');
     await page.locator('#message-action-confirm').click();await page.locator('#message-action-dialog').waitFor({state:'hidden'});
@@ -422,7 +422,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await noAnswer.locator(':scope > summary').click();
     assert.equal(calls.length,start+2);
     await chooseMessageAction(retryQuestion,'重新生成');
-    await page.locator('#messages').getByText(`第 ${start+3} 次回答。`,{exact:true}).waitFor();
+    await waitForSavedReply(page, `第 ${start+3} 次回答。`);
     await noAnswer.waitFor({state:'detached'});
     for(const call of calls.slice(start+1)){
       const prompts=call.messages.filter(m=>m.role==='user');
@@ -450,6 +450,17 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
 });
 
+// A final streaming delta can contain the full answer before the saved
+// message arrives. Its replacement invalidates the transient action sheet.
+async function waitForSavedReply(page, expected) {
+  await page.waitForFunction(text =>
+    document.querySelector('#send-button')?.dataset.action === 'send' &&
+    [...document.querySelectorAll('#messages .message.ai')].some(el =>
+      Number(el.dataset.messageId) > 0 &&
+      el.querySelector('.live-message-text')?.textContent === text &&
+      el.querySelector('.message-more')), expected);
+}
+
 async function checkAnswerDeletion({page,frames,auth,calls,ready,tailDelete}){
   // Three answers end at the same question. A second client can continue
   // one while confirmation is open, changing both the scope and its digest.
@@ -460,9 +471,7 @@ async function checkAnswerDeletion({page,frames,auth,calls,ready,tailDelete}){
   const branches=[];
   for(let n=1;n<=3;n++){
     if(n>1)await chooseMessageAction(page.locator('#messages .ai'),'重新生成');
-    await page.waitForFunction(text=>[...document.querySelectorAll('#messages .message.ai')].some(el=>
-      Number(el.dataset.messageId)>0&&el.querySelector('.live-message-text')?.textContent===text&&el.querySelector('.message-more')),
-      `第 ${start+n} 次回答。`);
+    await waitForSavedReply(page, `第 ${start+n} 次回答。`);
     branches.push(frames.filter(m=>m.from==='human'&&m.text===question).at(-1).meta.api_session);
   }
   assert.equal(new Set(branches).size,3);
