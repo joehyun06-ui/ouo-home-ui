@@ -277,8 +277,11 @@
     catch(error){if(owner===client&&source===owner.state.active)ui.toast(messageDeleteError(error,'暂时无法读取删除范围，请同步后重试。'));return;}
     if(owner!==client||source!==owner.state.active||!owner.view().messages.some(m=>m.id===message.id))return;
     const requestId=crypto.randomUUID();
-    window.GuitingDialogs.askDelete({title:'删除消息？',
-      description:plan.following?`删除这条消息会同时删除当前分支之后的 ${plan.following} 条消息。`:'确定删除这条消息？',
+    // Only the server knows which alternatives have no follow-up messages.
+    let description='确定删除这条消息？';
+    if(plan.following)description=`删除这条消息会同时删除当前分支之后的 ${plan.following} 条消息。`;
+    else if(plan.answer_alternatives)description=`将删除当前回答和另外 ${plan.answer_alternatives} 个回答版本。原提问和已有后续对话的分支会保留。`;
+    window.GuitingDialogs.askDelete({title:'删除消息？',description,
       onDelete:async()=>{
         if(owner!==client||source!==owner.state.active)throw Error('会话已切换，请重新选择要删除的消息。');
         try{await owner.deleteMessage(plan,requestId);}
