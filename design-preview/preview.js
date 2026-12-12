@@ -13,6 +13,15 @@
   const optionList = $('#message-options-list'), details = $('#message-details-content');
   let currentMessage = null;
 
+  // WebKit can match :focus-visible when a tap closes a dialog. Keep the
+  // native return target, but only paint the keyboard cue after key input.
+  const chatPage = $('#page-chat');
+  function setChatFocusMode(event) {
+    if (!chatPage.hidden) chatPage.toggleAttribute('data-pointer-focus', event.type === 'pointerdown');
+  }
+  document.addEventListener('pointerdown', setChatFocusMode, true);
+  document.addEventListener('keydown', setChatFocusMode, true);
+
   function openSheet(dialog, trigger) {
     // Touching a button in Safari need not focus it. Give the native dialog
     // an explicit return target, including when it opens a second dialog.
