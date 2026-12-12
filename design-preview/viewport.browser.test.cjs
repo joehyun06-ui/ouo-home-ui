@@ -1,3 +1,4 @@
+const {chooseChatTool} = require('./chat-controls.browser.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {chromium, webkit} = require('playwright');
@@ -93,7 +94,7 @@ for (const [name, engine] of Object.entries({chromium, webkit})) {
       fits(await geometry(), 844);
       await page.evaluate(() => window.setKeyboardViewport({height:844, offsetTop:0, scale:1}));
       // Dialogs and navigation still work after keyboard open/close cycles.
-      await page.getByRole('button', {name:'调整聊天外观'}).click();
+      await chooseChatTool(page,'[data-open-appearance]');
       await page.getByRole('button', {name:'关闭外观设置'}).click();
       await page.locator('#chat-back').click();
       await page.locator('#conversation-list .conversation-item').first().click();
@@ -127,6 +128,90 @@ for (const [name, engine] of Object.entries({chromium, webkit})) {
       await page.keyboard.press('Escape');
       await mcp.waitFor({state:'hidden'});
       assert.deepEqual(errors, []);
+      await context.close();
+    } finally {
+      await browser?.close();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+}
+
+for (const [name,engine] of Object.entries({chromium,webkit})) {
+  test(`${name}: compact chat actions, keyboard focus and existing mode preference`, {timeout:60000}, async () => {
+    const server = createPreview({fixture:false});
+    await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    let browser;
+    try {
+      browser = await engine.launch({headless:true, ...(engine === chromium ? {
+        args:['--no-sandbox'], ...(process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME} : {})
+      } : {})});
+      const context = await browser.newContext({viewport:{width:320,height:520}, isMobile:true, hasTouch:true, serviceWorkers:'block'});
+      await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      const page = await context.newPage(), errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(origin + '/design-preview/?page=chat');
+      await page.evaluate(() => window.GuitingAppearance.ready);
+      const more = page.locator('#messages .message-more').last();
+      const menu = page.locator('#message-options-dialog'), tools = page.locator('#chat-tools-dialog');
+      const input = page.locator('#message-input');
+      const mode = () => page.locator('html').getAttribute('data-home-mode');
+      assert.equal(await mode(),'cozy');
+      assert.equal(await page.locator('#messages .message-usage:visible').count(),0);
+      assert.equal(await page.locator('#messages .message-actions button').count(),7);
+      assert.equal(await page.locator('.composer-line button:visible').count(),3);
+      await input.fill('保留这条草稿');
+      async function checkPanel(panel) {
+        assert.ok(await panel.evaluate(el => {
+          const r=el.getBoundingClientRect();
+          return el.scrollWidth<=el.clientWidth+1 && r.x>=-1 && r.right<=innerWidth+1 && r.top>=-1 && r.bottom<=innerHeight+1;
+        }), 'panel stays within the viewport without horizontal scrolling');
+        assert.ok(await panel.locator('button:visible,summary:visible').evaluateAll(buttons => buttons.every(button => {
+          const r=button.getBoundingClientRect();
+          return r.height>=44 && r.width>=44;
+        })), 'dialog touch targets');
+      }
+      for (const width of [320,350,390,1440]) {
+        await page.setViewportSize({width,height:width===320?520:844});
+        assert.ok(await page.locator('#message-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        assert.ok(await page.locator('.message-more,.composer-line button:visible').evaluateAll(buttons=>buttons.every(button=>{
+          const r=button.getBoundingClientRect();
+          return r.height>=44 && r.width>=44;
+        })));
+        await more.click();
+        assert.equal(await page.locator('#message-details').evaluate(el=>el.open),false);
+        await page.locator('#message-details summary').click();
+        await page.locator('#message-details-content').scrollIntoViewIfNeeded();
+        assert.match(await page.locator('#message-details-content').innerText(),/示例 · 未调用模型/);
+        await checkPanel(menu);
+        await page.keyboard.press('Escape');
+        await menu.waitFor({state:'hidden'});
+        assert.ok(await more.evaluate(el=>el===document.activeElement));
+        await page.locator('#chat-tools-button').click();
+        await checkPanel(tools);
+        assert.ok(await page.locator('#mcp-chat-button').isDisabled());
+        assert.ok(await page.locator('#chat-tools-refresh').isHidden());
+        await page.mouse.click(2,2);
+        await tools.waitFor({state:'hidden'});
+        assert.ok(await page.locator('#chat-tools-button').evaluate(el=>el===document.activeElement));
+        assert.equal(await input.inputValue(),'保留这条草稿');
+      }
+      // A nested edit returns directly to the selected message, even in WebKit.
+      const edit = page.locator('#messages .human .message-more').last();
+      await edit.focus(); await page.keyboard.press('Enter');
+      await menu.getByRole('button',{name:'编辑'}).click();
+      assert.equal(await page.locator('dialog[open]').count(),1);
+      await page.locator('#message-action-cancel').click();
+      assert.ok(await edit.evaluate(el=>el===document.activeElement));
+      assert.equal(await input.inputValue(),'保留这条草稿');
+      for (const [value,expected] of [['{"version":1,"cozy":false}','technical'],['bad json','cozy']]) {
+        await page.evaluate(pref=>localStorage.setItem('guiting_home_preferences_v1',pref),value);
+        await page.reload();
+        assert.equal(await mode(),expected);
+        assert.equal(await page.locator('#messages .message-usage').first().isVisible(),expected==='technical');
+        assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_home_preferences_v1')),value);
+      }
+      assert.deepEqual(errors,[]);
       await context.close();
     } finally {
       await browser?.close();

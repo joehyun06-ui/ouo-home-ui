@@ -1,3 +1,4 @@
+const {chooseChatTool, chooseMessageAction} = require('./chat-controls.browser.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
@@ -37,7 +38,7 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
     await context.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copied=text;}}}));
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
-    await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('markdown-fixture-secret');await page.locator('#live-connect').click();
+    await page.goto(origin+'/design-preview/?page=chat');await chooseChatTool(page,'#model-button');await page.locator('#relay-secret').fill('markdown-fixture-secret');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&!document.querySelector('#connection-dialog').open);await ready;
     const reply=page.locator('[data-message-id="2"]');
     await reply.getByRole('heading',{name:'小小的说明',level:1}).waitFor();
@@ -48,8 +49,8 @@ test('Markdown: real SSE, safe DOM, source/code copy, stable panes and mobile la
     assert.equal(await reply.locator('.message-markdown img,.message-markdown script,.message-markdown iframe,.message-markdown svg,.message-markdown input').count(),0);assert.equal(await reply.locator('a').count(),2);
     assert.equal(await reply.getByRole('link',{name:'官网'}).getAttribute('rel'),'noopener noreferrer');assert.equal(await reply.getByRole('link',{name:'官网'}).getAttribute('referrerpolicy'),'no-referrer');
     assert.ok((await reply.textContent()).includes('<img src=x onerror=alert(1)>'));assert.deepEqual(external,[]);
-    await reply.getByRole('button',{name:'复制',exact:true}).click();assert.equal(await page.evaluate(()=>window.__copied),source);
-    await reply.getByRole('button',{name:'分享',exact:true}).click();assert.equal(await page.locator('#share-text').inputValue(),source);await page.getByRole('button',{name:'关闭分享',exact:true}).click();
+    await chooseMessageAction(reply,'复制');assert.equal(await page.evaluate(()=>window.__copied),source);
+    await chooseMessageAction(reply,'分享');assert.equal(await page.locator('#share-text').inputValue(),source);await page.getByRole('button',{name:'关闭分享',exact:true}).click();
     await reply.getByRole('button',{name:'复制代码',exact:true}).click();assert.equal(await page.evaluate(()=>window.__copied),code);
     for(const width of [320,390,1440]){
       await page.setViewportSize({width,height:900});

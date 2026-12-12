@@ -1,3 +1,4 @@
+const {chooseChatTool} = require('./chat-controls.browser.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
@@ -50,13 +51,14 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     await context.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('generation-fixture');await page.locator('#live-connect').click();
+    await page.goto(origin+'/design-preview/?page=chat');await chooseChatTool(page,'#model-button');await page.locator('#relay-secret').fill('generation-fixture');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
     await page.locator('#message-input').fill('好');await page.getByRole('button',{name:'发送消息',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop'&&!document.querySelector('#send-button').disabled);
     snapshot('哈哈',2);snapshot('哈哈，慢慢说给你听。',7);emit({...progress,revision:3,text:'旧片段'});
     await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#messages .ai').count(),1);
+    assert.equal(await page.locator('#messages .ai .message-more').count(),0,'streaming replies have no premature actions');
     await page.locator('#message-input').fill('下一条草稿');await page.locator('#message-input').press('Enter');
     assert.equal(stops.length,0);assert.equal(posts.length,1);
     await page.reload();await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
@@ -70,6 +72,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await page.locator('#messages').getByText(provider==='api'?'已停止接收':'已停止生成',{exact:true}).waitFor();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='send');
     assert.equal(await page.locator('#messages .ai').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
+    assert.equal(await page.locator('#messages .ai .message-more').count(),1);
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');assert.equal(posts.length,1);
     const overlap=await page.evaluate(()=>{const message=document.querySelector('#message-scroll').getBoundingClientRect(),button=document.querySelector('#send-button').getBoundingClientRect();return button.top<message.bottom;});assert.equal(overlap,false);
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-${provider}-${engine.name()}.png`)});

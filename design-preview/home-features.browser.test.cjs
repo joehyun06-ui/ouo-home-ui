@@ -1,3 +1,4 @@
+const {chooseChatTool, chooseMessageAction} = require('./chat-controls.browser.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
@@ -57,29 +58,30 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
       await page.locator('.workspace-page:visible .workspace-back').click();
     };
     const openSaved=async()=>{await openDesktop();await page.locator('[data-relic-action="saved"]').click();};
-    await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('home-fixture-secret');await page.locator('#live-connect').click();
-    await page.locator('[data-message-id="202"] .favorite-action').click();
+    await page.goto(origin+'/design-preview/?page=chat');await chooseChatTool(page,'#model-button');await page.locator('#relay-secret').fill('home-fixture-secret');await page.locator('#live-connect').click();
+    await chooseMessageAction(page.locator('[data-message-id="202"]'),'收藏消息');
     // A failed IndexedDB write must not claim success or destroy the source.
     await page.evaluate(()=>{window.oldFavoritePut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){if(this.name==='favorites')throw new DOMException('quota','QuotaExceededError');return window.oldFavoritePut.apply(this,args);};});
     await page.locator('#favorite-whole').click();await page.locator('#favorite-feedback').getByText('收藏未能确认保存，请重试；不会影响聊天记录。',{exact:true}).waitFor();
     await page.evaluate(()=>{IDBObjectStore.prototype.put=window.oldFavoritePut;delete window.oldFavoritePut;});
     await page.locator('#favorite-whole').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
-    await page.locator('[data-message-id="202"] .favorite-action').click();assert.equal(await page.locator('#favorite-whole').isDisabled(),true);
+    await chooseMessageAction(page.locator('[data-message-id="202"]'),'查看收藏选项');assert.equal(await page.locator('#favorite-whole').isDisabled(),true);
     await page.locator('#favorite-snippet summary').click();
     await page.evaluate(()=>{const field=document.querySelector('#favorite-text');field.focus();field.setSelectionRange(0,8);field.dispatchEvent(new Event('select'));});
     await page.locator('#favorite-selection').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
-    await page.locator('[data-message-id="202"] .favorite-action').click();assert.equal(await page.locator('#favorite-remove').textContent(),'删除收藏（2）');
+    await chooseMessageAction(page.locator('[data-message-id="202"]'),'查看收藏选项');assert.equal(await page.locator('#favorite-remove').textContent(),'删除收藏（2）');
     // A failure partway through deleting full + fragment copies must roll back both.
     await page.evaluate(()=>{window.oldFavoriteDelete=IDBObjectStore.prototype.delete;let count=0;IDBObjectStore.prototype.delete=function(...args){if(this.name==='favorites'&&++count===2)throw new DOMException('blocked','UnknownError');return window.oldFavoriteDelete.apply(this,args);};});
     await page.locator('#favorite-remove').click();await page.locator('#favorite-feedback').getByText('未能删除收藏，请重试。',{exact:true}).waitFor();
     assert.equal(await page.evaluate(async(base)=>(await (await window.GuitingChatStore(base,'home-fixture-secret')).loadFavorites()).length,origin+'/relay'),2);
     await page.evaluate(()=>{IDBObjectStore.prototype.delete=window.oldFavoriteDelete;delete window.oldFavoriteDelete;});
     await page.locator('#favorite-remove').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
-    await page.locator('[data-message-id="202"] .favorite-action[data-saved="false"]').waitFor();
-    assert.equal(await page.locator('[data-message-id="202"] .favorite-action').getAttribute('data-saved'),'false');
-    await page.locator('[data-message-id="202"] .favorite-action').click();await page.locator('#favorite-whole').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
+    await page.locator('[data-message-id="202"] .message-more').click();
+    await page.locator('#message-options-list .favorite-action[data-saved="false"]').waitFor();
+    assert.equal(await page.locator('#message-options-list .favorite-action').getAttribute('data-saved'),'false');
+    await page.locator('#message-options-list .favorite-action').click();await page.locator('#favorite-whole').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
     await page.locator('[data-message-id="202"] [aria-label="上一个版本"]').click();
-    await page.locator('#load-earlier').click();await page.locator('[data-message-id="2"] .favorite-action').click();
+    await page.locator('#load-earlier').click();await chooseMessageAction(page.locator('[data-message-id="2"]'),'收藏消息');
     await page.locator('#favorite-snippet summary').click();
     await page.evaluate(()=>{const field=document.querySelector('#favorite-text'),start=field.value.indexOf('把这段话');field.focus();field.setSelectionRange(start,start+'把这段话单独收藏。'.length);field.dispatchEvent(new Event('select'));});
     await page.locator('#favorite-selection').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
@@ -182,7 +184,11 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await openSaved();await page.locator('#saved-search').fill('把这段话');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="2"].favorite-target').waitFor();
     await page.locator('#chat-back').click();await page.locator('#conversation-search').fill('阅读位置回归：补回第 106 条');await page.locator('[data-search-message-id="237"]').click();await page.locator('[data-message-id="237"].favorite-target').waitFor();
     assert.equal(await page.locator('#load-later').isVisible(),false);
-    await openDesktop();await page.locator('#rd-dock [data-relic-action="settings"]').click();await page.locator('#home-mode').click();
+    await openDesktop();await page.locator('#rd-dock [data-relic-action="settings"]').click();
+    assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
+    await page.locator('#home-mode').click();
+    assert.equal(await page.locator('.quota-card').isVisible(),true);
+    await page.locator('#home-mode').click();
     assert.equal(await page.locator('.quota-card').isVisible(),false);assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
     await openDesktop();await page.locator('.rd-brand-mark').click();await page.locator('#conversation-list [data-session-id="a"]').click();
     assert.equal(await page.locator('.message-usage').first().isVisible(),false);

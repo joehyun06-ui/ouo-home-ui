@@ -1,3 +1,4 @@
+const {chooseChatTool} = require('./chat-controls.browser.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {chromium,webkit}=require('playwright');
@@ -120,7 +121,7 @@ for(const engine of [chromium,webkit])test(`MCP server revision, explicit import
   }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
 
-test('MCP drafts persist and edit safely; call entry is beside send; sample deletion requires confirmation',{timeout:60000},async()=>{
+test('MCP drafts persist and edit safely; call information is in chat tools; sample deletion requires confirmation',{timeout:60000},async()=>{
   const server=createPreview({fixture:false});let browser;
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
   try {
@@ -130,11 +131,17 @@ test('MCP drafts persist and edit safely; call entry is beside send; sample dele
     await context.addInitScript(()=>{window.micRequests=0;Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>{window.micRequests++;throw Error('unexpected microphone request');}});});
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/design-preview/index.html?page=chat');
     for(const width of [320,390,1440]){
-      await page.setViewportSize({width,height:844});const call=await page.locator('#call-button').boundingBox(),send=await page.locator('#send-button').boundingBox();
-      assert.ok(call.x>=send.x+send.width,'call is to the right of send');assert.ok(call.x+call.width<=width);
+      await page.setViewportSize({width,height:844});
+      assert.equal(await page.locator('#call-button').isVisible(),false);
+      assert.equal(await page.locator('#composer #call-button').count(),0);
+      await page.locator('#chat-tools-button').click();
+      const call=await page.locator('#call-button').boundingBox();
+      assert.ok(call.x>=0 && call.x+call.width<=width && call.height>=44);
+      assert.match(await page.locator('#call-button').innerText(),/尚未接入/);
+      await page.getByRole('button',{name:'关闭聊天工具'}).click();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     }
-    await page.locator('#message-input').fill('保留通话前的草稿');await page.locator('#call-button').click();await page.getByText('ElevenLabs 尚未接入。接好之后，就可以从这里开始通话。').waitFor();
+    await page.locator('#message-input').fill('保留通话前的草稿');await chooseChatTool(page,'#call-button');await page.getByText('ElevenLabs 尚未接入。接好之后，就可以从这里开始通话。').waitFor();
     await page.getByRole('button',{name:'知道了',exact:true}).click();assert.equal(await page.locator('#message-input').inputValue(),'保留通话前的草稿');assert.equal(await page.evaluate(()=>window.micRequests),0);
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-mcp]').click();
     await page.locator('#mcp-name').fill('阅读小窝');await page.locator('#mcp-url').fill('https://reading.example/mcp?token=do-not-save');await page.locator('#mcp-save').click();

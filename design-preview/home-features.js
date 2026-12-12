@@ -5,7 +5,10 @@
   const MODE='guiting_home_preferences_v1';
   let context=null,items=[],ready=false,loadError='',epoch=0,revision=0,signature='',editor=null,focusReturn=null;
   const pending=new Set();
-  function readMode(){try{return JSON.parse(localStorage.getItem(MODE)||'{}').cozy===true;}catch{return false;}}
+  function readMode(){
+    // An explicit opt-out survives the quieter default, including upgrades.
+    try{return JSON.parse(localStorage.getItem(MODE))?.cozy!==false;}catch{return true;}
+  }
   function applyMode(){
     const cozy=readMode();document.documentElement.dataset.homeMode=cozy?'cozy':'technical';
     $('#home-mode').setAttribute('aria-checked',String(cozy));$('#home-mode-status').textContent=cozy?'已开启':'已关闭';
@@ -42,7 +45,7 @@
     const own=context,sessionId=own?.client.state.active;
     if(!own||message.streaming||message.kind==='thinking')return null;
     const saved=sourceItems(sessionId,message.id).length>0,button=document.createElement('button');button.type='button';button.className='favorite-action';
-    button.setAttribute('aria-label',saved?'查看收藏选项':'收藏消息');button.title=saved?'已收藏 · 管理收藏':'收藏';button.dataset.saved=String(saved);button.disabled=!ready||!message.text?.trim();button.append(ui.icon('heart'));
+    button.setAttribute('aria-label',saved?'查看收藏选项':'收藏消息');button.title=saved?'已收藏 · 管理收藏':'收藏';button.dataset.saved=String(saved);button.disabled=!ready||!message.text?.trim();button.append(ui.icon('heart'),button.getAttribute('aria-label'));
     button.onclick=()=>openEditor(own,sessionId,message);return button;
   }
   function openEditor(own,sessionId,message){
@@ -90,7 +93,7 @@
   $('#favorite-whole').onclick=()=>void track(saveEditor(false));$('#favorite-selection').onclick=()=>void track(saveEditor(true));
   $('#favorite-cancel').onclick=()=>$('#favorite-dialog').close();
   $('#favorite-dialog').addEventListener('cancel',event=>{if(event.currentTarget.dataset.busy==='true')event.preventDefault();});
-  $('#favorite-dialog').addEventListener('close',()=>{const messageId=editor?.message.id;editor=null;$('#favorite-text').value='';const target=focusReturn?.isConnected?focusReturn:document.querySelector(`[data-message-id="${messageId}"] .favorite-action`);target?.focus({preventScroll:true});});
+  $('#favorite-dialog').addEventListener('close',()=>{const messageId=editor?.message.id;editor=null;$('#favorite-text').value='';const target=focusReturn?.isConnected?focusReturn:document.querySelector(`[data-message-id="${messageId}"] .message-more`);target?.focus({preventScroll:true});});
   function exists(item){return item.source.sessionId===window.GuitingChat.LEGACY?context.client.state.legacyAvailable:context.client.state.sessions.some(s=>s.id===item.source.sessionId);}
   function action(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b;}
   function renderSaved(){

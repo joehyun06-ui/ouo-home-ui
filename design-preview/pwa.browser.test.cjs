@@ -1,3 +1,4 @@
+const {chooseChatTool} = require('./chat-controls.browser.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
@@ -189,7 +190,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     // Retain the account-isolation check: a different supplied credential may
     // never select this account's IDB, even when this device once remembered it.
     await page.evaluate(()=>{const saved=JSON.parse(localStorage.getItem('guiting_preview_device_login_v1'));window.GuitingLogin.forget(saved.base,saved.token);});await page.reload();
-    await page.locator('#model-button').click();await page.locator('#relay-secret').fill('different-key');await page.locator('#live-connect').click();
+    await chooseChatTool(page,'#model-button');await page.locator('#relay-secret').fill('different-key');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('还没有离线记录'));assert.equal(await page.locator('#messages').getByText('离线保存的回答',{exact:true}).count(),0);
     assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     await page.locator('#relay-secret').fill(secret);await page.locator('#live-connect').click();await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open);
@@ -225,10 +226,19 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     // Logging out clears both login stores and stops another open window from
     // restoring a pre-upgrade session or repopulating the cleared chat cache.
     const sibling=await context.newPage();sibling.on('pageerror',error=>errors.push(error.message));await sibling.goto(origin+'/design-preview/?page=chat');await sibling.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();
-    await page.locator('#model-button').click();page.once('dialog',dialog=>dialog.accept());
+    await sibling.locator('#messages [data-message-id="4"] .message-more').click();
+    await sibling.locator('#message-details summary').click();
+    assert.equal(await sibling.locator('#message-excerpt').textContent(),'新回答已经完成');
+    await chooseChatTool(page,'#model-button');page.once('dialog',dialog=>dialog.accept());
     await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);
     await sibling.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('此设备的登录已退出'));
     assert.equal(await sibling.locator('#messages .message').count(),0);
+    assert.equal(await sibling.locator('#message-options-dialog').isVisible(),false);
+    assert.equal(await sibling.locator('#chat-tools-refresh').evaluate(el=>el.hidden),true);
+    assert.equal(await sibling.locator('#model-label').textContent(),'未连接');
+    for(const id of ['message-excerpt','message-options-list','message-details-content']){
+      assert.equal(await sibling.locator('#'+id).textContent(),'','signed-out windows discard menu contents');
+    }
     assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
     assert.equal(await sibling.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);

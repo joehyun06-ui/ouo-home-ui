@@ -113,22 +113,24 @@
     let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);
     let runInfo=article.querySelector('.message-run-info');
     const elapsed=m.meta?.generation?.elapsed_ms,model=m.meta?.api?.model;
-    if(m.from==='ai'&&Number.isFinite(elapsed)&&elapsed>=0){
+    const duration=Number.isFinite(elapsed)&&elapsed>=0?`用时 ${(elapsed/1000).toFixed(1)} 秒`:'';
+    const runLabel=[typeof model==='string'?model:'',duration].filter(Boolean).join(' · ');
+    if(m.from==='ai'&&runLabel){
       if(!runInfo){runInfo=document.createElement('small');runInfo.className='message-run-info';article.querySelector('.message-body').append(runInfo);}
-      runInfo.textContent=[typeof model==='string'?model:'',`用时 ${(elapsed/1000).toFixed(1)} 秒`].filter(Boolean).join(' · ');
+      runInfo.textContent=runLabel;
       runInfo.title='服务端记录的请求耗时，包含等待与传输；模型名称来自实际请求。';
     }else runInfo?.remove();
     renderMessageActions(article,m,view);return article;
   }
   function renderMessageActions(article,m,view) {
     article.querySelector('.message-actions')?.remove();if(m.streaming)return;
-    const actions=document.createElement('div');actions.className='message-actions';actions.setAttribute('aria-label','消息操作');
-    for(const [name,label,operation]of [['copy','复制',()=>window.GuitingDialogs.copy(m.text)], [m.from==='human'?'edit':'retry',m.from==='human'?'编辑':'重新生成',()=>messageAction(m,m.from==='human'?'edit':'regenerate')],['branch','创建分支',()=>messageAction(m,'branch')],['share','分享',()=>window.GuitingDialogs.share(m.text)]]) {
-      const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(ui.icon(name));button.onclick=operation;if(['edit','retry','branch'].includes(name))button.disabled=view.versionBusy;actions.append(button);
-    }
-    const favorite=window.GuitingHome.buttonFor(m);if(favorite)actions.append(favorite);
+    const owner=client,session=owner.state.active;
+    const actions=ui.messageActions(article,{
+      human:m.from==='human',text:m.text,busy:view.versionBusy,
+      favorite:window.GuitingHome.buttonFor(m),onAction:mode=>messageAction(m,mode),
+      isCurrent:()=>client===owner&&owner.state.active===session&&nodes.get(String(m.id))===article
+    });
     const versions=client.messageVersions(m);if(versions)actions.append(versionNav(versions,view));
-    article.querySelector('.message-body').append(actions);
   }
   function versionNav(versions,view=client.view()){
     const nav=document.createElement('span');nav.className='message-version-nav';nav.setAttribute('role','group');nav.setAttribute('aria-label',versions.mode==='edit'?'问题版本':'回答版本');
@@ -199,6 +201,7 @@
       previous=message;
     }
     sequence.forEach((node,index)=>{const expected=$('#messages').childNodes[index];if(node!==expected)$('#messages').insertBefore(node,expected||null);});
+    ui.checkMessageOptions();
     const pending=client.pendingVersion();if(pending){const recovery=document.createElement('div');recovery.id='message-version-recovery';recovery.className='message-version-recovery';recovery.append(document.createTextNode('新版本尚未完成 '),versionNav(pending));$('#messages').append(recovery);}
     $('#load-earlier').hidden=start===0;$('#load-later').hidden=end>=view.messages.length;
     if(changedSession || resetHistory || stick)scroll.scrollTop=scroll.scrollHeight;
@@ -548,7 +551,8 @@
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
     if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，可核对服务端记录；不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
     for(const id of ['recovery-check','recovery-restore','recovery-dismiss'])$('#'+id).disabled=!!view.reconciling;
-    $$('.composer-meta>span').forEach(el=>{el.textContent='真实聊天 · 草稿保存在本机';});
+    $('#chat-tools-refresh').hidden=false;
+    $('#chat-tools-note').textContent=client.state.storageError?'本机保存失败，请勿关闭页面':'草稿保存在本机';
     scheduleOfflineRetry();
   }
   function enterLiveUI() {
@@ -574,6 +578,9 @@
     if(owner)void owner.close({clear:reason==='device_changed'&&!login.saved(relay.baseUrl)}).catch(()=>feedback('登录已退出，但浏览器未能清除部分聊天缓存，请清除此网站的数据。',true));
     nodes.clear();$('#messages').replaceChildren();$('#conversation-list').replaceChildren();$('#sidebar-conversations').replaceChildren();input.value='';renderAttachment(null);updateLatestButton();
     $('#send-button').disabled=true;$('#live-settings').hidden=true;$('#live-login').hidden=false;$('#live-connect').disabled=false;
+    $('#chat-tools-refresh').hidden=true;
+    $('#chat-tools-note').textContent='请重新连接后再同步聊天记录';
+    $('#model-label').textContent='未连接';
     $('#live-status').textContent='请重新连接';feedback(reason==='device_changed'?'此设备的登录已退出或发生变化，请重新连接。':errorText('401'),true);
     window.dispatchEvent(new Event('guiting:profile-close'));if(!$('#connection-dialog').open)$('#connection-dialog').showModal();
   }

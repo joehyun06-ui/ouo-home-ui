@@ -79,6 +79,7 @@
 
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></symbol>
+    <symbol id="i-tools" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h9m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
     <symbol id="i-phone" viewBox="0 0 24 24"><path d="m7 3 3 5-2 2c1 3 3 5 6 6l2-2 5 3c0 3-2 5-5 4C9 19 5 15 3 8 2 5 4 3 7 3Z"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 0 11Z"/></symbol>
@@ -285,7 +286,18 @@
           <aside id="rollover-priority-bar" aria-label="优先换窗提醒" hidden><div role="status" aria-live="polite"><strong id="rollover-priority-title"></strong><p id="rollover-priority-note"></p></div><button type="button" id="rollover-priority-open">核对续窗包</button></aside>
           <div id="auto-rollover-bar" class="continuation-return-bar" hidden><span id="auto-rollover-note" role="status"></span><button type="button" id="auto-rollover-review">核对续窗包</button></div><div id="continuous-chat-bar" class="continuation-return-bar" hidden><span id="continuous-chat-note" role="status"></span><button id="continuous-chat-current" type="button">回到当前续窗</button><button id="continuous-chat-detach" type="button">取消本机分组</button></div><div id="continuation-preparation-bar" class="continuation-return-bar" hidden><span id="continuation-preparation-note" role="status"></span><button type="button" id="continuation-preparation-open">核对续窗包</button></div><div id="continuation-reading-bar" class="continuation-return-bar" hidden><span id="continuation-reading-note"></span><button type="button" id="continuation-reading-retry">重新核对原文</button><button type="button" id="continuation-reading-stop">关闭连续阅读</button></div><section id="continuation-history-panel" class="continuation-history-panel" hidden aria-label="来源原文回看"><div class="sheet-header"><h2>来源原文 · 只读回看</h2><button type="button" id="continuation-history-close" aria-label="关闭原文回看">×</button></div><p id="continuation-history-source"></p><p class="source-history-note">显示来源版本当前可访问的原文。草稿与发送对象仍在本窗；回看不会把原文自动交给模型。</p><p id="continuation-history-status" role="status"></p><div id="continuation-history-messages" class="source-history-messages" tabindex="0" aria-label="来源版本原文"></div><div class="source-history-controls"><button type="button" id="continuation-history-search">查找来源原文</button><button type="button" id="continuation-history-nearer" hidden>较近一级来源</button><button type="button" id="continuation-history-earlier" hidden>更早一级来源</button><button type="button" id="continuation-history-previous">上一页原文</button><button type="button" id="continuation-history-next">下一页原文</button><button type="button" id="continuation-history-retry">从头核对</button><button type="button" id="continuation-history-jump">打开来源版本</button></div></section>
           <button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><button type="button" id="load-later" class="load-earlier" hidden>查看后续消息</button></main>
-        <div class="composer-area"><button type="button" id="mcp-chat-notice" hidden></button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div><div class="composer-line"><button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><div class="input-shell"><label class="sr-only" for="message-input">写给阿晏</label><textarea id="message-input" rows="1" maxlength="12000" placeholder="写给阿晏" enterkeyhint="send"></textarea></div><button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button><button type="button" class="call-button glass-control" id="call-button" aria-label="语音通话" aria-haspopup="dialog" title="语音通话"><svg><use href="#i-phone"/></svg></button></div><div class="composer-meta"><button type="button" class="model-button" id="model-button" data-open-connection aria-label="预览模型与连接入口"><span>✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button><button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog">插件</button><span>外观预览 · 消息仅在本页显示</span><button type="button" class="tiny-theme" data-open-appearance aria-label="调整聊天外观"><svg><use href="#i-palette"/></svg></button></div><input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden></form></div>
+        <div class="composer-area"><button type="button" id="mcp-chat-notice" hidden></button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div>
+          <div class="composer-line">
+            <button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button>
+            <div class="input-shell">
+              <label class="sr-only" for="message-input">写给阿晏</label>
+              <textarea id="message-input" rows="1" maxlength="12000" placeholder="写给阿晏" enterkeyhint="send"></textarea>
+              <button type="button" class="icon-button" id="chat-tools-button" aria-label="聊天工具" aria-haspopup="dialog" aria-controls="chat-tools-dialog" title="聊天工具"><svg><use href="#i-tools"/></svg></button>
+            </div>
+            <button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button>
+          </div>
+          <input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        </form></div>
       </section>
 
       <section class="page workspace-page" id="page-list" aria-labelledby="list-title" hidden>
@@ -326,7 +338,7 @@
               <button type="button" data-open-pwa><svg aria-hidden="true"><use href="#i-down"/></svg><span>安装到桌面<small id="pwa-menu-status">安装与离线使用</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
             </div>
             <div class="home-mode-setting">
-              <button type="button" id="home-mode" role="switch" aria-checked="false"><span>温馨模式<small>收起用量与技术信息</small></span><span id="home-mode-status" aria-hidden="true">已关闭</span></button>
+              <button type="button" id="home-mode" role="switch" aria-checked="true"><span>温馨模式<small>收起聊天用量和账户额度。单条用量可在消息详情查看。</small></span><span id="home-mode-status" aria-hidden="true">已开启</span></button>
             </div>
           </section>
           <section class="workspace-panel settings-group" aria-labelledby="settings-usage-title">
@@ -604,6 +616,32 @@
     <p role="status" aria-live="polite" id="memory-confirm-review-feedback"></p>
   </dialog>
   <dialog id="memory-dialog" class="mcp-panel" aria-labelledby="memory-title"><div class="sheet-header"><h2 id="memory-title">记忆库连接</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭记忆库连接"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">先保存连接信息，等你的记忆库完成后接入。当前不会读取、写入或改变已有记忆。</p><span class="mcp-status">待接入 · 本机配置</span><form id="memory-form" class="mcp-form" autocomplete="off"><label for="memory-name">记忆库名称</label><input id="memory-name" maxlength="60" required placeholder="我们的记忆库"><label for="memory-url">服务地址</label><input id="memory-url" type="url" required maxlength="2048" placeholder="https://example.com/memory" spellcheck="false"><label for="memory-kind">连接协议</label><select id="memory-kind"><option value="http">HTTP API（之后核对接口）</option><option value="mcp">MCP Streamable HTTP</option></select><label for="memory-namespace">记忆空间（可选）</label><input id="memory-namespace" maxlength="120" placeholder="例如 our-home"><label for="memory-auth">服务端密钥环境变量（可选）</label><input id="memory-auth" maxlength="120" placeholder="MEMORY_API_KEY" spellcheck="false"><label class="mcp-preference"><input id="memory-enabled" type="checkbox" checked>接入后启用记忆召回</label><div class="dialog-actions"><button type="button" id="memory-refresh">刷新配置</button><button type="button" id="memory-delete" class="danger-button">删除配置</button><button type="submit" id="memory-save">保存配置</button></div></form><p class="field-note">这里只存环境变量名称，请勿填写真实密钥。接口适配完成后再验证召回和写入。</p><p id="memory-feedback" class="dialog-feedback" role="status"></p></dialog>
+  <dialog id="chat-tools-dialog" class="chat-sheet" aria-labelledby="chat-tools-title">
+    <div class="sheet-header">
+      <h2 id="chat-tools-title">聊天工具</h2>
+      <button type="button" class="icon-button" data-close-dialog aria-label="关闭聊天工具"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="chat-choices">
+      <button type="button" id="model-button" data-open-connection aria-label="预览模型与连接入口" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-cloud"/></svg>模型与连接<small id="model-label">API</small></button>
+      <button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-plug"/></svg><span id="mcp-chat-label">插件</span></button>
+      <button type="button" data-open-appearance aria-label="调整聊天外观" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-palette"/></svg>聊天外观</button>
+      <button type="button" id="chat-tools-refresh" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>重新同步</button>
+      <button type="button" id="call-button" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-phone"/></svg>语音通话<small>尚未接入</small></button>
+    </div>
+    <p id="chat-tools-note">外观预览 · 消息仅在本页显示</p>
+  </dialog>
+  <dialog id="message-options-dialog" class="chat-sheet" aria-labelledby="message-options-title" aria-describedby="message-excerpt">
+    <div class="sheet-header">
+      <h2 id="message-options-title">消息操作</h2>
+      <button type="button" class="icon-button" data-close-dialog aria-label="关闭消息操作"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <p id="message-excerpt" dir="auto"></p>
+    <div class="chat-choices" id="message-options-list"></div>
+    <details id="message-details">
+      <summary>消息详情</summary>
+      <div id="message-details-content"></div>
+    </details>
+  </dialog>
   <dialog id="message-action-dialog" class="mcp-panel" aria-labelledby="message-action-title"><h2 id="message-action-title">编辑消息</h2><form id="message-action-form"><p id="message-action-description" class="field-note"></p><label class="field-label" for="message-action-text">消息内容</label><textarea id="message-action-text" rows="7" maxlength="12000"></textarea><p id="message-action-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="message-action-cancel">取消</button><button type="submit" id="message-action-confirm">保存并发送</button></div></form></dialog>
   <dialog id="favorite-dialog" class="mcp-panel" aria-labelledby="favorite-title"><h2 id="favorite-title">收藏消息</h2><p class="field-note">保存这次看到的文字版本，也可以只收藏其中一段。图片与其他附件请回到原文查看。</p><details id="favorite-snippet"><summary>选择文字片段</summary><label class="sr-only" for="favorite-text">选中想收藏的文字</label><textarea id="favorite-text" rows="8" readonly></textarea><div class="dialog-actions"><button type="button" id="favorite-selection" disabled class="primary-action">收藏选中片段</button></div></details><p id="favorite-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="favorite-remove" class="danger-button" hidden>删除收藏</button><button type="button" id="favorite-cancel">取消</button><button type="button" id="favorite-whole" class="primary-action">收藏整条</button></div></dialog>
   <dialog id="share-dialog" class="mcp-panel" aria-labelledby="share-title"><div class="sheet-header"><h2 id="share-title">分享消息</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭分享"><svg><use href="#i-close"/></svg></button></div><p class="field-note">预览本次分享的文字，只包含这条消息。附件、密钥、用量和其他对话不会带出。</p><textarea id="share-text" rows="8" readonly aria-label="分享预览"></textarea><div class="dialog-actions"><button type="button" id="share-copy" class="primary-action">复制文字</button><button type="button" id="share-download">下载文本</button><button type="button" id="share-system">系统分享</button></div></dialog>

@@ -1,3 +1,4 @@
+const {chooseChatTool, chooseMessageAction} = require('./chat-controls.browser.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
@@ -97,7 +98,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     await page.goto(origin+'/design-preview/?page=chat');await page.evaluate(()=>window.GuitingAppearance.ready);
     assert.equal(await page.locator('#messages .message').count(),7);assert.equal(requests.filter(p=>p.startsWith('/relay')).length,0);
-    await page.locator('#model-button').click();await page.locator('#relay-secret').fill('wrong');await page.locator('#live-connect').click();
+    await chooseChatTool(page,'#model-button');await page.locator('#relay-secret').fill('wrong');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     await page.locator('#relay-secret').fill('browser-fixture-secret');await page.locator('#live-connect').click();
     await page.locator('#messages').getByText('来自服务器的日常',{exact:true}).waitFor();
@@ -133,6 +134,9 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.evaluate(()=>history.replaceState(null,'',location.pathname+'?page=chat'));
 
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();
+    assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
+    await page.locator('#home-mode').click();
+    assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'false');
     await page.locator('#quota-windows').getByText('每周额度 · codex',{exact:true}).waitFor();await page.locator('#quota-tokens').getByText('2,048',{exact:true}).waitFor();
     assert.equal(await page.locator('#quota-weekly').isHidden(),true);weeklyUsed=75;await page.locator('#quota-refresh').click();await page.locator('#quota-windows').getByText('已用 75% · 剩余 25%',{exact:true}).waitFor();
     quotaFailure=true;await page.locator('#quota-refresh').click();await page.waitForFunction(()=>document.querySelector('#quota-status').textContent.includes('上次结果'));assert.equal(await page.locator('#quota-windows').getByText('已用 75% · 剩余 25%',{exact:true}).count(),1);quotaFailure=false;
@@ -147,7 +151,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#conversation-list [data-session-id="b"]').click();assert.equal(await page.locator('#message-input').inputValue(),'');
     await page.locator('#message-input').fill('Codex 的消息');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
     await page.locator('#messages').getByText('哈哈，完整回复：Codex 的消息',{exact:true}).waitFor();assert.equal(posts.at(-1).session_id,'b');assert.equal(await page.locator('#add-image').isDisabled(),true);
-    await page.locator('#model-button').click();await page.waitForFunction(()=>document.querySelector('#providerAccountStatus').textContent.includes('已登录'));
+    await chooseChatTool(page,'#model-button');await page.waitForFunction(()=>document.querySelector('#providerAccountStatus').textContent.includes('已登录'));
     await page.waitForFunction(()=>document.querySelector('#providerCodexModel').value==='fixture-codex' && !document.querySelector('#providerCodexModel').disabled);
     assert.equal(await page.locator('#providerCodexModel').inputValue(),'fixture-codex');
     await page.locator('#providerApiTab').click();await page.locator('#providerUseApi').click();await page.waitForFunction(()=>document.querySelector('#chat-name').textContent==='日常 A');
@@ -168,7 +172,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#recovery-check').click();await page.reload();await page.locator('#send-recovery').waitFor({state:'visible'});
     assert.equal(posts.length,postCount);assert.equal(await page.locator('#message-input').inputValue(),'这条不要自动重发');
     page.once('dialog',dialog=>dialog.accept());await page.locator('#recovery-dismiss').click();await page.locator('#send-recovery').waitFor({state:'hidden'});
-    await page.locator('#model-button').click();
+    await chooseChatTool(page,'#model-button');
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:width===320?568:960});assert.equal(await page.locator('#connection-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,`${width}px connection dialog fits`);}
     await page.getByRole('button',{name:'关闭模型与连接'}).click();
     const removeB=page.locator('#sidebar-conversations [data-delete-session="b"]');await removeB.click();
@@ -182,20 +186,23 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     // All Codex message controls exercise the same public HTTP boundary as API.
     sessions.push({id:'codex-actions',provider:'codex',title:'Codex 操作验收'});
     messages.push(row('分支前的问题','codex-actions','human'),row('分支前的回答','codex-actions'));
-    await page.locator('#live-refresh').click();await page.locator('#sidebar-conversations [data-session-id="codex-actions"]').click();
+    await chooseChatTool(page,'#chat-tools-refresh');await page.locator('#sidebar-conversations [data-session-id="codex-actions"]').click();
     const beforeForkPosts=posts.length;
-    await page.locator('#messages .ai').last().getByRole('button',{name:'创建分支',exact:true}).click();await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
+    await chooseMessageAction(page.locator('#messages .ai').last(),'创建分支');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
     assert.equal(posts.length,beforeForkPosts);assert.equal(await page.locator('#add-image').isDisabled(),true);
-    await page.locator('#messages .human').last().getByRole('button',{name:'编辑',exact:true}).click();await page.locator('#message-action-text').fill('Codex 改好的问题');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
+    await chooseMessageAction(page.locator('#messages .human').last(),'编辑');await page.locator('#message-action-text').fill('Codex 改好的问题');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
     await page.locator('#messages').getByText('哈哈，完整回复：Codex 改好的问题',{exact:true}).waitFor();assert.equal(posts.at(-1).text,'Codex 改好的问题');assert.equal(sessions.find(s=>s.id===posts.at(-1).session_id).provider,'codex');
     const visibleCount=await page.locator('#sidebar-conversations [data-session-id]').count(),oldReply=await page.locator('#messages .ai').last().getAttribute('data-message-id');
-    await page.locator('#messages .ai').last().getByRole('button',{name:'重新生成',exact:true}).click();
+    await chooseMessageAction(page.locator('#messages .ai').last(),'重新生成');
     await page.waitForFunction(old=>[...document.querySelectorAll('#messages .ai')].some(el=>Number(el.dataset.messageId)>Number(old)),oldReply);assert.equal(posts.length,beforeForkPosts+2);
     assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),visibleCount);assert.equal(await page.locator('#messages .ai .message-version-nav>span').last().textContent(),'2 / 2');
-    await page.locator('#messages .human').last().getByRole('button',{name:'创建分支',exact:true}).click();assert.match(await page.locator('#message-action-description').textContent(),/草稿/);await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
+    await chooseMessageAction(page.locator('#messages .human').last(),'创建分支');assert.match(await page.locator('#message-action-description').textContent(),/草稿/);await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
     assert.equal(await page.locator('#message-input').inputValue(),'Codex 改好的问题');assert.equal(posts.length,beforeForkPosts+2);assert.deepEqual(forks.map(f=>f.mode),['branch','edit','regenerate','branch']);
     assert.equal(messages.filter(m=>m.meta.api_session==='codex-actions').length,2);
     rejectAuth=true;await page.locator('#live-refresh').click();await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
+    assert.equal(await page.locator('#chat-tools-refresh').evaluate(el=>el.hidden),true);
+    assert.equal(await page.locator('#model-label').textContent(),'未连接');
+    assert.match(await page.locator('#chat-tools-note').textContent(),/重新连接/);
     assert.equal(await page.locator('#messages .message').count(),0);assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     assert.deepEqual(errors,[]);
     await context.close();

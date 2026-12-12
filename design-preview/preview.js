@@ -9,6 +9,106 @@
   $$('[data-close-dialog]').forEach(b => b.addEventListener('click',() => b.closest('dialog').close()));
   $$('dialog').forEach(dialog => dialog.addEventListener('click',e => { const r = dialog.getBoundingClientRect(); if (dialog.dataset.busy !== 'true' && e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close(); }));
 
+  const tools = $('#chat-tools-dialog'), options = $('#message-options-dialog');
+  const optionList = $('#message-options-list'), details = $('#message-details-content');
+  let currentMessage = null;
+
+  function openSheet(dialog, trigger) {
+    // Touching a button in Safari need not focus it. Give the native dialog
+    // an explicit return target, including when it opens a second dialog.
+    trigger.focus({preventScroll:true});
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+  $('#chat-tools-button').onclick = event => openSheet(tools, event.currentTarget);
+  $('#chat-tools-refresh').onclick = () => $('#live-refresh').click();
+
+  function clearOptions() {
+    currentMessage = null;
+    $('#message-excerpt').textContent = '';
+    optionList.replaceChildren();
+    details.replaceChildren();
+    $('#message-details').open = false;
+  }
+  options.addEventListener('close', () => { if (!options.open) clearOptions(); });
+  function closeChatSheets() {
+    tools.close();
+    options.close();
+    clearOptions();
+  }
+  window.addEventListener('guiting:auth-change', closeChatSheets);
+  window.addEventListener('guiting:page-change', closeChatSheets);
+  function checkMessageOptions() {
+    if (options.open && !currentMessage?.()) {
+      options.close();
+      clearOptions();
+    }
+  }
+  // Close the sheet before the original button handler runs. A subsequent
+  // modal returns to the chat, and clipboard/share keep the same user gesture.
+  for (const sheet of [tools, options]) {
+    sheet.addEventListener('click', event => {
+      if (!event.target.closest('.chat-choices button')) return;
+      if (!sheet.open || (sheet === options && !currentMessage?.())) {
+        event.stopImmediatePropagation();
+        checkMessageOptions();
+        return;
+      }
+      sheet.close();
+    }, true);
+  }
+
+  function messageActions(article, {human, text, onAction, busy, favorite, isCurrent}) {
+    const actions = document.createElement('div');
+    actions.className = 'message-actions';
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'message-more';
+    trigger.title = '消息操作';
+    trigger.setAttribute('aria-label', '消息操作');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-controls', options.id);
+    if (favorite?.dataset.saved === 'true') {
+      trigger.append(icon('heart'));
+      trigger.setAttribute('aria-label', '消息操作，已收藏');
+    }
+    trigger.append(icon('more'));
+    actions.append(trigger);
+    article.querySelector('.message-body').append(actions);
+
+    const valid = () => trigger.isConnected && (!isCurrent || isCurrent());
+    trigger.onclick = () => {
+      if (!valid() || options.open) return;
+      clearOptions();
+      currentMessage = valid;
+      $('#message-excerpt').textContent = text?.trim().slice(0, 100) || (article.querySelector('.bubble img') ? '图片消息' : '无文字内容');
+      const add = (glyph, label, operation, disabled = false) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.disabled = disabled;
+        button.append(icon(glyph), label);
+        button.onclick = operation;
+        optionList.append(button);
+      };
+      add('copy', '复制', () => window.GuitingDialogs.copy(text));
+      if (favorite) optionList.append(favorite);
+      add('share', '分享', () => window.GuitingDialogs.share(text));
+      for (const button of optionList.children) button.classList.add('quick-action');
+      if (human) add('edit', '编辑', () => onAction('edit'), busy);
+      else add('retry', '重新生成', () => onAction('regenerate'), busy);
+      add('branch', '创建分支', () => onAction('branch'), busy);
+      for (const field of article.querySelectorAll('.message-timestamp, .message-usage, .message-run-info')) {
+        if (!field.textContent) continue;
+        const line = document.createElement('p');
+        line.textContent = field.textContent;
+        if (field.title) line.title = field.title;
+        details.append(line);
+      }
+      openSheet(options, trigger);
+    };
+    return actions;
+  }
+
   const conversations = [
     {id:'daily',title:'欧欧',subtitle:'给你留好位置了。',time:'09:16',messages:[
       {role:'human',text:'今天想把这里变成\n软软的小窝。',time:'09:12'},
@@ -83,9 +183,36 @@
     const body = document.createElement('div'); body.className = 'message-body'; const bubble = document.createElement('div'); bubble.className = 'bubble';
     if (message.image) { const image = document.createElement('img'); image.src = message.image.url; image.alt = message.image.name; bubble.append(image); }
     if (message.text) {if(message.role==='ai' && window.GuitingMarkdown){const content=document.createElement('div');window.GuitingMarkdown.render(content,message.text);bubble.append(content);}else bubble.append(document.createTextNode(message.text));}
-    const time = document.createElement('span'); time.className = 'bubble-time'; time.textContent = message.time || '示例'; bubble.append(time); body.append(bubble); const token=document.createElement('small');token.className='message-usage';token.textContent='示例 · 未调用模型';body.append(token);
-    const actions=document.createElement('div');actions.className='message-actions';
-    for(const [name,label] of [['copy','复制'],[message.role==='human'?'edit':'retry',message.role==='human'?'编辑':'重新生成'],['branch','创建分支'],['share','分享']]){const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(icon(name));button.onclick=()=>{if(name==='copy')void window.GuitingDialogs.copy(message.text||'');else if(name==='share')window.GuitingDialogs.share(message.text||'');else if(name==='edit'){const dialog=$('#message-action-dialog');$('#message-action-title').textContent='编辑示例消息';$('#message-action-description').textContent='示例修改只保留在本页。';$('#message-action-text').value=message.text||'';$('#message-action-text').readOnly=false;$('#message-action-confirm').textContent='保存';$('#message-action-feedback').textContent='';dialog.showModal();$('#message-action-cancel').onclick=()=>dialog.close();$('#message-action-form').onsubmit=e=>{e.preventDefault();message.text=$('#message-action-text').value;renderConversation();dialog.close();};}else toast('连接真实聊天后使用此操作');};actions.append(button);}body.append(actions);article.append(avatar,body); return article;
+    const time = document.createElement('span');
+    time.className = 'message-timestamp';
+    time.textContent = message.time || '示例';
+    const token = document.createElement('small');
+    token.className = 'message-usage';
+    token.textContent = '示例 · 未调用模型';
+    body.append(time, bubble, token);
+    article.append(avatar,body);
+    messageActions(article, {
+      human:message.role === 'human', text:message.text || '',
+      onAction(mode) {
+        if (mode !== 'edit') return toast('连接真实聊天后使用此操作');
+        const dialog = $('#message-action-dialog');
+        $('#message-action-title').textContent = '编辑示例消息';
+        $('#message-action-description').textContent = '示例修改只保留在本页。';
+        $('#message-action-text').value = message.text || '';
+        $('#message-action-text').readOnly = false;
+        $('#message-action-confirm').textContent = '保存';
+        $('#message-action-feedback').textContent = '';
+        $('#message-action-cancel').onclick = () => dialog.close();
+        $('#message-action-form').onsubmit = event => {
+          event.preventDefault();
+          message.text = $('#message-action-text').value;
+          renderConversation();
+          dialog.close();
+        };
+        dialog.showModal();
+      }
+    });
+    return article;
   }
   function renderConversation() {
     const conversation = conversations[current]; $('#chat-name').textContent = conversation.title;
@@ -183,5 +310,5 @@
   const entryPage = !oldLaunch && ['desktop','chat','list','profile','saved'].includes(requestedPage)
     ? requestedPage : 'desktop';
   renderConversation(); showPage(entryPage,{focus:false});
-  window.GuitingPreview=Object.freeze({showPage,entryPage,icon,toast,prepareUpdate:()=>{rememberDraft();if(conversations.some(c=>c.draft||c.attachment))throw new Error('sample_draft');}});
+  window.GuitingPreview=Object.freeze({showPage,entryPage,icon,toast,messageActions,checkMessageOptions,prepareUpdate:()=>{rememberDraft();if(conversations.some(c=>c.draft||c.attachment))throw new Error('sample_draft');}});
 })();

@@ -1,3 +1,4 @@
+const {chooseChatTool} = require('./chat-controls.browser.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
@@ -42,7 +43,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     await page.reload(); await page.evaluate(() => window.GuitingAppearance.ready);
     assert.equal(await page.locator('html').getAttribute('data-palette'),'milk','legacy choices migrate');
     assert.equal(await page.locator('#text-size').inputValue(),'18');
-    await page.getByRole('button',{name:'调整聊天外观'}).click();
+    await chooseChatTool(page,'[data-open-appearance]');
     async function tab(name) { await page.getByRole('tab',{name,exact:true}).click(); }
     async function settled() { await page.waitForFunction(() => !document.querySelector('#appearance-controls').disabled && !['正在保存…','正在处理，请稍候…'].includes(document.querySelector('#appearance-feedback').textContent)); }
     async function upload(key,name,mimeType,buffer) { await page.locator(`#${key}-upload`).setInputFiles({name,mimeType,buffer}); await settled(); }
@@ -88,7 +89,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
     await page.getByRole('button',{name:'关闭外观设置'}).click();
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-appearance-independent-${engine.name()}.png`)});
-    await page.getByRole('button',{name:'调整聊天外观'}).click();await tab('壁纸');
+    await chooseChatTool(page,'[data-open-appearance]');await tab('壁纸');
     const wallpaperUrl=await page.locator('html').evaluate(element=>element.style.getPropertyValue('--custom-wallpaper'));
     await tab('头像');await upload('human','my-avatar.png','image/png',human);
     assert.equal(await page.locator('html').evaluate(element=>element.style.getPropertyValue('--custom-wallpaper')),wallpaperUrl,'avatar changes must not replace or revoke the wallpaper URL');
@@ -134,7 +135,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.equal(await page.evaluate(() => document.fonts.check('16px GuitingUploaded','Always')),true);
     // Settings apply to dynamically created rows and preserve the chat's current draft.
     await page.locator('#message-input').fill('保留这一封草稿');
-    await page.getByRole('button',{name:'调整聊天外观'}).click();await tab('字体');
+    await chooseChatTool(page,'[data-open-appearance]');await tab('字体');
     await page.locator('#font-family').selectOption('serif');await settled();
     await page.getByRole('button',{name:'关闭外观设置'}).click();
     assert.equal(await page.locator('#message-input').inputValue(),'保留这一封草稿');
@@ -143,7 +144,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.equal(await page.locator('.message.human .custom-avatar').count(),4);
     assert.equal(await page.locator('.message .bubble img').count(),0);
     const other=await context.newPage();await other.goto(base+'?page=profile');await other.evaluate(() => window.GuitingAppearance.ready);
-    await page.getByRole('button',{name:'调整聊天外观'}).click();await tab('风格');
+    await chooseChatTool(page,'[data-open-appearance]');await tab('风格');
     await page.locator('[data-palette="pink"]').click();await settled();
     await other.waitForFunction(() => document.documentElement.dataset.palette==='pink');
     assert.equal(await other.locator('.profile-avatar .custom-avatar').count(),1);
@@ -164,7 +165,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.equal((await stored()).assets.human.name,'newer-avatar.png');assert.equal((await stored()).assets.ai.name,'newer-ai-avatar.png');
     assert.equal((await stored()).assets.wallpaper.name,'other-wallpaper.png');
     await page.locator('.message .custom-avatar').evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
-    await page.getByRole('button',{name:'调整聊天外观'}).click();
+    await chooseChatTool(page,'[data-open-appearance]');
     for (const width of [320,390,1440]) {
       await page.setViewportSize({width,height:width===320?568:960});
       for (const name of ['风格','字体','头像','壁纸']) {

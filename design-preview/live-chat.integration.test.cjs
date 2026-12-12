@@ -1,3 +1,4 @@
+const {chooseChatTool, chooseMessageAction} = require('./chat-controls.browser.cjs');
 const fs=require('node:fs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
@@ -55,7 +56,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await context.addInitScript(config=>{window.GUITING_CONFIG=config;},{apiBase:ready.relay,previewApiBase:origin+'/design-preview/relay'});
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     const cdp=await context.newCDPSession(page);await cdp.send('Network.enable');cdp.on('Network.eventSourceMessageReceived',event=>{try{frames.push(JSON.parse(event.data));}catch{}});
-    await page.goto(origin+'/design-preview/index.html?page=chat');await page.locator('#model-button').click();
+    await page.goto(origin+'/design-preview/index.html?page=chat');await chooseChatTool(page,'#model-button');
     await page.locator('#relay-secret').fill('integration-relay-secret');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open && document.querySelector('#live-toolbar').dataset.status==='online');
     await page.locator('#chat-back').click();await page.locator('#page-list [data-new-chat]').click();
@@ -73,7 +74,12 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     // The last text delta already contains the complete sentence. Wait for the
     // persisted numeric-ID message before asserting delivery, not just its text.
     await page.waitForFunction(()=>[...document.querySelectorAll('#messages .message.ai')].some(el=>Number(el.dataset.messageId)>0 && el.querySelector('.live-message-text')?.textContent==='哈哈，新界面真实联调完成。'));
-    assert.equal(calls.length,1);assert.equal(calls[0].model,'integration-model-a');assert.equal(calls[0].stream,true);assert.deepEqual(calls[0].stream_options,{include_usage:true});await page.locator('.message-usage').getByText('18 Token · 输入 12 · 输出 6',{exact:true}).waitFor();
+    assert.equal(calls.length,1);assert.equal(calls[0].model,'integration-model-a');assert.equal(calls[0].stream,true);assert.deepEqual(calls[0].stream_options,{include_usage:true});
+    assert.equal(await page.locator('#messages .ai .message-usage').last().isVisible(),false);
+    await page.locator('#messages .ai .message-more').last().click();
+    await page.locator('#message-details summary').click();
+    await page.locator('#message-details').getByText('18 Token · 输入 12 · 输出 6',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'关闭消息操作'}).click();
     assert.ok(frames.some(frame=>frame.type==='reply_delta'));assert.ok(frames.some(frame=>frame.from==='ai'&&frame.text==='哈哈，新界面真实联调完成。'));
     assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
     const session=frames.find(frame=>frame.from==='human').meta.api_session;
@@ -100,7 +106,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const final=await fetch(ready.relay+'/channel/out',{method:'POST',headers:{Authorization:'Bearer integration-relay-secret','Content-Type':'application/json'},body:JSON.stringify({type:'reply',text:'离线期间服务端保存的消息',api_session:session})});assert.equal(final.status,200);
     await context.setOffline(false);await page.locator('#messages').getByText('离线期间服务端保存的消息',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'刷新后还在的草稿');
-    await page.locator('#live-refresh').click();assert.equal(await page.locator('#messages').getByText('离线期间服务端保存的消息',{exact:true}).count(),1);
+    await chooseChatTool(page,'#chat-tools-refresh');assert.equal(await page.locator('#messages').getByText('离线期间服务端保存的消息',{exact:true}).count(),1);
     const history=await fetch(ready.relay+`/app/history?since=0&session_id=${encodeURIComponent(session)}`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());
     assert.ok(history.messages.some(m=>m.text==='哈哈，新界面真实联调完成。'));assert.equal(calls.length,1,'resume never repeats inference');
     assert.ok(proxyRequests.some(r=>r.path==='/app/send'&&r.method==='POST'));assert.ok(proxyRequests.some(r=>r.path==='/app/stream'));
@@ -108,15 +114,15 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#chat-more').click();await page.locator('#session-rename').click();await page.locator('#rename-input').fill('可手动更改的日常');await page.locator('#rename-save').click();await page.waitForFunction(()=>!document.querySelector('#rename-dialog').open);assert.equal(await page.locator('#chat-name').textContent(),'可手动更改的日常');assert.equal(await page.locator('#message-input').inputValue(),'刷新后还在的草稿');
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#chat-name').textContent(),'可手动更改的日常');
     // Share previews only the selected text, with no credential or other messages.
-    await page.locator('#messages .human').first().getByRole('button',{name:'分享',exact:true}).click();assert.equal(await page.locator('#share-text').inputValue(),'只在隔离后端验证新界面');await page.getByRole('button',{name:'关闭分享',exact:true}).click();
+    await chooseMessageAction(page.locator('#messages .human').first(),'分享');assert.equal(await page.locator('#share-text').inputValue(),'只在隔离后端验证新界面');await page.getByRole('button',{name:'关闭分享',exact:true}).click();
     const originalRows=await page.locator('#sidebar-conversations [data-session-id]').count();
     // Editing and regeneration create message alternatives under this same row.
-    await page.locator('#messages .human').first().getByRole('button',{name:'编辑',exact:true}).click();await page.locator('#message-action-text').fill('改好了错别字');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);await page.waitForFunction(()=>[...document.querySelectorAll('#messages .message.ai')].some(el=>Number(el.dataset.messageId)>0));
+    await chooseMessageAction(page.locator('#messages .human').first(),'编辑');await page.locator('#message-action-text').fill('改好了错别字');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);await page.waitForFunction(()=>[...document.querySelectorAll('#messages .message.ai')].some(el=>Number(el.dataset.messageId)>0));
     assert.equal(calls.length,2);assert.equal(calls[1].messages.at(-1).content,'改好了错别字');assert.equal(calls[1].messages.some(m=>m.content==='只在隔离后端验证新界面'),false);
     assert.equal(await page.locator('#chat-name').textContent(),'可手动更改的日常');assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),originalRows);
     assert.equal(await page.locator('#messages .human .message-version-nav>span').textContent(),'2 / 2');
     const oldAnswer=await page.locator('#messages .ai').last().getAttribute('data-message-id');
-    await page.locator('#messages .ai').last().getByRole('button',{name:'重新生成',exact:true}).click();
+    await chooseMessageAction(page.locator('#messages .ai').last(),'重新生成');
     await page.waitForFunction(old=>[...document.querySelectorAll('#messages .ai')].some(el=>Number(el.dataset.messageId)>Number(old)),oldAnswer);
     assert.ok(calls[2].messages.some(m=>typeof m.content==='string'&&m.content.includes('上下文联调')),'regeneration inherits shared settings');
     assert.equal(calls.length,3);assert.equal(calls[2].messages.at(-1).content,'改好了错别字');assert.equal(calls[2].messages.filter(m=>m.role==='assistant').length,0);
@@ -132,7 +138,7 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#messages .ai').first().getByRole('button',{name:'下一个版本',exact:true}).click();await page.locator('#messages').getByText('第 3 次回答。',{exact:true}).waitFor();assert.equal(await page.locator('#messages').getByText('沿用旧回答继续',{exact:true}).count(),0);
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#messages').getByText('第 3 次回答。',{exact:true}).waitFor();assert.equal(await page.locator('#messages .ai .message-version-nav>span').textContent(),'2 / 2');
     const versionState=await fetch(ready.relay+'/app/conversation-versions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());const versionIds=versionState.versions.filter(e=>e.root_id===session).map(e=>e.version_id);assert.equal(versionIds.length,2);
-    await page.locator('#messages .ai').last().getByRole('button',{name:'创建分支',exact:true}).click();await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);assert.equal(calls.length,4);assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),originalRows+1);assert.equal(await page.locator('#messages .message-usage').getByText('历史副本 · 未产生新用量',{exact:true}).count(),2);
+    await chooseMessageAction(page.locator('#messages .ai').last(),'创建分支');await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);assert.equal(calls.length,4);assert.equal(await page.locator('#sidebar-conversations [data-session-id]').count(),originalRows+1);assert.equal(await page.locator('#messages .message-usage').getByText('历史副本 · 未产生新用量',{exact:true}).count(),2);
     await page.locator('#chat-more').click();await page.locator('#session-context').click();await page.waitForFunction(()=>!document.querySelector('#context-save').disabled);
     assert.equal(await page.locator('[name="project"]').inputValue(),'上下文联调');
     await page.locator('[name="project"]').fill('独立分支');await page.locator('#context-save').click();await page.getByText('已保存，从下一条消息生效。',{exact:true}).waitFor();await page.locator('#context-close').click();
@@ -260,12 +266,12 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const chatMcp=ready.relay+`/app/sessions/${newSession.id}/mcp`;
     for(const [url,method] of [[chatMcp,'GET'],[chatMcp,'PUT'],[chatMcp+'/actions','GET'],[chatMcp+'/actions/fake','POST']])assert.equal((await fetch(url,{method})).status,401);
     const selectedResponse=await fetch(chatMcp,{headers:auth});assert.match(selectedResponse.headers.get('cache-control'),/no-store/);const selected=await selectedResponse.json();assert.deepEqual(selected.plugin_ids,[]);assert.equal(selected.supported,true);
-    await page.evaluate(()=>GuitingPreview.showPage('chat'));await page.locator('#mcp-chat-button').click();await page.getByText('选择从下一条消息生效，每次调用都需要单独确认。',{exact:true}).waitFor();
+    await page.evaluate(()=>GuitingPreview.showPage('chat'));await chooseChatTool(page,'#mcp-chat-button');await page.getByText('选择从下一条消息生效，每次调用都需要单独确认。',{exact:true}).waitFor();
     await page.locator('#mcp-chat-dialog details').first().locator('summary').click();await page.locator('#mcp-chat-plugins input').check();await page.locator('#mcp-chat-save').click();await page.getByText('已保存，从下一条消息生效。',{exact:true}).waitFor();
     const chosen=await fetch(chatMcp,{headers:auth}).then(r=>r.json());assert.deepEqual(chosen.plugin_ids,['integration-reader']);assert.equal(chosen.revision,1);assert.equal(calls.length,6,'selecting tools must never run inference or tools');
     assert.equal((await fetch(chatMcp,{method:'PUT',headers:auth,body:JSON.stringify({revision:0,config_revision:2,plugin_ids:[]})})).status,409);
     assert.deepEqual((await fetch(chatMcp+'/actions',{headers:auth}).then(r=>r.json())).actions,[]);
-    await page.locator('#mcp-chat-close').click();await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#mcp-chat-button').click();await page.waitForFunction(()=>!document.querySelector('#mcp-chat-save').disabled);assert.equal(await page.locator('#mcp-chat-plugins input').isChecked(),true);assert.equal(calls.length,6);
+    await page.locator('#mcp-chat-close').click();await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await chooseChatTool(page,'#mcp-chat-button');await page.waitForFunction(()=>!document.querySelector('#mcp-chat-save').disabled);assert.equal(await page.locator('#mcp-chat-plugins input').isChecked(),true);assert.equal(calls.length,6);
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-mcp-chat-real.png')});await page.locator('#mcp-chat-close').click();
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-api-stop-real.png')});
     // A real canonical SQLite admission succeeds, but this test gateway loses

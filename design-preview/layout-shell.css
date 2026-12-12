@@ -327,30 +327,134 @@
   border-radius: var(--gt-radius-sm);
 }
 
-.message-timestamp,
-.bubble-time,
-.message-run-info,
-.message-usage {
-  opacity: 0.76;
-  transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
+/* Keep the full bubble width. Time, actions and any version switch share
+   the next line, even when the text itself is only a few characters. */
+#messages .message-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
-
-.message:hover :is(.message-timestamp, .bubble-time, .message-run-info, .message-usage),
-.message:focus-within :is(.message-timestamp, .bubble-time, .message-run-info, .message-usage) {
-  opacity: 1;
+#messages .human .message-body {
+  flex-direction: row-reverse;
 }
-
-/* Copy and share use their existing exact accessible names. */
-@media (hover: hover) and (pointer: fine) {
-  .message-actions > button:is([aria-label="复制"], [aria-label="分享"]) {
-    opacity: 0.76;
-    transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
-  }
-
-  .message:hover .message-actions > button:is([aria-label="复制"], [aria-label="分享"]),
-  .message:focus-within .message-actions > button:is([aria-label="复制"], [aria-label="分享"]) {
-    opacity: 1;
-  }
+#messages .human .bubble {
+  margin-left: 0;
+}
+#messages .bubble {
+  order: -1;
+}
+#messages .message-body::before {
+  content: "";
+  flex-basis: 100%;
+}
+#messages .message-timestamp {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0 2px;
+}
+/* A bookmark or search jump lands at the top of a possibly long text. */
+#messages .favorite-target .message-timestamp {
+  order: -2;
+  flex-basis: 100%;
+  margin-bottom: 6px;
+}
+#messages :is(.message-usage, .message-run-info) {
+  order: 1;
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+#messages .human .message-run-info {
+  text-align: right;
+}
+#messages .message-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+#messages .human .message-actions {
+  justify-content: flex-end;
+}
+#messages {
+  gap: 8px;
+}
+#messages .continued {
+  margin-top: -4px;
+}
+#messages :is(.message-actions, .message-version-recovery) button,
+.chat-header .icon-button,
+.chat-header .jump-latest,
+.composer-line > button,
+.composer-line #chat-tools-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+#messages .message-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--muted);
+  border-radius: var(--gt-radius-md);
+}
+.message-more svg {
+  width: 19px;
+  height: 19px;
+}
+.message-more svg:first-child:not(:last-child) {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+}
+#messages .message-actions button:is(:hover, :focus-visible):enabled,
+.chat-choices button:is(:hover, :focus-visible):enabled {
+  background: var(--gt-hover);
+  color: var(--ink);
+}
+.composer-line .input-shell {
+  align-items: flex-end;
+  padding-block: 0;
+  padding-right: 0;
+}
+#chat-tools-button:focus-visible {
+  outline-offset: -4px;
+}
+#chat-tools-button[data-plugin-warning] {
+  position: relative;
+}
+#chat-tools-button[data-plugin-warning]::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.composer-line textarea {
+  min-height: 44px;
+  padding-block: 9px;
+}
+.composer-line textarea::placeholder {
+  font-size: 14px;
+}
+.composer-area #mcp-chat-notice,
+.live-toolbar button,
+.send-recovery button {
+  min-height: 44px;
+  font-size: 12px;
+}
+.live-toolbar,
+.send-recovery,
+.live-message-state {
+  font-size: 12px;
+}
+.live-toolbar button {
+  flex-shrink: 0;
 }
 
 html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell {
@@ -360,27 +464,6 @@ html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell {
 
 html:not([data-material="glass"]):not([data-wallpaper="custom"]) .input-shell:focus-within {
   box-shadow: 0 0 0 3px var(--gt-hover);
-}
-
-.composer-meta {
-  opacity: 0.78;
-  transition: opacity var(--gt-dur-fast) var(--gt-ease-spatial);
-}
-
-.composer-meta:hover,
-.composer-meta:focus-within {
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .message-timestamp,
-  .bubble-time,
-  .message-run-info,
-  .message-usage,
-  .message-actions > button:is([aria-label="复制"], [aria-label="分享"]),
-  .composer-meta {
-    transition: none;
-  }
 }
 
 /* Conversation list dividers & reading hierarchy (scoped to #conversation-list only) */
@@ -696,7 +779,7 @@ dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
 @media (max-width: 760px) {
   dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
     #continuation-links-dialog, #continuation-search-dialog, #mcp-chat-dialog,
-    #memory-evidence-dialog):modal {
+    #memory-evidence-dialog, .chat-sheet):modal {
     inset-inline: 0;
     inset-block-end: var(--viewport-bottom, 0px);
     inline-size: 100%;
@@ -866,4 +949,104 @@ dialog > .sheet-header {
 
 .oauth-result a {
   color: var(--gt-link);
+}
+
+/* Short, single-purpose choices use a compact dialog on wide screens
+   and the same safe-area bottom sheet as the other chat panels on phones. */
+dialog.chat-sheet {
+  width: 380px;
+  padding: 16px 20px;
+}
+.chat-sheet .sheet-header h2 {
+  font-size: 18px;
+}
+.chat-sheet .sheet-header button[aria-label^="关闭"] {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+.chat-choices {
+  display: grid;
+  gap: 2px;
+  padding-block: 6px;
+}
+.chat-choices button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-block-size: 48px;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 15px;
+}
+.chat-choices svg {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+#message-excerpt {
+  margin: 12px 0 0;
+  padding-inline: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-inline-start: 2px solid var(--gt-outline);
+}
+#message-options-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding-block: 14px 6px;
+}
+#message-options-list button {
+  grid-column: 1 / -1;
+}
+#message-options-list .quick-action {
+  grid-column: auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 2px;
+  margin-bottom: 4px;
+  background: var(--control);
+  font-size: 13px;
+}
+#message-options-list .quick-action:hover {
+  background: var(--gt-hover);
+}
+#message-options-list:not(:has(.favorite-action)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.chat-choices small {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+#chat-tools-note,
+#message-details {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+#chat-tools-note {
+  padding: 12px 10px 0;
+}
+#message-details summary {
+  cursor: pointer;
+  padding: 12px 10px;
+  min-height: 46px;
+  font-size: 14px;
+}
+#message-details-content {
+  padding: 10px 14px;
+  border-radius: var(--gt-radius-md);
+  background: var(--control);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+#message-details-content p {
+  overflow-wrap: anywhere;
+  margin: 4px 0;
 }

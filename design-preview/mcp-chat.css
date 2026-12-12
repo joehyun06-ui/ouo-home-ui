@@ -8,5 +8,3 @@
 #mcp-chat-actions{display:grid;gap:12px}
 #mcp-chat-notice{display:block;width:100%;border:0;border-radius:14px;padding:9px 14px;margin-bottom:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:12px}
 #mcp-chat-notice[hidden]{display:none}
-#mcp-chat-button{flex-shrink:0;border:0;background:transparent;color:inherit;font:inherit;font-size:12px;padding:5px 7px;border-radius:10px}
-.composer-meta>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
