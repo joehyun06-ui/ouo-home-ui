@@ -3,6 +3,7 @@
 <head>
 <script src="./runtime-config.js"></script>
 <script src="./api-client.js"></script>
+<script src="./voice-question.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>归汀</title>
@@ -3721,6 +3722,17 @@ if (themeSeg) themeSeg.addEventListener("click", e => {
 
   async function openCall(){
     if (open) return;
+    if (!USE_MOCK && activeSessionObj()?.provider === "codex") {
+      const sid = effectiveApiSession(), account = secret;
+      hideIncomingCall();
+      window.GuitingVoiceQuestion.open({
+        sid, title:activeSessionObj().title || sid,
+        valid:()=>!!account && secret===account && effectiveApiSession()===sid && activeSessionObj()?.provider==="codex",
+        canSend:()=>navigator.onLine,request:relayApi.request,
+        onSaved:()=>showToast("录音已发送")
+      });
+      return;
+    }
     open = true;
     hideIncomingCall();
     ensureTtsCtx();
@@ -4270,6 +4282,7 @@ async function loadSessions() {
     }
   }
 
+  window.GuitingVoiceQuestion.reconcile();
   renderSessionList();
 }
 async function activateSession(
@@ -4278,6 +4291,7 @@ async function activateSession(
 ) {
   activeApiSession =
     sessionId || LEGACY_SESSION_ID;
+  window.GuitingVoiceQuestion.reconcile();
 
   try {
     localStorage.setItem(
@@ -6497,6 +6511,7 @@ if (clipBtn && clipInput){
 
 /* ════════════ 登录 / 401 ════════════ */
 function handle401(){
+  window.GuitingVoiceQuestion.close();
   secret = null;
   localStorage.removeItem(LS_KEY);
   if (es){ try{ es.close(); }catch(e){} es = null; }

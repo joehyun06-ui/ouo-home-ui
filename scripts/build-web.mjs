@@ -11,6 +11,7 @@ const output = join(root, "dist");
 const requiredRuntimeFiles = [
   "runtime-config.js",
   "api-client.js",
+  "voice-question.js",
   "album.html",
   "autonomous-sync.js",
   "provider-switch.js",

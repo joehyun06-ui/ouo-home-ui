@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   pwa:
+    # setup-python shares the host tool cache; match the Noble container's ABI.
     runs-on: ubuntu-24.04
     # Match package-lock's Playwright version; avoid slow apt mirrors on runners.
     container:
@@ -32,17 +33,19 @@ jobs:
         run: npm run test:browser
       - name: PWA install, offline, update and resume
         run: npm run test:pwa
-      - name: Checkout the reviewed backend contract
+      - name: Checkout the paired chat backend
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: a6b8c5e74d975727c96116f4da1a78cae4be445a
+          ref: 3873e21b7dae4034690abf3bf0e6ea39882f5edf
           path: .integration/backend
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.11"
           # setup-python's pip cache requires lsb_release, absent in this image.
+      - name: Verify Python TLS support
+        run: python -c "import ssl; print(ssl.OPENSSL_VERSION)"
       - name: Install backend runtime and pinned Codex CLI
         run: python -m pip install -r .integration/backend/backend/requirements.txt
       - name: Offline ledger and mock P3 relay, CORS, SQLite and SSE
@@ -86,7 +89,8 @@ jobs:
           retention-days: 7
 
   reviewed-backend:
-    name: Reviewed backend full regression
+    name: Paired backend full regression
+    # The pinned Python patch has an official Ubuntu 24.04 build.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -94,7 +98,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: joehyun06-ui/Tidal_Echo
-          ref: a6b8c5e74d975727c96116f4da1a78cae4be445a
+          ref: 3873e21b7dae4034690abf3bf0e6ea39882f5edf
           persist-credentials: false
 
       - name: Set up Python
@@ -106,8 +110,10 @@ jobs:
             backend/requirements.txt
             backend/requirements-test.txt
 
-      - name: Show Python version
-        run: python --version
+      - name: Show Python and TLS versions
+        run: |
+          python --version
+          python -c "import ssl; print(ssl.OPENSSL_VERSION)"
 
       - name: Install dependencies
         run: |

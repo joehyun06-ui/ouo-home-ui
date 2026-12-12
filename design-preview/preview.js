@@ -58,7 +58,8 @@
     }, true);
   }
 
-  function messageActions(article, {human, text, onAction, busy, favorite, isCurrent}) {
+  function messageActions(article, {human, text, onAction, busy, favorite, isCurrent,
+    canExport = true, onCopy, onShare, moreActions, runLabel}) {
     const actions = document.createElement('div');
     actions.className = 'message-actions';
     const trigger = document.createElement('button');
@@ -82,26 +83,33 @@
       clearOptions();
       currentMessage = valid;
       $('#message-excerpt').textContent = text?.trim().slice(0, 100) || (article.querySelector('.bubble img') ? '图片消息' : '无文字内容');
-      const add = (glyph, label, operation, disabled = false) => {
+      const add = (glyph, label, operation, disabled = false, opensDialog = false) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.disabled = disabled;
+        if (opensDialog) button.setAttribute('aria-haspopup', 'dialog');
         button.append(icon(glyph), label);
         button.onclick = operation;
         optionList.append(button);
       };
-      add('copy', '复制', () => window.GuitingDialogs.copy(text));
+      if (canExport) add('copy', '复制', onCopy || (() => window.GuitingDialogs.copy(text)));
       if (favorite) optionList.append(favorite);
-      add('share', '分享', () => window.GuitingDialogs.share(text));
+      if (canExport) add('share', '分享', onShare || (() => window.GuitingDialogs.share(text)));
       for (const button of optionList.children) button.classList.add('quick-action');
       if (human) add('edit', '编辑', () => onAction('edit'), busy);
       else add('retry', '重新生成', () => onAction('regenerate'), busy);
       add('branch', '创建分支', () => onAction('branch'), busy);
-      for (const field of article.querySelectorAll('.message-timestamp, .message-usage, .message-run-info')) {
+      moreActions?.(add);
+      for (const field of article.querySelectorAll('.message-timestamp, .message-usage')) {
         if (!field.textContent) continue;
         const line = document.createElement('p');
         line.textContent = field.textContent;
         if (field.title) line.title = field.title;
+        details.append(line);
+      }
+      if (runLabel) {
+        const line = document.createElement('p');
+        line.textContent = runLabel;
         details.append(line);
       }
       openSheet(options, trigger);

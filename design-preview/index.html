@@ -11,12 +11,13 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/bunny-apple-20261004.png">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; font-src 'self' blob:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; font-src 'self' blob:; media-src 'self' blob: https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>归汀</title>
   <link rel="icon" type="image/png" sizes="48x48" href="icons/bunny-favicon-20261004.png">
   <link rel="stylesheet" href="preview.css">
   <link rel="stylesheet" href="appearance.css">
   <link rel="stylesheet" href="live-chat.css">
+  <link rel="stylesheet" href="public-process.css">
   <link rel="stylesheet" href="message-markdown.css">
   <link rel="stylesheet" href="pwa.css">
   <link rel="stylesheet" href="home-features.css">
@@ -52,6 +53,9 @@
   <script src="relic-desktop.js" defer></script>
   <script src="continuation-history.js" defer></script>
   <script src="continuation-search.js" defer></script>
+  <script src="message-rewrite.js" defer></script>
+  <script src="../voice-question.js" defer></script>
+  <script src="public-process.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
@@ -280,12 +284,12 @@
       </section>
       <section class="page chat-page" id="page-chat" aria-label="聊天预览" hidden>
         <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><div><h1 id="chat-name">欧欧</h1></div></div><div class="chat-header-actions"><button type="button" id="jump-latest" class="jump-latest glass-control" aria-label="回到会话内最新消息" aria-controls="message-scroll" title="回到最新消息" hidden>回到最新</button><button class="icon-button glass-control" id="chat-more" aria-label="会话选项" aria-haspopup="dialog"><svg><use href="#i-more"/></svg></button></div></header>
-        <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-refresh">重新同步</button></div>
+        <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-steer" hidden aria-haspopup="dialog">纠偏</button><button type="button" id="live-refresh">重新同步</button></div>
         <div id="continuation-return-bar" class="continuation-return-bar" hidden><span>正在核对续窗包原文</span><button type="button" id="continuation-return">回到续窗包</button><button type="button" id="continuation-return-close" aria-label="关闭原文返回提示">×</button></div>
         <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p>
           <aside id="rollover-priority-bar" aria-label="优先换窗提醒" hidden><div role="status" aria-live="polite"><strong id="rollover-priority-title"></strong><p id="rollover-priority-note"></p></div><button type="button" id="rollover-priority-open">核对续窗包</button></aside>
           <div id="auto-rollover-bar" class="continuation-return-bar" hidden><span id="auto-rollover-note" role="status"></span><button type="button" id="auto-rollover-review">核对续窗包</button></div><div id="continuous-chat-bar" class="continuation-return-bar" hidden><span id="continuous-chat-note" role="status"></span><button id="continuous-chat-current" type="button">回到当前续窗</button><button id="continuous-chat-detach" type="button">取消本机分组</button></div><div id="continuation-preparation-bar" class="continuation-return-bar" hidden><span id="continuation-preparation-note" role="status"></span><button type="button" id="continuation-preparation-open">核对续窗包</button></div><div id="continuation-reading-bar" class="continuation-return-bar" hidden><span id="continuation-reading-note"></span><button type="button" id="continuation-reading-retry">重新核对原文</button><button type="button" id="continuation-reading-stop">关闭连续阅读</button></div><section id="continuation-history-panel" class="continuation-history-panel" hidden aria-label="来源原文回看"><div class="sheet-header"><h2>来源原文 · 只读回看</h2><button type="button" id="continuation-history-close" aria-label="关闭原文回看">×</button></div><p id="continuation-history-source"></p><p class="source-history-note">显示来源版本当前可访问的原文。草稿与发送对象仍在本窗；回看不会把原文自动交给模型。</p><p id="continuation-history-status" role="status"></p><div id="continuation-history-messages" class="source-history-messages" tabindex="0" aria-label="来源版本原文"></div><div class="source-history-controls"><button type="button" id="continuation-history-search">查找来源原文</button><button type="button" id="continuation-history-nearer" hidden>较近一级来源</button><button type="button" id="continuation-history-earlier" hidden>更早一级来源</button><button type="button" id="continuation-history-previous">上一页原文</button><button type="button" id="continuation-history-next">下一页原文</button><button type="button" id="continuation-history-retry">从头核对</button><button type="button" id="continuation-history-jump">打开来源版本</button></div></section>
-          <button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><button type="button" id="load-later" class="load-earlier" hidden>查看后续消息</button></main>
+          <button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><div id="live-process"></div><button type="button" id="load-later" class="load-earlier" hidden>查看后续消息</button></main>
         <div class="composer-area"><button type="button" id="mcp-chat-notice" hidden></button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div>
           <div class="composer-line">
             <button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button>
@@ -340,6 +344,12 @@
             <div class="home-mode-setting">
               <button type="button" id="home-mode" role="switch" aria-checked="true"><span>温馨模式<small>收起聊天用量和账户额度。单条用量可在消息详情查看。</small></span><span id="home-mode-status" aria-hidden="true">已开启</span></button>
             </div>
+          </section>
+          <section class="workspace-panel settings-group process-settings" aria-labelledby="process-title">
+            <h2 id="process-title">回复过程</h2>
+            <label>显示方式<select id="process-mode"><option value="light">轻量</option><option value="technical">技术透明</option></select></label>
+            <label>角色化字幕<select id="process-tone"><option value="off">关闭</option><option value="calm">冷静</option><option value="bold">坏一点</option><option value="soft">软一点</option></select></label>
+            <p>展开回答下方的「回复过程」可查看公开依据。温馨模式下，技术详情默认收起。字幕只在等待时偶尔出现。</p>
           </section>
           <section class="workspace-panel settings-group" aria-labelledby="settings-usage-title">
             <h2 id="settings-usage-title">用量</h2>
@@ -626,7 +636,7 @@
       <button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-plug"/></svg><span id="mcp-chat-label">插件</span></button>
       <button type="button" data-open-appearance aria-label="调整聊天外观" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-palette"/></svg>聊天外观</button>
       <button type="button" id="chat-tools-refresh" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>重新同步</button>
-      <button type="button" id="call-button" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-phone"/></svg>语音通话<small>尚未接入</small></button>
+      <button type="button" id="call-button" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-phone"/></svg><span id="call-label">语音通话</span><small id="call-note">尚未接入</small></button>
     </div>
     <p id="chat-tools-note">外观预览 · 消息仅在本页显示</p>
   </dialog>
@@ -644,7 +654,53 @@
   </dialog>
   <dialog id="message-action-dialog" class="mcp-panel" aria-labelledby="message-action-title"><h2 id="message-action-title">编辑消息</h2><form id="message-action-form"><p id="message-action-description" class="field-note"></p><label class="field-label" for="message-action-text">消息内容</label><textarea id="message-action-text" rows="7" maxlength="12000"></textarea><p id="message-action-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="message-action-cancel">取消</button><button type="submit" id="message-action-confirm">保存并发送</button></div></form></dialog>
   <dialog id="favorite-dialog" class="mcp-panel" aria-labelledby="favorite-title"><h2 id="favorite-title">收藏消息</h2><p class="field-note">保存这次看到的文字版本，也可以只收藏其中一段。图片与其他附件请回到原文查看。</p><details id="favorite-snippet"><summary>选择文字片段</summary><label class="sr-only" for="favorite-text">选中想收藏的文字</label><textarea id="favorite-text" rows="8" readonly></textarea><div class="dialog-actions"><button type="button" id="favorite-selection" disabled class="primary-action">收藏选中片段</button></div></details><p id="favorite-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="favorite-remove" class="danger-button" hidden>删除收藏</button><button type="button" id="favorite-cancel">取消</button><button type="button" id="favorite-whole" class="primary-action">收藏整条</button></div></dialog>
-  <dialog id="share-dialog" class="mcp-panel" aria-labelledby="share-title"><div class="sheet-header"><h2 id="share-title">分享消息</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭分享"><svg><use href="#i-close"/></svg></button></div><p class="field-note">预览本次分享的文字，只包含这条消息。附件、密钥、用量和其他对话不会带出。</p><textarea id="share-text" rows="8" readonly aria-label="分享预览"></textarea><div class="dialog-actions"><button type="button" id="share-copy" class="primary-action">复制文字</button><button type="button" id="share-download">下载文本</button><button type="button" id="share-system">系统分享</button></div></dialog>
+  <dialog id="share-dialog" class="mcp-panel" aria-labelledby="share-title">
+    <div class="sheet-header"><h2 id="share-title">分享消息</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭分享"><svg><use href="#i-close"/></svg></button></div>
+    <div id="share-choices" class="settings-toolbar" role="group" aria-label="选择内容" hidden></div>
+    <p class="field-note" id="share-note"></p>
+    <textarea id="share-text" rows="8" readonly aria-label="分享预览"></textarea>
+    <img id="share-image" alt="图片预览" hidden>
+    <p id="share-feedback" class="dialog-feedback" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" id="share-retry" hidden>重试读取</button>
+      <button type="button" id="share-copy">复制文字</button>
+      <button type="button" id="share-download">下载文本</button>
+      <button type="button" id="share-system">系统分享</button>
+    </div>
+  </dialog>
+  <dialog id="live-steer-dialog" class="mcp-panel" aria-labelledby="live-steer-title">
+    <div class="sheet-header"><h2 id="live-steer-title">给本次回复一点方向</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭纠偏">×</button></div>
+    <p id="live-steer-api-note" class="field-note" hidden>会停止接收当前回答，并用原问题和补充指令发起新请求。原请求仍可能计费。</p>
+    <form id="live-steer-form">
+      <label class="field-label" for="live-steer-text">补充指令</label>
+      <textarea id="live-steer-text" rows="3" maxlength="800" required></textarea>
+      <p id="live-steer-feedback" class="dialog-feedback" role="status"></p>
+      <div class="dialog-actions"><button type="submit" id="live-steer-submit">发送给当前回复</button></div>
+    </form>
+  </dialog>
+  <dialog id="message-rewrite-dialog" class="mcp-panel" aria-labelledby="message-rewrite-title" aria-describedby="message-rewrite-note">
+    <div class="sheet-header"><h2 id="message-rewrite-title">局部改写预览</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭局部改写">×</button></div>
+    <p id="message-rewrite-note" class="field-note">在原文中选一段，输入替换文字，然后复制全文。</p>
+    <section id="message-rewrite-selection">
+      <label class="field-label" for="message-rewrite-source">回复原文</label>
+      <textarea id="message-rewrite-source" rows="9" readonly spellcheck="false"></textarea>
+      <div class="dialog-actions"><button type="button" id="message-rewrite-use" disabled>改写选中段落</button></div>
+    </section>
+    <section id="message-rewrite-edit" hidden>
+      <div id="message-rewrite-model" hidden>
+        <label class="field-label" for="message-rewrite-instructions">改写要求（可选）</label>
+        <textarea id="message-rewrite-instructions" rows="2" maxlength="800"></textarea>
+        <p class="field-note">生成时只发送选中的文字和改写要求。</p>
+        <div class="dialog-actions"><button type="button" id="message-rewrite-generate">生成替换文字</button></div>
+      </div>
+      <label class="field-label" for="message-rewrite-replacement">替换文字</label>
+      <textarea id="message-rewrite-replacement" rows="4"></textarea>
+      <label class="field-label" for="message-rewrite-preview">改写后的全文</label>
+      <textarea id="message-rewrite-preview" rows="6" readonly spellcheck="false"></textarea>
+      <div class="dialog-actions"><button type="button" id="message-rewrite-reselect">重选段落</button><button type="button" id="message-rewrite-copy" disabled>复制全文</button><button type="button" id="message-rewrite-save" hidden disabled>保存为新回答</button></div>
+    </section>
+    <p id="message-rewrite-feedback" class="dialog-feedback" role="status"></p>
+  </dialog>
   <dialog id="call-dialog" class="call-panel" aria-labelledby="call-title" aria-describedby="call-description">
     <div class="call-emblem" aria-hidden="true"><svg><use href="#i-phone"/></svg></div><h2 id="call-title">语音通话</h2>
     <p id="call-description">ElevenLabs 尚未接入。接好之后，就可以从这里开始通话。</p>
