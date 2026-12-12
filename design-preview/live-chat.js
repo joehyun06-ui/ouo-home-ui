@@ -373,6 +373,22 @@
     return Object.hasOwn(messages,error.message)?messages[error.message]:fallback;
   }
   function messageVersionError(error,fallback){
+    const reasons={
+      codex_generation_busy:'Codex 还在处理上一轮，请稍后再保存。',
+      session_busy:'会话正在同步，请稍后再保存。',
+      codex_fork_unavailable:'Codex 暂时无法准备新版本，请稍后再保存。',
+      codex_fork_result_unknown:'Codex 还无法确认新版本，请同步会话后核对。',
+      codex_session_unavailable:'原 Codex 会话暂不可用，请先同步会话。',
+      codex_generation_persona_changed:'Codex 的角色设置已变更，暂时无法沿用原会话。',
+      codex_fork_storage_unavailable:'Codex 暂时无法保存新版本，请稍后再试。',
+      fork_storage_unavailable:'服务器暂时无法保存新版本，请稍后再试。',
+      fork_contract_mismatch:'新版本信息不一致，请同步会话后核对。',
+      fork_offline:'连接已断开，请联网后再保存。',
+      generation_unavailable:'暂时无法核对回复状态，请同步后查看草稿。',
+      send_unavailable:'新版本已建立，改稿尚未发出，请同步后查看草稿。'
+    };
+    if(Object.hasOwn(reasons,error.message))return reasons[error.message];
+    if(error.status===401)return '登录已失效，请复制改稿并重新登录。';
     if(error.message==='rewrite_voice_recording_unavailable')return '原录音暂不可读取，原消息已保留。';
     if(error.message==='rewrite_voice_transcript_unavailable')return '无法核对原转写，原消息已保留。';
     if(['voice_versions_unavailable','voice_draft_changed','voice_transcript_required'].includes(error.message))return errorText(error);
@@ -385,15 +401,26 @@
     if(error.message==='fork_attachment_resend_unavailable')return '暂时无法保留这条消息的附件。';
     return fallback;
   }
-  async function sendMessageVersion(owner,messageId,{mode,requestId,text,attachments}){
+  async function sendMessageVersion(owner,messageId,{mode,requestId,text,attachments,progress}){
     if(window.GuitingChat.isRecording(attachments)&&!text.trim())throw Error('voice_transcript_required');
     const created=await owner.forkSession(messageId,mode,requestId,{version:true,versionDraft:{text,attachments}});
     if(owner!==client||owner.state.active!==created.id)throw Error('fork_selection_changed');
     const edit=mode==='edit'?{target:created.id,requestId,text}:null;
     if(!edit)owner.draft(text);
+    if(progress)progress.sending=true;
     const sending=owner.send({retainedAttachments:attachments,edit});
     render();
-    await sending;
+    try{await sending;}
+    catch(error){
+      const item=owner.view().outbox;
+      // Read back this exact request once. Never repeat a send on a lost ACK.
+      if(edit&&owner===client&&owner.state.active===created.id&&item?.phase==='unknown'&&
+         item.request_id===requestId&&error.message!=='send_receipt_conflict'){
+        try{await owner.reconcileSend();return;}
+        catch(check){if(check.message==='send_receipt_conflict')throw check;}
+      }
+      throw error;
+    }
   }
   async function retryUnanswered(prompt,retryId){
     const owner=client,view=owner.view();
@@ -477,17 +504,27 @@
          JSON.stringify(current.meta?.attachments||[])!==JSON.stringify(message.meta?.attachments||[])){
         $('#message-action-feedback').textContent='消息内容已更新，请复制改稿后重新打开。';return;
       }
+      const progress={sending:false};
       rememberDraft();attempted=true;field.readOnly=true;dialog.dataset.busy='true';confirm.disabled=cancel.disabled=true;
       try{
         if(mode==='branch'){
           const created=await owner.forkSession(message.id,mode,requestId);
           if(owner!==client||owner.state.active!==created.id)throw Error('fork_selection_changed');
           render();ui.showPage('chat');
-        }else await sendMessageVersion(owner,message.id,{mode,requestId,text,attachments});
+        }else await sendMessageVersion(owner,message.id,{mode,requestId,text,attachments,progress});
         dialog.close();ui.toast(mode==='branch'?'已创建分支':'已创建新的消息版本');
       }catch(error){
-        if(owner.state.active===source&&['fork_history_attachment_unavailable','rewrite_voice_recording_unavailable','fork_draft_storage'].includes(error.message)){attempted=false;confirm.disabled=false;}
-        $('#message-action-feedback').textContent=messageVersionError(error,'操作结果尚未确认，请取消后同步会话列表。若已进入新版本，请查看保留的草稿或发送提示。不会自动重发。');
+        const onSource=owner===client&&owner.state.active===source;
+        const retryEdit=mode==='edit'&&onSource&&!progress.sending&&!owner.view().outbox;
+        if(retryEdit||(mode==='branch'&&onSource&&['fork_history_attachment_unavailable','rewrite_voice_recording_unavailable','fork_draft_storage'].includes(error.message))){
+          attempted=false;confirm.disabled=false;
+        }
+        const status=Number.isInteger(error.status)?'（HTTP '+error.status+'）':'';
+        const fallback=mode==='branch'?'分支尚未确认，请同步会话列表后查看。':
+          retryEdit?'还未确认新版本'+status+'，改稿没有发出。可在这里再次保存。':
+          !progress.sending?'改稿未发出'+status+'，请关闭后核对新版本和草稿。':
+          '请关闭后在新版本中核对发送结果'+status+'。不会自动重发。';
+        $('#message-action-feedback').textContent=messageVersionError(error,fallback);
       }
       finally{dialog.dataset.busy='false';cancel.disabled=false;field.readOnly=mode!=='edit';}
     };
