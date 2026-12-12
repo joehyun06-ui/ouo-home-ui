@@ -9,7 +9,9 @@ const {chromium,webkit} = require('playwright');
 // Exercise the actual isolated page, browser image/font decoders and IndexedDB.
 for(const engine of [chromium,webkit])test(`appearance uploads, persistence, recovery and mobile layout in ${engine.name()}`, {timeout:120000}, async () => {
   const allowed = new Set(['memory-evidence.js','memory-confirm-review.js','mcp-chat.js','mcp-chat.css','session-context.js','session-context.css','home-data.js','home-features.js','home-features.css','login-store.js','message-markdown.js','message-markdown.css','vendor/markdown-it-15.0.2.min.js','index.html','preview.js','preview.css','appearance.js','appearance.css','live-chat.css','live-chat.js','chat-client.js','chat-store.js','workspace-settings.js','settings-data.js','usage-data.js','account-usage.js','runtime-config.js','api-client.js','provider-settings.js','pwa.js','pwa.css','manifest.webmanifest','icons/bunny-apple-20261004.png','icons/bunny-192-20261004.png','icons/bunny-512-20261004.png','icons/bunny-favicon-20261004.png']);
+  allowed.add('public-process.js');allowed.add('public-process.css');
   allowed.add('usage-ledger-data.js');allowed.add('usage-ledger.js');allowed.add('usage-ledger.css');
+  allowed.add('message-rewrite.js');allowed.add('voice-question.js');
   allowed.add('continuation-editor.js');allowed.add('continuation-links.js');allowed.add('continuation-outcomes.js');allowed.add('continuation-history.js');allowed.add('continuation-search.js');allowed.add('context-copy.js');allowed.add('context-stages.js');allowed.add('continuous-chat.js');
   for (const resource of [
     'tokens.css', 'layout-shell.css', 'relic-desktop.css', 'relic-desktop.js',
@@ -24,7 +26,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
   const server = http.createServer((req,res) => {
     const name = new URL(req.url,'http://local.test').pathname.slice(1) || 'index.html';
     if (!allowed.has(name)) { res.writeHead(404); res.end(); return; }
-    res.setHeader('Content-Type',types[path.extname(name)]); res.end(fs.readFileSync(path.join(__dirname,['runtime-config.js','api-client.js','provider-settings.js'].includes(name)?'..':'',name)));
+    res.setHeader('Content-Type',types[path.extname(name)]); res.end(fs.readFileSync(path.join(__dirname,['runtime-config.js','api-client.js','provider-settings.js','voice-question.js'].includes(name)?'..':'',name)));
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   let browser;

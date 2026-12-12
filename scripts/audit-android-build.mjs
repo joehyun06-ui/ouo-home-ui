@@ -21,6 +21,7 @@ const requiredRuntimeFiles = [
   "index.html",
   "runtime-config.js",
   "api-client.js",
+  "voice-question.js",
   "album.html",
   "autonomous-sync.js",
   "provider-switch.js",

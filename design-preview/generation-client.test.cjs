@@ -121,3 +121,63 @@ test('a slow status read started before stop cannot make the stop button active 
     current=generation();await f.client.refreshGeneration();assert.equal(f.client.view().generation.status,'interrupted');
   }finally{resolveRead(envelope(current));await f.client.close();}
 });
+
+test('private thinking is skipped on replay and a public summary never completes or blocks the reply',async()=>{
+  const base={from:'ai',kind:'thinking',meta:{api_session:'b',stream_id:'codex-gen-1',generation_id:'codex-gen-1'}};
+  const secret={...base,id:2,text:'PRIVATE'},summary={...base,id:3,text:'摘要',meta:{...base.meta,public_summary:true}};
+  const f=fixture(path=>path.endsWith('/generation')?envelope(generation()):
+    path.startsWith('/app/history?')&&path.includes('session_id=b')&&path.includes('since=0')?{messages:[secret,summary]}:undefined);
+  try{
+    await f.start();await f.client.refreshGeneration();
+    assert.equal(f.client.view().generationActive,true);
+    assert.deepEqual(f.client.view().messages.map(m=>m.text),['摘要']);
+    f.client.receive(snapshot('partial'));
+    assert.equal(f.client.view().messages.at(-1).text,'partial');
+    f.client.receive({type:'thinking_delta',text:'PRIVATE',api_session:'b',stream_id:'other'});
+    f.client.receive({id:4,from:'ai',kind:'reply',text:'answer',meta:base.meta});
+    assert.equal(f.client.view().generationActive,false);
+    assert.deepEqual(f.client.view().messages.map(m=>m.text),['摘要','answer']);
+    await f.client.flush();assert.doesNotMatch(JSON.stringify(f.storage.value),/PRIVATE/);
+    const copy=structuredClone(f.storage.value);
+    copy.rooms.find(([id])=>id==='b')[1].messages.push(secret);
+    const restored=fixture(()=>{},copy);
+    try{await restored.client.start({offline:true});assert.deepEqual(restored.client.view().messages.map(m=>m.text),['摘要','answer']);}
+    finally{await restored.client.close();}
+  }finally{await f.client.close();}
+});
+test('late and wrong-provider summary frames cannot block a new turn, stop, or update',async()=>{
+  let current=generation();
+  const f=fixture(path=>path.endsWith('/generation')?envelope(current):undefined);
+  const delta=stream_id=>f.client.receive({type:'thinking_delta',api_session:'b',stream_id,public_summary:true,text:'summary'});
+  try{
+    await f.start();
+    delta('api-gen-1');delta('other');delta('codex-gen-3');
+    assert.equal(f.client.view().streams.size,0);
+    delta('codex-gen-1');assert.equal(f.client.view().streams.size,1);
+    current=generation('running',3);await f.client.refreshGeneration();delta('codex-gen-1');
+    assert.equal(f.client.view().streams.size,0);
+    delta('codex-gen-3');f.client.receive(snapshot('partial',1,3));
+    f.client.receive({id:4,from:'ai',kind:'reply',text:'done',meta:{api_session:'b',generation_id:'codex-gen-3'}});
+    delta('codex-gen-3');
+    assert.equal(f.client.view().streams.size,0);
+    assert.equal(f.client.view().generationActive,false);await f.client.prepareUpdate();
+  }finally{await f.client.close();}
+});
+test('replaying a public summary discards private payloads even from an older device cache',async()=>{
+  const summary={from:'ai',kind:'thinking',text:'visible',id:2,raw:'PRIVATE',meta:{api_session:'b',
+    public_summary:true,stream_id:'codex-gen-1',arguments:'PRIVATE',attachments:[{url:'PRIVATE'}]}};
+  const hidden={...summary,id:3,text:'PRIVATE',meta:{api_session:'b'}};
+  const attachments=[{kind:'image',url:'/uploads/fixture.png'}];
+  const f=fixture(()=>{},{version:1,active:'b',sessions:[{id:'b',provider:'codex'}],
+    rooms:[['b',{messages:[summary,hidden],cursor:3,draft:'old',loaded:true}]]});
+  f.storage.readJournal=()=>({version:1,active:'b',rooms:[['b',{draft:'newer',retainedAttachments:attachments}]]});
+  try{
+    await f.client.start({offline:true});await f.client.flush();
+    assert.equal(f.client.view().messages[0].text,'visible');
+    assert.doesNotMatch(JSON.stringify(f.client.view().messages),/PRIVATE/);
+    assert.doesNotMatch(JSON.stringify(f.storage.value),/PRIVATE/);
+    const [,saved]=f.storage.value.rooms.find(([sid])=>sid==='b');
+    assert.equal(saved.cursor,3);assert.equal(saved.draft,'newer');
+    assert.deepEqual(saved.retainedAttachments,attachments);assert.equal(f.calls.length,0);
+  }finally{await f.client.close();}
+});

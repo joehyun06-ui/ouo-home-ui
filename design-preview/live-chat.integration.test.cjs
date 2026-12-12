@@ -12,12 +12,17 @@ const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
 test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{timeout:90000},async()=>{
   const backendRoot=process.env.GUITING_BACKEND_ROOT;assert.ok(backendRoot,'set GUITING_BACKEND_ROOT');
-  const calls=[],frames=[],errors=[];let cancelledConnection=false;
+  const calls=[],frames=[],errors=[];let cancelledConnection=false,waitForStop=false,loseVersionResponse=false;
   const upstream=http.createServer(async(req,res)=>{
     if(req.url==='/v1/models'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'integration-model-a'}]}));return;}
     if(req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
     const chunks=[];for await(const chunk of req)chunks.push(chunk);calls.push(JSON.parse(Buffer.concat(chunks).toString()));
     res.writeHead(200,{'Content-Type':'text/event-stream'});
+    if(waitForStop){
+      waitForStop=false;
+      res.write(': connected\n\n');
+      return;
+    }
     if(calls.at(-1).messages.at(-1).content==='停止验收'){
       res.on('close',()=>{cancelledConnection=true;});
       res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content:'已经收到的半段回复'},finish_reason:null}]})+'\n\n');
@@ -35,6 +40,9 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const target=new URL(req.url.slice('/design-preview/relay'.length),backendUrl);
     proxyRequests.push({method:req.method,path:target.pathname});
     const upstreamRequest=http.request(target,{method:req.method,headers:{...req.headers,host:target.host}},response=>{
+      if(loseVersionResponse&&req.method==='POST'&&target.pathname.endsWith('/versions')&&response.statusCode===200){
+        loseVersionResponse=false;response.resume();response.on('end',()=>res.writeHead(504).end());return;
+      }
       if(loseSendResponse&&req.method==='POST'&&target.pathname==='/app/send'){
         loseSendResponse=false;response.resume();response.on('end',()=>res.writeHead(504,{'Content-Type':'application/json'}).end('{"error":"synthetic_lost_send_ack"}'));return;
       }
@@ -80,6 +88,17 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#message-details summary').click();
     await page.locator('#message-details').getByText('18 Token · 输入 12 · 输出 6',{exact:true}).waitFor();
     await page.getByRole('button',{name:'关闭消息操作'}).click();
+    const processPanel=page.locator('#messages .ai .reply-process').first();
+    assert.equal(await processPanel.evaluate(el=>el.open),false);
+    await processPanel.locator(':scope > summary').click();
+    assert.equal(await processPanel.locator('.process-tech').evaluate(el=>el.open),false);
+    assert.match(await processPanel.locator('ol').textContent(),/请求带入 0 条历史消息/);
+    await processPanel.locator('.process-tech > summary').click();
+    const facts=await processPanel.locator('dl').innerText();
+    assert.match(facts,/integration-model-a/);assert.match(facts,/18 Token/);
+    assert.match(facts,/API 回复记录/);assert.match(facts,/时间信息/);
+    assert.doesNotMatch(facts,/测试小名|上下文联调|Asia\/Shanghai/);
+    await processPanel.locator(':scope > summary').click();
     assert.ok(frames.some(frame=>frame.type==='reply_delta'));assert.ok(frames.some(frame=>frame.from==='ai'&&frame.text==='哈哈，新界面真实联调完成。'));
     assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
     const session=frames.find(frame=>frame.from==='human').meta.api_session;
@@ -177,6 +196,20 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const imageHistory=await fetch(ready.relay+`/app/history?since=0&session_id=${codexId}`,{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());
     assert.ok(imageHistory.messages.some(m=>m.from==='human'&&m.text===''&&m.meta.attachments?.[0]?.kind==='image'));
     assert.equal(calls.length,4,'Codex image never falls back to the API model');
+    // Copy the decoded image, never an empty string or a signed relay link.
+    await context.grantPermissions(['clipboard-read','clipboard-write'],{origin});
+    const writeCount=()=>proxyRequests.filter(r=>r.method==='POST'&&['/app/send','/app/upload'].includes(r.path)).length;
+    const beforeCopy=writeCount();
+    await chooseMessageAction(page.locator('#messages .human').last(),'复制');
+    await page.locator('#share-copy').click();
+    await page.locator('#share-feedback').getByText('已复制图片',{exact:true}).waitFor();
+    const clipboard=await page.evaluate(async()=>{
+      const [item]=await navigator.clipboard.read(),image=await createImageBitmap(await item.getType('image/png'));
+      const result=[item.types,image.width,image.height];image.close();return result;
+    });
+    assert.deepEqual(clipboard,[['image/png'],2,2]);
+    assert.equal(writeCount(),beforeCopy);
+    await page.getByRole('button',{name:'关闭分享'}).click();
     await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');await page.locator('#chat-back').click();
     await page.locator('#conversation-list').locator(`[data-delete-session="${codexId}"]`).click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);
     state=await fetch(ready.relay+'/app/sessions',{headers:{Authorization:'Bearer integration-relay-secret'}}).then(r=>r.json());assert.ok(!state.sessions.some(s=>s.id===codexId));assert.equal(calls.length,4);
@@ -187,6 +220,9 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#messages').getByText('已经收到的半段回复',{exact:true}).waitFor();
     const apiSession=frames.filter(frame=>frame.from==='human').at(-1).meta.api_session;
     const auth={Authorization:'Bearer integration-relay-secret','Content-Type':'application/json'};
+    const liveTurn=await fetch(ready.relay+`/app/sessions/${apiSession}/generation`,{headers:auth}).then(r=>r.json());
+    assert.equal(liveTurn.generation.public_process.question_id,liveTurn.generation.canonical_message_id);
+    assert.equal(liveTurn.generation.public_process.provider,'api');
     const busy=await fetch(ready.relay+'/app/send',{method:'POST',headers:auth,body:JSON.stringify({session_id:apiSession,text:'并发重复'})});assert.equal(busy.status,409);
     const unauth=await fetch(ready.relay+`/app/sessions/${apiSession}/generation/stop`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(unauth.status,401);
     await page.locator('#message-input').fill('草稿仍在');await page.reload();await page.locator('#messages').getByText('已经收到的半段回复',{exact:true}).waitFor();
@@ -198,6 +234,10 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const apiStatus=await fetch(ready.relay+`/app/sessions/${apiSession}/generation`,{headers:auth}).then(r=>r.json());
     assert.equal(apiStatus.generation.status,'interrupted');assert.equal(apiStatus.generation.cancel_scope,'local_request');
     assert.equal(apiStatus.generation.model,'integration-model-a');assert.equal(apiStatus.generation.upstream_result_unknown,true);
+    assert.equal(await page.locator('#live-process details').count(),0);
+    await processPanel.locator(':scope > summary').click();
+    assert.match(await processPanel.locator('dl').textContent(),/上游执行及计费待确认/);
+    await processPanel.locator(':scope > summary').click();
     const afterStop=await fetch(ready.relay+`/app/history?since=0&session_id=${apiSession}`,{headers:auth}).then(r=>r.json());
     assert.equal(afterStop.messages.filter(m=>m.from==='ai').length,1);assert.equal(afterStop.messages.filter(m=>m.from==='human').length,1);
     await page.reload();await page.locator('#messages').getByText('已停止接收',{exact:true}).waitFor();
@@ -206,13 +246,28 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const apiContext=await fetch(apiContextUrl,{headers:auth}).then(r=>r.json());
     const off=await fetch(apiContextUrl,{method:'PATCH',headers:auth,body:JSON.stringify({revision:apiContext.revision,config:{...apiContext.config,state_enabled:false,relationship_enabled:false,time_enabled:false,user_name:'不可发送的停用称呼'}})});assert.equal(off.status,200);
     await page.locator('#message-input').fill('看看这张图');await page.locator('#image-input').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:imageBytes});
-    await page.getByRole('button',{name:'发送消息',exact:true}).click();await page.locator('#messages').getByText('第 6 次回答。',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'发送消息',exact:true}).click();await waitForSavedReply(page, '第 6 次回答。');
     assert.equal(JSON.stringify(calls.at(-1)).includes('不可发送的停用称呼'),false);
     assert.ok(calls.at(-1).messages.some(m=>typeof m.content==='string'&&m.content.includes('"time":null')));
     const imageParts=calls.at(-1).messages.at(-1).content;
     assert.equal(imageParts[0].text,'看看这张图');assert.equal(imageParts[1].type,'image_url');
     assert.deepEqual(Buffer.from(imageParts[1].image_url.url.split(',')[1],'base64'),imageBytes);
     assert.equal(JSON.stringify(calls.at(-1)).includes('integration-relay-secret'),false);
+    const beforeShare=writeCount();
+    await chooseMessageAction(page.locator('#messages .human').last(),'分享');
+    assert.equal(await page.locator('#share-text').inputValue(),'看看这张图');
+    assert.equal(await page.locator('#share-image').getAttribute('src'),null);
+    await page.locator('#share-choices').getByText('图片 1',{exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#share-image').naturalWidth===2&&!document.querySelector('#share-download').disabled);
+    const [savedImage]=await Promise.all([page.waitForEvent('download'),page.locator('#share-download').click()]);
+    assert.equal(savedImage.suggestedFilename(),'归汀-图片.png');
+    const png=fs.readFileSync(await savedImage.path());
+    assert.equal(png.toString('ascii',1,4),'PNG');assert.equal(png.readUInt32BE(16),2);
+    assert.doesNotMatch(png.toString(),/fixture|integration-relay-secret|看看这张图|uploads/);
+    await page.locator('#share-choices').getByText('文字',{exact:true}).click();
+    assert.equal(await page.locator('#share-image').getAttribute('src'),null);
+    await page.getByRole('button',{name:'关闭分享'}).click();
+    assert.equal(writeCount(),beforeShare);assert.equal(calls.length,6);
     const continuationUrl=ready.relay+`/app/sessions/${apiSession}/continuation`,compactUrl=ready.relay+`/app/sessions/${apiSession}/compact`;
     const extractResponse=await fetch(continuationUrl,{headers:auth});assert.equal(extractResponse.status,200);assert.match(extractResponse.headers.get('cache-control'),/no-store/);
     const extract=await extractResponse.json();assert.ok(extract.sources.length>0);assert.ok(extract.text.includes('看看这张图'));assert.ok(extract.text.includes('附件未带入'));assert.equal(extract.text.includes('不可发送的停用称呼'),false);
@@ -281,12 +336,168 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     loseSendResponse=true;await page.locator('#message-input').fill('合成送达结果核对');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
     await page.locator('#send-recovery').waitFor({state:'visible'});await page.reload();await page.locator('#send-recovery').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
     await page.locator('#message-input').fill('核对期间的新草稿');await page.locator('#recovery-check').click();await page.locator('#send-recovery').waitFor({state:'hidden'});
-    await page.locator('#messages').getByText(`第 ${callsBeforeReceipt+1} 次回答。`,{exact:true}).waitFor();
+    await waitForSavedReply(page, `第 ${callsBeforeReceipt+1} 次回答。`);
     assert.equal(await page.locator('#message-input').inputValue(),'核对期间的新草稿');assert.equal(calls.length,callsBeforeReceipt+1);
     assert.equal(proxyRequests.filter(r=>r.path==='/app/send'&&r.method==='POST').length,postsBeforeReceipt+1);
     assert.equal(await page.locator('#messages .human').count(),1);await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-send-receipt-real.png')});
+    const rootBranch=frames.filter(frame=>frame.from==='human').at(-1).meta.api_session;
+    const tailDelete=()=>chooseMessageAction(page.locator('#messages .ai').last(),'删除消息');
+    await tailDelete();await page.locator('#delete-dialog').waitFor({state:'visible'});
+    assert.equal(await page.locator('#delete-description').textContent(),'确定删除这条消息？');
+    await page.locator('#delete-cancel').click();
+    assert.equal(proxyRequests.filter(r=>r.path.endsWith('/delete')&&r.method==='POST').length,0);
+    await tailDelete();await page.locator('#delete-confirm').click();
+    await page.locator('#delete-dialog').waitFor({state:'hidden'});
+    assert.equal(await page.locator('#messages .ai').count(),0);
+    assert.ok(frames.some(m=>m.type==='message_deleted'&&m.api_session===rootBranch));
+    assert.equal(await page.locator('#message-input').inputValue(),'核对期间的新草稿');
+    await chooseMessageAction(page.locator('#messages .human'),'重新生成');
+    await page.locator('#messages').getByText(`第 ${callsBeforeReceipt+2} 次回答。`,{exact:true}).waitFor();
+    await page.locator('#message-input').fill('当前分支后续问题');
+    await page.waitForFunction(()=>!document.querySelector('#send-button').disabled&&document.querySelector('#send-button').dataset.action!=='stop');
+    await page.getByRole('button',{name:'发送消息',exact:true}).click();
+    await waitForSavedReply(page, `第 ${callsBeforeReceipt+3} 次回答。`);
+    // The last token can arrive before the generation and SSE stream settle.
+    // Opening the menu early captures actions that are unavailable during a reply.
+    await page.locator('#message-branch-picker select:enabled').waitFor({state:'attached'});
+    const firstQuestion=page.locator('#messages .human').first();
+    await chooseMessageAction(firstQuestion,'删除消息');await page.locator('#delete-dialog').waitFor({state:'visible'});
+    assert.equal(await page.locator('#delete-description').textContent(),'删除这条消息会同时删除当前分支之后的 3 条消息。');
+    await page.locator('#delete-confirm').click();await page.locator('#delete-dialog').waitFor({state:'hidden'});
+    assert.equal(await page.locator('#messages .message').count(),0);
+    await page.getByLabel('会话分支',{exact:true}).selectOption(rootBranch);
+    await page.locator('#messages').getByText('合成送达结果核对',{exact:true}).waitFor();
+    assert.equal(await page.locator('#messages .ai').count(),0);
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
+    await checkAnswerDeletion({page,frames,auth,calls,ready,tailDelete});
+    // Follow a pure image into an independent branch, interrupt the first
+    // follow-up before any answer and explicitly retry it after reloading.
+    await page.locator('#chat-back').click();await page.locator('#page-list [data-new-chat]').click();
+    const sendInput=async text=>{
+      await page.locator('#message-input').fill(text);
+      await page.waitForFunction(()=>!document.querySelector('#send-button').disabled&&document.querySelector('#send-button').dataset.action!=='stop');
+      await page.locator('#send-button').click();
+    };
+    const start=calls.length;
+    await page.waitForFunction(()=>!document.querySelector('#messages .message')&&document.querySelector('#chat-name').textContent==='新的日常'&&!document.querySelector('#add-image').disabled);
+    await page.locator('#message-input').fill('');
+    await page.locator('#image-input').setInputFiles({name:'only.png',mimeType:'image/png',buffer:imageBytes});
+    await page.getByRole('button',{name:'发送消息',exact:true}).click();
+    await waitForSavedReply(page, `第 ${start+1} 次回答。`);
+    const imagePrompt=page.locator('#messages .human').first();
+    await chooseMessageAction(imagePrompt,'创建分支');
+    await page.locator('#message-action-confirm').click();await page.locator('#message-action-dialog').waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.querySelector('#messages .live-attachment img')?.naturalWidth===2);
+    const question='看分支起点的图片。';
+    waitForStop=true;
+    await sendInput(question);
+    await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop'&&!document.querySelector('#send-button').disabled);
+    for(let i=0;i<100&&waitForStop;i++)await new Promise(resolve=>setTimeout(resolve,50));
+    assert.equal(waitForStop,false);
+    await page.getByRole('button',{name:'停止生成',exact:true}).click();
+    const checkAction=async(article,name)=>{
+      await article.locator('.message-more').click();
+      await page.locator('#message-options-list').getByRole('button',{name,exact:true}).waitFor();
+      await page.getByRole('button',{name:'关闭消息操作'}).click();
+    };
+    const retryQuestion=page.locator('#messages .human').last();
+    const checkRetry=async()=>{
+      // The saved notice can render before the session is reconnected.
+      // Wait for this prompt's menu to advertise an actionable retry.
+      await retryQuestion.locator('.message-more[aria-description*="重新生成"]').waitFor();
+      await checkAction(retryQuestion,'重新生成');
+    };
+    await checkRetry();
+    await page.reload();
+    await checkRetry();
+    const noAnswer=page.locator('#live-process .reply-process');
+    await noAnswer.locator(':scope > summary').waitFor();
+    assert.equal(await noAnswer.evaluate(el=>el.open),false);
+    await noAnswer.locator(':scope > summary').click();
+    await noAnswer.locator('.process-tech > summary').click();
+    const stoppedFacts=await noAnswer.innerText();
+    assert.match(stoppedFacts,/已关联本轮提问/);
+    assert.match(stoppedFacts,/已中断/);assert.match(stoppedFacts,/上游执行及计费待确认/);
+    assert.doesNotMatch(stoppedFacts,/已完成|等待确认|完成后更新/);
+    await noAnswer.locator(':scope > summary').click();
+    assert.equal(calls.length,start+2);
+    await chooseMessageAction(retryQuestion,'重新生成');
+    await waitForSavedReply(page, `第 ${start+3} 次回答。`);
+    await noAnswer.waitFor({state:'detached'});
+    for(const call of calls.slice(start+1)){
+      const prompts=call.messages.filter(m=>m.role==='user');
+      assert.deepEqual(prompts.filter(m=>Array.isArray(m.content)).map(m=>m.content),[calls[start].messages.at(-1).content]);
+      assert.equal(prompts.filter(m=>m.content===question).length,1);
+    }
+    await page.locator('#messages .ai [aria-label="上一个版本"]').click();
+    await checkRetry();
+    await page.locator('#messages .human [aria-label="下一个版本"]').click();
+    await checkAction(page.locator('#messages .ai').last(),'删除消息');
+    // Drop only the version receipt after the real backend committed it.
+    await page.locator('#message-input').fill('原分支草稿');
+    await chooseMessageAction(imagePrompt,'编辑');
+    await page.locator('#message-action-text').fill('掉线前改过的提问');
+    loseVersionResponse=true;await page.locator('#message-action-confirm').click();
+    await page.waitForFunction(()=>document.querySelector('#message-action-feedback').textContent.length>0);
+    assert.equal(loseVersionResponse,false);
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#message-input').value==='掉线前改过的提问'&&
+      document.querySelector('#attachment-preview img')?.naturalWidth===2);
+    await page.locator('#message-version-recovery [aria-label="上一个版本"]').click();
+    await page.waitForFunction(()=>document.querySelector('#message-input').value==='原分支草稿');
+    assert.equal(calls.length,start+3);
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
 });
 
+// A final streaming delta can contain the full answer before the saved
+// message arrives. Its replacement invalidates the transient action sheet.
+async function waitForSavedReply(page, expected) {
+  await page.waitForFunction(text =>
+    document.querySelector('#send-button')?.dataset.action === 'send' &&
+    [...document.querySelectorAll('#messages .message.ai')].some(el =>
+      Number(el.dataset.messageId) > 0 &&
+      el.querySelector('.live-message-text')?.textContent === text &&
+      el.querySelector('.message-more')), expected);
+}
+
+async function checkAnswerDeletion({page,frames,auth,calls,ready,tailDelete}){
+  // Three answers end at the same question. A second client can continue
+  // one while confirmation is open, changing both the scope and its digest.
+  const start=calls.length,question='核对回答版本的删除范围';
+  await page.locator('#chat-back').click();await page.locator('#page-list [data-new-chat]').click();
+  await page.waitForFunction(()=>!document.querySelector('#messages .message')&&document.querySelector('#chat-name').textContent==='新的日常');
+  await page.locator('#message-input').fill(question);await page.locator('#send-button').click();
+  const branches=[];
+  for(let n=1;n<=3;n++){
+    if(n>1)await chooseMessageAction(page.locator('#messages .ai'),'重新生成');
+    await waitForSavedReply(page, `第 ${start+n} 次回答。`);
+    branches.push(frames.filter(m=>m.from==='human'&&m.text===question).at(-1).meta.api_session);
+  }
+  assert.equal(new Set(branches).size,3);
+  const readBranch=async id=>(await fetch(ready.relay+'/app/history?since=0&session_id='+encodeURIComponent(id),{headers:auth})
+    .then(r=>r.json())).messages.filter(m=>['user','reply'].includes(m.kind)).map(m=>m.text);
+  await page.setViewportSize({width:320,height:640});
+  await tailDelete();await page.locator('#delete-dialog').waitFor({state:'visible'});
+  assert.match(await page.locator('#delete-description').textContent(),/当前回答和另外 2 个回答版本/);
+  await page.locator('#delete-cancel').click();
+  for(const id of branches)assert.equal((await readBranch(id)).length,2);
+  await tailDelete();await page.locator('#delete-dialog').waitFor({state:'visible'});
+  const followUp='另一个设备在原回答下继续';
+  const continued=await fetch(ready.relay+'/app/send',{method:'POST',headers:auth,body:JSON.stringify({
+    session_id:branches[0],text:followUp,client_request_id:crypto.randomUUID()})});
+  assert.equal(continued.status,200);
+  for(let i=0;i<80&&(await readBranch(branches[0])).length<4;i++)await new Promise(r=>setTimeout(r,100));
+  const kept=await readBranch(branches[0]);assert.deepEqual(kept,[question,`第 ${start+1} 次回答。`,followUp,`第 ${start+4} 次回答。`]);
+  await page.locator('#delete-confirm').click();
+  await page.locator('#delete-feedback').getByText('聊天已更新，请重新查看删除范围。',{exact:true}).waitFor();
+  assert.ok(await page.locator('#delete-confirm').isDisabled());
+  for(const id of branches.slice(1))assert.equal((await readBranch(id)).length,2);
+  await page.locator('#delete-cancel').click();
+  await tailDelete();await page.locator('#delete-dialog').waitFor({state:'visible'});
+  assert.equal(await page.locator('#delete-description').textContent(),'将删除当前回答和另外 1 个回答版本。原提问和已有后续对话的分支会保留。');
+  await page.locator('#delete-confirm').click();await page.locator('#delete-dialog').waitFor({state:'hidden'});
+  assert.deepEqual(await readBranch(branches[0]),kept);
+  for(const id of branches.slice(1))assert.deepEqual(await readBranch(id),[question]);
+  assert.equal(calls.length,start+4);
+}

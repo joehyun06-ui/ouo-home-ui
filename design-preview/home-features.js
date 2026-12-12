@@ -1,4 +1,4 @@
-/* Personal reading tools. Favorites are account-scoped, device-local text copies. */
+/* Account-scoped, device-local text copies and links back to image questions. */
 (() => {
   'use strict';
   const $=s=>document.querySelector(s), data=window.GuitingHomeData, ui=window.GuitingPreview;
@@ -45,13 +45,19 @@
     const own=context,sessionId=own?.client.state.active;
     if(!own||message.streaming||message.kind==='thinking')return null;
     const saved=sourceItems(sessionId,message.id).length>0,button=document.createElement('button');button.type='button';button.className='favorite-action';
-    button.setAttribute('aria-label',saved?'查看收藏选项':'收藏消息');button.title=saved?'已收藏 · 管理收藏':'收藏';button.dataset.saved=String(saved);button.disabled=!ready||!message.text?.trim();button.append(ui.icon('heart'),button.getAttribute('aria-label'));
+    button.setAttribute('aria-label',saved?'查看收藏选项':'收藏消息');button.title=saved?'已收藏 · 管理收藏':'收藏';button.dataset.saved=String(saved);button.disabled=!ready||(!message.text?.trim()&&!data.questionImages(message).length);button.append(ui.icon('heart'),button.getAttribute('aria-label'));
     button.onclick=()=>openEditor(own,sessionId,message);return button;
   }
   function openEditor(own,sessionId,message){
     if(context!==own||!ready)return;
     const conversationId=own.client.conversationOf(sessionId),title=own.client.state.sessions.find(s=>s.id===conversationId)?.title||'旧主线记录';
     editor={own,sessionId,conversationId,message,title};focusReturn=document.activeElement;
+    const count=message.text.trim()?0:data.questionImages(message).length;
+    $('#favorite-title').textContent=count?'收藏图片消息':'把这段话收好';
+    $('#favorite-dialog .field-note').textContent=count
+      ?`这条消息有 ${count} 张图片。本机只记住原消息的位置，删除原消息后无法从收藏查看图片。`
+      :'保存这次看到的文字版本，也可以只收藏其中一段。图片与其他附件请回到原文查看。';
+    $('#favorite-snippet').hidden=!!count;
     $('#favorite-text').value=message.text;$('#favorite-text').setSelectionRange(0,0);$('#favorite-feedback').textContent='';
     $('#favorite-snippet').open=false;$('#favorite-selection').disabled=true;
     $('#favorite-dialog').dataset.busy='false';updateEditorControls();$('#favorite-dialog').showModal();$('#favorite-cancel').focus();
@@ -70,7 +76,17 @@
   document.addEventListener('selectionchange',()=>{if($('#favorite-dialog').open)selectionChanged();});
   async function saveEditor(part){
     const current=editor;if(!current||$('#favorite-dialog').dataset.busy==='true')return;
-    const range=part?{start:$('#favorite-text').selectionStart,end:$('#favorite-text').selectionEnd}:null;
+    let range=null;
+    if(part){
+      const input=$('#favorite-text');
+      const parts=window.GuitingRewrite.selectionParts(current.message.text,input.selectionStart,input.selectionEnd);
+      if(!parts?.selected.trim()){
+        $('#favorite-feedback').textContent='请重新选择要收藏的文字。';
+        return;
+      }
+      // Persist offsets into the unmodified source, including any CRLFs.
+      range={start:parts.before.length,end:parts.before.length+parts.selected.length};
+    }
     const dialog=$('#favorite-dialog');dialog.dataset.busy='true';updateEditorControls();
     try{
       const item=await data.favorite({...current,range});
@@ -95,6 +111,7 @@
   $('#favorite-dialog').addEventListener('cancel',event=>{if(event.currentTarget.dataset.busy==='true')event.preventDefault();});
   $('#favorite-dialog').addEventListener('close',()=>{const messageId=editor?.message.id;editor=null;$('#favorite-text').value='';const target=focusReturn?.isConnected?focusReturn:document.querySelector(`[data-message-id="${messageId}"] .message-more`);target?.focus({preventScroll:true});});
   function exists(item){return item.source.sessionId===window.GuitingChat.LEGACY?context.client.state.legacyAvailable:context.client.state.sessions.some(s=>s.id===item.source.sessionId);}
+  const favoriteLabel=item=>item.version===2?`${item.source.imageCount} 张图片`:item.text;
   function action(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b;}
   function renderSaved(){
     if(!context)return;
@@ -102,25 +119,40 @@
     const nextSignature=JSON.stringify([revision,query,data.dayKey(new Date().toISOString()),context.client.state.sessions.map(s=>[s.id,s.title]),context.client.state.legacyAvailable,context.client.state.status]);
     if(signature===nextSignature)return;signature=nextSignature;
     const list=$('#saved-items');list.replaceChildren();const own=context;
-    const shown=items.filter(item=>`${own.client.state.sessions.find(s=>s.id===item.source.conversationId)?.title||item.title} ${item.text}`.toLocaleLowerCase().includes(query));
+    const shown=items.filter(item=>`${own.client.state.sessions.find(s=>s.id===item.source.conversationId)?.title||item.title} ${favoriteLabel(item)}`.toLocaleLowerCase().includes(query));
     $('#saved-count').textContent=ready?`${shown.length} / ${items.length} 条`:'';
     $('#saved-feedback').textContent=loadError||(!ready?'正在读取收藏…':!shown.length?(query?'没有找到这段话。':'在消息下点一下小爱心，把想再读的话放在这里。'):'');
     for(const item of shown){
       const card=document.createElement('article');card.className='saved-note real-favorite';card.dataset.favoriteId=item.id;
       const title=document.createElement('h2');title.textContent=own.client.state.sessions.find(s=>s.id===item.source.conversationId)?.title||item.title;
       const meta=document.createElement('p');meta.className='favorite-meta';meta.textContent=`${item.role==='human'?'你':'欧欧'} · ${item.source.range?'片段':'整条'} · ${data.dateLabel(item.messageAt||item.savedAt)}`;
-      const content=document.createElement('p');content.className='favorite-copy';const long=item.text.length>320;content.textContent=long?item.text.slice(0,320)+'…':item.text;
+      const images=item.version===2;
+      const content=document.createElement('p');content.className='favorite-copy';const long=item.text.length>320;content.textContent=long?item.text.slice(0,320)+'…':favoriteLabel(item);
       card.append(title,meta,content);
       if(long){const expand=action('展开全文',()=>{const open=expand.getAttribute('aria-expanded')==='true';expand.setAttribute('aria-expanded',String(!open));expand.textContent=open?'展开全文':'收起全文';content.textContent=open?item.text.slice(0,320)+'…':item.text;});expand.setAttribute('aria-expanded','false');card.append(expand);}
       const available=exists(item),note=document.createElement('small');note.className='favorite-source-state';
-      note.textContent=available?(item.hasAttachments?'已保存文字，附件请回到原文查看。':'收藏时的文字版本'):(own.client.state.status==='online'?'原会话已删除，收藏文字仍保留。':'本机未找到原会话，联网后可再核对。');card.append(note);
+      if(images)note.textContent=available?'回到原消息查看图片，收藏中没有图片副本。':'暂时找不到原会话，收藏中没有图片副本。';
+      else note.textContent=available?(item.hasAttachments?'已保存文字，附件请回到原文查看。':'收藏时的文字版本'):(own.client.state.status==='online'?'原会话已删除，收藏文字仍保留。':'本机未找到原会话，联网后可再核对。');
+      card.append(note);
       const actions=document.createElement('div');actions.className='favorite-actions';
-      const open=action('回到原文',async()=>{if(context!==own)return;open.disabled=true;open.textContent='正在打开…';try{await own.openReference(item);}catch(error){if(context===own)ui.toast(({reference_busy:'请等当前操作结束后再定位原文',reference_missing:'原消息已不可用，收藏文字仍保留',reference_offline:'这条原文尚未缓存，请联网后再打开',reference_changed:'页面或原文已变化，收藏版本仍保留'})[error.message]||'暂时无法定位原文，请同步后重试');}finally{open.disabled=false;open.textContent='回到原文';}});
-      const copy=action('复制',()=>window.GuitingDialogs.copy(item.text));
-      const remove=action('取消收藏',()=>window.GuitingDialogs.askDelete({title:'取消这条收藏？',description:'将移除当前设备保存的这份文字。聊天原文不会改变。',onDelete:async()=>{
+      const open=action('回到原文',async()=>{
+        if(context!==own)return;
+        open.disabled=true;open.textContent='正在打开…';
+        try{await own.openReference(item);}
+        catch(error){
+          if(context!==own)return;
+          if(images&&['reference_missing','reference_changed'].includes(error.message)){
+            note.textContent='暂时无法核对原图片消息，收藏中没有图片副本。';return;
+          }
+          ui.toast(({reference_busy:'请等当前操作结束后再定位原文',reference_missing:'原消息已不可用，收藏文字仍保留',reference_offline:'这条原文尚未缓存，请联网后再打开',reference_changed:'页面或原文已变化，收藏版本仍保留'})[error.message]||'暂时无法定位原文，请同步后重试');
+        }finally{open.disabled=false;open.textContent='回到原文';}
+      });
+      const remove=action('取消收藏',()=>window.GuitingDialogs.askDelete({title:'取消这条收藏？',description:images?'仅移除本机收藏，原图片消息不会改变。':'将移除当前设备保存的这份文字。聊天原文不会改变。',onDelete:async()=>{
         try{await track(write(own,()=>own.storage.removeFavorite(item.id)));}catch{throw new Error('未能移除收藏，请稍后重试。');}
       }}));
-      actions.append(open,copy,remove);card.append(actions);list.append(card);
+      actions.append(open);
+      if(!images)actions.append(action('复制',()=>window.GuitingDialogs.copy(item.text)));
+      actions.append(remove);card.append(actions);list.append(card);
     }
   }
   $('#saved-search').addEventListener('input',renderSaved);$('#saved-refresh').onclick=()=>void refresh();

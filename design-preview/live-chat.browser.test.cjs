@@ -9,8 +9,14 @@ const root=path.resolve(__dirname,'..');
 
 test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill and uncertain sends',{timeout:120000},async()=>{
   const streams=new Set(),requests=[],posts=[],errors=[],uploads=[],forks=[],versions=[],selections={};
+  const retainedVoicePosts=[];
+  const wav=Buffer.alloc(3244);
+  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);
+  wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);
+  wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
+  let recordingMissing=false;
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZV1kAAAAASUVORK5CYII=','base64');
-  let next=10, loseResponse=false, rejectAuth=false, deletionBusy=false,weeklyUsed=61,quotaFailure=false;const deletions=[],retirements=[];
+  let next=10, loseResponse=false, rejectAuth=false, deletionBusy=false,weeklyUsed=61,quotaFailure=false,codexImages=false,originalImageUnavailable=false;const deletions=[],retirements=[];
   const sessions=[{id:'a',title:'日常 A',provider:'api',delete_allowed:true},{id:'b',title:'Codex B',provider:'codex',delete_allowed:false}];
   const messages=[{id:1,from:'ai',kind:'reply',text:'来自服务器的日常',ts:new Date().toISOString(),meta:{api_session:'a'}}];
   const row=(text,sid='a',from='ai',meta={})=>({id:++next,from,kind:from==='ai'?'reply':'user',text,ts:new Date().toISOString(),meta:{api_session:sid,...meta}});
@@ -33,19 +39,21 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
             answer:'<img src=x onerror=alert(1)>',as_of:'2026-10-24',
             source_ids:['memory-source-1']}]});return;
       }
-      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true,message_versions:true},codex:{create:true,text_only:true,message_fork:true,message_versions:true}}}});return;}
+      if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_fork:true,message_versions:true},codex:{create:true,text_only:!codexImages,image_input:codexImages,image_branch_draft:codexImages,message_image_versions:codexImages,message_voice_versions:true,message_fork:true,message_versions:true}}}});return;}
       if(endpoint==='/app/conversation-versions'){json({ok:true,versions,selections:Object.entries(selections).map(([root_id,version_id])=>({root_id,version_id}))});return;}
       if(endpoint.endsWith('/version-selection')){const chunks=[];for await(const chunk of req)chunks.push(chunk);const {version_id}=JSON.parse(Buffer.concat(chunks).toString()),root_id=decodeURIComponent(endpoint.split('/')[3]);selections[root_id]=version_id;json({ok:true,root_id,version_id});return;}
       if((endpoint.endsWith('/fork')||endpoint.endsWith('/versions'))&&req.method==='POST'){
         const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());const sid=decodeURIComponent(endpoint.split('/')[3]),source=sessions.find(s=>s.id===sid);forks.push({sid,...body});
+        if(sid==='codex-images'&&originalImageUnavailable){json({detail:JSON.stringify({error:'fork_history_attachment_unavailable'})},409);return;}
+        if(sid==='codex-voice'&&recordingMissing){json({detail:JSON.stringify({error:'rewrite_voice_recording_unavailable'})},409);return;}
         const prefix=messages.filter(m=>m.meta.api_session===sid&&m.id<=body.message_id),selected=prefix.at(-1),prompt=body.mode==='regenerate'?prefix.findLast(m=>m.from==='human'):selected;
         const questionBranch=body.mode==='branch'&&selected.from==='human',kept=body.mode==='branch'&&!questionBranch?prefix:prefix.filter(m=>m.id<prompt.id);
-        const created={id:'fork-'+(++next),title:'新的版本',provider:source.provider};sessions.push(created);
+        const created={id:source.provider+'-fork-'+body.request_id.replaceAll('-',''),title:'新的版本',provider:source.provider};sessions.push(created);
         const version=endpoint.endsWith('/versions'),root=versions.find(e=>e.version_id===sid)?.root_id || sid;
         for(const old of kept)messages.push(row(old.text,created.id,old.from,{branch_origin:{session_id:sid,message_id:old.id},...(version?{version_copy:true,version_key:old.meta.version_key || old.id}:{})}));
         const edge={version_id:created.id,root_id:root,parent_id:sid,mode:body.mode,message_id:body.message_id,point_key:selected.id,prompt_key:prompt.id};
         if(version){versions.push(edge);selections[root]=created.id;}
-        json({ok:true,created,...(version?{version:edge}:{}),...(questionBranch?{draft:prompt.text}:{})});return;
+        json({ok:true,created,...(version?{version:edge}:{}),...(body.image_draft||body.voice_draft?{draft_attachments:prompt.meta.attachments}:questionBranch?{draft:prompt.text}:{})});return;
       }
       if(endpoint==='/app/sessions' && req.method==='GET'){json({sessions,active_session:sessions[0]?.id || '',legacy_available:false,legacy_delete_allowed:false});return;}
       if(endpoint.endsWith('/retire')){const id=decodeURIComponent(endpoint.split('/')[3]);retirements.push(id);if(deletionBusy){json({error:'web_session_delete_job_active'},409);return;}const item=sessions.find(s=>s.id===id);item.delete_allowed=true;json({ok:true,retired:{...item,status:'retired'}});return;}
@@ -61,7 +69,17 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
       if(endpoint==='/provider/usage'){json({lifetime_tokens:2048,peak_daily_tokens:512,current_streak_days:3});return;}
       if(endpoint==='/provider/models'){json({models:[{model:'fixture-codex',display_name:'Fixture Codex',is_default:true,reasoning_efforts:['low','high'],default_reasoning_effort:'low'}]});return;}
       if(endpoint==='/app/upload'){const chunks=[];for await(const chunk of req)chunks.push(chunk);uploads.push({type:req.headers['content-type'],size:Buffer.concat(chunks).length});json({url:'/relay/uploads/image.png',kind:'image',mime:'image/png',name:'image.png'});return;}
-      if(endpoint==='/uploads/image.png'){res.writeHead(200,{'Content-Type':'image/png'}).end(png);return;}
+      if(/^\/uploads\/image[1-4]?\.png$/.test(endpoint)){res.writeHead(200,{'Content-Type':'image/png'}).end(png);return;}
+      if(endpoint==='/uploads/voice-abcdefghijklmn.wav'){res.writeHead(200,{'Content-Type':'audio/wav'}).end(wav);return;}
+      if(endpoint.endsWith('/voice/reuse')){
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);
+        const body=JSON.parse(Buffer.concat(chunks).toString()),sid=decodeURIComponent(endpoint.split('/')[3]);
+        retainedVoicePosts.push({sid,...body});
+        if(recordingMissing){json({detail:JSON.stringify({error:'rewrite_voice_recording_unavailable'})},409);return;}
+        const sent=row(body.text,sid,'human',{attachments:[body.attachment],client_request_id:body.request_id});
+        save(sent);json({ok:true,queued:true,id:sent.id,api_session:sid,generation_id:'codex-gen-'+sent.id});
+        setTimeout(()=>save(row('语音答复 '+body.text,sid)),60);return;
+      }
       if(endpoint.endsWith('/model')){json({session_id:decodeURIComponent(endpoint.split('/')[3]),model:'fixture-codex',reasoning_effort:'low'});return;}
       if(endpoint==='/app/send') {
         const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());posts.push(body);
@@ -199,7 +217,123 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await chooseMessageAction(page.locator('#messages .human').last(),'创建分支');assert.match(await page.locator('#message-action-description').textContent(),/草稿/);await page.locator('#message-action-confirm').click();await page.waitForFunction(()=>!document.querySelector('#message-action-dialog').open);
     assert.equal(await page.locator('#message-input').inputValue(),'Codex 改好的问题');assert.equal(posts.length,beforeForkPosts+2);assert.deepEqual(forks.map(f=>f.mode),['branch','edit','regenerate','branch']);
     assert.equal(messages.filter(m=>m.meta.api_session==='codex-actions').length,2);
-    rejectAuth=true;await page.locator('#live-refresh').click();await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
+
+    codexImages=true;originalImageUnavailable=true;
+    sessions.push({id:'codex-images',provider:'codex',title:'Codex 图片版本'});
+    const attachments=[1,2,3,4].map(n=>({url:`/relay/uploads/image${n}.png`,name:`原图 ${n}`,kind:'image',mime:'image/png',size:png.length}));
+    const imagePrompt=row('','codex-images','human',{attachments}),imageReply=row('原图的回答','codex-images');
+    messages.push(imagePrompt,imageReply);
+    await chooseChatTool(page,'#chat-tools-refresh');await page.locator('#sidebar-conversations [data-session-id="codex-images"]').click();
+    const originalPrompt=page.locator(`[data-message-id="${imagePrompt.id}"]`);
+    const beforeBranchPosts=posts.length,beforeBranchUploads=uploads.length;
+    await chooseMessageAction(originalPrompt,'创建分支');
+    assert.match(await page.locator('#message-action-description').textContent(),/4 张原图放入分支草稿/);
+    await page.locator('#message-action-confirm').click();
+    await page.locator('#message-action-feedback').getByText('原图暂不可读取，原消息已保留。').waitFor();
+    originalImageUnavailable=false;
+    await page.locator('#message-action-confirm').click();
+    await page.locator('#attachment-preview').getByText('已保留 4 张原图').waitFor();
+    await page.waitForFunction(()=>document.querySelector('#attachment-preview img[alt="原图 4"]')?.naturalWidth>0);
+    assert.equal(forks.at(-1).request_id,forks.at(-2).request_id);
+    assert.deepEqual(forks.at(-1).image_draft.attachments,attachments);
+    assert.equal(await page.locator('#message-input').inputValue(),'');
+    assert.equal(await page.locator('#messages .message').count(),0);
+    const previousViewport=page.viewportSize();
+    await page.setViewportSize({width:320,height:750});
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.locator('#attachment-preview').getByText('已保留 4 张原图').waitFor();
+    await page.waitForFunction(()=>document.querySelector('#attachment-preview img[alt="原图 4"]')?.naturalWidth>0);
+    const preview=page.locator('#attachment-preview');
+    assert.deepEqual(await preview.locator('img').evaluateAll(imgs=>imgs.map(img=>new URL(img.src).pathname)),attachments.map(a=>a.url));
+    assert.ok(await preview.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await page.setViewportSize(previousViewport);
+    assert.equal(posts.length,beforeBranchPosts);
+    await page.locator('#send-button').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#messages .ai').length>0);
+    assert.equal(posts.length,beforeBranchPosts+1);assert.equal(posts.at(-1).text,'');
+    assert.deepEqual(posts.at(-1).attachments,attachments);assert.equal(uploads.length,beforeBranchUploads);
+    await page.locator('#sidebar-conversations [data-session-id="codex-images"]').click();
+    await originalPrompt.waitFor();originalImageUnavailable=true;
+    const beforeImagePosts=posts.length,beforeImageUploads=uploads.length;
+    await chooseMessageAction(originalPrompt,'编辑');
+    assert.match(await page.locator('#message-action-description').textContent(),/保留 4 张原图/);
+    await page.locator('#message-action-text').fill('补上说明');await page.locator('#message-action-confirm').click();
+    await page.locator('#message-action-feedback').getByText('原图暂不可读取，原消息已保留。').waitFor();
+    assert.equal(posts.length,beforeImagePosts);
+    assert.equal(await page.locator('#message-action-text').inputValue(),'补上说明');
+    originalImageUnavailable=false;
+    await page.locator('#message-action-confirm').click();
+    await page.locator('#messages').getByText('哈哈，完整回复：补上说明',{exact:true}).waitFor();
+    assert.equal(forks.at(-1).request_id,forks.at(-2).request_id);
+    assert.equal(posts.at(-1).text,'补上说明');assert.deepEqual(posts.at(-1).attachments,attachments);
+    await page.locator('#messages .human').last().getByRole('button',{name:'上一个版本',exact:true}).click();
+    await originalPrompt.waitFor();
+    const originalReply=page.locator(`[data-message-id="${imageReply.id}"]`);
+    originalImageUnavailable=true;
+    await chooseMessageAction(originalReply,'重新生成');
+    await page.getByText('原图暂不可读取，原消息已保留。',{exact:true}).filter({visible:true}).waitFor();
+    assert.equal(posts.length,beforeImagePosts+1);
+    assert.equal(await originalReply.isVisible(),true);
+    originalImageUnavailable=false;
+    await chooseMessageAction(originalReply,'重新生成');
+    await page.locator('#messages .ai .message-version-nav').getByText('2 / 2',{exact:true}).waitFor();
+    assert.equal(posts.at(-1).text,'');assert.deepEqual(posts.at(-1).attachments,attachments);
+    assert.equal(posts.length,beforeImagePosts+2);assert.equal(uploads.length,beforeImageUploads);
+
+    const audio={url:'/relay/uploads/voice-abcdefghijklmn.wav',name:'录音.wav',kind:'audio',mime:'audio/wav',size:wav.length};
+    const voice=row('原始转写','codex-voice','human',{attachments:[audio],voice:true,transcribed:true});
+    const answer=row('原始回答','codex-voice');
+    sessions.push({id:'codex-voice',provider:'codex',title:'录音版本'});
+    messages.push(voice,answer,row('原对话的后文','codex-voice','human'));
+    await chooseChatTool(page,'#chat-tools-refresh');
+    await page.locator('#sidebar-conversations [data-session-id="codex-voice"]').click();
+    const spoken=page.locator(`[data-message-id="${voice.id}"]`),reply=page.locator(`[data-message-id="${answer.id}"]`);
+    await chooseMessageAction(spoken,'编辑');
+    assert.equal(await page.getByLabel('转写文字',{exact:true}).inputValue(),'原始转写');
+    const confirmVoice=page.locator('#message-action-confirm');
+    await page.locator('#message-action-text').fill('  ');await confirmVoice.click();
+    await page.locator('#message-action-feedback').getByText('请填写录音的转写文字。').waitFor();
+    recordingMissing=true;
+    await page.locator('#message-action-text').fill('核对后的文字');await confirmVoice.click();
+    await page.locator('#message-action-feedback').getByText('原录音暂不可读取，原消息已保留。').waitFor();
+    assert.equal(await page.locator('#message-action-text').inputValue(),'核对后的文字');
+    recordingMissing=false;
+    await confirmVoice.click();await page.locator('#messages').getByText('语音答复 核对后的文字').waitFor();
+    assert.equal(retainedVoicePosts[0].text,'核对后的文字');
+    assert.equal(retainedVoicePosts[0].sid,versions.at(-1).version_id);
+    await page.locator('#messages .human').last().getByRole('button',{name:'上一个版本',exact:true}).click();
+    await page.locator('#messages').getByText('原对话的后文').waitFor();
+    await chooseMessageAction(reply,'重新生成');
+    await page.locator('#messages').getByText('语音答复 原始转写').waitFor();
+    assert.equal(retainedVoicePosts[1].text,'原始转写');
+    await page.locator('#messages .ai').last().getByRole('button',{name:'上一个版本',exact:true}).click();
+    await chooseMessageAction(spoken,'创建分支');await confirmVoice.click();
+    await preview.getByText('已保留原录音').waitFor();
+    const branchId='codex-fork-'+forks.at(-1).request_id.replaceAll('-','');
+    assert.deepEqual(forks.at(-1).voice_draft.attachments,[audio]);
+    await page.setViewportSize({width:320,height:750});
+    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+    await preview.getByText('已保留原录音').waitFor();
+    await preview.locator('audio').evaluate(el=>el.play());
+    await page.waitForFunction(()=>document.querySelector('#attachment-preview audio')?.currentTime>0);
+    assert.ok(await preview.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    assert.equal(await page.locator('#message-input').inputValue(),'原始转写');
+    assert.equal(retainedVoicePosts.length,2);
+    await page.locator('#message-input').fill('分支新问题');
+    recordingMissing=true;
+    await page.locator('#send-button').click();
+    await page.getByText('原录音暂不可读取，草稿已保留。',{exact:true}).filter({visible:true}).waitFor();
+    assert.equal(await page.locator('#message-input').inputValue(),'分支新问题');
+    recordingMissing=false;
+    await page.locator('#send-button').click();
+    await page.locator('#messages').getByText('语音答复 分支新问题').waitFor();
+    assert.equal(retainedVoicePosts.at(-1).sid,branchId);
+    assert.equal(retainedVoicePosts.length,4);
+    for(const post of retainedVoicePosts)assert.deepEqual(post.attachment,audio);
+    assert.equal(uploads.length,beforeImageUploads);assert.equal(posts.length,beforeImagePosts+2);
+    await page.setViewportSize(previousViewport);
+
+    rejectAuth=true;await chooseChatTool(page,'#chat-tools-refresh');await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('密钥无效'));
     assert.equal(await page.locator('#chat-tools-refresh').evaluate(el=>el.hidden),true);
     assert.equal(await page.locator('#model-label').textContent(),'未连接');
     assert.match(await page.locator('#chat-tools-note').textContent(),/重新连接/);
