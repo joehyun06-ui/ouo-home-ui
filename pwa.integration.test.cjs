@@ -29,7 +29,7 @@ test("PWA talks to real P3 relay/loop, CORS, SQLite history and SSE",{timeout:90
     }
     res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
   });
-  const server=createPreview({fixture:false});
+  const server=createPreview({fixture:false,nativeShell:true});
   let browser,python,lines,stderr="";
   try{
     await new Promise(resolve=>upstream.listen(0,"127.0.0.1",resolve));

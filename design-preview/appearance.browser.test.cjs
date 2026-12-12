@@ -1,3 +1,4 @@
+const {chooseChatTool} = require('./chat-controls.browser.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
@@ -7,14 +8,25 @@ const {chromium,webkit} = require('playwright');
 
 // Exercise the actual isolated page, browser image/font decoders and IndexedDB.
 for(const engine of [chromium,webkit])test(`appearance uploads, persistence, recovery and mobile layout in ${engine.name()}`, {timeout:120000}, async () => {
-  const allowed = new Set(['memory-evidence.js','memory-confirm-review.js','mcp-chat.js','mcp-chat.css','session-context.js','session-context.css','home-data.js','home-features.js','home-features.css','login-store.js','message-markdown.js','message-markdown.css','vendor/markdown-it-15.0.2.min.js','index.html','preview.js','preview.css','appearance.js','appearance.css','board.html','live-chat.css','live-chat.js','chat-client.js','chat-store.js','workspace-settings.js','settings-data.js','usage-data.js','account-usage.js','runtime-config.js','api-client.js','provider-settings.js','pwa.js','pwa.css','manifest.webmanifest','icons/bunny-apple-20261004.png','icons/bunny-192-20261004.png','icons/bunny-512-20261004.png','icons/bunny-favicon-20261004.png']);
+  const allowed = new Set(['memory-evidence.js','memory-confirm-review.js','mcp-chat.js','mcp-chat.css','session-context.js','session-context.css','home-data.js','home-features.js','home-features.css','login-store.js','message-markdown.js','message-markdown.css','vendor/markdown-it-15.0.2.min.js','index.html','preview.js','preview.css','appearance.js','appearance.css','live-chat.css','live-chat.js','chat-client.js','chat-store.js','workspace-settings.js','settings-data.js','usage-data.js','account-usage.js','runtime-config.js','api-client.js','provider-settings.js','pwa.js','pwa.css','manifest.webmanifest','icons/bunny-apple-20261004.png','icons/bunny-192-20261004.png','icons/bunny-512-20261004.png','icons/bunny-favicon-20261004.png']);
+  allowed.add('public-process.js');allowed.add('public-process.css');
   allowed.add('usage-ledger-data.js');allowed.add('usage-ledger.js');allowed.add('usage-ledger.css');
+  allowed.add('message-rewrite.js');allowed.add('voice-question.js');
   allowed.add('continuation-editor.js');allowed.add('continuation-links.js');allowed.add('continuation-outcomes.js');allowed.add('continuation-history.js');allowed.add('continuation-search.js');allowed.add('context-copy.js');allowed.add('context-stages.js');allowed.add('continuous-chat.js');
-  const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png'};
+  for (const resource of [
+    'tokens.css', 'layout-shell.css', 'relic-desktop.css', 'relic-desktop.js',
+    'relic-assets/01_clock_wall_round.png', 'relic-assets/02_will_clock_ivory.png', 'relic-assets/04_star_spark_ivory.png', 'relic-assets/05_intertwined_antlers_s.png',
+    'relic-assets/09_raven.png', 'relic-assets/10_moth.png', 'relic-assets/11_oval_lamb_frame.png', 'relic-assets/12_oval_skull_frame.png',
+    'relic-assets/13_heart_padlock.png', 'relic-assets/15_single_antler.png', 'relic-assets/18_human_tree_card.png', 'relic-assets/24_this_is_my_design_text.png',
+    'relic-assets/26_satin_bow_heart.png', 'relic-assets/34_moth_eye_heart.png', 'relic-assets/35_skull_tile_fragment.png', 'relic-assets/37_bat_book_page.png',
+    'relic-assets/38_glasses_ivory.png', 'relic-assets/44_butterflies_cluster.png', 'relic-assets/45_full_moon.png', 'relic-assets/dock4_antique_keyhole.png',
+    'relic-assets/hero_chapel_medallion_hd.png', 'relic-assets/hero_dried_roses.png', 'relic-assets/widget_hero_study_desk.jpg', 'relic-assets/widget_music_plate.jpg'
+  ]) allowed.add(resource);
+  const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg'};
   const server = http.createServer((req,res) => {
     const name = new URL(req.url,'http://local.test').pathname.slice(1) || 'index.html';
     if (!allowed.has(name)) { res.writeHead(404); res.end(); return; }
-    res.setHeader('Content-Type',types[path.extname(name)]); res.end(fs.readFileSync(path.join(__dirname,['runtime-config.js','api-client.js','provider-settings.js'].includes(name)?'..':'',name)));
+    res.setHeader('Content-Type',types[path.extname(name)]); res.end(fs.readFileSync(path.join(__dirname,['runtime-config.js','api-client.js','provider-settings.js','voice-question.js'].includes(name)?'..':'',name)));
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   let browser;
@@ -33,7 +45,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     await page.reload(); await page.evaluate(() => window.GuitingAppearance.ready);
     assert.equal(await page.locator('html').getAttribute('data-palette'),'milk','legacy choices migrate');
     assert.equal(await page.locator('#text-size').inputValue(),'18');
-    await page.getByRole('button',{name:'调整聊天外观'}).click();
+    await chooseChatTool(page,'[data-open-appearance]');
     async function tab(name) { await page.getByRole('tab',{name,exact:true}).click(); }
     async function settled() { await page.waitForFunction(() => !document.querySelector('#appearance-controls').disabled && !['正在保存…','正在处理，请稍候…'].includes(document.querySelector('#appearance-feedback').textContent)); }
     async function upload(key,name,mimeType,buffer) { await page.locator(`#${key}-upload`).setInputFiles({name,mimeType,buffer}); await settled(); }
@@ -79,7 +91,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
     await page.getByRole('button',{name:'关闭外观设置'}).click();
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-appearance-independent-${engine.name()}.png`)});
-    await page.getByRole('button',{name:'调整聊天外观'}).click();await tab('壁纸');
+    await chooseChatTool(page,'[data-open-appearance]');await tab('壁纸');
     const wallpaperUrl=await page.locator('html').evaluate(element=>element.style.getPropertyValue('--custom-wallpaper'));
     await tab('头像');await upload('human','my-avatar.png','image/png',human);
     assert.equal(await page.locator('html').evaluate(element=>element.style.getPropertyValue('--custom-wallpaper')),wallpaperUrl,'avatar changes must not replace or revoke the wallpaper URL');
@@ -125,7 +137,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.equal(await page.evaluate(() => document.fonts.check('16px GuitingUploaded','Always')),true);
     // Settings apply to dynamically created rows and preserve the chat's current draft.
     await page.locator('#message-input').fill('保留这一封草稿');
-    await page.getByRole('button',{name:'调整聊天外观'}).click();await tab('字体');
+    await chooseChatTool(page,'[data-open-appearance]');await tab('字体');
     await page.locator('#font-family').selectOption('serif');await settled();
     await page.getByRole('button',{name:'关闭外观设置'}).click();
     assert.equal(await page.locator('#message-input').inputValue(),'保留这一封草稿');
@@ -134,7 +146,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.equal(await page.locator('.message.human .custom-avatar').count(),4);
     assert.equal(await page.locator('.message .bubble img').count(),0);
     const other=await context.newPage();await other.goto(base+'?page=profile');await other.evaluate(() => window.GuitingAppearance.ready);
-    await page.getByRole('button',{name:'调整聊天外观'}).click();await tab('风格');
+    await chooseChatTool(page,'[data-open-appearance]');await tab('风格');
     await page.locator('[data-palette="pink"]').click();await settled();
     await other.waitForFunction(() => document.documentElement.dataset.palette==='pink');
     assert.equal(await other.locator('.profile-avatar .custom-avatar').count(),1);
@@ -155,7 +167,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.equal((await stored()).assets.human.name,'newer-avatar.png');assert.equal((await stored()).assets.ai.name,'newer-ai-avatar.png');
     assert.equal((await stored()).assets.wallpaper.name,'other-wallpaper.png');
     await page.locator('.message .custom-avatar').evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
-    await page.getByRole('button',{name:'调整聊天外观'}).click();
+    await chooseChatTool(page,'[data-open-appearance]');
     for (const width of [320,390,1440]) {
       await page.setViewportSize({width,height:width===320?568:960});
       for (const name of ['风格','字体','头像','壁纸']) {

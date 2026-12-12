@@ -1,21 +1,41 @@
 /* Relay business protocol, independent of the view. SSE is live-only; only a
    completed history page may advance its durable cursor. POSTs never retry. */
 ((root,factory) => {
-  const common=typeof module==='object'&&module.exports,exported=factory(common?require('./context-copy.js'):root.GuitingContextCopy,common?require('./context-stages.js'):root.GuitingContextStages,common?require('./continuous-chat.js'):root.GuitingContinuousChat,common?require('./continuation-links.js'):root.GuitingContinuationLinks);
+  const common=typeof module==='object'&&module.exports,exported=factory(common?require('./context-copy.js'):root.GuitingContextCopy,common?require('./context-stages.js'):root.GuitingContextStages,common?require('./continuous-chat.js'):root.GuitingContinuousChat,common?require('./continuation-links.js'):root.GuitingContinuationLinks,
+    text=>(common?require('./home-data.js'):root.GuitingHomeData).hashText(text));
   if (typeof module==='object' && module.exports) module.exports=exported;
   else root.GuitingChat=exported;
-})(globalThis,(contextCopy,contextStages,continuousChat,continuationLinks) => {
+})(globalThis,(contextCopy,contextStages,continuousChat,continuationLinks,hashText) => {
   'use strict';
   const LEGACY='__legacy__', PAGE=500;
   const sessionOf=m=>String(m?.meta?.api_session || LEGACY);
   const providerOf=s=>s && ['api','codex'].includes(s.provider) ? s.provider : 'invalid';
   const streamKey=m=>`${m.meta?.stream_id || ''}:${m.kind}`;
   const validMessage=m=>m && Number.isSafeInteger(Number(m.id)) && Number(m.id)>0 && ['human','ai'].includes(m.from) && typeof m.text==='string';
+  const positiveId=value=>Number.isSafeInteger(value)&&value>0;
+  const nonnegativeId=value=>Number.isSafeInteger(value)&&value>=0;
+  const validDeletion=(d,id)=>d&&d.api_session===id&&positiveId(d.revision)&&positiveId(d.through_id)&&
+    nonnegativeId(d.previous_revision)&&d.previous_revision<d.revision&&nonnegativeId(d.after_id)&&d.after_id<d.through_id&&
+    (d.reply_key===undefined||positiveId(d.reply_key))&&
+    (d.regenerate===undefined||positiveId(d.regenerate?.prompt_id)&&positiveId(d.regenerate?.reply_id)&&d.regenerate.prompt_id<d.regenerate.reply_id&&d.regenerate.reply_id<=d.through_id);
+  const validRemovedChoice=c=>c&&typeof c.api_session==='string'&&!!c.api_session&&positiveId(c.point_key);
   const fileTag=file=>file ? JSON.stringify([file.name || '',file.type,file.size,file.lastModified || 0]) : '';
   const validSendId=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
   const sameAttachments=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((item,i)=>{
     const other=b[i];return item&&other&&['url','kind','mime','name'].every(key=>(item[key]??null)===(other[key]??null));
   });
+  const pendingAttachments=item=>!item?.file&&!item?.fileMissing&&Array.isArray(item?.attachments)?item.attachments:[];
+  const attachmentForkId=attempt=>(attempt.provider||'codex')+'-fork-'+attempt.requestId.replaceAll('-','');
+  const isImageList=items=>Array.isArray(items)&&items.length>0&&items.length<=4&&items.every(item=>item?.kind==='image'&&typeof item.url==='string');
+  const isRecording=items=>Array.isArray(items)&&items.length===1&&items[0]?.kind==='audio'&&
+    typeof items[0].url==='string'&&typeof items[0].mime==='string'&&items[0].mime.startsWith('audio/')&&positiveId(items[0].size);
+  const transcriptOf=m=>m.kind==='voice'?m.text.replace(/^🎤 /,''):m.text;
+  const restoreAttachmentForks=items=>Array.isArray(items)?items.filter(a=>a&&validSendId(a.requestId)&&
+    typeof a.source==='string'&&positiveId(a.messageId)&&typeof a.text==='string'&&
+    (a.provider===undefined||['api','codex'].includes(a.provider))&&
+    (a.mode===undefined||['branch','edit','regenerate'].includes(a.mode))&&
+    (isImageList(a.attachments)||a.provider!=='api'&&isRecording(a.attachments)||
+      a.mode==='edit'&&Array.isArray(a.attachments)&&!a.attachments.length&&a.text.trim())):[];
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
   const validCopy=value=>(value.auto_rollover===undefined||typeof value.auto_rollover==='boolean')&&(value.keep_chat===undefined||typeof value.keep_chat==='boolean')&&(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
   const restoreContinuation=(value,id)=>value==null?null:validContinuation(value)&&validCopy(value)&&(!value.context_snapshot||value.context_snapshot.source_root_id===id)?structuredClone(value):{unavailable:true};
@@ -40,24 +60,25 @@
   function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, journalRevision=0, revision=0, saveTimer=null,generationTimer=null;
+    let pendingAttachmentForks=[];
     const generationReads=new Map();
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0,selectionRevision=0,navigationRevision=0,continuityRevision=0,continuityRead=0,continuitySpecs=[],verifiedContinuities=[];
     const pendingSelections=new Map(),selectionWrites=new Map();
-    const state={active:'',sessions:[],versions:[],versionSelections:{},legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,continuityError:'',status:'connecting',error:'',storageError:false,cacheRestored:false};
+    const state={active:'',sessions:[],versions:[],versionSelections:{},removedAnswerChoices:[],legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,continuityError:'',status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,draft:'',file:null,fileMissing:false,outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,keepChat:false,autoPrepare:false,prepAttempt:null,prepBusy:false,prepNote:'',autoRollover:null,rollBusy:false,rollClaimed:false,rollNote:'',autoArrival:false,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,messageDeletion:null,draft:'',file:null,fileMissing:false,retainedAttachments:[],outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,keepChat:false,autoPrepare:false,prepAttempt:null,prepBusy:false,prepNote:'',autoRollover:null,rollBusy:false,rollClaimed:false,rollNote:'',autoArrival:false,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
-      return {version:1,chatContinuities:continuitySpecs,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,draft:r.draft,file:r.file,fileMissing:r.fileMissing,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,loaded:r.loaded,generation:r.generation}])};
+      return {version:1,pendingAttachmentForks,chatContinuities:continuitySpecs,active:state.active,sessions:state.sessions,versions:state.versions,versionSelections:state.versionSelections,removedAnswerChoices:state.removedAnswerChoices,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{messages:[...r.messages.values()],cursor:r.cursor,messageDeletion:r.messageDeletion,draft:r.draft,file:r.file,fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,outbox:r.outbox,continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,loaded:r.loaded,generation:r.generation}])};
     }
     function persist(immediate=false) {
       revision++;
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
-      try {if(storage?.journal){storage.journal({version:1,chatContinuities:continuitySpecs,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,
+      try {if(storage?.journal){storage.journal({version:1,pendingAttachmentForks,chatContinuities:continuitySpecs,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,messageDeletion:r.messageDeletion,
         continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
@@ -66,14 +87,14 @@
       saveQueue=saveQueue.catch(()=>{}).then(()=>storage?.save(value)).then(()=>{savedRevision=current;state.storageError=false;},()=>{state.storageError=true;notify();});
       return saveQueue;
     }
-    async function saveSendReceipt(){
+    async function saveReceipt(storageError='send_storage'){
       const saving=persist(true),required=revision;
-      // The small synchronous journal contains the complete send identity and
+      // The synchronous journal contains the request identity and
       // uploaded references even when a browser cannot cache a File in IDB.
       // Binary cache failure remains visible; never pretend a file was saved.
       if(journalRevision>=required)return;
       await saving;
-      if(savedRevision<required&&journalRevision<required)throw new Error('send_storage');
+      if(savedRevision<required&&journalRevision<required)throw new Error(storageError);
     }
     async function jsonRequest(path,options={}) {
       const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),options.method ? writeTimeout : readTimeout);
@@ -89,12 +110,46 @@
       return jsonRequest(path,body===undefined ? {} : {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     }
     function setStatus(status,error=''){state.status=status;state.error=error;notify();}
+    function applyDeletion(id,change){
+      const r=room(id);
+      const previous=r.messageDeletion?.revision??0;
+      if(change.revision<=previous)return false;
+      if(r.loaded&&change.previous_revision===previous){
+        for(const mid of r.messages.keys()){if(mid>change.after_id&&mid<=change.through_id)r.messages.delete(mid);}
+      }else{r.messages.clear();r.loaded=false;}
+      r.messageDeletion=change;
+      r.streams.clear();r.cursor=0;
+      r.generation=null;r.generationChecked=false;r.generationError=false;r.generationHistoryCheckAt=0;
+      return true;
+    }
+    function clearOtherSummaries(r,generationId) {
+      for(const [key,m] of r.streams)if(m.kind==='thinking' && m.meta.stream_id!==generationId)r.streams.delete(key);
+    }
     function merge(id,m) {
-      if(deletedIds.has(id) || !validMessage(m) || sessionOf(m)!==id)return false;
-      const r=room(id), value={...m,id:Number(m.id)};
+      if(deletedIds.has(id) || !validMessage(m) || sessionOf(m)!==id || m.meta?.web_deleted)return false;
+      if(m.kind==='thinking' && (m.meta?.public_summary!==true || m.from!=='ai' || !m.text))return false;
+      const r=room(id);
+      if(m.kind==='thinking'){
+        // Older cached summaries can include attachments and provider payloads.
+        // Keep only the explicitly public text and routing information.
+        const meta={api_session:id,public_summary:true};
+        if(typeof m.meta.stream_id==='string')meta.stream_id=m.meta.stream_id;
+        const summary={id:Number(m.id),from:'ai',kind:'thinking',text:m.text,ts:m.ts,meta};
+        r.messages.set(summary.id,summary);
+        if(meta.stream_id)r.streams.delete(streamKey(summary));
+        return true;
+      }
+      const value={...m,id:Number(m.id)};
       r.messages.set(value.id,value);
       if(m.meta?.stream_id)r.streams.delete(streamKey(m));
-      if(m.from==='ai' && r.generation && m.meta?.generation_id===r.generation.id){r.generation={...r.generation,status:replyStatus(m),terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
+      if(m.kind==='reply'){
+        if(m.meta?.stream_id)r.streams.delete(m.meta.stream_id+':thinking');
+        if(m.meta?.generation_id){
+          r.streams.delete(m.meta.generation_id+':thinking');
+          r.streams.delete(m.meta.generation_id+':reply');
+        }
+      }
+      if(m.from==='ai' && m.kind==='reply' && r.generation && m.meta?.generation_id===r.generation.id){r.generation={...r.generation,status:replyStatus(m),terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
       if(r.outbox?.id===value.id)r.outbox=null;
       return true;
     }
@@ -105,12 +160,22 @@
       r.loading=true;r.error='';notify();
       const promise=(async()=>{
         try {
-          let cursor=r.cursor;
+          let cursor=r.cursor,restarts=0;
           for (;;) {
             const query=new URLSearchParams({session_id:id,since:String(cursor),limit:String(PAGE)});
             const data=await request(`/app/history?${query}`);
             if(closed || generation!==epoch || rooms.get(id)!==r || deletedIds.has(id))return;
             if(!Array.isArray(data.messages))throw new Error('invalid_history');
+            const change=data.message_deletion;
+            if(change!==undefined&&!validDeletion(change,id))throw new Error('invalid_history');
+            const stale=(change?.revision??0)<(r.messageDeletion?.revision??0);
+            const reset=change&&!stale&&applyDeletion(id,change);
+            if(reset)persist(true);
+            if(stale||reset&&cursor!==0){
+              if(++restarts>4)throw new Error('history_changed');
+              cursor=0;continue;
+            }
+            if(change)r.messageDeletion=change;
             const rows=data.messages;
             // Reject a mixed/malformed page rather than skipping messages forever.
             if(rows.some(m=>!validMessage(m)||sessionOf(m)!==id||Number(m.id)<=cursor))throw new Error('invalid_history');
@@ -129,6 +194,23 @@
     function applySessions(data) {
       if(!Array.isArray(data.sessions) || data.sessions.some(s=>!s?.id || providerOf(s)==='invalid'))throw new Error('invalid_sessions');
       state.sessions=data.sessions;
+      // The branch may have been published while its response was lost or the page was closed.
+      pendingAttachmentForks=pendingAttachmentForks.filter(attempt=>{
+        const targetId=attachmentForkId(attempt);
+        if(deletedIds.has(targetId))return false;
+        const provider=attempt.provider||'codex';
+        if(!data.sessions.some(s=>s.id===targetId&&s.provider===provider))
+          return data.sessions.some(s=>s.id===attempt.source&&s.provider===provider);
+        if(attempt.mode&&attempt.mode!=='branch'&&!state.versions.some(edge=>
+            edge.version_id===targetId&&edge.parent_id===attempt.source&&edge.mode===attempt.mode&&
+            edge.message_id===attempt.messageId))return true;
+        const target=room(targetId);
+        if(!target.draft&&!target.file&&!target.fileMissing&&!target.retainedAttachments.length&&!target.outbox){
+          target.draft=attempt.text;
+          target.retainedAttachments=attempt.attachments;
+        }
+        return false;
+      });
       state.legacyAvailable=data.legacy_available!==false;state.legacyDeleteAllowed=data.legacy_delete_allowed===true;
       if(state.legacyAvailable)deletedIds.delete(LEGACY);
       for(const id of rooms.keys())if(id===LEGACY ? !state.legacyAvailable : !data.sessions.some(s=>s.id===id)){rooms.delete(id);deletedIds.add(id);}
@@ -147,7 +229,9 @@
     const hasVersions=()=>Object.values(state.capabilities?.web_sessions?.providers || {}).some(p=>p.message_versions===true);
     function applyVersions(data,sessions=state.sessions,preserveSelections=false){
       const rows=new Map(sessions.map(s=>[s.id,s]));
+      const removed=data.removed_answer_choices??[];
       if(data.ok!==true || !Array.isArray(data.versions) || !Array.isArray(data.selections))throw new Error('invalid_versions');
+      if(!Array.isArray(removed)||removed.some(c=>!validRemovedChoice(c)))throw new Error('invalid_versions');
       const ids=new Set();
       for(const e of data.versions){
         if(!e || ids.has(e.version_id) || e.version_id===e.root_id || !['edit','regenerate'].includes(e.mode) ||
@@ -161,7 +245,7 @@
       const valid=(root,id)=>rows.has(root)&&(id===root||data.versions.some(e=>e.root_id===root&&e.version_id===id));
       if(preserveSelections)for(const [root,id]of Object.entries(state.versionSelections))if(valid(root,id))selections[root]=id;
       for(const [root,value]of pendingSelections)if(valid(root,value.id))selections[root]=value.id;
-      state.versions=data.versions;state.versionSelections=selections;
+      state.versions=data.versions;state.versionSelections=selections;state.removedAnswerChoices=removed;
     }
     function conversationOf(id=state.active){return state.versions.find(e=>e.version_id===id)?.root_id || id;}
     function readingMode(id=state.active){return rooms.get(conversationOf(id))?.readingMode===true;}
@@ -211,7 +295,7 @@
       finally{r.prepBusy=false;if(!closed)notify();}
     }
     function rolloverStatus(id=state.active){const r=rooms.get(conversationOf(id)),approved=validRollover(r?.autoRollover);return {armed:!!approved&&!r.continuation&&!r.rollClaimed,hasApproval:!!r?.autoRollover,unavailable:!!r?.autoRollover&&!approved,busy:!!r?.rollBusy,pending:r?.continuation?.auto_rollover===true,arrived:r?.autoArrival===true&&!r.messages.size&&!!r.draft,note:r?.rollNote||''};}
-    function rolloverIdle(version){const r=room(version),last=[...r.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);return r.loaded&&!r.loading&&!r.error&&!r.draft&&!r.file&&!r.fileMissing&&!r.outbox&&!r.streams.size&&!generationActive(r)&&(!hasGenerationControls(version)||r.generationChecked&&!r.generationError)&&(last?.from!=='human'||r.generation?.terminal);}
+    function rolloverIdle(version){const r=room(version),last=[...r.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);return r.loaded&&!r.loading&&!r.error&&!r.draft&&!r.file&&!r.fileMissing&&!r.retainedAttachments.length&&!r.outbox&&!r.streams.size&&!generationActive(r)&&(!hasGenerationControls(version)||r.generationChecked&&!r.generationError)&&(last?.from!=='human'||r.generation?.terminal);}
     async function approveAutoRollover(id,enabled){
       id=conversationOf(id);const r=room(id),version=selectedVersion(id);if(closed||creating||r.continuation||enabled&&(paused||state.status!=='online')||typeof enabled!=='boolean'||providerOf(state.sessions.find(s=>s.id===id))!=='codex'||typeof storage?.reserveRollover!=='function')throw Error('rollover_unavailable');
       const previous=r.autoRollover,oldKeep=r.keepChat;if(enabled){if(await storage.rolloverClaim(id))throw Error('rollover_claimed');await sync(version);if(closed||version!==selectedVersion(id)||r.continuation)throw Error('rollover_changed');const packet=r.continuationDraft,source=room(version);
@@ -338,7 +422,9 @@
     function versionFamily(mode,key){
       const family=state.versions.filter(e=>e.root_id===conversationOf() && e.mode===mode && e.point_key===key);
       if(!family.length)return null;
-      const choices=[family[0].parent_id,...family.map(e=>e.version_id)].filter((id,i,all)=>all.indexOf(id)===i && state.sessions.some(s=>s.id===id));
+      const removed=id=>mode==='regenerate'&&(rooms.get(id)?.messageDeletion?.reply_key===key||
+        state.removedAnswerChoices.some(c=>c.api_session===id&&c.point_key===key));
+      const choices=[family[0].parent_id,...family.map(e=>e.version_id)].filter((id,i,all)=>all.indexOf(id)===i && state.sessions.some(s=>s.id===id)&&!removed(id));
       let selected=state.active,index=choices.indexOf(selected),visited=new Set();
       while(index<0&&!visited.has(selected)){visited.add(selected);selected=state.versions.find(e=>e.version_id===selected)?.parent_id;if(!selected)break;index=choices.indexOf(selected);}
       return choices.length>1?{choices,index:Math.max(0,index),mode}:null;
@@ -347,18 +433,34 @@
       if(Number.isSafeInteger(message.meta?.version_key))return message.meta.version_key;
       const edge=state.versions.find(e=>e.version_id===id);
       if(!edge)return message.id;
-      const first=[...room(id).messages.values()].sort((a,b)=>a.id-b.id).find(m=>m.from===message.from && m.kind!=='thinking' && !m.meta?.version_copy);
-      if(edge && first?.id===message.id){
-        if(message.from==='human')return edge.mode==='regenerate'?edge.prompt_key:edge.point_key;
+      if(room(id).messageDeletion&&message.id>room(id).messageDeletion.through_id)return message.id;
+      const fresh=[...room(id).messages.values()].filter(m=>['user','voice','reply'].includes(m.kind)&&!m.meta?.version_copy).sort((a,b)=>a.id-b.id);
+      const first=fresh.find(m=>m.from===message.from);
+      if(first?.id===message.id){
+        if(message.from==='human'){
+          if(fresh[0].id!==message.id)return message.id;
+          return edge.mode==='regenerate'?edge.prompt_key:edge.point_key;
+        }
         if(edge.mode==='regenerate')return edge.point_key;
       }
       return message.id;
     }
     function messageVersions(message){return message.streaming||message.kind==='thinking'?null:versionFamily(message.from==='human'?'edit':'regenerate',messageKey(message));}
+    function stoppedVersions(message){
+      if(message.from!=='human')return null;
+      const child=state.versions.find(e=>e.parent_id===state.active&&e.mode==='regenerate'&&e.message_id===message.id);
+      return child?versionFamily('regenerate',child.point_key):null;
+    }
     function pendingVersion(){
       const edge=state.versions.find(e=>e.version_id===state.active);
-      if(!edge || [...room(state.active).messages.values()].some(m=>!m.meta?.version_copy && m.kind!=='thinking' && m.from===(edge.mode==='edit'?'human':'ai')))return null;
+      const r=room(state.active);
+      if(!edge || r.messageDeletion || [...r.messages.values()].some(m=>!m.meta?.version_copy && m.kind!=='thinking' && m.from===(edge.mode==='edit'?'human':'ai')))return null;
       return versionFamily(edge.mode,edge.point_key);
+    }
+    function conversationBranches(){
+      const root=conversationOf(),edges=state.versions.filter(e=>e.root_id===root);
+      if(!edges.length||![root,...edges.map(e=>e.version_id)].some(id=>rooms.get(id)?.messageDeletion))return [];
+      return [{id:root,label:'原分支'},...edges.map((e,i)=>({id:e.version_id,label:`${e.mode==='edit'?'编辑':'回答'}分支 ${i+1}`}))];
     }
     async function selectVersion(id){
       const source=state.active,root=conversationOf(),r=room(source);
@@ -391,11 +493,13 @@
       if(!g&&r.generation || g&&r.generation&&g.canonical_message_id<r.generation.canonical_message_id)return;
       if(g&&r.generation?.id===g.id&&r.generation.terminal&&!g.terminal)return;
       // A delayed status GET cannot undo an already committed canonical reply.
-      const canonical=g&&[...r.messages.values()].find(m=>m.from==='ai'&&m.meta?.generation_id===g.id);
+      const canonical=g&&[...r.messages.values()].find(m=>m.from==='ai'&&m.kind==='reply'&&m.meta?.generation_id===g.id);
       r.generation=canonical?{...g,status:replyStatus(canonical),terminal:true,can_stop:false,assistant_message_id:canonical.id}:g;
       r.generationChecked=true;r.generationError=false;
-      if(g?.terminal){
+      if(g)clearOtherSummaries(r,g.id);
+      if(r.generation?.terminal){
         r.streams.delete(`${g.id}:reply`);
+        r.streams.delete(`${g.id}:thinking`);
         if(g.assistant_message_id&&!r.messages.has(g.assistant_message_id)&&(!r.generationHistoryCheckAt||now()-r.generationHistoryCheckAt>5000)){r.generationHistoryCheckAt=now();void sync(id).catch(()=>{});}
       }else if(data.snapshot)receive(data.snapshot);
       persist();notify();
@@ -403,11 +507,11 @@
     async function refreshGeneration(id=state.active){
       if(closed||paused||deletedIds.has(id)||!hasGenerationControls(id))return;
       if(generationReads.has(id))return generationReads.get(id);
-      const r=room(id),generation=epoch,operation=r.generationOperation||0;
+      const r=room(id),generation=epoch,operation=r.generationOperation||0,deletionRevision=r.messageDeletion?.revision;
       const task=(async()=>{
         try{const data=await request(`/app/sessions/${encodeURIComponent(id)}/generation`);
           if(closed||paused||generation!==epoch||rooms.get(id)!==r||deletedIds.has(id))return;
-          if(operation!==(r.generationOperation||0)&&!data.generation?.terminal)return;
+          if(deletionRevision!==r.messageDeletion?.revision||operation!==(r.generationOperation||0)&&!data.generation?.terminal)return;
           applyGeneration(id,data);return data;
         }catch(error){if(!closed&&rooms.get(id)===r){r.generationError=true;notify();}throw error;}
         finally{generationReads.delete(id);}
@@ -427,36 +531,73 @@
         throw error;
       }finally{r.stopping=false;if(!closed){notify();void refreshGeneration(id).catch(()=>{});}}
     }
+    async function steerGeneration(id, generationId, requestId, text, revision, {confirm=false}={}){
+      if(closed||id!==state.active||state.status!=='online'||(!confirm&&
+          (!view(id).canSteer||room(id).generation.id!==generationId||
+           (revision!==undefined&&room(id).generation.steer_revision!==revision))))
+        throw new Error('generation_not_steerable');
+      const result=await request(`/app/sessions/${encodeURIComponent(id)}/generation/steer`,
+        {generation_id:generationId,request_id:requestId,text,...(revision===undefined?{}:{revision,...(confirm?{check_only:true}:{})})});
+      if(revision!==undefined&&!closed)void refreshGeneration(id).catch(()=>{});
+      if(result.ok!==true||result.api_session!==id||result.generation_id!==generationId||
+         result.request_id!==requestId||result.state!=='acknowledged'||result.revision!==revision)throw new Error('generation_steer_uncertain');
+      return result;
+    }
     function pollGenerations(){
       for(const id of new Set([state.active,...[...rooms].filter(([,r])=>generationActive(r)).map(([id])=>id)]))void refreshGeneration(id).catch(()=>{});
     }
     function receive(m) {
       if(closed || !m || typeof m!=='object')return;
+      if(m.type==='message_deleted'){
+        const id=m.api_session;
+        if(state.sessions.some(s=>s.id===id)&&validDeletion(m,id)&&!deletedIds.has(id)&&applyDeletion(id,m)){
+          persist(true);notify();if(id===state.active)void sync(id).catch(()=>{});
+        }
+        return;
+      }
       if(m.type==='reply_snapshot'){
         const id=m.api_session;if(typeof id!=='string'||!id||!hasGenerationControls(id)||deletedIds.has(id)||m.provider!==generationProvider(id)||m.stream_id!==m.generation_id||
           !Number.isSafeInteger(m.canonical_message_id)||m.canonical_message_id<=0||m.generation_id!==`${m.provider}-gen-${m.canonical_message_id}`||
           typeof m.text!=='string'||m.text.length>64000||typeof m.epoch!=='string'||!m.epoch||m.epoch.length>160||!Number.isSafeInteger(m.revision)||m.revision<=0)return;
         const r=room(id),key=`${m.stream_id}:reply`,previous=r.streams.get(key);
+        if(m.canonical_message_id<=(r.messageDeletion?.through_id??0))return;
         if(r.generation&&m.canonical_message_id<r.generation.canonical_message_id||r.generation?.id===m.generation_id&&r.generation.terminal||
-          [...r.messages.values()].some(item=>item.meta?.generation_id===m.generation_id)||previous?.streamEpoch===m.epoch&&previous.streamRevision>=m.revision)return;
-        if(r.generation?.id!==m.generation_id)r.generation={id:m.generation_id,canonical_message_id:m.canonical_message_id,status:'running',terminal:false,can_stop:false};
+          [...r.messages.values()].some(item=>item.kind==='reply'&&item.meta?.generation_id===m.generation_id)||previous?.streamEpoch===m.epoch&&previous.streamRevision>=m.revision)return;
+        if(r.generation?.id!==m.generation_id){
+          clearOtherSummaries(r,m.generation_id);
+          r.generation={id:m.generation_id,canonical_message_id:m.canonical_message_id,status:'running',terminal:false,can_stop:false};
+        }
         r.streams.set(key,{id:`stream:${key}`,from:'ai',kind:'reply',text:m.text,ts:previous?.ts||m.ts,meta:{stream_id:m.stream_id,api_session:id,generation_id:m.generation_id},
           streaming:true,incomplete:false,streamEpoch:m.epoch,streamRevision:m.revision});
         notify();return;
       }
       if(m.type==='reply_delta' || m.type==='thinking_delta') {
+        if(m.type==='thinking_delta' && (m.public_summary!==true || typeof m.stream_id!=='string' ||
+          (m.api_session!=null && typeof m.api_session!=='string')))return;
         const id=String(m.api_session || LEGACY);if(deletedIds.has(id))return;
         if(m.type==='reply_delta'&&hasGenerationControls(id)&&generationProvider(id)==='api'&&/^api-gen-[1-9]\d*$/.test(m.stream_id||''))return;
         const r=room(id), kind=m.type.slice(0,-6), key=`${m.stream_id}:${kind}`;
         if(!m.stream_id || typeof m.text!=='string')return;
-        if([...r.messages.values()].some(item=>item.meta?.stream_id===m.stream_id && item.kind===kind))return;
+        const generationId=/^(?:api|codex)-gen-([1-9]\d*)$/.exec(m.stream_id)?.[1];
+        if(r.messageDeletion&&(!generationId||Number(generationId)<=r.messageDeletion.through_id))return;
+        if(kind==='thinking' && hasGenerationControls(id) &&
+          (!generationId || !positiveId(Number(generationId)) || m.stream_id!==generationProvider(id)+'-gen-'+generationId ||
+            r.generation && r.generation.id!==m.stream_id))return;
+        if(kind==='thinking' && r.generation?.id===m.stream_id && r.generation.terminal)return;
+        if([...r.messages.values()].some(item=>(item.meta?.stream_id===m.stream_id ||
+          kind==='thinking' && item.meta?.generation_id===m.stream_id) &&
+          (item.kind===kind || kind==='thinking' && item.kind==='reply')))return;
         const previous=r.streams.get(key);
         // The relay emits true chunks: repeated characters must not be deduplicated.
         r.streams.set(key,{id:`stream:${key}`,from:'ai',kind,text:(previous?.text || '')+m.text,ts:previous?.ts || m.ts,
-          meta:{stream_id:m.stream_id,api_session:id},streaming:true,incomplete:!!previous?.incomplete});
+          meta:{stream_id:m.stream_id,api_session:id,...(kind==='thinking'?{public_summary:true}:{})},streaming:true,incomplete:!!previous?.incomplete});
         notify();return;
       }
-      if(validMessage(m)) {merge(sessionOf(m),m);persist();notify();}
+      if(validMessage(m)) {
+        const id=sessionOf(m),r=rooms.get(id);
+        if(Number(m.id)<=(r?.messageDeletion?.through_id??0)&&!r.messages.has(Number(m.id)))return;
+        if(merge(id,m)){persist();notify();}
+      }
       else if(m.type==='reaction' && Number(m.id)>0) {
         for(const r of rooms.values()){const msg=r.messages.get(Number(m.id));if(msg)msg.meta={...msg.meta,reactions:m.reactions};}
         persist();notify();
@@ -492,24 +633,36 @@
       watchdog=setInterval(()=>{if(now()-seenAt>45000){markInterrupted();setStatus('reconnecting');reopen();}},10000);
     }
     async function start({offline=false}={}) {
+      let cleanSummaries=false;
       try {
         const cached=await storage?.load();
         if(closed)return;
         if(cached?.version===1) {
+          pendingAttachmentForks=restoreAttachmentForks(cached.pendingAttachmentForks ?? cached.pendingImageForks);
           restoreContinuities(cached.chatContinuities);
           for(const id of cached.deletedIds || [])deletedIds.add(id);
           state.active=String(cached.active || '');state.sessions=Array.isArray(cached.sessions)?cached.sessions:[];
           state.versions=Array.isArray(cached.versions)?cached.versions:[];state.versionSelections=cached.versionSelections || {};
+          state.removedAnswerChoices=Array.isArray(cached.removedAnswerChoices)?cached.removedAnswerChoices.filter(validRemovedChoice):[];
           for(const [id,value] of cached.rooms || []) {
             if(deletedIds.has(id))continue;
             const r=room(id);r.cursor=Number(value.cursor)||0;r.draft=String(value.draft || '');r.file=value.file || null;r.fileMissing=!!value.fileMissing;
+            if(validDeletion(value.messageDeletion,id))r.messageDeletion=value.messageDeletion;
             r.loaded=!!value.loaded;r.outbox=value.outbox || null;
+            r.retainedAttachments=Array.isArray(value.retainedAttachments)?value.retainedAttachments:pendingAttachments(r.outbox);
             r.continuation=restoreContinuation(value.continuation,id);
             r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
             r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;r.keepChat=value.keepChat===true;r.autoPrepare=value.autoPrepare===true;r.prepAttempt=restorePreparation(value.prepAttempt);r.autoRollover=restoreRollover(value.autoRollover);r.autoArrival=value.autoArrival===true;
             r.generation=validGeneration(value.generation)?value.generation:null;
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
-            for(const m of value.messages || [])merge(id,m);
+            for(const m of value.messages || []){
+              const kept=merge(id,m);
+              if(m?.kind==='thinking'){
+                const summary=kept && r.messages.get(Number(m.id));
+                if(!summary || Object.keys(m).some(k=>!Object.hasOwn(summary,k)) ||
+                  Object.keys(m.meta).some(k=>!Object.hasOwn(summary.meta,k)))cleanSummaries=true;
+              }
+            }
           }
           notify();
         }
@@ -521,10 +674,12 @@
           for(const id of journal.deletedIds || []){deletedIds.add(id);rooms.delete(id);}
           state.sessions=state.sessions.filter(s=>!deletedIds.has(s.id));
           if(deletedIds.has(LEGACY))state.legacyAvailable=false;
+          pendingAttachmentForks=restoreAttachmentForks(journal.pendingAttachmentForks ?? journal.pendingImageForks);
           state.active=String(journal.active || state.active);
           for(const [id,value] of journal.rooms) {
             if(deletedIds.has(id))continue;
             const r=room(id);r.draft=String(value.draft || '');
+            if(validDeletion(value.messageDeletion,id))applyDeletion(id,value.messageDeletion);
             // A synchronous journal may contain a newer cleared/pending receipt.
             if(Object.hasOwn(value,'continuation'))r.continuation=restoreContinuation(value.continuation,id);
             if(Object.hasOwn(value,'continuationDraft'))r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
@@ -535,13 +690,19 @@
             r.outbox=pending ? {...pending,phase:pending.phase==='posting'?'unknown':pending.phase,
               file:pending.fileTag && fileTag(binary)===pending.fileTag ? binary : null,
               fileMissing:!!pending.fileMissing || (!!pending.fileTag && fileTag(binary)!==pending.fileTag)} : null;
+            r.retainedAttachments=Array.isArray(value.retainedAttachments)?value.retainedAttachments:pendingAttachments(r.outbox);
           }
-          if(journal.deletedIds?.length)persist(true);
+          if(journal.deletedIds?.length && !cleanSummaries)persist(true);
           notify();
         }
       } catch {state.storageError=true;notify();}
       if(closed)return;
-      state.cacheRestored=state.sessions.some(s=>rooms.get(s.id)?.loaded) || !!rooms.get(LEGACY)?.loaded;
+      // Preserve newer drafts and receipt state before replacing an old cache.
+      if(cleanSummaries && !state.storageError)await persist(true);
+      if(closed)return;
+      state.cacheRestored=state.sessions.some(s=>{
+        const r=rooms.get(s.id);return r?.loaded||!!r?.messageDeletion;
+      }) || !!rooms.get(LEGACY)?.loaded;
       if(offline){paused=true;setStatus('offline');if(!state.cacheRestored)throw new Error('offline_cache_missing');return;}
       try {await refreshCapabilities();await refreshSessions();state.active=selectedVersion(conversationOf());}
       catch(error){
@@ -650,7 +811,7 @@
       if(hasGenerationControls(row.id))await refreshGeneration(row.id);if(closed)return;
       const target=room(row.id);
       const pristine=()=>{if(autoGuard&&!autoGuard.current())throw Error('rollover_changed');if(closed||rooms.get(sourceId)?.continuation!==attempt||!state.sessions.some(s=>s.id===row.id&&providerOf(s)===attempt.provider))throw Error('continuation_changed');
-        if(!target.loaded||target.error||target.outbox||target.file||target.fileMissing||target.streams.size||generationActive(target)||hasGenerationControls(row.id)&&(!target.generationChecked||target.generationError)||target.messages.size||target.draft&&target.draft!==attempt.text)throw Error('continuation_target_used');};pristine();
+        if(!target.loaded||target.error||target.outbox||target.file||target.fileMissing||target.retainedAttachments.length||target.streams.size||generationActive(target)||hasGenerationControls(row.id)&&(!target.generationChecked||target.generationError)||target.messages.size||target.draft&&target.draft!==attempt.text)throw Error('continuation_target_used');};pristine();
       if(attempt.context_snapshot&&!attempt.context_copy_skipped){
         await contextCopy.ensure(attempt.context_snapshot,row.id,{read:id=>jsonRequest(`/app/sessions/${encodeURIComponent(id)}/context`),
           patch:(id,body)=>jsonRequest(`/app/sessions/${encodeURIComponent(id)}/context`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),started:attempt.context_copy_started===true,check:pristine,
@@ -681,7 +842,7 @@
       }
       persist();notify();void sync(id).catch(()=>{});return id;
     }
-    async function openReference(reference,{isCurrent=()=>true}={}){
+    async function openReference(reference,{isCurrent=()=>true,verify=null}={}){
       if(closed||creating||deleting.size||renaming.size)throw new Error('reference_busy');
       const {sessionId,conversationId,messageId}=reference||{};
       if(typeof sessionId!=='string'||typeof conversationId!=='string'||!Number.isSafeInteger(messageId)||messageId<=0)throw new Error('reference_invalid');
@@ -698,6 +859,8 @@
         if(current.outbox||current.streams.size||generationActive(current)||target.outbox||target.streams.size||generationActive(target))throw new Error('reference_busy');
         if(!message&&state.status==='online'){await sync(sessionId);check();message=room(sessionId).messages.get(messageId);}
         if(!message)throw new Error(state.status==='online'?'reference_missing':'reference_offline');
+        // Verify the pinned content before changing the active or persisted version.
+        if(verify&&(!await verify(message)||target.messages.get(messageId)!==message))throw new Error('reference_changed');
         check();if(!available())throw new Error('reference_missing');
         if(current.outbox||current.streams.size||generationActive(current)||target.outbox||target.streams.size||generationActive(target))throw new Error('reference_busy');
         const previous=selectedVersion(conversationId);
@@ -720,16 +883,62 @@
       if(reusable){await select(reusable.id);return reusable.id;}
       const created=await createSession(provider);return created?.id;
     }
-    async function forkSession(messageId,mode,requestId,{version=false}={}) {
+    function pendingEdit(messageId){
+      return pendingAttachmentForks.findLast(a=>a.mode==='edit'&&a.source===state.active&&
+        (a.provider||'codex')===activeProvider()&&a.messageId===messageId);
+    }
+    async function forkSession(messageId,mode,requestId,{version=false,versionDraft=null}={}) {
       if(closed || state.status!=='online')throw new Error('fork_offline');
       const source=state.active,provider=activeProvider();
       if(!state.capabilities?.web_sessions?.providers?.[activeProvider()]?.[version?'message_versions':'message_fork'])throw new Error('fork_unavailable');
       if(creating || deleting.size || renaming.size || room(source).outbox || generationActive(room(source)))throw new Error('session_busy');
+      const message=room(source).messages.get(messageId);
+      const questionBranch=!version&&mode==='branch'&&provider==='codex'&&message?.from==='human';
+      const attachments=questionBranch?message.meta?.attachments:versionDraft?.attachments;
+      const saveVersion=version&&versionDraft&&(mode==='edit'||attachments?.length);
+      const features=state.capabilities.web_sessions.providers[provider];
+      const recording=isRecording(attachments);
+      if(recording&&!canReuseRecording(source))throw Error('voice_versions_unavailable');
+      if(attachments?.length&&!recording&&(!canAttachImage(source)||!isImageList(attachments)||
+          (questionBranch?(!features.image_branch_draft||message.kind!=='user'):!version||!features.message_image_versions)))
+        throw Error('fork_attachment_resend_unavailable');
+      let attempt;
       creating=true;notify();
       try {
-        const result=await request(`/app/sessions/${encodeURIComponent(source)}/${version?'versions':'fork'}`,{message_id:messageId,mode,request_id:requestId});
+        const body={message_id:messageId,mode,request_id:requestId};
+        if(attachments?.length||saveVersion){
+          attempt=pendingAttachmentForks.find(a=>a.source===source&&a.messageId===messageId&&
+            (a.mode||'branch')===mode&&(!version||a.requestId===requestId));
+          const newRequest=!attempt;
+          if(newRequest){
+            if(!validSendId(requestId))throw Error('invalid_fork_request');
+            const text=version?versionDraft.text:transcriptOf(message);
+            attempt={requestId,source,messageId,mode,provider,text,attachments};
+          }else if(saveVersion){
+            // A second explicit save can change the text while the same
+            // version request is unresolved. Never post a second version ID.
+            attempt.text=versionDraft.text;
+          }
+          if(questionBranch){
+            const key=recording?'voice_draft':'image_draft';
+            const sourceText=recording?message.text:attempt.text;
+            if(recording&&transcriptOf(message)!==attempt.text)throw Error('fork_draft_changed');
+            body[key]={text_sha256:await hashText(sourceText),attachments:attempt.attachments};
+          }
+          if(closed||state.active!==source)throw Error('fork_selection_changed');
+          if(newRequest&&!state.sessions.some(s=>s.id===attachmentForkId(attempt)))pendingAttachmentForks=[...pendingAttachmentForks,attempt];
+          await saveReceipt('fork_draft_storage');
+          if(closed||state.active!==source){
+            if(newRequest&&!closed){pendingAttachmentForks=pendingAttachmentForks.filter(a=>a!==attempt);persist(true);}
+            throw Error('fork_selection_changed');
+          }
+          body.request_id=attempt.requestId;
+        }
+        const result=await request(`/app/sessions/${encodeURIComponent(source)}/${version?'versions':'fork'}`,body);
         if(closed)throw new Error('fork_closed');
         if(result.ok!==true || result.created?.provider!==provider || result.created.id===source || (result.draft!==undefined&&typeof result.draft!=='string'))throw new Error('fork_contract_mismatch');
+        if(attempt&&(result.created.id!==attachmentForkId(attempt)||
+            (questionBranch&&!sameAttachments(result.draft_attachments,attempt.attachments))))throw Error('fork_contract_mismatch');
         await refreshSessions();
         if(version && !state.versions.some(e=>e.version_id===result.created.id && e.root_id===conversationOf(source)))throw new Error('invalid_versions');
         // Do not redirect a user who has selected another session meanwhile.
@@ -739,9 +948,74 @@
         // Wait for the new context's status before enabling that explicit send.
         await refreshGeneration(result.created.id);
         if(closed)throw new Error('fork_closed');
-        if(typeof result.draft==='string'&&!room(result.created.id).draft)draft(result.draft,null,result.created.id);
+        if(!attempt&&typeof result.draft==='string'&&!room(result.created.id).draft)draft(result.draft,null,result.created.id);
         if(state.active!==result.created.id)throw new Error('fork_selection_changed');
         return result.created;
+      }catch(error){
+        if(!closed&&attempt&&(error.message==='fork_draft_storage'||(error.status>=400&&error.status<500&&error.message!=='codex_fork_result_unknown'))){
+          pendingAttachmentForks=pendingAttachmentForks.filter(a=>a!==attempt);persist(true);
+        }
+        throw error;
+      }finally{creating=false;notify();}
+    }
+    function canRewrite(){
+      const provider=state.capabilities?.web_sessions?.providers?.[activeProvider()];
+      return provider?.message_rewrite===true&&provider.message_versions===true;
+    }
+    function idleForMessageAction(id){
+      const r=room(id);
+      return !closed&&state.status==='online'&&
+        r.loaded&&!r.error&&!creating&&!deleting.size&&!renaming.size&&!r.outbox&&!r.streams.size&&!generationActive(r)&&
+        (!hasGenerationControls(id)||r.generationChecked&&!r.generationError);
+    }
+    function canDeleteMessage(id=state.active){
+      return idleForMessageAction(id)&&state.capabilities?.web_sessions?.providers?.[generationProvider(id)]?.message_delete===true;
+    }
+    function messageDeletePath(id,mid){return `/app/sessions/${encodeURIComponent(id)}/messages/${mid}`;}
+    async function messageDeletePlan(mid){
+      const id=state.active;
+      if(!canDeleteMessage(id)||!positiveId(mid)||!['user','voice','reply'].includes(room(id).messages.get(mid)?.kind))throw Error('message_delete_unavailable');
+      const plan=await request(`${messageDeletePath(id,mid)}/delete-plan`);
+      if(plan.ok!==true||plan.api_session!==id||plan.message_id!==mid||typeof plan.plan!=='string'||!/^[a-f0-9]{64}$/.test(plan.plan)||
+        ![plan.following,plan.answer_alternatives].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('message_delete_invalid');
+      return plan;
+    }
+    async function deleteMessage(plan,requestId){
+      const id=state.active,mid=plan.message_id;
+      if(plan.api_session!==id||!positiveId(mid)||!validSendId(requestId)||!canDeleteMessage(id))throw Error('message_delete_changed');
+      creating=true;notify();
+      try{
+        const result=await request(`${messageDeletePath(id,mid)}/delete`,{request_id:requestId,plan:plan.plan});
+        if(closed)return;
+        if(result.ok!==true||result.api_session!==id||result.message_id!==mid||result.request_id!==requestId||
+          !Array.isArray(result.changes)||!result.changes.some(c=>c?.api_session===id)||result.changes.length>64||
+          result.changes.some(c=>typeof c?.api_session!=='string'||!c.api_session||!validDeletion(c,c.api_session)))throw Error('message_delete_unconfirmed');
+        for(const change of result.changes){if(!deletedIds.has(change.api_session))applyDeletion(change.api_session,change);}
+        persist(true);notify();
+        await sync(id).catch(()=>{});
+      }catch(error){if(!closed)void sync(id).catch(()=>{});throw error;}
+      finally{creating=false;notify();}
+    }
+    async function rewriteReply(body,{save=false}={}){
+      const source=state.active,r=room(source),root=conversationOf(source),provider=activeProvider();
+      if(closed||state.status!=='online'||!canRewrite())throw new Error('rewrite_unavailable');
+      if(creating||deleting.size||renaming.size||r.outbox||r.streams.size||generationActive(r))throw new Error('session_busy');
+      if(r.messages.get(body.message_id)?.kind!=='reply')throw new Error('rewrite_source_not_found');
+      const path=`/app/sessions/${encodeURIComponent(source)}/rewrite/${save?'versions':'preview'}`;
+      if(!save){
+        const result=await request(path,body);
+        if(result.ok!==true||result.request_id!==body.request_id||typeof result.replacement!=='string'||!result.replacement.trim())throw new Error('rewrite_generation_failed');
+        return result.replacement;
+      }
+      creating=true;notify();
+      try{
+        const result=await request(path,body),id=provider+'-fork-'+body.request_id.replaceAll('-','');
+        if(result.ok!==true||result.created?.id!==id||result.created.provider!==provider||result.version?.version_id!==id||
+           result.version.parent_id!==source||result.version.root_id!==root||result.version.message_id!==body.message_id||
+           result.version.mode!=='regenerate')throw new Error('rewrite_save_unconfirmed');
+        await refreshSessions();
+        if(closed||state.active!==source||!state.versions.some(v=>v.version_id===id&&v.root_id===root))throw new Error('rewrite_save_unconfirmed');
+        return id;
       }finally{creating=false;notify();}
     }
     async function renameSession(id,value) {
@@ -804,23 +1078,55 @@
     function canCreate(provider){return state.capabilities?.web_sessions?.providers?.[provider]?.create===true;}
     function activeProvider(){return providerOf(state.sessions.find(s=>s.id===state.active));}
     function canAttachImage(id=state.active){const s=state.sessions.find(s=>s.id===id);return providerOf(s)==='api'||providerOf(s)==='codex'&&s.delete_allowed!==true&&state.capabilities?.web_sessions?.providers?.codex?.image_input===true;}
+    function canReuseRecording(id){
+      const session=state.sessions.find(s=>s.id===id);
+      return session?.provider==='codex'&&session.delete_allowed!==true&&
+        state.capabilities?.web_sessions?.providers?.codex?.message_voice_versions===true;
+    }
     function view(id=state.active) {
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
-      return {...r,messages:[...r.messages.values()].sort((a,b)=>a.id-b.id).concat([...r.streams.values()]),
-        canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
+      const messages=[...r.messages.values()].sort((a,b)=>a.id-b.id),retry=r.messageDeletion?.regenerate;
+      const tip=messages.findLast(m=>['user','voice','reply'].includes(m.kind)),g=r.generation;
+      const stopped=session.provider==='api'&&hasGenerationControls(id)&&g?.terminal&&g.status==='interrupted'&&
+        g.assistant_message_id===null&&tip?.kind==='user'&&tip.from==='human'&&tip.id===g.canonical_message_id&&
+        state.capabilities.web_sessions.providers.api.message_versions===true;
+      return {...r,messages:messages.concat([...r.streams.values()]),canDeleteMessage:canDeleteMessage(id),
+        stoppedPrompt:stopped&&idleForMessageAction(id)?tip.id:null,
+        regenerate:retry&&tip?.id===retry.prompt_id?retry:null,
+        canReuseRecording:canReuseRecording(id),canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
+        canSteer:state.capabilities?.web_sessions?.providers?.[session.provider]?.steer===true&&
+          state.status==='online'&&!r.generationError&&!r.stopping&&r.generation?.status==='running'&&
+          (session.provider==='api'?r.generation.can_steer===true&&Number.isSafeInteger(r.generation.steer_revision):r.generation.can_stop===true),
         session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
         versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.reconciling && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r))};
     }
-    function draft(text,file=null,id=state.active,clearMissing=false){if(deletedIds.has(id))return;const r=room(id);if(r.reconciling)return;r.draft=text;r.file=file;if(file || clearMissing)r.fileMissing=false;persist();}
-    async function send() {
+    function draft(text,file=null,id=state.active,clearMissing=false){
+      if(deletedIds.has(id))return;
+      const r=room(id);if(r.reconciling)return;
+      r.draft=text;r.file=file;
+      if(file || clearMissing){r.fileMissing=false;r.retainedAttachments=[];}
+      persist();
+    }
+    function matchesSendDraft(r,item){
+      return r.draft.trim()===item.text && r.file===item.file && (r.file || r.fileMissing || sameAttachments(r.retainedAttachments,item.attachments||[]));
+    }
+    function clearSentDraft(r){r.draft='';r.file=null;r.fileMissing=false;r.retainedAttachments=[];}
+    async function send({retainedAttachments}={}) {
       const id=state.active,r=room(id), text=r.draft.trim(), file=r.file;
-      if(!view().canSend || (!text&&!file))throw new Error('send_unavailable');
-      if(file && !canAttachImage(id))throw new Error('image_input_unavailable');
-      const item=r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString(),request_id:crypto.randomUUID(),since:r.cursor,attachments:[]};notify();
+      if(retainedAttachments?.length&&!file&&!r.outbox&&!deletedIds.has(id)){r.retainedAttachments=retainedAttachments;persist();}
+      const originalAttachments=r.retainedAttachments;
+      if(!view().canSend || (!text&&!file&&!originalAttachments.length))throw new Error('send_unavailable');
+      const recording=isRecording(originalAttachments);
+      if(recording){
+        if(!canReuseRecording(id)||file)throw Error('voice_versions_unavailable');
+        if(!text)throw Error('voice_transcript_required');
+      }else if((file||originalAttachments.length)&&!canAttachImage(id))throw Error('image_input_unavailable');
+      if(!recording&&originalAttachments.length&&!isImageList(originalAttachments))throw Error('fork_attachment_resend_unavailable');
+      const item=r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString(),request_id:crypto.randomUUID(),since:r.cursor,attachments:originalAttachments};notify();
       let posted=false;
       try {
-        await saveSendReceipt();
-        let attachments=[];
+        await saveReceipt();
+        let attachments=originalAttachments;
         if(file) {
           const uploaded=await jsonRequest(`/app/upload?name=${encodeURIComponent(file.name || 'image')}`,{method:'POST',headers:{'Content-Type':file.type || 'application/octet-stream'},body:file});
           if(typeof uploaded.url!=='string')throw new Error('upload_failed');
@@ -828,14 +1134,18 @@
         }
         if(closed)return;
         item.attachments=attachments;
-        await saveSendReceipt();
+        await saveReceipt();
         if(closed||deletedIds.has(id)||rooms.get(id)!==r)return;
         posted=true;
-        const result=await request('/app/send',{text,session_id:id,client_request_id:item.request_id,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(attachments.length?{attachments}:{})});
+        const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+        const result=recording
+          ? await request(`/app/sessions/${encodeURIComponent(id)}/voice/reuse`,{text,request_id:item.request_id,timezone,attachment:attachments[0]})
+          : await request('/app/send',{text,session_id:id,client_request_id:item.request_id,timezone,...(attachments.length?{attachments}:{})});
         if(closed)return;
         const canonical=Number(result.id || result.canonical_message_id);
         if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');
-        if(hasGenerationControls(id)){
+        if(recording&&(result.ok!==true||result.api_session!==id||result.generation_id!==`codex-gen-${canonical}`))throw Error('invalid_send_ack');
+        if(hasGenerationControls(id)&&canonical>(r.messageDeletion?.through_id??0)){
           const generationId=`${generationProvider(id)}-gen-${canonical}`;
           if(result.queued===true&&(result.generation_id!==generationId||result.api_session!==id))throw new Error('invalid_send_ack');
           // The relay may ACK only durable human-message acceptance, before the
@@ -843,13 +1153,16 @@
           if(!r.generation||r.generation.canonical_message_id<canonical)r.generation={id:generationId,canonical_message_id:canonical,status:result.queued?'queued':'starting',terminal:false,can_stop:result.queued===true};
         }
         // ACK confirms only the human message. It is never rendered as an AI reply.
-        if(!r.messages.has(canonical))merge(id,{id:canonical,from:'human',kind:'user',text,ts:item.ts,meta:{api_session:id,attachments,client_request_id:item.request_id,channel:'web',source:'relay'}});
+        if(!r.messages.has(canonical)&&canonical>(r.messageDeletion?.through_id??0))merge(id,{id:canonical,from:'human',kind:'user',text,ts:item.ts,meta:{api_session:id,attachments,client_request_id:item.request_id,channel:'web',source:'relay'}});
         r.outbox=null;
-        if(r.draft.trim()===text && r.file===file){r.draft='';r.file=null;}
+        if(matchesSendDraft(r,item))clearSentDraft(r);
         persist(true);notify();void sync(id).catch(()=>{});
         return result;
       }catch(error) {
         if(closed)return;
+        if(recording&&error.status===409&&['rewrite_voice_recording_unavailable','voice_draft_changed','codex_generation_busy'].includes(error.message)){
+          r.outbox=null;persist(true);notify();throw error;
+        }
         r.outbox.phase=posted ? 'unknown' : 'failed';
         r.outbox.error=error.message;persist(true);notify();
         if(posted)void sync(id).catch(()=>{});
@@ -881,20 +1194,22 @@
         }
         if(!candidate)throw new Error('send_receipt_unavailable');
         if(!current())throw new Error('send_reconcile_changed');
-        const before={draft:r.draft,file:r.file,fileMissing:r.fileMissing};
+        const before={draft:r.draft,file:r.file,fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments};
         merge(id,candidate);r.outbox=null;
         const canonical=Number(candidate.id);
         if(hasGenerationControls(id)&&(!r.generation||r.generation.canonical_message_id<canonical))r.generation={id:`${generationProvider(id)}-gen-${canonical}`,canonical_message_id:canonical,status:'starting',terminal:false,can_stop:false};
-        if(r.draft.trim()===item.text&&r.file===item.file){r.draft='';r.file=null;r.fileMissing=false;}
-        try{await saveSendReceipt();}
+        if(matchesSendDraft(r,item))clearSentDraft(r);
+        try{await saveReceipt();}
         catch(error){if(!closed&&rooms.get(id)===r&&!r.outbox){r.outbox=item;Object.assign(r,before);persist();}throw error;}
         notify();void refreshGeneration(id).catch(()=>{});return {id:Number(candidate.id)};
       }finally{r.reconciling=false;notify();}
     }
     function dismissUncertain({restore=false}={}) {
       const r=room(state.active), item=r.outbox;if(!item || item.phase==='posting'||r.reconciling)return;
-      if(restore){r.draft=item.text;r.file=item.file || null;r.fileMissing=!!item.fileMissing;}
-      else if(r.draft.trim()===item.text && r.file===item.file){r.draft='';r.file=null;r.fileMissing=false;}
+      if(restore){
+        r.draft=item.text;r.file=item.file || null;r.fileMissing=!!item.fileMissing;
+        r.retainedAttachments=pendingAttachments(item);
+      }else if(matchesSendDraft(r,item))clearSentDraft(r);
       r.outbox=null;persist(true);notify();
     }
     async function resume() {
@@ -922,8 +1237,8 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
-      receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
+    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+      receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,steerGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
-  return {create,LEGACY,providerOf};
+  return {create,LEGACY,providerOf,isRecording,transcriptOf};
 });

@@ -7,6 +7,14 @@
   const host=()=>window.GuiTingProviderHost;
   function current(owner){return owner===epoch&&scope?.sid===host()?.sessionId()&&host()?.authenticated();}
   function feedback(text){$('#mcp-chat-feedback').textContent=text;}
+  function updateLabel(label,warning=false){
+    $('#mcp-chat-label').textContent=label;
+    const tools=$('#chat-tools-button');
+    tools.toggleAttribute('data-plugin-warning',warning);
+    tools.title=warning?'聊天工具，插件需刷新':'聊天工具';
+    if(warning)tools.setAttribute('aria-description','插件需刷新');
+    else tools.removeAttribute('aria-description');
+  }
   function controls(){
     $('#mcp-chat-save').disabled=busy||!ready||!scope?.online;
     $('#mcp-chat-refresh').disabled=busy;
@@ -34,7 +42,7 @@
     const pending=values.filter(a=>a.status==='pending').length;
     $('#mcp-chat-notice').hidden=!pending;
     $('#mcp-chat-notice').textContent=pending?'有 '+pending+' 项插件调用待确认':'';
-    $('#mcp-chat-button').textContent=pending?'插件 · 待确认':'插件';
+    updateLabel(pending?'插件 · 待确认':'插件');
     const next=JSON.stringify(values);if(next===fingerprint)return;fingerprint=next;list.replaceChildren();
     if(!values.length){const p=document.createElement('p');p.className='sheet-intro';p.textContent='此会话还没有工具调用。';list.append(p);}
     for(const value of values){
@@ -65,7 +73,7 @@
     if(reading||busy||!scope?.online)return;
     const owner=epoch;reading=true;
     try{const value=await request(path()+'/actions');if(current(owner))renderActions(value.actions);}
-    catch(error){if(current(owner)){ready=false;controls();$('#mcp-chat-notice').hidden=true;$('#mcp-chat-button').textContent='插件 · 需刷新';if(dialog.open)feedback(error.message);}}
+    catch(error){if(current(owner)){ready=false;controls();$('#mcp-chat-notice').hidden=true;updateLabel('插件 · 需刷新',true);if(dialog.open)feedback(error.message);}}
     finally{if(owner===epoch)reading=false;}
   }
   async function load(){
@@ -111,7 +119,7 @@
   function update(next){
     const changed=scope?.sid!==next.sid||scope?.provider!==next.provider;
     scope=next;
-    if(changed){epoch++;settings=null;busy=reading=ready=false;fingerprint='';actions=[];list.replaceChildren();$('#mcp-chat-notice').hidden=true;$('#mcp-chat-button').textContent='插件';if(dialog.open)dialog.close();if(next.online)void readActions();}
+    if(changed){epoch++;settings=null;busy=reading=ready=false;fingerprint='';actions=[];list.replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');if(dialog.open)dialog.close();if(next.online)void readActions();}
     $('#mcp-chat-button').disabled=!next.sid||!next.online;
     controls();
     if(next.online&&(next.generationActive||dialog.open)){
@@ -122,7 +130,7 @@
   $('#mcp-chat-save').onclick=()=>void save();$('#mcp-chat-refresh').onclick=()=>{if(!busy)void load();};
   $('#mcp-chat-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{if(scope)update(scope);});
-  window.addEventListener('guiting:auth-change',()=>{epoch++;clearTimeout(timer);timer=null;scope=null;settings=null;actions=[];ready=reading=busy=false;fingerprint='';list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;$('#mcp-chat-button').textContent='插件';$('#mcp-chat-button').disabled=true;if(dialog.open)dialog.close();});
+  window.addEventListener('guiting:auth-change',()=>{epoch++;clearTimeout(timer);timer=null;scope=null;settings=null;actions=[];ready=reading=busy=false;fingerprint='';list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');$('#mcp-chat-button').disabled=true;if(dialog.open)dialog.close();});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&scope)void readActions();});
   window.GuitingMcpChat=Object.freeze({update});
 })();

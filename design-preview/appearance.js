@@ -141,12 +141,11 @@
     $('#wallpaper-preview').classList.toggle('has-wallpaper',Boolean(state.assets.wallpaper));
     for (const key of assetKeys) {
       const label = $(`#${key}-file-name`), asset = state.assets[key];
-      label.textContent = asset?.name || ({font:'还没有上传字体',wallpaper:'正在使用默认信纸'}[key] || '默认小兔');
+      label.textContent = asset?.name || ({font:'还没有上传字体',wallpaper:'正在使用默认背景'}[key] || '默认小兔');
       label.title = asset?.name || '';
       $(`[data-remove="${key}"]`).disabled = !asset;
     }
     $$('[data-avatar-role]').forEach(element => attachAvatar(element,element.dataset.avatarRole));
-    $('meta[name="theme-color"]').content = prefs.palette === 'pink' ? '#faf7f8' : '#f6f5f6';
   }
   function refreshUrls(keys = ['human','ai','wallpaper']) {
     for (const key of keys) {
@@ -200,7 +199,7 @@
     const id = ++changeId;
     state = {...state,prefs:{...state.prefs,[key]:value}};
     render(); feedback('正在保存…');
-    try { await persist(state,{prefs:[key]}); notifySaved(); if (id === changeId) feedback('已保存在当前设备 ♡'); }
+    try { await persist(state,{prefs:[key]}); notifySaved(); if (id === changeId) feedback('已保存在当前设备'); }
     catch { if (id === changeId) feedback('当前效果尚未保存，刷新后可能丢失；请检查网站存储或设备空间',true); }
   }
   async function changeAsset(action) {
@@ -212,7 +211,7 @@
       await persist(next,patch);
       state = next;
       if (font !== undefined) useFont(font);
-      refreshUrls(patch ? (patch.assets||[]).filter(key=>key!=='font') : undefined); render(); notifySaved(); feedback('已保存在当前设备 ♡');
+      refreshUrls(patch ? (patch.assets||[]).filter(key=>key!=='font') : undefined); render(); notifySaved(); feedback('已保存在当前设备');
     } catch (error) { feedback(error.message || '未能保存，已保留原来的外观',true); }
     finally { lock(false); queueMicrotask(syncAppearance); }
   }
@@ -267,7 +266,7 @@
       catch { next.assets.font = null; next.prefs.font = 'system'; fontError = true; }
     }
     state = next; useFont(font); refreshUrls(); render();
-    feedback(fontError ? '已恢复其他外观；原字体无法读取，请重新上传' : '外观保存在当前设备 ♡',fontError);
+    feedback(fontError ? '已恢复其他外观；原字体无法读取，请重新上传' : '外观保存在当前设备',fontError);
   }
   async function initialize() {
     render();

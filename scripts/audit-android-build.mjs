@@ -21,6 +21,7 @@ const requiredRuntimeFiles = [
   "index.html",
   "runtime-config.js",
   "api-client.js",
+  "voice-question.js",
   "album.html",
   "autonomous-sync.js",
   "provider-switch.js",
@@ -98,7 +99,9 @@ function auditCanonicalIndex(indexSource, label) {
 }
 
 for (const file of requiredRuntimeFiles) {
-  const sourcePath = join(root, file);
+  const sourcePath = ["index.html", "sw.js"].includes(file)
+    ? join(root, "android", "web", file)
+    : join(root, file);
   const distPath = join(dist, file);
   await assertFile(sourcePath, `source ${file}`);
   await assertFile(distPath, `dist/${file}`);

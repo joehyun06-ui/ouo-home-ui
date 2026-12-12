@@ -6,7 +6,7 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 
 const lifecycleSource = readFileSync(join(__dirname, "lifecycle-delete.js"), "utf8");
-const workerSource = readFileSync(join(__dirname, "sw.js"), "utf8");
+const workerSource = readFileSync(join(__dirname, "android", "web", "sw.js"), "utf8");
 const buildSource = readFileSync(join(__dirname, "scripts", "build-web.mjs"), "utf8");
 const auditSource = readFileSync(join(__dirname, "scripts", "audit-android-build.mjs"), "utf8");
 
@@ -141,7 +141,7 @@ test("lifecycle delete augments only active Codex rows without duplicating exist
 });
 
 test("runtime injection order is authority, switch, then destructive lifecycle", () => {
-  assert.match(workerSource, /const CACHE = "companion-v17-message-versions-20261004";/);
+  assert.match(workerSource, /const CACHE = "companion-v18-recorded-question-20261212";/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2";/);
   assert.match(buildSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);
   assert.match(auditSource, /lifecycle-delete\.js\?v=20260830-p3g-2/);

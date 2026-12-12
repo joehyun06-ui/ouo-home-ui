@@ -13,7 +13,7 @@
 .message-markdown li {padding-left:.1em;margin:.2em 0}
 .message-markdown li > p {margin:.3em 0}
 .message-markdown li > ul,.message-markdown li > ol {margin:.2em 0}
-.message-markdown blockquote {margin:.7em 0;padding:.1em 0 .1em .85em;border-left:3px solid var(--pink-deep,#c5a0ad);color:var(--muted)}
+.message-markdown blockquote {margin:.7em 0;padding:.1em 0 .1em .85em;border-left:3px solid var(--pink-deep,var(--gt-focus));color:var(--muted)}
 .message-markdown hr {height:0;border:0;border-top:1px solid var(--line);margin:1em 0}
 .message-markdown a {color:var(--ink);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
 .message-markdown :not(pre) > code {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.9em;background:var(--control);padding:.12em .35em;border-radius:4px;white-space:break-spaces;overflow-wrap:anywhere}
@@ -33,6 +33,6 @@
 .message-markdown .md-align-right {text-align:right}
 .message-markdown .md-align-left {text-align:left}
 .message-markdown .md-image-link {font-size:.94em}
-.message-markdown :is(a,button,pre,.md-table):focus-visible {outline:2px solid var(--pink-deep,#b58b9d);outline-offset:-2px}
+.message-markdown :is(a,button,pre,.md-table):focus-visible {outline:2px solid var(--pink-deep,var(--gt-link));outline-offset:-2px}
 .live-thinking .message-markdown {margin-top:8px}
 @media(pointer:coarse){.message-markdown .md-copy-code {min-height:44px}}

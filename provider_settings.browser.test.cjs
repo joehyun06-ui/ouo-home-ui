@@ -4,7 +4,7 @@ const {chromium}=require("playwright");
 const {createPreview}=require("./scripts/provider-settings-preview.cjs");
 
 test("API and Codex login/model flows in the real page",async()=>{
-  const server=createPreview();await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const server=createPreview({nativeShell:true});await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   let browser;
   try{
     browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME}:{}),args:["--no-sandbox"]});

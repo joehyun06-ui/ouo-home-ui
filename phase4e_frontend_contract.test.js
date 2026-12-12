@@ -5,8 +5,8 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { test } = require("node:test");
 
-const indexSource = readFileSync(join(__dirname, "index.html"), "utf8");
-const workerSource = readFileSync(join(__dirname, "sw.js"), "utf8");
+const indexSource = readFileSync(join(__dirname, "android", "web", "index.html"), "utf8");
+const workerSource = readFileSync(join(__dirname, "android", "web", "sw.js"), "utf8");
 const adapterSource = readFileSync(join(__dirname, "autonomous-sync.js"), "utf8");
 const buildSource = readFileSync(join(__dirname, "scripts", "build-web.mjs"), "utf8");
 const auditSource = readFileSync(join(__dirname, "scripts", "audit-android-build.mjs"), "utf8");
@@ -233,7 +233,7 @@ test("provider adapter JavaScript parses without executing browser hooks", () =>
 });
 
 test("service worker and Android build inject P3 runtimes in authority-first lifecycle order", () => {
-  assert.match(workerSource, /const CACHE = "companion-v17-message-versions-20261004";/);
+  assert.match(workerSource, /const CACHE = "companion-v18-recorded-question-20261212";/);
   assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20261003-pwa-1";/);
   assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1";/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2";/);

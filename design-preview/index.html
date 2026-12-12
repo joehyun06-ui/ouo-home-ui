@@ -1,26 +1,28 @@
 <!doctype html>
-<html lang="zh-CN" data-palette="pink" data-material="paper" data-pattern="dots">
+<html lang="zh-CN" data-relic-theme="hannibal" data-palette="pink" data-material="paper" data-pattern="dots">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#faf7f8">
+  <meta name="theme-color" content="#0b0607">
   <meta name="guiting-shell" content="paper-pwa">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="归汀">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/bunny-apple-20261004.png">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; font-src 'self' blob:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>归汀 · 奶油信纸</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; font-src 'self' blob:; media-src 'self' blob: https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://api.ouoalways.com http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>归汀</title>
   <link rel="icon" type="image/png" sizes="48x48" href="icons/bunny-favicon-20261004.png">
   <link rel="stylesheet" href="preview.css">
   <link rel="stylesheet" href="appearance.css">
   <link rel="stylesheet" href="live-chat.css">
+  <link rel="stylesheet" href="public-process.css">
   <link rel="stylesheet" href="message-markdown.css">
   <link rel="stylesheet" href="pwa.css">
   <link rel="stylesheet" href="home-features.css">
+  <link rel="stylesheet" href="relic-desktop.css">
+  <link rel="stylesheet" href="tokens.css">
   <script src="../runtime-config.js" defer></script>
   <script src="../api-client.js" defer></script>
   <script src="appearance.js" defer></script>
@@ -48,11 +50,16 @@
   <script src="login-store.js" defer></script>
   <script src="home-data.js" defer></script>
   <script src="home-features.js" defer></script>
+  <script src="relic-desktop.js" defer></script>
   <script src="continuation-history.js" defer></script>
   <script src="continuation-search.js" defer></script>
+  <script src="message-rewrite.js" defer></script>
+  <script src="../voice-question.js" defer></script>
+  <script src="public-process.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
+  <link rel="stylesheet" href="layout-shell.css">
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
   <script src="pwa.js" defer></script>
@@ -76,6 +83,7 @@
 
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></symbol>
+    <symbol id="i-tools" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h9m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
     <symbol id="i-phone" viewBox="0 0 24 24"><path d="m7 3 3 5-2 2c1 3 3 5 6 6l2-2 5 3c0 3-2 5-5 4C9 19 5 15 3 8 2 5 4 3 7 3Z"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 0 11Z"/></symbol>
@@ -86,51 +94,286 @@
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M5 13v8h14v-8"/></symbol>
   </svg>
 
-  <div class="app-shell" id="app-shell" data-page="list">
-    <aside class="desktop-sidebar" aria-label="归汀导航">
-      <button class="brand" data-page="list"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>归汀<small>our little home ♡</small></span></button>
-      <button class="new-chat" data-new-chat><svg><use href="#i-plus"/></svg> 写一封新的日常</button>
+  <div class="app-shell" id="app-shell" data-page="desktop" data-relic-theme="hannibal">
+    <aside class="desktop-sidebar" aria-label="最近的对话" hidden>
+      <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg>桌面</button>
+      <button type="button" class="new-chat" data-new-chat><svg aria-hidden="true"><use href="#i-plus"/></svg>新建对话</button>
       <p class="sidebar-caption">最近的对话 <span>示例</span></p>
       <div id="sidebar-conversations" class="sidebar-conversations"></div>
-      <div class="sidebar-note"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><p>慢慢说，<br>每一句都想听。</p><span>always, with you.</span></div>
-      <nav class="desktop-nav" aria-label="页面"><button data-page="list"><svg><use href="#i-letter"/></svg>对话</button><button data-page="saved"><svg><use href="#i-heart"/></svg>收藏</button><button data-open-appearance><svg><use href="#i-palette"/></svg>外观</button><button data-page="profile"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg>我的</button></nav>
     </aside>
 
     <div class="main-area">
       <div class="wallpaper-layer" id="wallpaper-layer" aria-hidden="true"></div>
+      <section class="page" id="page-desktop" data-relic-theme="hannibal" data-relic-qa="off" aria-label="归汀桌面">
+        <h1 class="sr-only">归汀 · 桌面</h1>
+        <div class="rd-surface">
+          <div class="rd-baroque-side left" aria-hidden="true"></div>
+          <div class="rd-baroque-side right" aria-hidden="true"></div>
+
+          <header class="rd-top-whisper">
+            <span id="rd-whisper-time">23:14</span>
+            <span class="rd-top-center">
+              <button type="button" class="rd-brand-mark" data-relic-action="echo" title="查看全部会话列表">归 汀</button>
+              <button type="button" class="rd-theme-chip" id="rd-theme-toggle" aria-label="切换桌面主题">Hannibal</button>
+            </span>
+            <span id="rd-whisper-date">12月9日</span>
+          </header>
+
+          <div class="rd-pager-viewport" id="rd-pager-viewport">
+            <div class="rd-pager-track" id="rd-pager-track">
+              <!-- ==================== PAGE 1: WARM INTIMATE PRIVATE DESK ==================== -->
+              <section class="rd-page rd-page-warm" id="rd-page-1" aria-label="桌面第一页">
+                <div class="rd-home-grid">
+                  <button type="button" class="rd-hero-photo" id="rd-hero-widget" data-relic-action="hero_photo" data-source-state="placeholder">
+                    <img id="rd-hero-img" src="relic-assets/widget_hero_study_desk.jpg" alt="今天想给你看的" />
+                    <span class="rd-hero-overlay">
+                      <span style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                        <span class="rd-kicker">今天想给你看的</span>
+                        <span class="rd-qa-badge rd-qa-demo">DEMO</span>
+                      </span>
+                      <span class="rd-hero-caption" id="rd-hero-caption">“今天又想起这张。”</span>
+                    </span>
+                  </button>
+
+                  <!-- Pure Visual Object (No button, No label): Dried Roses + Tiny Star Spark -->
+                  <div class="rd-roses-slot" aria-hidden="true">
+                    <img class="rd-roses-main" src="relic-assets/hero_dried_roses.png" alt="" />
+                    <img class="rd-roses-spark invert-on-clean" src="relic-assets/04_star_spark_ivory.png" alt="" />
+                  </div>
+
+                  <!-- Us Widget (No KPI / No love-day counter) -->
+                  <button type="button" class="rd-us-widget" id="rd-us-widget" data-relic-action="us" data-source-state="placeholder">
+                    <span style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                      <span class="rd-us-names">绒绒 × 晏川</span>
+                      <span class="rd-qa-badge rd-qa-demo">PLANNED</span>
+                    </span>
+                    <span class="rd-us-text" id="rd-us-text">今天没有什么大事。</span>
+                    <span class="rd-us-foot"><span>我们</span></span>
+                  </button>
+
+                  <!-- Row 4: 日记 / 相册 / 信箱 / Pure Decor Raven -->
+                  <button type="button" class="rd-app-cell" data-relic-action="diary">
+                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/37_bat_book_page.png" alt="日记" /></div>
+                    <span class="rd-relic-label">日记</span>
+                  </button>
+                  <button type="button" class="rd-app-cell" data-relic-action="album">
+                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/10_moth.png" alt="相册" /></div>
+                    <span class="rd-relic-label">相册</span>
+                  </button>
+                  <button type="button" class="rd-app-cell" data-relic-action="letters">
+                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/26_satin_bow_heart.png" alt="信箱" /></div>
+                    <span class="rd-relic-label">信箱</span>
+                  </button>
+                  <div class="rd-ambient-cell" aria-hidden="true">
+                    <img src="relic-assets/09_raven.png" alt="" style="height:64px;width:auto;opacity:0.62;filter:drop-shadow(0 6px 12px rgba(0,0,0,0.8));" />
+                  </div>
+
+                  <!-- Row 5: 收藏 (REAL) / 时间线 (PLANNED) -->
+                  <button type="button" class="rd-app-cell" data-relic-action="saved">
+                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/12_oval_skull_frame.png" alt="收藏" /></div>
+                    <span class="rd-relic-label">收藏</span>
+                  </button>
+                  <button type="button" class="rd-app-cell" data-relic-action="timeline">
+                    <div class="rd-icon-well"><img class="rd-relic-img is-photo" src="relic-assets/18_human_tree_card.png" alt="时间线" /></div>
+                    <span class="rd-relic-label">时间线</span>
+                  </button>
+                </div>
+              </section>
+
+              <!-- ==================== PAGE 2: COLDER, EMPTIER MEMORY PALACE ==================== -->
+              <section class="rd-page rd-page-cold" id="rd-page-2" aria-label="桌面第二页">
+                <img class="rd-wallpaper-accent" src="relic-assets/44_butterflies_cluster.png" alt="" style="left:8px; bottom:118px; width:64px; opacity:0.2;" aria-hidden="true" />
+                <div class="rd-home-grid">
+                  <!-- Pure Visual Hero: HD Chapel Skeleton Medallion -->
+                  <div class="rd-medallion-slot" aria-hidden="true">
+                    <img src="relic-assets/hero_chapel_medallion_hd.png" alt="" />
+                  </div>
+
+                  <!-- Row 1, Col 3: 记忆证据 (REAL read-only) -->
+                  <button type="button" class="rd-app-cell" data-relic-action="memory_evidence" style="grid-column:3; grid-row:1; align-self:center;">
+                    <div class="rd-icon-well"><img class="rd-relic-img invert-on-clean" src="relic-assets/02_will_clock_ivory.png" alt="记忆证据" /></div>
+                    <span class="rd-relic-label">记忆证据</span>
+                  </button>
+
+                  <!-- Row 1, Col 4: Pure Visual Dark Moon -->
+                  <div class="rd-ambient-cell" style="grid-column:4; grid-row:1;" aria-hidden="true">
+                    <img class="moon-on-clean" src="relic-assets/45_full_moon.png" alt="" style="width:56px;height:56px;opacity:0.34;" />
+                  </div>
+
+                  <!-- Row 2, Col 3: 回响 (REAL conversation list / continuation) -->
+                  <button type="button" class="rd-app-cell" data-relic-action="echo" style="grid-column:3; grid-row:2; align-self:center;">
+                    <div class="rd-icon-well"><img class="rd-relic-img invert-on-clean" src="relic-assets/05_intertwined_antlers_s.png" alt="回响" /></div>
+                    <span class="rd-relic-label">回响</span>
+                  </button>
+
+                  <!-- Row 3: 私室 / 听觉 / [empty] / 深层收藏 -->
+                  <button type="button" class="rd-app-cell" data-relic-action="airoom" style="grid-column:1; grid-row:3;">
+                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/11_oval_lamb_frame.png" alt="私室" /></div>
+                    <span class="rd-relic-label">私室</span>
+                  </button>
+                  <button type="button" class="rd-app-cell" data-relic-action="listening" style="grid-column:2; grid-row:3;">
+                    <div class="rd-icon-well"><img class="rd-relic-img invert-on-clean" src="relic-assets/38_glasses_ivory.png" alt="听觉" /></div>
+                    <span class="rd-relic-label">听觉</span>
+                  </button>
+                  <button type="button" class="rd-app-cell" data-relic-action="deep_keepsakes" style="grid-column:4; grid-row:3;">
+                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/34_moth_eye_heart.png" alt="深层收藏" /></div>
+                    <span class="rd-relic-label">深层收藏</span>
+                  </button>
+
+                  <!-- Row 4-5, Col 1-2: Music Widget (Link-only, no Spotify API) -->
+                  <button type="button" class="rd-music-widget" id="rd-music-widget" data-relic-action="music" data-source-state="preset">
+                    <span style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                      <span id="rd-music-kicker" style="font-size:9px;letter-spacing:0.06em;color:var(--rd-parchment);opacity:0.76;">预置示意 · 尚未有共同听过的记录</span>
+                      <span class="rd-qa-badge rd-qa-demo">仅链接</span>
+                    </span>
+                    <span class="rd-music-mid">
+                      <img class="rd-music-cover" src="relic-assets/widget_music_plate.jpg" alt="专辑封面" />
+                      <span>
+                        <span class="rd-music-title" id="rd-music-title" style="display:block;">I'm Your Man</span>
+                        <span class="rd-music-artist" id="rd-music-artist" style="display:block;">Leonard Cohen</span>
+                      </span>
+                    </span>
+                    <span class="rd-music-foot">
+                      <span class="rd-music-bar"><span class="rd-music-fill" style="display:block;"></span></span>
+                      <span class="rd-music-btn" aria-hidden="true">↗</span>
+                    </span>
+                  </button>
+
+                  <!-- Row 4, Col 4: 礼拜堂 (Partial skull stone-tile fragment) -->
+                  <button type="button" class="rd-app-cell" data-relic-action="chapel" style="grid-column:4; grid-row:4;">
+                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/35_skull_tile_fragment.png" alt="礼拜堂" style="opacity:0.88;" /></div>
+                    <span class="rd-relic-label">礼拜堂</span>
+                  </button>
+
+                  <!-- Row 5, Col 4: Pure Typography Piece "This is my design" -->
+                  <div class="rd-ambient-cell" style="grid-column:4; grid-row:5; align-self:center;" aria-hidden="true">
+                    <img class="invert-on-clean" src="relic-assets/24_this_is_my_design_text.png" alt="" style="width:58px; height:auto; opacity:0.78; filter:drop-shadow(0 4px 10px rgba(0,0,0,0.85));" />
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <!-- Bottom Chrome: Page Dots + Search Pill + Frozen 4-Relic Dock -->
+          <div class="rd-bottom-chrome">
+            <div class="rd-page-dots" role="tablist" aria-label="桌面翻页">
+              <button type="button" class="rd-page-dot active" role="tab" aria-selected="true" aria-label="第一页"></button>
+              <button type="button" class="rd-page-dot" role="tab" aria-selected="false" aria-label="第二页"></button>
+            </div>
+            <button type="button" class="rd-search-pill" data-relic-action="search">⌕ 搜索旧日对话</button>
+            <nav class="rd-dock" id="rd-dock" aria-label="桌面导航">
+              <button type="button" class="rd-dock-item" data-relic-action="chat" aria-label="聊天">
+                <img class="rd-dock-relic" src="relic-assets/15_single_antler.png" alt="" />
+                <span class="rd-dock-label">聊天</span>
+              </button>
+              <button type="button" class="rd-dock-item" data-relic-action="memory" aria-label="记忆">
+                <img class="rd-dock-relic" src="relic-assets/01_clock_wall_round.png" alt="" />
+                <span class="rd-dock-label">记忆</span>
+              </button>
+              <button type="button" class="rd-dock-item" data-relic-action="us" aria-label="我们">
+                <img class="rd-dock-relic" src="relic-assets/13_heart_padlock.png" alt="" />
+                <span class="rd-dock-label">我们</span>
+              </button>
+              <button type="button" class="rd-dock-item" data-relic-action="settings" aria-label="设置">
+                <img class="rd-dock-relic" src="relic-assets/dock4_antique_keyhole.png" alt="" />
+                <span class="rd-dock-label">设置</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+      </section>
       <section class="page chat-page" id="page-chat" aria-label="聊天预览" hidden>
-        <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg><div><h1 id="chat-name">欧欧</h1><p>always with you</p></div><svg class="title-star" aria-hidden="true"><use href="#i-star"/></svg></div><div class="chat-header-actions"><button type="button" id="jump-latest" class="jump-latest glass-control" aria-label="回到会话内最新消息" aria-controls="message-scroll" title="回到最新消息" hidden>回到最新</button><button class="icon-button glass-control" id="chat-more" aria-label="会话选项" aria-haspopup="dialog"><svg><use href="#i-more"/></svg></button></div></header>
-        <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-refresh">重新同步</button></div>
+        <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><div><h1 id="chat-name">欧欧</h1></div></div><div class="chat-header-actions"><button type="button" id="jump-latest" class="jump-latest glass-control" aria-label="回到会话内最新消息" aria-controls="message-scroll" title="回到最新消息" hidden>回到最新</button><button class="icon-button glass-control" id="chat-more" aria-label="会话选项" aria-haspopup="dialog"><svg><use href="#i-more"/></svg></button></div></header>
+        <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-steer" hidden aria-haspopup="dialog">纠偏</button><button type="button" id="live-refresh">重新同步</button></div>
         <div id="continuation-return-bar" class="continuation-return-bar" hidden><span>正在核对续窗包原文</span><button type="button" id="continuation-return">回到续窗包</button><button type="button" id="continuation-return-close" aria-label="关闭原文返回提示">×</button></div>
         <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p>
           <aside id="rollover-priority-bar" aria-label="优先换窗提醒" hidden><div role="status" aria-live="polite"><strong id="rollover-priority-title"></strong><p id="rollover-priority-note"></p></div><button type="button" id="rollover-priority-open">核对续窗包</button></aside>
           <div id="auto-rollover-bar" class="continuation-return-bar" hidden><span id="auto-rollover-note" role="status"></span><button type="button" id="auto-rollover-review">核对续窗包</button></div><div id="continuous-chat-bar" class="continuation-return-bar" hidden><span id="continuous-chat-note" role="status"></span><button id="continuous-chat-current" type="button">回到当前续窗</button><button id="continuous-chat-detach" type="button">取消本机分组</button></div><div id="continuation-preparation-bar" class="continuation-return-bar" hidden><span id="continuation-preparation-note" role="status"></span><button type="button" id="continuation-preparation-open">核对续窗包</button></div><div id="continuation-reading-bar" class="continuation-return-bar" hidden><span id="continuation-reading-note"></span><button type="button" id="continuation-reading-retry">重新核对原文</button><button type="button" id="continuation-reading-stop">关闭连续阅读</button></div><section id="continuation-history-panel" class="continuation-history-panel" hidden aria-label="来源原文回看"><div class="sheet-header"><h2>来源原文 · 只读回看</h2><button type="button" id="continuation-history-close" aria-label="关闭原文回看">×</button></div><p id="continuation-history-source"></p><p class="source-history-note">显示来源版本当前可访问的原文。草稿与发送对象仍在本窗；回看不会把原文自动交给模型。</p><p id="continuation-history-status" role="status"></p><div id="continuation-history-messages" class="source-history-messages" tabindex="0" aria-label="来源版本原文"></div><div class="source-history-controls"><button type="button" id="continuation-history-search">查找来源原文</button><button type="button" id="continuation-history-nearer" hidden>较近一级来源</button><button type="button" id="continuation-history-earlier" hidden>更早一级来源</button><button type="button" id="continuation-history-previous">上一页原文</button><button type="button" id="continuation-history-next">下一页原文</button><button type="button" id="continuation-history-retry">从头核对</button><button type="button" id="continuation-history-jump">打开来源版本</button></div></section>
-          <button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><button type="button" id="load-later" class="load-earlier" hidden>查看后续消息</button><p class="chat-endmark" aria-hidden="true">♡ &nbsp; the little things, with you.</p></main>
-        <div class="composer-area"><button type="button" id="mcp-chat-notice" hidden></button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div><div class="composer-line"><button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button><div class="input-shell"><label class="sr-only" for="message-input">写给阿晏</label><textarea id="message-input" rows="1" maxlength="12000" placeholder="写给阿晏" enterkeyhint="send"></textarea></div><button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button><button type="button" class="call-button glass-control" id="call-button" aria-label="语音通话" aria-haspopup="dialog" title="语音通话"><svg><use href="#i-phone"/></svg></button></div><div class="composer-meta"><button type="button" class="model-button" id="model-button" data-open-connection aria-label="预览模型与连接入口"><span>✧</span><span id="model-label">API</span><svg><use href="#i-down"/></svg></button><button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog">插件</button><span>外观预览 · 消息仅在本页显示</span><button type="button" class="tiny-theme" data-open-appearance aria-label="调整聊天外观"><svg><use href="#i-palette"/></svg></button></div><input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden></form></div>
+          <button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><div id="live-process"></div><button type="button" id="load-later" class="load-earlier" hidden>查看后续消息</button></main>
+        <div class="composer-area"><button type="button" id="mcp-chat-notice" hidden></button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div>
+          <div class="composer-line">
+            <button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button>
+            <div class="input-shell">
+              <label class="sr-only" for="message-input">写给阿晏</label>
+              <textarea id="message-input" rows="1" maxlength="12000" placeholder="写给阿晏" enterkeyhint="send"></textarea>
+              <button type="button" class="icon-button" id="chat-tools-button" aria-label="聊天工具" aria-haspopup="dialog" aria-controls="chat-tools-dialog" title="聊天工具"><svg><use href="#i-tools"/></svg></button>
+            </div>
+            <button type="submit" class="send-button" id="send-button" aria-label="发送示例消息" disabled><svg><use href="#i-arrow"/></svg></button>
+          </div>
+          <input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        </form></div>
       </section>
 
-      <section class="page paper overview-page" id="page-list" aria-labelledby="list-title">
-        <header class="tape-header"><div class="washi-tape"><svg class="bunny tape-bunny" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-bunny"/></svg><h1 id="list-title">我们的对话</h1><svg class="tape-letter" aria-hidden="true"><use href="#i-letter"/></svg></div><p>little letters, little days.</p></header>
-        <div class="page-content"><div class="list-tools"><label class="search-box"><svg><use href="#i-search"/></svg><input id="conversation-search" type="search" placeholder="回忆" aria-label="搜索示例对话"></label><button class="icon-button glass-control" data-new-chat aria-label="新建示例对话"><svg><use href="#i-plus"/></svg></button></div><div class="letter-card"><span class="card-deco star-one" aria-hidden="true">✦</span><span class="card-deco star-two" aria-hidden="true">☆</span><div id="search-navigation" class="search-navigation" hidden><p id="search-status" role="status"></p><div><button type="button" id="search-return">返回聊天</button><button type="button" id="search-cancel">取消</button><button type="button" id="search-retry" hidden>重试</button></div></div><div class="conversation-list" id="conversation-list"></div><button type="button" id="search-more" class="search-more" hidden>查看更多结果</button><p id="search-empty" class="empty-note" hidden>没有找到，换个词试试吧。</p><div class="card-signature" aria-hidden="true">sealed with a little love <svg><use href="#i-heart"/></svg></div></div><p class="page-note">示例列表 · 正式聊天记录未载入</p></div>
+      <section class="page workspace-page" id="page-list" aria-labelledby="list-title" hidden>
+        <header class="workspace-header">
+          <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg>桌面</button>
+          <h1 id="list-title">我们的对话</h1>
+        </header>
+        <div class="workspace-content">
+          <div class="list-tools"><label class="search-box"><svg><use href="#i-search"/></svg><input id="conversation-search" type="search" placeholder="搜索对话" aria-label="搜索示例对话"></label><button type="button" class="icon-button glass-control" data-new-chat aria-label="新建示例对话"><svg><use href="#i-plus"/></svg></button></div>
+          <div class="workspace-panel">
+            <div id="search-navigation" class="search-navigation" hidden><p id="search-status" role="status"></p><div><button type="button" id="search-return">返回聊天</button><button type="button" id="search-cancel">取消</button><button type="button" id="search-retry" hidden>重试</button></div></div><div class="conversation-list" id="conversation-list"></div><button type="button" id="search-more" class="search-more" hidden>查看更多结果</button><p id="search-empty" class="empty-note" hidden>没有找到，换个词试试吧。</p>
+          </div>
+          <p class="workspace-note" id="conversation-note">当前显示示例对话。连接后可查看此账户的聊天记录。</p>
+        </div>
       </section>
 
-      <section class="page paper overview-page" id="page-profile" aria-labelledby="profile-title" hidden>
-        <header class="tape-header"><div class="washi-tape"><svg class="bunny tape-bunny" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-bunny"/></svg><h1 id="profile-title">我的小窝</h1><svg class="tape-letter" aria-hidden="true"><use href="#i-letter"/></svg></div><p>a soft place to land.</p></header>
-        <div class="page-content profile-content"><div class="profile-card letter-card"><div class="profile-avatar" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><h2>归汀</h2><p class="profile-motto">把喜欢的日常，装进口袋里。</p><span class="status-chip"><svg><use href="#i-star"/></svg> always, together</span><div class="profile-menu"><button type="button" data-open-usage><svg><use href="#i-letter"/></svg><span>使用量<small>上下文、Token 与费用账本</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-page="saved"><svg><use href="#i-heart"/></svg><span>我的收藏<small>想再读一遍的话</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-appearance><svg><use href="#i-palette"/></svg><span>外观与壁纸<small>字体、头像和喜欢的壁纸</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-open-connection><svg><use href="#i-cloud"/></svg><span>模型与连接<small>API / Codex CLI</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button type="button" data-open-memory><svg><use href="#i-cloud"/></svg><span>记忆库连接<small>为完成后的记忆库留好位置</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button type="button" data-open-mcp><svg><use href="#i-plug"/></svg><span>MCP 插件设置<small>管理插件与连接地址</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button type="button" data-open-pwa><svg><use href="#i-down"/></svg><span>安装到桌面<small id="pwa-menu-status">安装与离线使用</small></span><svg class="chevron"><use href="#i-next"/></svg></button><button data-page="list"><svg><use href="#i-letter"/></svg><span>我们的对话<small>回到日常的小信箱</small></span><svg class="chevron"><use href="#i-next"/></svg></button></div><div class="home-mode-setting"><button type="button" id="home-mode" role="switch" aria-checked="false"><span>温馨模式<small>收起用量与技术信息，让页面安静一点</small></span><span id="home-mode-status" aria-hidden="true">已关闭</span></button></div><section class="quota-card" aria-labelledby="quota-title"><div class="quota-heading"><h3 id="quota-title">Codex 额度与用量</h3><button type="button" id="quota-refresh">刷新</button></div><p id="quota-status" role="status">连接归汀后同步</p><div id="quota-windows"></div><p id="quota-weekly">每周额度 · 尚未提供</p><dl id="quota-tokens"></dl><p id="quota-updated"></p><small>在「我的」中每 30 秒同步，回到前台立即刷新。以官方最新返回为准。</small></section><div class="profile-doodles" aria-hidden="true"><span>✦</span><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>♡</span></div><p class="profile-footer">YOU + ME + ALL THE LITTLE THINGS</p></div><p class="page-note">界面预览 · 设置入口展示</p></div>
+      <section class="page workspace-page" id="page-profile" aria-labelledby="profile-title" hidden>
+        <header class="workspace-header">
+          <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg>桌面</button>
+          <div class="workspace-title-row">
+            <h1 id="profile-title">设置</h1>
+            <div class="profile-avatar" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div>
+          </div>
+        </header>
+        <div class="workspace-content settings-content">
+          <section class="workspace-panel settings-group" aria-labelledby="settings-connection-title">
+            <h2 id="settings-connection-title">账号与连接</h2>
+            <div class="settings-menu">
+              <button type="button" data-open-connection><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>模型与连接<small>账号登录、API 与 Codex CLI</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" data-open-memory><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>记忆库连接<small>查看记忆库连接状态</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" data-open-mcp><svg aria-hidden="true"><use href="#i-plug"/></svg><span>MCP 插件设置<small>管理插件与连接地址</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+            </div>
+          </section>
+          <section class="workspace-panel settings-group" aria-labelledby="settings-device-title">
+            <h2 id="settings-device-title">外观与设备</h2>
+            <div class="settings-menu">
+              <button type="button" data-open-appearance><svg aria-hidden="true"><use href="#i-palette"/></svg><span>外观与壁纸<small>字体、头像与自定义壁纸</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" data-open-pwa><svg aria-hidden="true"><use href="#i-down"/></svg><span>安装到桌面<small id="pwa-menu-status">安装与离线使用</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+            </div>
+            <div class="home-mode-setting">
+              <button type="button" id="home-mode" role="switch" aria-checked="true"><span>温馨模式<small>收起聊天用量和账户额度。单条用量可在消息详情查看。</small></span><span id="home-mode-status" aria-hidden="true">已开启</span></button>
+            </div>
+          </section>
+          <section class="workspace-panel settings-group process-settings" aria-labelledby="process-title">
+            <h2 id="process-title">回复过程</h2>
+            <label>显示方式<select id="process-mode"><option value="light">轻量</option><option value="technical">技术透明</option></select></label>
+            <label>角色化字幕<select id="process-tone"><option value="off">关闭</option><option value="calm">冷静</option><option value="bold">坏一点</option><option value="soft">软一点</option></select></label>
+            <p>展开回答下方的「回复过程」可查看公开依据。温馨模式下，技术详情默认收起。字幕只在等待时偶尔出现。</p>
+          </section>
+          <section class="workspace-panel settings-group" aria-labelledby="settings-usage-title">
+            <h2 id="settings-usage-title">用量</h2>
+            <div class="settings-menu">
+              <button type="button" data-open-usage><svg aria-hidden="true"><use href="#i-letter"/></svg><span>使用量<small>上下文、Token 与费用账本</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+            </div>
+            <section class="quota-card" aria-labelledby="quota-title"><div class="quota-heading"><h3 id="quota-title">Codex 额度与用量</h3><button type="button" id="quota-refresh">刷新</button></div><p id="quota-status" role="status">连接归汀后同步</p><div id="quota-windows"></div><p id="quota-weekly">每周额度 · 尚未提供</p><dl id="quota-tokens"></dl><p id="quota-updated"></p><small>在「设置」中每 30 秒同步，回到前台立即刷新。以官方最新返回为准。</small></section>
+          </section>
+        </div>
       </section>
 
-      <section class="page paper overview-page" id="page-saved" aria-labelledby="saved-title" hidden>
-        <header class="tape-header"><div class="washi-tape"><svg class="bunny tape-bunny" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-bunny"/></svg><h1 id="saved-title">小小收藏夹</h1><svg class="tape-letter" aria-hidden="true"><use href="#i-heart"/></svg></div><p>keep the lovely little things.</p></header>
-        <div class="page-content saved-content"><div id="saved-samples"><article class="saved-note"><span class="note-date">日常碎片 · 示例</span><p>像一封每天都能打开的信。</p><button data-open-first><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><article class="saved-note"><span class="note-date">周末清单 · 示例</span><p>散步，翻几页书。<br>剩下的时间，留给临时的小心情。</p><button data-open-weekend><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><p class="page-note">示例收藏 · 未连接真实记忆库</p></div><div id="saved-real" hidden><div class="saved-toolbar"><label><span class="sr-only">搜索收藏</span><input id="saved-search" type="search" placeholder="找一段想再读的话…" autocomplete="off"></label><button type="button" id="saved-refresh">刷新</button></div><p id="saved-count"></p><p class="saved-device-note">保存在当前设备。退出登录或清除网站数据会移除收藏；删除原会话会保留收藏的文字副本。</p><p id="saved-feedback" role="status"></p><div id="saved-items"></div></div></div>
+      <section class="page workspace-page" id="page-saved" aria-labelledby="saved-title" hidden>
+        <header class="workspace-header">
+          <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg>桌面</button>
+          <h1 id="saved-title">收藏</h1>
+        </header>
+        <div class="workspace-content">
+          <div id="saved-samples"><article class="saved-note"><span class="note-date">日常碎片 · 示例</span><p>像一封每天都能打开的信。</p><button data-open-first><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><article class="saved-note"><span class="note-date">周末清单 · 示例</span><p>散步，翻几页书。<br>剩下的时间，留给临时的小心情。</p><button data-open-weekend><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><p class="workspace-note">当前显示收藏示例。连接后可查看此账户的收藏。</p></div><div id="saved-real" hidden><div class="saved-toolbar"><label><span class="sr-only">搜索收藏</span><input id="saved-search" type="search" placeholder="找一段想再读的话…" autocomplete="off"></label><button type="button" id="saved-refresh">刷新</button></div><p id="saved-count"></p><p class="saved-device-note">保存在当前设备。退出登录或清除网站数据会移除收藏；删除原会话会保留收藏的文字副本。</p><p id="saved-feedback" role="status"></p><div id="saved-items"></div></div></div>
       </section>
-
-      <nav class="bottom-nav" id="bottom-nav" aria-label="底部导航"><button data-page="list" aria-label="对话列表"><svg><use href="#i-letter"/></svg><span>对话</span></button><button data-page="saved" aria-label="收藏"><svg><use href="#i-heart"/></svg><span>收藏</span></button><button data-open-appearance aria-label="外观设置"><svg><use href="#i-palette"/></svg><span>外观</span></button><button data-page="profile" aria-label="我的小窝"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg><span>我的</span></button></nav>
     </div>
   </div>
 
   <dialog class="appearance-panel" id="appearance-dialog" aria-labelledby="appearance-title">
-    <div class="sheet-header"><div><span class="eyebrow">made for your little world</span><h2 id="appearance-title">喜欢的样子 ♡</h2></div><button class="icon-button" data-close-dialog aria-label="关闭外观设置"><svg><use href="#i-close"/></svg></button></div>
-    <p class="sheet-intro">把每一页，都换成喜欢的样子。</p>
+    <div class="sheet-header"><h2 id="appearance-title">外观设置</h2><button class="icon-button" data-close-dialog aria-label="关闭外观设置"><svg><use href="#i-close"/></svg></button></div>
     <fieldset id="appearance-controls" disabled>
       <legend class="sr-only">外观设置</legend>
       <div class="appearance-tabs" role="tablist" aria-label="外观分类">
@@ -140,16 +383,16 @@
         <button type="button" role="tab" id="appearance-tab-wallpaper" aria-controls="appearance-wallpaper" aria-selected="false" tabindex="-1" data-appearance-tab="wallpaper">壁纸</button>
       </div>
       <section class="appearance-tab-panel" id="appearance-style" role="tabpanel" aria-labelledby="appearance-tab-style" tabindex="0">
-        <fieldset><legend>配色</legend><div class="palette-options"><button type="button" class="palette-option" data-palette="pink" aria-pressed="true"><span class="palette-swatch pink-swatch"><svg><use href="#i-check"/></svg></span><strong>奶油粉</strong><small>奶白 · 浅粉 · 雾灰</small></button><button type="button" class="palette-option" data-palette="milk" aria-pressed="false"><span class="palette-swatch milk-swatch"><svg><use href="#i-check"/></svg></span><strong>牛奶灰</strong><small>奶白 · 银灰 · 淡粉</small></button></div></fieldset>
-        <fieldset><legend>气泡质感</legend><div class="segmented"><button type="button" data-material="paper" aria-pressed="true">软糯纸感</button><button type="button" data-material="glass" aria-pressed="false">清透玻璃</button></div><p class="field-note">玻璃模式增加透光、柔化和亮边。</p></fieldset>
-        <fieldset><legend>背景信纸</legend><div class="segmented"><button type="button" data-pattern="dots" aria-pressed="true">小波点</button><button type="button" data-pattern="plain" aria-pressed="false">素色留白</button></div><p class="field-note">使用照片壁纸时，信纸底纹暂时隐藏。</p></fieldset>
+        <fieldset><legend>聊天气泡色调</legend><div class="palette-options"><button type="button" class="palette-option" data-palette="pink" aria-pressed="true"><span class="palette-swatch pink-swatch"><svg><use href="#i-check"/></svg></span><strong>暖灰</strong><small>偏暖色调</small></button><button type="button" class="palette-option" data-palette="milk" aria-pressed="false"><span class="palette-swatch milk-swatch"><svg><use href="#i-check"/></svg></span><strong>冷灰</strong><small>偏冷色调</small></button></div></fieldset>
+        <fieldset><legend>气泡质感</legend><div class="segmented"><button type="button" data-material="paper" aria-pressed="true">哑光纸感</button><button type="button" data-material="glass" aria-pressed="false">清透玻璃</button></div><p class="field-note">玻璃模式增加透光、柔化和亮边。</p></fieldset>
+        <fieldset><legend>背景纹理</legend><div class="segmented"><button type="button" data-pattern="dots" aria-pressed="true">小波点</button><button type="button" data-pattern="plain" aria-pressed="false">纯色</button></div><p class="field-note">使用照片壁纸时，底纹暂时隐藏。</p></fieldset>
         <button type="button" class="reset-button" id="reset-appearance">恢复全部默认外观</button>
       </section>
       <section class="appearance-tab-panel" id="appearance-font" role="tabpanel" aria-labelledby="appearance-tab-font" tabindex="0" hidden>
         <label class="field-label" for="font-family">文字风格</label>
         <select id="font-family"><option value="system">默认圆润</option><option value="sans">清爽黑体</option><option value="serif">温柔宋体</option><option value="custom" disabled>我的字体（先上传）</option></select>
         <p class="field-note">预设使用设备自带字体，不同设备的字形会略有不同。</p>
-        <div class="font-specimen" aria-label="字体效果预览"><span>给日常留一页</span><p>把今天的小事，<br>慢慢写给我。</p><small>Always, with you. 0123456789</small></div>
+        <div class="font-specimen" aria-label="字体效果预览"><span>字体预览</span><p>归汀 · 聊天文字</p><small>Aa 0123456789</small></div>
         <label class="range-label" for="text-size"><span>聊天字号</span><output id="text-size-label" for="text-size">15 px</output></label><input id="text-size" type="range" min="14" max="20" step="1" value="15">
         <div class="asset-actions"><button type="button" class="upload-button" data-upload="font">上传字体</button><button type="button" class="asset-remove" data-remove="font" disabled>移除字体</button></div>
         <p class="asset-name" id="font-file-name">还没有上传字体</p>
@@ -167,9 +410,9 @@
         <input type="file" id="ai-upload" data-asset-input="ai" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
       </section>
       <section class="appearance-tab-panel" id="appearance-wallpaper" role="tabpanel" aria-labelledby="appearance-tab-wallpaper" tabindex="0" hidden>
-        <div class="wallpaper-preview" id="wallpaper-preview"><span>一张属于这里的风景</span><small>照片会铺在聊天、列表和个人页后面</small></div>
-        <div class="asset-actions"><button type="button" class="upload-button" data-upload="wallpaper">上传壁纸</button><button type="button" class="asset-remove" data-remove="wallpaper" disabled>恢复信纸</button></div>
-        <p class="asset-name" id="wallpaper-file-name">正在使用默认信纸</p>
+        <div class="wallpaper-preview" id="wallpaper-preview"><span>壁纸预览</span><small>照片会铺在聊天、列表和个人页后面</small></div>
+        <div class="asset-actions"><button type="button" class="upload-button" data-upload="wallpaper">上传壁纸</button><button type="button" class="asset-remove" data-remove="wallpaper" disabled>使用默认背景</button></div>
+        <p class="asset-name" id="wallpaper-file-name">正在使用默认背景</p>
         <div id="wallpaper-adjustments" hidden>
           <label class="field-label" for="wallpaper-fit">图片显示</label><select id="wallpaper-fit"><option value="cover">铺满页面</option><option value="contain">完整显示</option></select>
           <label class="range-label" for="wallpaper-opacity"><span>壁纸浓度</span><output id="wallpaper-opacity-label">60%</output></label><input id="wallpaper-opacity" type="range" min="15" max="100" step="5" value="60">
@@ -191,7 +434,7 @@
       <p class="field-note">验证后此设备会自动连接，关闭应用再打开也无需重复输入。换设备、主动退出或清除网站数据后需要重新验证。</p>
     </form>
     <p id="connection-feedback" class="connection-feedback" role="status" aria-live="polite"></p>
-    <div id="live-settings" hidden><p id="device-login-status" class="field-note" role="status"></p><div id="providerSettings"></div><button type="button" id="live-logout" class="reset-button">退出此设备并清除聊天缓存</button></div>
+    <div id="live-settings" hidden><p id="device-login-status" class="field-note" role="status"></p><div id="providerSettings"></div><button type="button" id="live-logout" class="reset-button danger-button">退出此设备并清除聊天缓存</button></div>
   </dialog>
   <dialog id="delete-dialog" class="confirm-panel" aria-labelledby="delete-title" aria-describedby="delete-description">
     <h2 id="delete-title">删除会话？</h2>
@@ -202,7 +445,7 @@
   <dialog id="mcp-chat-dialog" class="mcp-panel" aria-labelledby="mcp-chat-title">
     <div class="sheet-header"><h2 id="mcp-chat-title">本窗插件与调用</h2><button type="button" id="mcp-chat-close" class="icon-button" aria-label="关闭本窗插件"><svg><use href="#i-close"/></svg></button></div>
     <p class="sheet-intro">选择本窗可用的插件。模型能看到工具说明；确认调用时，所列参数会发送给插件。工具返回内容会用于继续回复。</p>
-    <details><summary>本窗可用插件</summary><div id="mcp-chat-plugins"></div><div class="dialog-actions"><button type="button" id="mcp-chat-save" disabled>保存选择</button></div></details>
+    <details><summary>本窗可用插件</summary><div id="mcp-chat-plugins"></div><div class="dialog-actions"><button type="button" id="mcp-chat-save" disabled class="primary-action">保存选择</button></div></details>
     <div class="settings-toolbar"><button type="button" id="mcp-chat-refresh">刷新状态</button></div>
     <p id="mcp-chat-feedback" class="dialog-feedback" role="status"></p>
     <div id="mcp-chat-actions"></div>
@@ -220,8 +463,8 @@
         <label for="mcp-oauth-client-id">Client ID</label><input id="mcp-oauth-client-id" maxlength="2048" placeholder="仅支持无需 Client Secret 的公开客户端" autocomplete="off">
         <p class="sheet-intro">回调地址：https://www.ouoalways.com/design-preview/mcp-oauth-callback.html</p>
       </details>
-      <div class="dialog-actions"><button type="button" id="mcp-oauth-login">登录授权</button><button type="button" id="mcp-oauth-logout" hidden>退出授权</button></div>
-      <div id="mcp-oauth-review" hidden><p id="mcp-oauth-review-text" class="sheet-intro"></p><button type="button" id="mcp-oauth-continue">前往服务商授权</button><button type="button" id="mcp-oauth-cancel">取消</button></div>
+      <div class="dialog-actions"><button type="button" id="mcp-oauth-login">登录授权</button><button type="button" id="mcp-oauth-logout" hidden class="danger-button">退出授权</button></div>
+      <div id="mcp-oauth-review" hidden><p id="mcp-oauth-review-text" class="sheet-intro"></p><button type="button" id="mcp-oauth-continue" class="primary-action">前往服务商授权</button><button type="button" id="mcp-oauth-cancel">取消</button></div>
     </section>
     <form id="mcp-credentials-form" class="mcp-form" autocomplete="off">
       <label for="mcp-credentials-token">Bearer token</label>
@@ -235,7 +478,7 @@
       <input id="mcp-credentials-header-value" type="password" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入新的密钥值">
       <p class="field-note">密钥加密保存，不会回显或导出。用于此插件的连接检测和经你确认的 API／Codex 调用。更改地址或认证配置后需重新绑定。</p>
       <p id="mcp-credentials-feedback" class="dialog-feedback" role="status"></p>
-      <div class="dialog-actions"><button type="button" id="mcp-credentials-refresh">刷新状态</button><button type="button" id="mcp-credentials-remove">移除全部</button><button type="submit" id="mcp-credentials-save">保存密钥</button></div>
+      <div class="dialog-actions"><button type="button" id="mcp-credentials-refresh">刷新状态</button><button type="button" id="mcp-credentials-remove" class="danger-button">移除全部</button><button type="submit" id="mcp-credentials-save" class="primary-action">保存密钥</button></div>
     </form>
   </dialog>
   <dialog id="mcp-dialog" class="mcp-panel" aria-labelledby="mcp-title">
@@ -245,7 +488,7 @@
     <div id="mcp-list" class="mcp-list"></div>
     <form id="mcp-form" class="mcp-form" autocomplete="off">
       <h3 id="mcp-form-title">添加插件</h3>
-      <label for="mcp-name">插件名称</label><input id="mcp-name" required maxlength="60" placeholder="例如：我的阅读小窝">
+      <label for="mcp-name">插件名称</label><input id="mcp-name" required maxlength="60" placeholder="例如：阅读工具">
       <label for="mcp-server-id">配置 ID</label><input id="mcp-server-id" maxlength="64" placeholder="例如 reading（留空自动生成）" spellcheck="false">
       <label for="mcp-transport">连接方式</label><select id="mcp-transport"><option value="streamable-http">Streamable HTTP</option><option value="stdio">STDIO（服务端进程）</option><option value="sse">SSE（兼容配置）</option></select>
       <div id="mcp-http-fields"><label for="mcp-url">服务地址</label><input id="mcp-url" type="url" required maxlength="2048" inputmode="url" spellcheck="false" autocapitalize="none" placeholder="https://example.com/mcp" aria-describedby="mcp-url-note">
@@ -259,8 +502,8 @@
     <p id="mcp-feedback" class="dialog-feedback" role="status" aria-live="polite"></p>
     <p id="mcp-storage-footnote" class="sheet-footnote">旧本机草稿保留，可在连接后手动导入。</p>
   </dialog>
-  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-ledger">使用量</button><button type="button" id="session-memory">记忆证据</button><button type="button" id="session-memory-review" hidden>记忆确认预览（离线）</button><button type="button" id="session-continuation">续窗包</button><button type="button" id="session-continuation-links">续窗关系</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
-  <dialog id="continuation-links-dialog" class="confirm-panel" aria-labelledby="continuation-links-title"><div class="sheet-header"><div><p id="continuation-links-source"></p><h2 id="continuation-links-title">续窗关系</h2></div><button type="button" class="icon-button" data-close-dialog aria-label="关闭续窗关系">×</button></div><p id="continuation-links-feedback" role="status"></p><ol id="continuation-links-list" class="continuation-links-list"></ol><section id="continuation-outcome-panel" class="continuation-outcome-panel" aria-label="接续结果核对" hidden><h3>接续结果核对</h3><p id="continuation-outcome-pair"></p><p id="continuation-outcome-status" role="status" aria-live="polite"></p><dl id="continuation-outcome-values"></dl><p class="budget-note">收件不等于模型已处理；首条回复完成不等于重要记忆保留。这里只读已有回执，不会重发或再次建窗。</p><div class="dialog-actions"><button id="continuation-outcome-input" type="button" hidden>查看接续原消息</button><button id="continuation-outcome-reply" type="button" hidden>查看首条回复</button></div></section><button type="button" id="continuation-links-refresh">刷新关系</button></dialog>
+  <dialog id="session-actions-dialog" class="confirm-panel" aria-labelledby="session-actions-title"><div class="sheet-header"><h2 id="session-actions-title">会话选项</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭会话选项"><svg><use href="#i-close"/></svg></button></div><div class="session-actions"><button type="button" id="session-context">本窗状态</button><button type="button" id="session-budget">上下文用量</button><button type="button" id="session-ledger">使用量</button><button type="button" id="session-memory">记忆证据</button><button type="button" id="session-memory-review" hidden>记忆确认预览（离线）</button><button type="button" id="session-continuation">续窗包</button><button type="button" id="session-continuation-links">续窗关系</button><button type="button" id="session-rename">重命名</button><button type="button" id="session-remove" class="danger-button">删除会话</button><button type="button" id="session-settings">我的设置</button></div></dialog>
+  <dialog id="continuation-links-dialog" class="confirm-panel" aria-labelledby="continuation-links-title"><div class="sheet-header"><div><p id="continuation-links-source"></p><h2 id="continuation-links-title">续窗关系</h2></div><button type="button" class="icon-button" data-close-dialog aria-label="关闭续窗关系">×</button></div><p id="continuation-links-feedback" role="status"></p><ol id="continuation-links-list" class="continuation-links-list"></ol><section id="continuation-outcome-panel" class="continuation-outcome-panel" aria-label="接续结果核对" hidden><h3>接续结果核对</h3><p id="continuation-outcome-pair"></p><p id="continuation-outcome-status" role="status" aria-live="polite"></p><dl id="continuation-outcome-values"></dl><p class="budget-note">收件不等于模型已处理；首条回复完成不等于重要记忆保留。这里只读已有回执，不会重发或再次建窗。</p><div class="dialog-actions"><button id="continuation-outcome-input" type="button" hidden class="primary-action">查看接续原消息</button><button id="continuation-outcome-reply" type="button" hidden>查看首条回复</button></div></section><button type="button" id="continuation-links-refresh">刷新关系</button></dialog>
   <main id="ledger-dialog" class="ledger-panel" aria-labelledby="ledger-title" hidden>
     <header class="sheet-header"><div><p id="ledger-session" class="ledger-note"></p><h1 id="ledger-title" tabindex="-1">归汀 · 使用量</h1></div><button type="button" id="ledger-close" class="ledger-back">返回</button></header>
     <div class="ledger-filters"><label>会话<select id="ledger-session-select" aria-label="用量会话"><option value="">选择会话</option></select></label><label>范围<select id="ledger-scope"><option value="session">当前会话</option><option value="all">全部会话</option></select></label><label>运行模式<select id="ledger-mode"><option value="api">API</option><option value="codex">Codex</option></select></label><label>模型<select id="ledger-model"><option value="">全部模型</option></select></label><button type="button" id="ledger-refresh">刷新</button></div>
@@ -285,7 +528,7 @@
         <label>统计时区<input id="ledger-policy-zone" maxlength="80" placeholder="Asia/Shanghai" required></label>
         <label>币种<input id="ledger-policy-currency" maxlength="3" pattern="[A-Z]{3}" value="USD" required></label>
         <label>每日预算<input id="ledger-policy-day" inputmode="decimal" placeholder="未设置"></label><label>每月预算<input id="ledger-policy-month" inputmode="decimal" placeholder="未设置"></label>
-        <p id="ledger-budget-policy-note" class="ledger-note"></p><p id="ledger-policy-changed" class="ledger-note" role="status"></p><button type="submit" id="ledger-policy-save">保存设置</button>
+        <p id="ledger-budget-policy-note" class="ledger-note"></p><p id="ledger-policy-changed" class="ledger-note" role="status"></p><button type="submit" id="ledger-policy-save" class="primary-action">保存设置</button>
       </form></details></section>
       <section class="ledger-section"><h3>用量明细</h3><p id="ledger-record-status" class="ledger-note" role="status"></p><div id="ledger-record-list"></div><div class="ledger-row"><button type="button" id="ledger-record-prev" disabled>上一页</button><button type="button" id="ledger-record-next" disabled>下一页</button></div></section>
       <section class="ledger-section"><h3>压缩与续窗记录</h3><div id="ledger-events"></div></section>
@@ -305,7 +548,7 @@
       <section class="context-card"><h3>上下文空间</h3>
         <div id="budget-meter" class="budget-meter" hidden><span id="budget-percentage"></span><progress id="budget-progress" max="100" value="0" aria-label="估算的上下文占用"></progress></div>
         <dl><dt>窗口上限</dt><dd id="budget-window" data-budget-value></dd><dt>最近占用估算</dt><dd id="budget-used" data-budget-value></dd><dt>剩余估算</dt><dd id="budget-remaining" data-budget-value></dd></dl>
-        <p id="budget-explanation" class="budget-note"></p><section id="budget-stage" class="context-card" hidden><h3>换窗阶段</h3><p id="budget-stage-status" role="status"></p><p id="budget-stage-distance"></p><p class="budget-note">1,000K 实际容量方案：500K 准备、600K 建议换窗、700K 日常兜底、800K 特殊应急。这里只提示，不会自动换窗或调用模型。</p><button type="button" id="budget-stage-prepare">整理接续材料</button></section>
+        <p id="budget-explanation" class="budget-note"></p><section id="budget-stage" class="context-card" hidden><h3>换窗阶段</h3><p id="budget-stage-status" role="status"></p><p id="budget-stage-distance"></p><p class="budget-note">1,000K 实际容量方案：500K 准备、600K 建议换窗、700K 日常兜底、800K 特殊应急。这里只提示，不会自动换窗或调用模型。</p><button type="button" id="budget-stage-prepare" class="primary-action">整理接续材料</button></section>
       </section>
       <p id="budget-compaction" class="budget-note" data-budget-value></p>
       <p class="budget-note">上报时间：<span id="budget-updated" data-budget-value></span><br><span id="budget-freshness" data-budget-value></span></p>
@@ -313,7 +556,7 @@
     <section id="compact-controls" class="context-card" hidden>
       <h3>整理当前上下文</h3><p id="compact-status" class="budget-note" role="status"></p>
       <div class="dialog-actions"><button type="button" id="compact-start">压缩当前上下文</button><button type="button" id="compact-reconcile" hidden>核对压缩结果</button></div>
-      <div id="compact-confirm" hidden><p class="budget-note">将调用 Codex 压缩本窗的模型上下文，可能消耗订阅额度。原聊天记录保留，但模型上下文中的部分细节可能丢失。处理完成前，本窗暂不能发送消息或创建分支。</p><div class="dialog-actions"><button type="button" id="compact-cancel">取消</button><button type="button" id="compact-submit">开始压缩</button></div></div>
+      <div id="compact-confirm" hidden><p class="budget-note">将调用 Codex 压缩本窗的模型上下文，可能消耗订阅额度。原聊天记录保留，但模型上下文中的部分细节可能丢失。处理完成前，本窗暂不能发送消息或创建分支。</p><div class="dialog-actions"><button type="button" id="compact-cancel">取消</button><button type="button" id="compact-submit" class="primary-action">开始压缩</button></div></div>
     </section>
     <div class="dialog-actions"><button type="button" id="budget-refresh">刷新用量</button></div>
   </dialog>
@@ -329,7 +572,7 @@
     <p id="continuation-feedback" class="budget-note" role="status" aria-live="polite"></p>
     <p class="budget-note">带到新窗后先保留为草稿，确认发送才会交给模型。新窗使用同类连接（API 或 Codex），模型以新窗设置为准。</p>
     <p id="continuation-recovery-note" class="budget-note" hidden>创建前会按当前连接保存待确认续窗包，刷新后可回到本窗续窗包核对。退出设备并清除数据会移除本机记录。</p>
-    <div class="dialog-actions"><button type="button" id="continuation-refresh">重新整理</button><button type="button" id="continuation-copy">复制续窗包</button><button type="button" id="continuation-reconcile" hidden>核对创建结果</button><button type="button" id="continuation-context-skip" hidden>停止后续设置复制并核对新窗</button><button type="button" id="continuation-create" class="upload-button">带到新窗草稿</button></div>
+    <div class="dialog-actions"><button type="button" id="continuation-refresh">重新整理</button><button type="button" id="continuation-copy">复制续窗包</button><button type="button" id="continuation-reconcile" hidden>核对创建结果</button><button type="button" id="continuation-context-skip" hidden>停止后续设置复制并核对新窗</button><button type="button" id="continuation-create" class="upload-button primary-action">带到新窗草稿</button></div>
   </dialog>
   <dialog id="context-dialog" class="context-panel" aria-labelledby="context-title">
     <div class="sheet-header"><div><span id="context-session-name" class="context-session-name"></span><h2 id="context-title">本窗状态</h2></div><button type="button" id="context-close" class="icon-button" aria-label="关闭本窗状态"><svg><use href="#i-close"/></svg></button></div>
@@ -357,7 +600,7 @@
       </fieldset>
       <p class="field-note">这些是你填写的本窗配置。关闭某一项会保留填写内容，之后可重新启用；已有聊天记录仍会保留。</p>
       <p id="context-feedback" role="status" aria-live="polite"></p>
-      <div class="dialog-actions"><button type="button" id="context-refresh">刷新</button><button type="button" id="context-reset">恢复默认</button><button type="submit" id="context-save" class="upload-button">保存</button></div>
+      <div class="dialog-actions"><button type="button" id="context-refresh">刷新</button><button type="button" id="context-reset">恢复默认</button><button type="submit" id="context-save" class="upload-button primary-action">保存</button></div>
     </form>
   </dialog>
   <dialog id="rename-dialog" class="confirm-panel" aria-labelledby="rename-title"><h2 id="rename-title">重命名会话</h2><form id="rename-form"><label class="field-label" for="rename-input">会话名称</label><input id="rename-input" required maxlength="240" autocomplete="off"><p id="rename-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="rename-cancel">取消</button><button type="submit" id="rename-save">保存</button></div></form></dialog>
@@ -370,7 +613,7 @@
     <section id="memory-confirm-review-compose">
       <label for="memory-confirm-review-content">准备保存的记忆（演练输入）</label>
       <textarea id="memory-confirm-review-content" rows="5" maxlength="1000" autocomplete="off" spellcheck="false" aria-describedby="memory-confirm-review-feedback"></textarea>
-      <div class="dialog-actions"><button type="button" id="memory-confirm-review-next">预览确认内容</button></div>
+      <div class="dialog-actions"><button type="button" id="memory-confirm-review-next" class="primary-action">预览确认内容</button></div>
     </section>
     <section id="memory-confirm-review-confirm" hidden>
       <p class="field-note">请核对下面的内容。确认预览最多有效两分钟；会话变更后不能完成演练。</p>
@@ -378,28 +621,111 @@
       <label class="memory-confirm-review-check"><input type="checkbox" id="memory-confirm-review-understood">我知道这里只是演练，不会写入记忆库</label>
       <label for="memory-confirm-review-phrase">输入「确认演练」</label>
       <input id="memory-confirm-review-phrase" type="text" maxlength="10" autocomplete="off" spellcheck="false">
-      <div class="dialog-actions"><button type="button" id="memory-confirm-review-back">返回编辑</button><button type="button" id="memory-confirm-review-submit" disabled>完成离线演练（不保存）</button></div>
+      <div class="dialog-actions"><button type="button" id="memory-confirm-review-back">返回编辑</button><button type="button" id="memory-confirm-review-submit" disabled class="primary-action">完成离线演练（不保存）</button></div>
     </section>
     <p role="status" aria-live="polite" id="memory-confirm-review-feedback"></p>
   </dialog>
-  <dialog id="memory-dialog" class="mcp-panel" aria-labelledby="memory-title"><div class="sheet-header"><h2 id="memory-title">记忆库连接</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭记忆库连接"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">先保存连接信息，等你的记忆库完成后接入。当前不会读取、写入或改变已有记忆。</p><span class="mcp-status">待接入 · 本机配置</span><form id="memory-form" class="mcp-form" autocomplete="off"><label for="memory-name">记忆库名称</label><input id="memory-name" maxlength="60" required placeholder="我们的记忆库"><label for="memory-url">服务地址</label><input id="memory-url" type="url" required maxlength="2048" placeholder="https://example.com/memory" spellcheck="false"><label for="memory-kind">连接协议</label><select id="memory-kind"><option value="http">HTTP API（之后核对接口）</option><option value="mcp">MCP Streamable HTTP</option></select><label for="memory-namespace">记忆空间（可选）</label><input id="memory-namespace" maxlength="120" placeholder="例如 our-home"><label for="memory-auth">服务端密钥环境变量（可选）</label><input id="memory-auth" maxlength="120" placeholder="MEMORY_API_KEY" spellcheck="false"><label class="mcp-preference"><input id="memory-enabled" type="checkbox" checked>接入后启用记忆召回</label><div class="dialog-actions"><button type="button" id="memory-refresh">刷新配置</button><button type="button" id="memory-delete">删除配置</button><button type="submit" id="memory-save">保存配置</button></div></form><p class="field-note">这里只存环境变量名称，请勿填写真实密钥。接口适配完成后再验证召回和写入。</p><p id="memory-feedback" class="dialog-feedback" role="status"></p></dialog>
+  <dialog id="memory-dialog" class="mcp-panel" aria-labelledby="memory-title"><div class="sheet-header"><h2 id="memory-title">记忆库连接</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭记忆库连接"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">先保存连接信息，等你的记忆库完成后接入。当前不会读取、写入或改变已有记忆。</p><span class="mcp-status">待接入 · 本机配置</span><form id="memory-form" class="mcp-form" autocomplete="off"><label for="memory-name">记忆库名称</label><input id="memory-name" maxlength="60" required placeholder="我们的记忆库"><label for="memory-url">服务地址</label><input id="memory-url" type="url" required maxlength="2048" placeholder="https://example.com/memory" spellcheck="false"><label for="memory-kind">连接协议</label><select id="memory-kind"><option value="http">HTTP API（之后核对接口）</option><option value="mcp">MCP Streamable HTTP</option></select><label for="memory-namespace">记忆空间（可选）</label><input id="memory-namespace" maxlength="120" placeholder="例如 our-home"><label for="memory-auth">服务端密钥环境变量（可选）</label><input id="memory-auth" maxlength="120" placeholder="MEMORY_API_KEY" spellcheck="false"><label class="mcp-preference"><input id="memory-enabled" type="checkbox" checked>接入后启用记忆召回</label><div class="dialog-actions"><button type="button" id="memory-refresh">刷新配置</button><button type="button" id="memory-delete" class="danger-button">删除配置</button><button type="submit" id="memory-save">保存配置</button></div></form><p class="field-note">这里只存环境变量名称，请勿填写真实密钥。接口适配完成后再验证召回和写入。</p><p id="memory-feedback" class="dialog-feedback" role="status"></p></dialog>
+  <dialog id="chat-tools-dialog" class="chat-sheet" aria-labelledby="chat-tools-title">
+    <div class="sheet-header">
+      <h2 id="chat-tools-title">聊天工具</h2>
+      <button type="button" class="icon-button" data-close-dialog aria-label="关闭聊天工具"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="chat-choices">
+      <button type="button" id="model-button" data-open-connection aria-label="预览模型与连接入口" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-cloud"/></svg>模型与连接<small id="model-label">API</small></button>
+      <button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-plug"/></svg><span id="mcp-chat-label">插件</span></button>
+      <button type="button" data-open-appearance aria-label="调整聊天外观" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-palette"/></svg>聊天外观</button>
+      <button type="button" id="chat-tools-refresh" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>重新同步</button>
+      <button type="button" id="call-button" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-phone"/></svg><span id="call-label">语音通话</span><small id="call-note">尚未接入</small></button>
+    </div>
+    <p id="chat-tools-note">外观预览 · 消息仅在本页显示</p>
+  </dialog>
+  <dialog id="message-options-dialog" class="chat-sheet" aria-labelledby="message-options-title" aria-describedby="message-excerpt">
+    <div class="sheet-header">
+      <h2 id="message-options-title">消息操作</h2>
+      <button type="button" class="icon-button" data-close-dialog aria-label="关闭消息操作"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <p id="message-excerpt" dir="auto"></p>
+    <div class="chat-choices" id="message-options-list"></div>
+    <details id="message-details">
+      <summary>消息详情</summary>
+      <div id="message-details-content"></div>
+    </details>
+  </dialog>
   <dialog id="message-action-dialog" class="mcp-panel" aria-labelledby="message-action-title"><h2 id="message-action-title">编辑消息</h2><form id="message-action-form"><p id="message-action-description" class="field-note"></p><label class="field-label" for="message-action-text">消息内容</label><textarea id="message-action-text" rows="7" maxlength="12000"></textarea><p id="message-action-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="message-action-cancel">取消</button><button type="submit" id="message-action-confirm">保存并发送</button></div></form></dialog>
-  <dialog id="favorite-dialog" class="mcp-panel" aria-labelledby="favorite-title"><h2 id="favorite-title">把这段话收好</h2><p class="field-note">保存这次看到的文字版本，也可以只收藏其中一段。图片与其他附件请回到原文查看。</p><details id="favorite-snippet"><summary>选择文字片段</summary><label class="sr-only" for="favorite-text">选中想收藏的文字</label><textarea id="favorite-text" rows="8" readonly></textarea><div class="dialog-actions"><button type="button" id="favorite-selection" disabled>收藏选中片段</button></div></details><p id="favorite-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="favorite-remove" class="danger-button" hidden>删除收藏</button><button type="button" id="favorite-cancel">取消</button><button type="button" id="favorite-whole">收藏整条</button></div></dialog>
-  <dialog id="share-dialog" class="mcp-panel" aria-labelledby="share-title"><div class="sheet-header"><h2 id="share-title">分享消息</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭分享"><svg><use href="#i-close"/></svg></button></div><p class="field-note">预览本次分享的文字，只包含这条消息。附件、密钥、用量和其他对话不会带出。</p><textarea id="share-text" rows="8" readonly aria-label="分享预览"></textarea><div class="dialog-actions"><button type="button" id="share-copy">复制文字</button><button type="button" id="share-download">下载文本</button><button type="button" id="share-system">系统分享</button></div></dialog>
+  <dialog id="favorite-dialog" class="mcp-panel" aria-labelledby="favorite-title"><h2 id="favorite-title">收藏消息</h2><p class="field-note">保存这次看到的文字版本，也可以只收藏其中一段。图片与其他附件请回到原文查看。</p><details id="favorite-snippet"><summary>选择文字片段</summary><label class="sr-only" for="favorite-text">选中想收藏的文字</label><textarea id="favorite-text" rows="8" readonly></textarea><div class="dialog-actions"><button type="button" id="favorite-selection" disabled class="primary-action">收藏选中片段</button></div></details><p id="favorite-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="favorite-remove" class="danger-button" hidden>删除收藏</button><button type="button" id="favorite-cancel">取消</button><button type="button" id="favorite-whole" class="primary-action">收藏整条</button></div></dialog>
+  <dialog id="share-dialog" class="mcp-panel" aria-labelledby="share-title">
+    <div class="sheet-header"><h2 id="share-title">分享消息</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭分享"><svg><use href="#i-close"/></svg></button></div>
+    <div id="share-choices" class="settings-toolbar" role="group" aria-label="选择内容" hidden></div>
+    <p class="field-note" id="share-note"></p>
+    <textarea id="share-text" rows="8" readonly aria-label="分享预览"></textarea>
+    <img id="share-image" alt="图片预览" hidden>
+    <p id="share-feedback" class="dialog-feedback" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" id="share-retry" hidden>重试读取</button>
+      <button type="button" id="share-copy">复制文字</button>
+      <button type="button" id="share-download">下载文本</button>
+      <button type="button" id="share-system">系统分享</button>
+    </div>
+  </dialog>
+  <dialog id="live-steer-dialog" class="mcp-panel" aria-labelledby="live-steer-title">
+    <div class="sheet-header"><h2 id="live-steer-title">给本次回复一点方向</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭纠偏">×</button></div>
+    <p id="live-steer-api-note" class="field-note" hidden>会停止接收当前回答，并用原问题和补充指令发起新请求。原请求仍可能计费。</p>
+    <form id="live-steer-form">
+      <label class="field-label" for="live-steer-text">补充指令</label>
+      <textarea id="live-steer-text" rows="3" maxlength="800" required></textarea>
+      <p id="live-steer-feedback" class="dialog-feedback" role="status"></p>
+      <div class="dialog-actions"><button type="submit" id="live-steer-submit">发送给当前回复</button></div>
+    </form>
+  </dialog>
+  <dialog id="message-rewrite-dialog" class="mcp-panel" aria-labelledby="message-rewrite-title" aria-describedby="message-rewrite-note">
+    <div class="sheet-header"><h2 id="message-rewrite-title">局部改写预览</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭局部改写">×</button></div>
+    <p id="message-rewrite-note" class="field-note">在原文中选一段，输入替换文字，然后复制全文。</p>
+    <section id="message-rewrite-selection">
+      <label class="field-label" for="message-rewrite-source">回复原文</label>
+      <textarea id="message-rewrite-source" rows="9" readonly spellcheck="false"></textarea>
+      <div class="dialog-actions"><button type="button" id="message-rewrite-use" disabled>改写选中段落</button></div>
+    </section>
+    <section id="message-rewrite-edit" hidden>
+      <div id="message-rewrite-model" hidden>
+        <label class="field-label" for="message-rewrite-instructions">改写要求（可选）</label>
+        <textarea id="message-rewrite-instructions" rows="2" maxlength="800"></textarea>
+        <p class="field-note">生成时只发送选中的文字和改写要求。</p>
+        <div class="dialog-actions"><button type="button" id="message-rewrite-generate">生成替换文字</button></div>
+      </div>
+      <label class="field-label" for="message-rewrite-replacement">替换文字</label>
+      <textarea id="message-rewrite-replacement" rows="4"></textarea>
+      <label class="field-label" for="message-rewrite-preview">改写后的全文</label>
+      <textarea id="message-rewrite-preview" rows="6" readonly spellcheck="false"></textarea>
+      <div class="dialog-actions"><button type="button" id="message-rewrite-reselect">重选段落</button><button type="button" id="message-rewrite-copy" disabled>复制全文</button><button type="button" id="message-rewrite-save" hidden disabled>保存为新回答</button></div>
+    </section>
+    <p id="message-rewrite-feedback" class="dialog-feedback" role="status"></p>
+  </dialog>
   <dialog id="call-dialog" class="call-panel" aria-labelledby="call-title" aria-describedby="call-description">
     <div class="call-emblem" aria-hidden="true"><svg><use href="#i-phone"/></svg></div><h2 id="call-title">语音通话</h2>
     <p id="call-description">ElevenLabs 尚未接入。接好之后，就可以从这里开始通话。</p>
     <button type="button" class="upload-button" data-close-dialog>知道了</button>
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
-  <aside class="pwa-update" id="pwa-update" role="status" aria-live="polite" hidden><p id="pwa-update-text">新版本已准备好。</p><div><button type="button" id="pwa-apply">保存草稿并更新</button><button type="button" id="pwa-later">稍后</button></div></aside>
+  <aside class="pwa-update" id="pwa-update" role="status" aria-live="polite" hidden><p id="pwa-update-text">新版本已准备好。</p><div><button type="button" id="pwa-apply" class="primary-action">保存草稿并更新</button><button type="button" id="pwa-later">稍后</button></div></aside>
   <dialog class="pwa-panel" id="pwa-dialog" aria-labelledby="pwa-title">
     <div class="sheet-header"><h2 id="pwa-title">把归汀放到桌面</h2><button type="button" class="icon-button" id="pwa-close" aria-label="关闭安装设置"><svg><use href="#i-close"/></svg></button></div>
     <p id="pwa-installed"></p><p id="pwa-instructions"></p>
-    <div class="pwa-actions"><button type="button" id="pwa-install" hidden>安装归汀</button><button type="button" id="pwa-dialog-update" hidden>保存草稿并更新</button><button type="button" id="pwa-check">检查更新</button></div>
+    <div class="pwa-actions"><button type="button" id="pwa-install" hidden class="primary-action">安装归汀</button><button type="button" id="pwa-dialog-update" hidden class="primary-action">保存草稿并更新</button><button type="button" id="pwa-check">检查更新</button></div>
     <div class="pwa-status-box"><p id="pwa-offline-status" role="status">正在准备离线界面…</p><small id="pwa-version"></small></div>
     <p class="pwa-feedback" id="pwa-feedback" role="status"></p>
     <small>离线可查看已保存的文字和编辑草稿，发送与同步需联网。已验证的设备会自动连接；网页与安装后的应用可能使用独立存储，首次使用独立存储时需验证一次。请先在应用里联网同步一次。清除网站数据会移除本机记录和外观设置。</small>
+  </dialog>
+  <dialog id="relic-space-dialog" data-relic-theme="hannibal" aria-labelledby="rd-dialog-title">
+    <div class="rd-dialog-head">
+      <h2 id="rd-dialog-title">空间</h2>
+      <button type="button" class="rd-dialog-close" id="rd-dialog-close" aria-label="关闭">关闭</button>
+    </div>
+    <div class="rd-dialog-body">
+      <span class="rd-dialog-meta" id="rd-dialog-status">PLANNED</span>
+      <p id="rd-dialog-body"></p>
+      <div class="rd-dialog-actions" id="rd-dialog-actions"></div>
+    </div>
   </dialog>
 </body>
 </html>

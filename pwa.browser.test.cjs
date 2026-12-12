@@ -6,7 +6,7 @@ const {createPreview}=require("./scripts/provider-settings-preview.cjs");
 test("real PWA worker: offline shell/history, resume, deliberate updates and failed-install recovery", {timeout:90000}, async()=>{
   let version="one", browser;
   const failPaths=new Set();
-  const server=createPreview({failPaths,transform:(pathname,content)=>pathname==="/sw.js"
+  const server=createPreview({nativeShell:true,failPaths,transform:(pathname,content)=>pathname==="/sw.js"
     ? content.toString().replace(/const CACHE = "[^"]+";/,`const CACHE = "companion-v-test-${version}";`)
     : content});
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));

@@ -1,22 +1,29 @@
+const {chooseChatTool} = require('./chat-controls.browser.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const {chromium}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
-test('homepage redirect reaches the paper PWA with and without an existing legacy worker',{timeout:90000},async()=>{
+test('root aliases and a previously installed root worker open the only web shell',{timeout:90000},async()=>{
   const config=require('../vercel.json');
-  const redirect=config.redirects.find(rule=>rule.source==='/');
-  assert.equal(redirect.destination,'/design-preview/');
-  assert.equal(redirect.permanent,false);
-  let redirectEnabled=true,browser;
-  const legacy=createPreview(),paper=createPreview({fixture:false});
+  const aliases=['/','/index.html','/design-preview/board.html'].map(path=>config.redirects.find(rule=>rule.source===path));
+  for(const rule of aliases){
+    assert.equal(rule.destination,'/design-preview/');
+    assert.equal(rule.permanent,false);
+  }
+  let serveLegacy=false,redirectEnabled=true,browser;
+  const legacy=createPreview({nativeShell:true}),current=createPreview({fixture:false});
   const server=http.createServer((req,res)=>{
     const url=new URL(req.url,'http://fixture');
-    if(redirectEnabled&&url.pathname===redirect.source){
-      res.writeHead(307,{'Location':redirect.destination,'Cache-Control':'no-store'}).end();return;
+    if(serveLegacy){
+      legacy.emit('request',req,res);return;
     }
-    (url.pathname.startsWith('/design-preview/')?paper:legacy).emit('request',req,res);
+    const alias=redirectEnabled&&aliases.find(rule=>url.pathname===rule.source);
+    if(alias){
+      res.writeHead(307,{'Location':alias.destination+url.search,'Cache-Control':'no-store'}).end();return;
+    }
+    current.emit('request',req,res);
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin=`http://127.0.0.1:${server.address().port}`;
@@ -28,28 +35,81 @@ test('homepage redirect reaches the paper PWA with and without an existing legac
       const page=await context.newPage(),errors=[];
       page.on('pageerror',error=>errors.push(error.message));
       if(hasLegacyWorker){
-        redirectEnabled=false;
+        serveLegacy=true;
         await page.goto(origin+'/?pwa=1');
         await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===location.origin+'/sw.js');
+        await page.evaluate(()=>localStorage.setItem('retained-root-test-data','untouched'));
       }
-      redirectEnabled=true;
+      serveLegacy=false;
       await page.goto(origin+'/');
       await page.waitForURL(origin+'/design-preview/');
       await page.evaluate(()=>window.GuitingAppearance.ready);
       await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===location.origin+'/design-preview/sw.js');
-      assert.equal(await page.locator('#page-list').isVisible(),true);
+      assert.equal(await page.locator('#page-desktop').isVisible(),true);
       assert.equal(await page.locator('#page-chat').isVisible(),false);
+      assert.equal(await page.locator('#bottom-nav,.desktop-nav,#relic-home-default').count(),0);
+      assert.equal(await page.locator('script[src*="autonomous-sync"]').count(),0,'legacy worker must not inject old adapters into the new page');
+      assert.equal(await page.locator('link[rel="manifest"]').evaluate(el=>new URL(el.href).pathname),'/design-preview/manifest.webmanifest');
+      const manifest=await page.evaluate(async()=>await (await fetch('manifest.webmanifest')).json());
+      assert.equal(manifest.id,'./');
+      assert.equal(manifest.start_url,'./?source=homescreen');
+
+      // A device can retain the old manifest launch URL and either value of
+      // the retired preference. Ordinary explicit deep links remain distinct.
+      await page.evaluate(()=>localStorage.setItem('guiting_relic_desktop_home','0'));
+      await page.goto(origin+'/design-preview/?source=homescreen&page=list');
+      assert.equal(await page.locator('#page-desktop').isVisible(),true);
+      assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_relic_desktop_home')),'0');
+      await page.goto(origin+'/design-preview/?page=list&view=desktop');
+      assert.equal(await page.locator('#page-list').isVisible(),true);
       await page.locator('#conversation-list .session-row > button').first().click();
       assert.ok(await page.locator('#message-input').isVisible());
       assert.equal(await page.locator('#messages .message').count(),7);
-      assert.equal(await page.locator('script[src*="autonomous-sync"]').count(),0,'legacy worker must not inject old adapters into the new page');
-      assert.equal(await page.locator('link[rel="manifest"]').evaluate(el=>new URL(el.href).pathname),'/design-preview/manifest.webmanifest');
+      await page.goto(origin+'/index.html?page=profile#desktop');
+      await page.waitForURL(origin+'/design-preview/?page=profile#desktop');
+      assert.equal(await page.locator('#page-profile').isVisible(),true);
+
+      if(hasLegacyWorker){
+        await page.evaluate(async()=>{
+          // No historical documents are open. It may already have updated
+          // automatically while loading the new shell.
+          const registration=await navigator.serviceWorker.getRegistration('/');
+          const previous=registration.active;
+          await registration.update();
+          const candidate=registration.installing || registration.waiting;
+          if(candidate && candidate!==previous){
+            await new Promise(resolve=>{
+              if(['activated','redundant'].includes(candidate.state)){resolve();return;}
+              candidate.addEventListener('statechange',()=>{
+                if(['activated','redundant'].includes(candidate.state))resolve();
+              });
+            });
+          }
+        });
+        await page.close();
+        await context.setOffline(true);
+        const reopened=await context.newPage();
+        reopened.on('pageerror',error=>errors.push(error.message));
+        await reopened.goto(origin+'/index.html?page=saved');
+        await reopened.waitForURL(origin+'/design-preview/?page=saved');
+        assert.equal(await reopened.locator('#page-saved').isVisible(),true);
+        assert.equal(await reopened.evaluate(()=>localStorage.getItem('retained-root-test-data')),'untouched');
+      }else{
+        await page.goto(origin+'/design-preview/board.html');
+        await page.waitForURL(origin+'/design-preview/');
+        assert.equal(await page.locator('#page-desktop').isVisible(),true);
+        // The same compatibility link also works on a static file server.
+        redirectEnabled=false;
+        await page.goto(origin+'/index.html?page=saved#desktop');
+        await page.waitForURL(origin+'/design-preview/?page=saved#desktop');
+        assert.equal(await page.locator('#page-saved').isVisible(),true);
+        redirectEnabled=true;
+      }
       assert.deepEqual(errors,[]);
       await context.close();
     }
   }finally{
-    await browser?.close();
-    await new Promise(resolve=>server.close(resolve));
+    await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
   }
 });
 
@@ -130,7 +190,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     // Retain the account-isolation check: a different supplied credential may
     // never select this account's IDB, even when this device once remembered it.
     await page.evaluate(()=>{const saved=JSON.parse(localStorage.getItem('guiting_preview_device_login_v1'));window.GuitingLogin.forget(saved.base,saved.token);});await page.reload();
-    await page.locator('#model-button').click();await page.locator('#relay-secret').fill('different-key');await page.locator('#live-connect').click();
+    await chooseChatTool(page,'#model-button');await page.locator('#relay-secret').fill('different-key');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('还没有离线记录'));assert.equal(await page.locator('#messages').getByText('离线保存的回答',{exact:true}).count(),0);
     assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     await page.locator('#relay-secret').fill(secret);await page.locator('#live-connect').click();await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open);
@@ -139,11 +199,11 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     assert.equal(await page.locator('#message-input').inputValue(),'离线写下的新草稿');assert.equal(posts.length,0,'resume never submits a draft');
 
     // Install prompt is invoked only from a user click, never at page load.
-    await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="profile"]').click();await page.locator('[data-open-pwa]').click();
+    await page.locator('#chat-back').click();await page.locator('#page-list .workspace-back').click();await page.locator('#rd-dock [data-relic-action="settings"]').click();await page.locator('[data-open-pwa]').click();
     await page.evaluate(()=>{window.__installCalls=0;const event=new Event('beforeinstallprompt',{cancelable:true});event.prompt=async()=>{window.__installCalls++;};event.userChoice=Promise.resolve({outcome:'dismissed'});window.dispatchEvent(event);});
     assert.equal(await page.evaluate(()=>window.__installCalls),0);await page.locator('#pwa-install').click();assert.equal(await page.evaluate(()=>window.__installCalls),1);
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:900});assert.equal(await page.locator('#pwa-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);}
-    await page.locator('#pwa-close').click();await page.setViewportSize({width:390,height:844});await page.locator('#bottom-nav [data-page="list"]').click();await page.locator('#conversation-list [data-session-id="a"]').click();
+    await page.locator('#pwa-close').click();await page.setViewportSize({width:390,height:844});await page.locator('#page-profile .workspace-back').click();await page.locator('.rd-brand-mark').click();await page.locator('#conversation-list [data-session-id="a"]').click();
 
     emit({type:'reply_delta',api_session:'a',stream_id:'pwa-stream',text:'正在写的新回答'});await page.locator('#messages .live-message-state').waitFor();
     await page.evaluate(()=>{window.__sameDocument=true;});version='two';await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
@@ -166,10 +226,19 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     // Logging out clears both login stores and stops another open window from
     // restoring a pre-upgrade session or repopulating the cleared chat cache.
     const sibling=await context.newPage();sibling.on('pageerror',error=>errors.push(error.message));await sibling.goto(origin+'/design-preview/?page=chat');await sibling.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();
-    await page.locator('#model-button').click();page.once('dialog',dialog=>dialog.accept());
+    await sibling.locator('#messages [data-message-id="4"] .message-more').click();
+    await sibling.locator('#message-details summary').click();
+    assert.equal(await sibling.locator('#message-excerpt').textContent(),'新回答已经完成');
+    await chooseChatTool(page,'#model-button');page.once('dialog',dialog=>dialog.accept());
     await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);
     await sibling.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('此设备的登录已退出'));
     assert.equal(await sibling.locator('#messages .message').count(),0);
+    assert.equal(await sibling.locator('#message-options-dialog').isVisible(),false);
+    assert.equal(await sibling.locator('#chat-tools-refresh').evaluate(el=>el.hidden),true);
+    assert.equal(await sibling.locator('#model-label').textContent(),'未连接');
+    for(const id of ['message-excerpt','message-options-list','message-details-content']){
+      assert.equal(await sibling.locator('#'+id).textContent(),'','signed-out windows discard menu contents');
+    }
     assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_preview_device_login_v1')),null);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);
     assert.equal(await sibling.evaluate(()=>sessionStorage.getItem('guiting_preview_login_v1')),null);

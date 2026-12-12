@@ -31,27 +31,30 @@ for(const engine of [chromium,webkit])test(`home entry and lost send receipts re
     await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();unexpected.push(route.request().url());return route.abort();});
     await context.addInitScript(apiBase=>window.GUITING_CONFIG={apiBase},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/');
-    assert.equal(await page.locator('#page-list').isVisible(),true);
-    await page.locator('#bottom-nav [data-page=profile]').click();await page.locator('#page-profile [data-open-connection]').click();await page.locator('#relay-secret').fill('synthetic-receipt-key');await page.locator('#live-connect').click();
+    assert.equal(await page.locator('#page-desktop').isVisible(),true);
+    await page.locator('#rd-dock [data-relic-action="settings"]').click();await page.locator('#page-profile [data-open-connection]').click();await page.locator('#relay-secret').fill('synthetic-receipt-key');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
-    assert.equal(await page.locator('#page-list').isVisible(),true);assert.equal(await page.locator('#bottom-nav').isVisible(),true);
+    assert.equal(await page.locator('#page-profile').isVisible(),true);
+    await page.locator('#page-profile .workspace-back').click();
+    await page.locator('.rd-brand-mark').click();
+    assert.equal(await page.locator('#page-list').isVisible(),true);
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-entry-list-${engine.name()}.png`)});
     await page.locator('#conversation-list [data-session-id="a"]').click();
     for(const [sid,mode]of [['a','API'],['b','Codex']]){
       if(sid==='b'){await page.locator('#chat-back').click();await page.locator('#conversation-list [data-session-id="b"]').click();}
       visible=false;await page.locator('#message-input').fill(`${mode} 合成消息，等待核对`);await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
       await page.locator('#send-recovery').waitFor({state:'visible'});const count=posts.length;
-      await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#page-list').isVisible(),true);await page.locator(`#conversation-list [data-session-id="${sid}"]`).click();await page.locator('#send-recovery').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+      await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#page-desktop').isVisible(),true);await page.locator('.rd-brand-mark').click();await page.locator(`#conversation-list [data-session-id="${sid}"]`).click();await page.locator('#send-recovery').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
       await page.locator('#recovery-check').click();await page.waitForFunction(()=>!document.querySelector('#recovery-check').disabled);assert.equal(await page.locator('#send-recovery').isVisible(),true);assert.equal(posts.length,count);
       await page.locator('#message-input').fill(`${mode} 新写的草稿`);
       fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-send-unknown-${mode.toLowerCase()}-${engine.name()}.png`)});
       visible=true;await page.locator('#recovery-check').click();await page.locator('#send-recovery').waitFor({state:'hidden'});
       assert.equal(await page.locator('#message-input').inputValue(),`${mode} 新写的草稿`);assert.equal(posts.length,count);
       assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages .ai').count(),0);
-      await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#page-list').isVisible(),true);await page.locator(`#conversation-list [data-session-id="${sid}"]`).click();assert.equal(await page.locator('#send-recovery').isVisible(),false);assert.equal(await page.locator('#message-input').inputValue(),`${mode} 新写的草稿`);
+      await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#page-desktop').isVisible(),true);await page.locator('.rd-brand-mark').click();await page.locator(`#conversation-list [data-session-id="${sid}"]`).click();assert.equal(await page.locator('#send-recovery').isVisible(),false);assert.equal(await page.locator('#message-input').inputValue(),`${mode} 新写的草稿`);
       await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-send-confirmed-${mode.toLowerCase()}-${engine.name()}.png`)});
     }
-    offlineRelay=true;await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='offline');assert.equal(await page.locator('#page-list').isVisible(),true);await page.locator('#conversation-list [data-session-id="b"]').click();assert.equal(await page.locator('#message-input').inputValue(),'Codex 新写的草稿');
+    offlineRelay=true;await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='offline');assert.equal(await page.locator('#page-desktop').isVisible(),true);await page.locator('.rd-brand-mark').click();await page.locator('#conversation-list [data-session-id="b"]').click();assert.equal(await page.locator('#message-input').inputValue(),'Codex 新写的草稿');
     offlineRelay=false;await page.goto(origin+'/design-preview/?page=profile');await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#page-profile').isVisible(),true);
     assert.equal(posts.length,2);assert.notEqual(posts[0].client_request_id,posts[1].client_request_id);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);}

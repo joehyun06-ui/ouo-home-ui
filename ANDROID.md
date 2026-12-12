@@ -1,6 +1,6 @@
 # 归汀 Android
 
-这是与网页版共用当前 canonical HTML、脚本、图片和接口的 Android 工程。网页版仍由 Vercel 发布；Android 安装包使用 Capacitor 将仓库中的静态资源打进应用。
+Android 安装包使用 Capacitor 打包本地资源。入口源文件位于 `android/web/`，沿用原有应用接口与设备数据。由 Vercel 发布的归汀桌面使用 `design-preview/`。
 
 ## 本机准备
 
