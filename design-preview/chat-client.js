@@ -124,10 +124,12 @@
     }
     function merge(id,m) {
       if(deletedIds.has(id) || !validMessage(m) || sessionOf(m)!==id || m.meta?.web_deleted)return false;
+      if(m.kind==='thinking' && (m.meta?.public_summary!==true || m.from!=='ai' || !m.text))return false;
       const r=room(id), value={...m,id:Number(m.id)};
       r.messages.set(value.id,value);
       if(m.meta?.stream_id)r.streams.delete(streamKey(m));
-      if(m.from==='ai' && r.generation && m.meta?.generation_id===r.generation.id){r.generation={...r.generation,status:replyStatus(m),terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
+      if(m.kind==='reply' && m.meta?.stream_id)r.streams.delete(m.meta.stream_id+':thinking');
+      if(m.from==='ai' && m.kind==='reply' && r.generation && m.meta?.generation_id===r.generation.id){r.generation={...r.generation,status:replyStatus(m),terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
       if(r.outbox?.id===value.id)r.outbox=null;
       return true;
     }
@@ -471,11 +473,12 @@
       if(!g&&r.generation || g&&r.generation&&g.canonical_message_id<r.generation.canonical_message_id)return;
       if(g&&r.generation?.id===g.id&&r.generation.terminal&&!g.terminal)return;
       // A delayed status GET cannot undo an already committed canonical reply.
-      const canonical=g&&[...r.messages.values()].find(m=>m.from==='ai'&&m.meta?.generation_id===g.id);
+      const canonical=g&&[...r.messages.values()].find(m=>m.from==='ai'&&m.kind==='reply'&&m.meta?.generation_id===g.id);
       r.generation=canonical?{...g,status:replyStatus(canonical),terminal:true,can_stop:false,assistant_message_id:canonical.id}:g;
       r.generationChecked=true;r.generationError=false;
       if(g?.terminal){
         r.streams.delete(`${g.id}:reply`);
+        r.streams.delete(`${g.id}:thinking`);
         if(g.assistant_message_id&&!r.messages.has(g.assistant_message_id)&&(!r.generationHistoryCheckAt||now()-r.generationHistoryCheckAt>5000)){r.generationHistoryCheckAt=now();void sync(id).catch(()=>{});}
       }else if(data.snapshot)receive(data.snapshot);
       persist();notify();
@@ -538,24 +541,27 @@
         const r=room(id),key=`${m.stream_id}:reply`,previous=r.streams.get(key);
         if(m.canonical_message_id<=(r.messageDeletion?.through_id??0))return;
         if(r.generation&&m.canonical_message_id<r.generation.canonical_message_id||r.generation?.id===m.generation_id&&r.generation.terminal||
-          [...r.messages.values()].some(item=>item.meta?.generation_id===m.generation_id)||previous?.streamEpoch===m.epoch&&previous.streamRevision>=m.revision)return;
+          [...r.messages.values()].some(item=>item.kind==='reply'&&item.meta?.generation_id===m.generation_id)||previous?.streamEpoch===m.epoch&&previous.streamRevision>=m.revision)return;
         if(r.generation?.id!==m.generation_id)r.generation={id:m.generation_id,canonical_message_id:m.canonical_message_id,status:'running',terminal:false,can_stop:false};
         r.streams.set(key,{id:`stream:${key}`,from:'ai',kind:'reply',text:m.text,ts:previous?.ts||m.ts,meta:{stream_id:m.stream_id,api_session:id,generation_id:m.generation_id},
           streaming:true,incomplete:false,streamEpoch:m.epoch,streamRevision:m.revision});
         notify();return;
       }
       if(m.type==='reply_delta' || m.type==='thinking_delta') {
+        if(m.type==='thinking_delta' && m.public_summary!==true)return;
         const id=String(m.api_session || LEGACY);if(deletedIds.has(id))return;
         if(m.type==='reply_delta'&&hasGenerationControls(id)&&generationProvider(id)==='api'&&/^api-gen-[1-9]\d*$/.test(m.stream_id||''))return;
         const r=room(id), kind=m.type.slice(0,-6), key=`${m.stream_id}:${kind}`;
         if(!m.stream_id || typeof m.text!=='string')return;
         const generationId=/^(?:api|codex)-gen-([1-9]\d*)$/.exec(m.stream_id)?.[1];
         if(r.messageDeletion&&(!generationId||Number(generationId)<=r.messageDeletion.through_id))return;
-        if([...r.messages.values()].some(item=>item.meta?.stream_id===m.stream_id && item.kind===kind))return;
+        if(kind==='thinking' && r.generation?.id===m.stream_id && r.generation.terminal)return;
+        if([...r.messages.values()].some(item=>item.meta?.stream_id===m.stream_id &&
+          (item.kind===kind || kind==='thinking' && item.kind==='reply')))return;
         const previous=r.streams.get(key);
         // The relay emits true chunks: repeated characters must not be deduplicated.
         r.streams.set(key,{id:`stream:${key}`,from:'ai',kind,text:(previous?.text || '')+m.text,ts:previous?.ts || m.ts,
-          meta:{stream_id:m.stream_id,api_session:id},streaming:true,incomplete:!!previous?.incomplete});
+          meta:{stream_id:m.stream_id,api_session:id,...(kind==='thinking'?{public_summary:true}:{})},streaming:true,incomplete:!!previous?.incomplete});
         notify();return;
       }
       if(validMessage(m)) {

@@ -120,9 +120,11 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     const final=row(3,start+delta+ending,'ai','reply',{stream_id:'markdown-stream'});messages.push(final);emit(final);
     await page.locator('[data-message-id="3"] strong').waitFor();assert.equal(await streaming.count(),0);
     await page.locator('[data-message-id="3"]').getByRole('button',{name:'复制代码',exact:true}).click();assert.equal(await page.evaluate(()=>window.__copied),code+delta);
-    emit({type:'thinking_delta',api_session:'a',stream_id:'thought',text:'**过程**\n\n第一段'});
+    emit({type:'thinking_delta',api_session:'a',stream_id:'thought',text:'PRIVATE_UNCLASSIFIED'});
+    emit(row(904,'PRIVATE_UNCLASSIFIED','ai','thinking',{stream_id:'private'}));
+    emit({type:'thinking_delta',public_summary:true,api_session:'a',stream_id:'thought',text:'**过程**\n\n第一段'});
     const thinking=page.locator('[data-message-id="stream:thought:thinking"]');await thinking.locator('summary').click();
-    emit({type:'thinking_delta',api_session:'a',stream_id:'thought',text:'\n\n第二段'});await thinking.getByText('第二段',{exact:true}).waitFor();assert.equal(await thinking.locator('details').evaluate(el=>el.open),true);
+    emit({type:'thinking_delta',public_summary:true,api_session:'a',stream_id:'thought',text:'\n\n第二段'});await thinking.getByText('第二段',{exact:true}).waitFor();assert.equal(await thinking.locator('details').evaluate(el=>el.open),true);
     // Clipboard denial gives the user the code itself to select manually.
     await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw new Error('denied');};});await reply.getByRole('button',{name:'复制代码',exact:true}).click();assert.equal(await page.locator('#share-text').inputValue(),code);await page.getByRole('button',{name:'关闭分享',exact:true}).click();
     // Long input and a missing parser preserve all source without HTML fallback.
@@ -159,9 +161,13 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     const updated=row(4,'已同步的新版本 🙂');messages[messages.findIndex(m=>m.id===4)]=updated;emit(updated);
     await page.locator('[data-message-id="4"] .live-message-text').getByText('已同步的新版本 🙂',{exact:true}).waitFor();
     assert.equal(await rewriteDialog.isVisible(),false);
-    const finishedThought=row(5,'**过程**\n\n第一段\n\n第二段','ai','thinking',{stream_id:'thought'});
+    assert.equal(await page.locator('#messages').getByText('PRIVATE_UNCLASSIFIED',{exact:false}).count(),0);
+    const finishedThought=row(5,'**过程**\n\n第一段\n\n第二段','ai','thinking',{stream_id:'thought',public_summary:true});
     messages.push(finishedThought);emit(finishedThought);
     await thinking.waitFor({state:'detached'});
+    const summary=page.locator('[data-message-id="5"] .live-thinking');
+    assert.equal(await summary.evaluate(el=>el.open),false);
+    assert.equal(await summary.locator('summary').textContent(),'公开摘要');
     await rewriteButton.click();assert.equal(await sourceField.inputValue(),updated.text);
     await sourceField.evaluate(el=>{const i=el.value.indexOf('新版本');el.setSelectionRange(i,i+3);});
     await useSelection.click();

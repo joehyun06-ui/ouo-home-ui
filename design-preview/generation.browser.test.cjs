@@ -44,7 +44,11 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     if(endpoint==='/app/send'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks));posts.push(body);
       const id=++next;save({id,from:'human',kind:'user',text:body.text,ts:new Date().toISOString(),meta:{api_session:'codex-chat',attachments:body.attachments||[]}});
-      generation={id:`${provider}-gen-${id}`,canonical_message_id:id,status:'running',terminal:false,can_stop:true,assistant_message_id:null,...(provider==='api'?{can_steer:true,steer_revision:0}:{})};progress=null;
+      generation={id:`${provider}-gen-${id}`,canonical_message_id:id,status:'running',terminal:false,can_stop:true,assistant_message_id:null,...(provider==='api'?{can_steer:true,steer_revision:0}:{})};
+      generation.elapsed_ms=3150;generation.model='turn-fixture';
+      generation.public_process={provider,version:1,question_id:id,images:body.attachments?.length||0,
+        tools:['completed','pending'],context_tokens:400,context_window:5000};
+      progress=null;
       json({id});return;
     }
     if(endpoint==='/provider/status'){json({connected:true,login_status:'succeeded',rate_limits:[]});return;}
@@ -59,8 +63,23 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     await page.goto(origin+'/design-preview/?page=chat');await page.locator('#model-button').click();await page.locator('#relay-secret').fill('generation-fixture');await page.locator('#live-connect').click();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.locator('#chat-back').click();await page.locator('#bottom-nav [data-page="profile"]').click();
+    assert.equal(await page.locator('#process-mode').inputValue(),'light');
+    assert.equal(await page.locator('#process-tone').inputValue(),'off');
+    await page.locator('#process-mode').selectOption('technical');
+    await page.locator('#process-tone').selectOption('soft');
+    await page.locator('#bottom-nav [data-page="list"]').click();
+    await page.locator('#conversation-list [data-session-id="codex-chat"]').click();
     await page.locator('#message-input').fill('好');await page.getByRole('button',{name:'发送消息',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop'&&!document.querySelector('#send-button').disabled);
+    const report=page.locator('#live-process .reply-process');
+    await page.locator('#live-process .process-caption').getByText('角色字幕 · 再等我一小会儿呀。').waitFor();
+    await report.locator(':scope > summary').click();
+    await report.locator('dl').waitFor();
+    assert.match(await report.innerText(),/turn-fixture/);
+    assert.match(await report.innerText(),/1 · 已完成 → 2 · 等待确认/);
+    assert.doesNotMatch(await report.innerText(),/角色字幕/);
+    await report.locator(':scope > summary').click();
     snapshot('哈哈',2);snapshot('哈哈，慢慢说给你听。',7);emit({...progress,revision:3,text:'旧片段'});
     await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#messages .ai').count(),1);
@@ -83,18 +102,37 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await page.reload();await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
+    assert.equal(await page.locator('#process-mode').inputValue(),'technical');
+    assert.equal(await page.locator('#process-tone').inputValue(),'soft');
+    await report.locator(':scope > summary').click();
+    await report.locator('dl').waitFor();
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-active-${provider}-${engine.name()}.png`)});
     await page.getByRole('button',{name:'停止生成',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('等待确认'));
     assert.deepEqual(stops,[{generation_id:generation.id}]);assert.equal(await page.locator('#send-button').isDisabled(),true);
     const stopped={id:++next,from:'ai',kind:'reply',text:progress.text,ts:new Date().toISOString(),meta:{provider,api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id,finish_reason:'interrupted',usage:{input_tokens:8,output_tokens:6}}};
+    Object.assign(stopped.meta,{source:provider+'_generation',reply_to:String(generation.canonical_message_id),
+      public_process:{...generation.public_process,model:'turn-fixture',elapsed_ms:3750,tools:['completed','cancelled']},
+      ...(provider==='api'?{api:{model:'turn-fixture',usage:stopped.meta.usage},generation:{elapsed_ms:3750}}:{})});
     generation={...generation,status:'interrupted',terminal:true,can_stop:false,assistant_message_id:stopped.id};progress=null;save(stopped);
     await page.locator('#messages').getByText(provider==='api'?'已停止接收':'已停止生成',{exact:true}).waitFor();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='send'&&document.querySelector('#live-steer').hidden);
     assert.equal(await page.locator('#messages .ai').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');assert.equal(posts.length,1);
+    assert.equal(await page.locator('#live-process > *').count(),0);
+    const saved=page.locator('#messages .ai .reply-process').first();
+    assert.equal(await saved.evaluate(el=>el.open),false);
+    await saved.locator(':scope > summary').click();
+    await saved.locator('dl').waitFor();
+    assert.match(await saved.innerText(),/1 · 已完成 → 2 · 已取消/);
+    assert.match(await saved.innerText(),/已中断/);
+    await page.setViewportSize({width:320,height:844});
+    assert.equal(await saved.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth),true);
+    await page.setViewportSize({width:390,height:844});
+    await saved.locator(':scope > summary').click();
     const overlap=await page.evaluate(()=>{const message=document.querySelector('#message-scroll').getBoundingClientRect(),button=document.querySelector('#send-button').getBoundingClientRect();return button.top<message.bottom;});assert.equal(overlap,false);
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-${provider}-${engine.name()}.png`)});
     await page.reload();await page.locator('#messages').getByText(provider==='api'?'已停止接收':'已停止生成',{exact:true}).waitFor();assert.equal(stops.length,1);assert.equal(posts.length,1);assert.deepEqual(errors,[]);
+    assert.equal(await saved.evaluate(el=>el.open),false);
     // The timestamp and action row may be wider; neither stretches the bubble.
     const shortBubble=async()=>page.locator('#messages .human').first().evaluate(article=>{
       const bubble=article.querySelector('.bubble'),range=document.createRange();range.selectNodeContents(bubble.querySelector('.message-content'));

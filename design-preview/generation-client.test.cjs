@@ -121,3 +121,27 @@ test('a slow status read started before stop cannot make the stop button active 
     current=generation();await f.client.refreshGeneration();assert.equal(f.client.view().generation.status,'interrupted');
   }finally{resolveRead(envelope(current));await f.client.close();}
 });
+
+test('private thinking is skipped on replay and a public summary never completes or blocks the reply',async()=>{
+  const base={from:'ai',kind:'thinking',meta:{api_session:'b',stream_id:'codex-gen-1',generation_id:'codex-gen-1'}};
+  const secret={...base,id:2,text:'PRIVATE'},summary={...base,id:3,text:'摘要',meta:{...base.meta,public_summary:true}};
+  const f=fixture(path=>path.endsWith('/generation')?envelope(generation()):
+    path.startsWith('/app/history?')&&path.includes('session_id=b')&&path.includes('since=0')?{messages:[secret,summary]}:undefined);
+  try{
+    await f.start();await f.client.refreshGeneration();
+    assert.equal(f.client.view().generationActive,true);
+    assert.deepEqual(f.client.view().messages.map(m=>m.text),['摘要']);
+    f.client.receive(snapshot('partial'));
+    assert.equal(f.client.view().messages.at(-1).text,'partial');
+    f.client.receive({type:'thinking_delta',text:'PRIVATE',api_session:'b',stream_id:'other'});
+    f.client.receive({id:4,from:'ai',kind:'reply',text:'answer',meta:base.meta});
+    assert.equal(f.client.view().generationActive,false);
+    assert.deepEqual(f.client.view().messages.map(m=>m.text),['摘要','answer']);
+    await f.client.flush();assert.doesNotMatch(JSON.stringify(f.storage.value),/PRIVATE/);
+    const copy=structuredClone(f.storage.value);
+    copy.rooms.find(([id])=>id==='b')[1].messages.push(secret);
+    const restored=fixture(()=>{},copy);
+    try{await restored.client.start({offline:true});assert.deepEqual(restored.client.view().messages.map(m=>m.text),['摘要','answer']);}
+    finally{await restored.client.close();}
+  }finally{await f.client.close();}
+});

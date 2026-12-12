@@ -82,6 +82,17 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     // persisted numeric-ID message before asserting delivery, not just its text.
     await page.waitForFunction(()=>[...document.querySelectorAll('#messages .message.ai')].some(el=>Number(el.dataset.messageId)>0 && el.querySelector('.live-message-text')?.textContent==='哈哈，新界面真实联调完成。'));
     assert.equal(calls.length,1);assert.equal(calls[0].model,'integration-model-a');assert.equal(calls[0].stream,true);assert.deepEqual(calls[0].stream_options,{include_usage:true});await page.locator('.message-usage').getByText('18 Token · 输入 12 · 输出 6',{exact:true}).waitFor();
+    const processPanel=page.locator('#messages .ai .reply-process').first();
+    assert.equal(await processPanel.evaluate(el=>el.open),false);
+    await processPanel.locator(':scope > summary').click();
+    assert.equal(await processPanel.locator('.process-tech').evaluate(el=>el.open),false);
+    assert.match(await processPanel.locator('ol').textContent(),/请求带入 0 条历史消息/);
+    await processPanel.locator('.process-tech > summary').click();
+    const facts=await processPanel.locator('dl').innerText();
+    assert.match(facts,/integration-model-a/);assert.match(facts,/18 Token/);
+    assert.match(facts,/API 回复记录/);assert.match(facts,/时间信息/);
+    assert.doesNotMatch(facts,/测试小名|上下文联调|Asia\/Shanghai/);
+    await processPanel.locator(':scope > summary').click();
     assert.ok(frames.some(frame=>frame.type==='reply_delta'));assert.ok(frames.some(frame=>frame.from==='ai'&&frame.text==='哈哈，新界面真实联调完成。'));
     assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
     const session=frames.find(frame=>frame.from==='human').meta.api_session;
@@ -203,6 +214,9 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#messages').getByText('已经收到的半段回复',{exact:true}).waitFor();
     const apiSession=frames.filter(frame=>frame.from==='human').at(-1).meta.api_session;
     const auth={Authorization:'Bearer integration-relay-secret','Content-Type':'application/json'};
+    const liveTurn=await fetch(ready.relay+`/app/sessions/${apiSession}/generation`,{headers:auth}).then(r=>r.json());
+    assert.equal(liveTurn.generation.public_process.question_id,liveTurn.generation.canonical_message_id);
+    assert.equal(liveTurn.generation.public_process.provider,'api');
     const busy=await fetch(ready.relay+'/app/send',{method:'POST',headers:auth,body:JSON.stringify({session_id:apiSession,text:'并发重复'})});assert.equal(busy.status,409);
     const unauth=await fetch(ready.relay+`/app/sessions/${apiSession}/generation/stop`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(unauth.status,401);
     await page.locator('#message-input').fill('草稿仍在');await page.reload();await page.locator('#messages').getByText('已经收到的半段回复',{exact:true}).waitFor();
@@ -214,6 +228,10 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const apiStatus=await fetch(ready.relay+`/app/sessions/${apiSession}/generation`,{headers:auth}).then(r=>r.json());
     assert.equal(apiStatus.generation.status,'interrupted');assert.equal(apiStatus.generation.cancel_scope,'local_request');
     assert.equal(apiStatus.generation.model,'integration-model-a');assert.equal(apiStatus.generation.upstream_result_unknown,true);
+    assert.equal(await page.locator('#live-process details').count(),0);
+    await processPanel.locator(':scope > summary').click();
+    assert.match(await processPanel.locator('dl').textContent(),/上游执行及计费待确认/);
+    await processPanel.locator(':scope > summary').click();
     const afterStop=await fetch(ready.relay+`/app/history?since=0&session_id=${apiSession}`,{headers:auth}).then(r=>r.json());
     assert.equal(afterStop.messages.filter(m=>m.from==='ai').length,1);assert.equal(afterStop.messages.filter(m=>m.from==='human').length,1);
     await page.reload();await page.locator('#messages').getByText('已停止接收',{exact:true}).waitFor();
