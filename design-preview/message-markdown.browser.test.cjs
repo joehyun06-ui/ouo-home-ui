@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const {createHash}=require('node:crypto');
-const {chromium}=require('playwright');
+const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
 for(const provider of ['api','codex'])test(`Markdown and reply versions with ${provider}: real SSE, source copy and mobile layout`,{timeout:120000},async()=>{
@@ -94,6 +94,7 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&!document.querySelector('#connection-dialog').open);await ready;
     const reply=page.locator('[data-message-id="2"]');
     await reply.getByRole('heading',{name:'小小的说明',level:1}).waitFor();
+    assert.equal(await reply.locator('[data-segment]').count(),0);
     assert.equal(await reply.locator('strong').textContent(),'粗体');assert.equal(await reply.locator('em').textContent(),'斜体');assert.equal(await reply.locator('s').textContent(),'删除');
     assert.equal(await reply.locator('ol').getAttribute('start'),'3');assert.equal(await reply.locator('blockquote').textContent(),'一句引用');
     assert.equal(await reply.locator('td.md-align-right').textContent(),'内容二');assert.equal(await reply.locator('pre code').textContent(),code);
@@ -126,14 +127,35 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     emit({type:'thinking_delta',public_summary:true,api_session:'a',stream_id:'thought',text:'**过程**\n\n第一段'});
     const thinking=page.locator('[data-message-id="stream:thought:thinking"]');await thinking.locator('summary').click();
     emit({type:'thinking_delta',public_summary:true,api_session:'a',stream_id:'thought',text:'\n\n第二段'});await thinking.getByText('第二段',{exact:true}).waitFor();assert.equal(await thinking.locator('details').evaluate(el=>el.open),true);
+    assert.equal(await thinking.locator('[data-segment]').count(),0);
     // Clipboard denial gives the user the code itself to select manually.
     await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw new Error('denied');};});await reply.getByRole('button',{name:'复制代码',exact:true}).click();assert.equal(await page.locator('#share-text').inputValue(),code);await page.getByRole('button',{name:'关闭分享',exact:true}).click();
     // Long input and a missing parser preserve all source without HTML fallback.
     assert.equal(await page.evaluate(()=>{const el=document.createElement('div'),source='**'+ '文'.repeat(100001)+'**';window.GuitingMarkdown.render(el,source);return el.dataset.format==='plain'&&el.textContent===source&&el.children.length===0;}),true);
     await page.addScriptTag({url:origin+'/design-preview/message-markdown.js'});
     assert.equal(await page.evaluate(()=>{const saved=window.markdownit;window.markdownit=undefined;try{const el=document.createElement('div'),source='<img src=x onerror=alert(1)> **原文**';window.GuitingMarkdown.render(el,source);return el.dataset.format==='plain'&&el.textContent===source&&el.children.length===0;}finally{window.markdownit=saved;}}),true);
-    const rewriteSource='**同一段**\r\n保留这一行 🙂\r\n**同一段**\r\n末行';
-    const rewriteRow=row(4,rewriteSource);messages.push(rewriteRow);emit(rewriteRow);
+    // Split a CRLF boundary across SSE events. The saved row must still
+    // expose the exact Markdown source to copy, share and partial rewrite.
+    const first='**同一段**\r\n保留这一行 🙂',second='**同一段**\r\n末行';
+    const rewriteSource=first+'\r\n\r\n'+second;
+    const append=text=>emit({type:'reply_delta',api_session:'a',stream_id:'talk',text});
+    const talk=page.locator('[data-message-id="stream:talk:reply"]');
+    append(first+'\r\n');
+    await talk.locator('p[data-segment="streaming"]').waitFor();
+    await talk.evaluate(el=>{window.firstParagraph=el.querySelector('p');});
+    append('\r\n');
+    await talk.locator('p[data-segment="complete"]').waitFor();
+    assert.equal(await talk.locator('p').count(),1);
+    append(second);
+    await talk.locator('p[data-segment="streaming"]').getByText('同一段').waitFor();
+    assert.equal(await talk.evaluate(el=>el.querySelector('p')===window.firstParagraph),true);
+    for(const selector of ['.bubble','.message-avatar','.message-timestamp','.live-message-state'])assert.equal(await talk.locator(selector).count(),1);
+    const rewriteRow=row(4,rewriteSource,'ai','reply',{stream_id:'talk'});messages.push(rewriteRow);emit(rewriteRow);
+    await talk.waitFor({state:'detached'});
+    const complete=page.locator('[data-message-id="4"]');
+    assert.equal(await complete.locator('p[data-segment="complete"]').count(),2);
+    await chooseMessageAction(complete,'分享');assert.equal(await page.locator('#share-text').inputValue(),rewriteSource.replaceAll('\r\n','\n'));
+    await page.getByRole('button',{name:'关闭分享',exact:true}).click();
     const openRewrite=()=>chooseMessageAction(page.locator('[data-message-id="4"]'),'局部改写预览');
     const rewriteDialog=page.getByRole('dialog',{name:'局部改写预览'});
     const sourceField=rewriteDialog.getByLabel('回复原文');
@@ -147,10 +169,10 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     assert.ok(await rewriteDialog.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1));
     await sourceField.evaluate(el=>{const start=el.value.lastIndexOf('同一段');el.setSelectionRange(start,start+3);});
     await useSelection.click();assert.equal(await replacement.inputValue(),'同一段');assert.equal(await copyRewrite.isDisabled(),true);
-    const rewritten='**同一段**\r\n保留这一行 🙂\r\n**新内容**\r\n末行';
+    const rewritten=first+'\r\n\r\n**新内容**\r\n末行';
     await replacement.fill('新内容');assert.equal(await preview.inputValue(),rewritten.replaceAll('\r\n','\n'));
     await copyRewrite.click();assert.equal(await page.evaluate(()=>window.__copied),rewritten);
-    await replacement.fill('');assert.equal(await preview.inputValue(),'**同一段**\n保留这一行 🙂\n****\n末行');
+    await replacement.fill('');assert.equal(await preview.inputValue(),'**同一段**\n保留这一行 🙂\n\n****\n末行');
     await rewriteDialog.getByRole('button',{name:'重选段落'}).click();
     assert.equal(await sourceField.inputValue(),rewriteSource.replaceAll('\r\n','\n'));
     await rewriteDialog.getByRole('button',{name:'关闭局部改写'}).click();
@@ -252,4 +274,52 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     assert.equal(await page.locator('#message-rewrite-source').inputValue(),'');
     assert.equal(requests.some(path=>path.endsWith('/x')),false);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);await context.close();
   }finally{await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+for(const engine of [chromium,webkit])test('Reply segments, corrected snapshots and document fallback in '+engine.name(),async()=>{
+  const browser=await engine.launch();
+  try{
+    const page=await browser.newPage({viewport:{width:320,height:700},reducedMotion:'no-preference'});
+    await page.setContent('<div id="reply"></div>');
+    await page.addStyleTag({path:__dirname+'/message-markdown.css'});
+    await page.addScriptTag({path:__dirname+'/vendor/markdown-it-15.0.2.min.js'});
+    await page.addScriptTag({path:__dirname+'/message-markdown.js'});
+    const result=await page.evaluate(()=>{
+      const el=document.querySelector('#reply'), entered=[];
+      const animate=Element.prototype.animate;
+      Element.prototype.animate=function(frames,options){
+        entered.push([this.textContent,options.duration]);
+        return animate.call(this,frames,options);
+      };
+      const show=(text,streaming=true)=>GuitingMarkdown.render(el,text,{streaming});
+      show('一');const first=el.firstChild;
+      show('一段\n单行换行\n \n\n二');
+      const second=el.lastChild;
+      show('一段\n单行换行\n \n\n二段');
+      const stable=first===el.firstChild && second===el.lastChild;
+      const states=[...el.children].map(p=>p.dataset.segment);
+      const gap=getComputedStyle(second).marginTop;
+      const breaks=first.querySelectorAll('br').length;
+      show('更正后的正文');
+      const corrected=el.innerText;
+      show('更正后的正文',false);
+      const closed=el.firstChild.dataset.segment;
+      show('旧消息\n\n读历史',false);
+      const documentModes=['### 标题','- 一\n\n- 二','> 一\n>\n> 二','    缩进代码','~~~js\na\n\nb',
+        '| a | b |\n| --- | --- |\n| 1 | 2 |','行内 `x`','长'.repeat(1201),'[链接][ref]\n\n[ref]: https://example.org']
+        .map(block=>{
+          show('说明\n\n'+block);
+          return el.dataset.renderMode==='document'&&!el.querySelector('[data-segment]');
+        });
+      return {entered,stable,states,gap,breaks,corrected,closed,documents:documentModes.every(Boolean)};
+    });
+    assert.deepEqual(result,{entered:[['一',180],['二',180]],stable:true,states:['complete','streaming'],
+      gap:'9px',breaks:1,corrected:'更正后的正文',closed:'complete',documents:true});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.equal(await page.evaluate(()=>{
+      const el=document.createElement('div');document.body.append(el);
+      GuitingMarkdown.render(el,'慢慢来\n\n不着急',{streaming:true});
+      return el.querySelectorAll('[data-segment]').length===2 && !el.getAnimations({subtree:true}).length;
+    }),true);
+  }finally{await browser.close();}
 });
