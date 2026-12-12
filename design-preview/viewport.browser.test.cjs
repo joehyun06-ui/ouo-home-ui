@@ -211,6 +211,37 @@ for (const [name,engine] of Object.entries({chromium,webkit})) {
         assert.equal(await page.locator('#messages .message-usage').first().isVisible(),expected==='technical');
         assert.equal(await page.evaluate(()=>localStorage.getItem('guiting_home_preferences_v1')),value);
       }
+      // A tap on the close button can cause WebKit to restore :focus-visible.
+      // The visible keyboard cue must survive on the same touchscreen device.
+      await page.setViewportSize({width:390,height:844});
+      await page.evaluate(() => {
+        localStorage.setItem('guiting_relic_desktop_theme','clean');
+        localStorage.setItem('guiting_design_preview_v2',JSON.stringify({material:'glass'}));
+      });
+      await page.reload();
+      await page.evaluate(() => window.GuitingAppearance.ready);
+      assert.equal(await page.locator('html').getAttribute('data-material'),'glass');
+      const glass = page.locator('#page-chat :is(.bubble,.input-shell,.glass-control,.send-button)');
+      assert.ok(await glass.evaluateAll(nodes => nodes.length >= 12 && nodes.every(el => {
+        const style = getComputedStyle(el);
+        return style.borderTopColor === 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '1px';
+      })), 'glass keeps its geometry without a dark stroke');
+      for (const [button, sheet] of [[more,menu],[page.locator('#chat-tools-button'),tools]]) {
+        await button.tap();
+        await sheet.locator('[data-close-dialog]').tap();
+        await sheet.waitFor({state:'hidden'});
+        assert.ok(await button.evaluate(el => {
+          const style = getComputedStyle(el);
+          return el === document.activeElement && style.outlineStyle === 'none' &&
+            style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none';
+        }), 'touch return keeps focus without a box');
+        await button.press('Enter');
+        await sheet.waitFor({state:'visible'});
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({state:'hidden'});
+        assert.ok(await button.evaluate(el => el === document.activeElement &&
+          getComputedStyle(el).backgroundImage.includes('radial-gradient')), 'keyboard focus cue restored');
+      }
       assert.deepEqual(errors,[]);
       await context.close();
     } finally {

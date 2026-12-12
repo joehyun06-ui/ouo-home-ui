@@ -409,7 +409,15 @@
   height: 13px;
   fill: currentColor;
 }
-#messages .message-actions button:is(:hover, :focus-visible):enabled,
+/* Pointer feedback belongs to the glyph, not the whole touch target. */
+#messages .message-actions button:active:enabled {
+  color: var(--ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  #messages .message-actions button:hover:enabled {
+    color: var(--ink);
+  }
+}
 .chat-choices button:is(:hover, :focus-visible):enabled {
   background: var(--gt-hover);
   color: var(--ink);
@@ -419,8 +427,26 @@
   padding-block: 0;
   padding-right: 0;
 }
-#chat-tools-button:focus-visible {
-  outline-offset: -4px;
+/* Preserve the one-pixel border box and use a diffuse highlight for glass. */
+html[data-material="glass"] #page-chat :is(.bubble, .glass-control, .input-shell, .send-button) {
+  border-color: transparent;
+  box-shadow: inset 0 1px 3px rgb(255 255 255 / .2), 0 3px 12px rgb(11 6 7 / .07);
+}
+html[data-material="glass"] #page-chat :is(.glass-control, .input-shell, .send-button) {
+  background-color: color-mix(in srgb, var(--gt-raised) 64%, transparent);
+}
+/* Native high-contrast focus stays intact. A keyboard return gets a soft
+   spot and a small marker, never a box around the 44px touch target. */
+@media not (forced-colors: active) {
+  #page-chat:not([data-pointer-focus]) {
+    --chat-focus-cue:
+      radial-gradient(circle at 50% calc(100% - 6px), var(--gt-focus) 2.5px, var(--gt-hover) 3px, transparent 5px),
+      radial-gradient(closest-side, var(--gt-hover) 60%, transparent);
+  }
+  #page-chat :is(.message-actions button, .chat-header .icon-button, .composer-line button):focus-visible {
+    outline: none;
+    background-image: var(--chat-focus-cue, none);
+  }
 }
 #chat-tools-button[data-plugin-warning] {
   position: relative;
