@@ -99,19 +99,46 @@
       window.GuitingDialogs?.share(text);window.GuitingPreview?.toast('可以在预览中长按选择并复制代码');
     }
   }
-  function render(container, value) {
+  // The stream already supplies the full text, including corrected snapshots.
+  // Use the parser's real paragraph boundaries so a blank line in a list,
+  // quote or fence can never become a separate chat segment.
+  function projectSegments(content,source,streaming) {
+    if(!content.childElementCount || source.length>1200 || content.querySelector('code,.md-image-link'))return false;
+    const segments=[...content.children];
+    if(!segments.every(node=>node.tagName==='P'))return false;
+    const open=streaming && !/\n[ \t]*\n[ \t]*$/.test(source.replace(/\r\n?/g,'\n'));
+    for(const node of segments)node.dataset.segment=open && node===content.lastElementChild?'streaming':'complete';
+    return true;
+  }
+  function render(container, value, {reply=true,streaming=false}={}) {
     const source = String(value ?? ''), previous = states.get(container);
-    if(previous?.source === source)return;
+    if(previous?.source===source && previous.reply===reply && previous.streaming===streaming)return;
     if(!previous){container.classList.add('message-markdown');container.addEventListener('click',copyCode);}
-    let content, format = 'markdown';
+    const existing=container.childElementCount;
+    let content, format = 'markdown', conversational=false;
     try {
       if(source.length > MAX_SOURCE)throw new Error('markdown_size');
       parser ||= window.markdownit({html:false,breaks:true,linkify:true,typographer:false,maxNesting:32});
-      content = build(parser.parse(source,{}));
+      const env={};
+      content = build(parser.parse(source,env));
+      conversational=reply && !env.references && projectSegments(content,source,streaming);
     }catch {
       content = document.createDocumentFragment();content.append(document.createTextNode(source));format = 'plain';
     }
-    reconcile(container,content);container.dataset.format = format;states.set(container,{source});
+    reconcile(container,content);
+    container.dataset.format=format;
+    container.dataset.renderMode=conversational?'conversational':'document';
+    states.set(container,{source,reply,streaming});
+    // Animate only newly appended paragraphs. Edits to the tail, stream
+    // completion and history hydration must not restart the entrance.
+    if(conversational && streaming && container.childElementCount>existing &&
+       (!previous || source.startsWith(previous.source)) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      for(let i=existing;i<container.childElementCount;i++){
+        container.children[i].animate?.([
+          {opacity:0,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}
+        ],{duration:180,easing:'ease-out'});
+      }
+    }
   }
   window.GuitingMarkdown = Object.freeze({render});
 })();

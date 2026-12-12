@@ -4,6 +4,13 @@
 .message-markdown > :first-child {margin-top:0}
 .message-markdown > :last-child {margin-bottom:0}
 .message-markdown p {margin:.65em 0}
+.message-markdown > p[data-segment] {margin:0}
+.message-markdown > p[data-segment] + p[data-segment] {margin-top:9px}
+/* Keep the caret outside text selection and line wrapping. */
+.message-markdown > p[data-segment="streaming"]::after {
+  content:"";position:absolute;margin:.39em 0 0 2px;width:2px;height:1em;
+  border-radius:1px;background:currentColor;opacity:.55;
+}
 .message-markdown h1,.message-markdown h2,.message-markdown h3,.message-markdown h4,.message-markdown h5,.message-markdown h6 {font-family:inherit;font-weight:600;line-height:1.5;margin:1em 0 .4em}
 .message-markdown h1 {font-size:1.32em}
 .message-markdown h2 {font-size:1.2em}
