@@ -887,6 +887,51 @@
       return pendingAttachmentForks.findLast(a=>a.mode==='edit'&&a.source===state.active&&
         (a.provider||'codex')===activeProvider()&&a.messageId===messageId);
     }
+    // The version receipt, not a second (possibly older) session listing, identifies
+    // the only branch allowed to receive this edit. A GET can confirm a lost
+    // receipt. It must never cause a second fork or a retry of /app/send.
+    function matchesEdit(edge,attempt,root){
+      return edge?.mode==='edit'&&edge.root_id===root&&edge.parent_id===attempt.source&&
+        edge.version_id===attachmentForkId(attempt)&&edge.message_id===attempt.messageId&&
+        positiveId(edge.prompt_key)&&edge.prompt_key===edge.point_key;
+    }
+    function acceptEdit(created,edge,attempt,root){
+      const id=attachmentForkId(attempt);
+      if(!matchesEdit(edge,attempt,root)||created?.id!==id||created.provider!==attempt.provider||
+        deletedIds.has(id)||!state.sessions.some(s=>s.id===root&&s.provider===attempt.provider))
+        throw Error('fork_contract_mismatch');
+      sessionRevision++;selectionRevision++;
+      state.sessions=[...state.sessions.filter(s=>s.id!==id),created];
+      state.versions=[...state.versions.filter(e=>e.version_id!==id),edge];
+      state.versionSelections[root]=id;
+      const target=room(id);
+      if(!target.outbox&&!target.file&&!target.fileMissing&&(!target.draft||target.draft===attempt.text)){
+        target.draft=attempt.text;
+        target.retainedAttachments=attempt.attachments;
+      }
+      pendingAttachmentForks=pendingAttachmentForks.filter(a=>a!==attempt);
+      persist(true);
+    }
+    async function confirmEdit(path,body,attempt,root){
+      const id=attachmentForkId(attempt),source=attempt.source;
+      const current=()=>!closed&&!paused&&state.active===source&&conversationOf()===root;
+      if(selectionWrites.has(root))await selectionWrites.get(root);
+      if(!current())throw Error('fork_selection_changed');
+      let result;
+      try{result=await request(path,body);}
+      catch(error){
+        if(!current()||error.status>=400&&error.status<500)throw error;
+        try{await refreshSessions();}catch{throw error;}
+        const edge=state.versions.find(e=>e.version_id===id);
+        const created=state.sessions.find(s=>s.id===id);
+        if(!current()||!created||selectedVersion(root)!==id||!matchesEdit(edge,attempt,root))throw error;
+        result={ok:true,created,version:edge};
+      }
+      if(!current())throw Error('fork_selection_changed');
+      if(result?.ok!==true)throw Error('fork_contract_mismatch');
+      acceptEdit(result.created,result.version,attempt,root);
+      return result;
+    }
     async function forkSession(messageId,mode,requestId,{version=false,versionDraft=null}={}) {
       if(closed || state.status!=='online')throw new Error('fork_offline');
       const source=state.active,provider=activeProvider();
@@ -934,12 +979,14 @@
           }
           body.request_id=attempt.requestId;
         }
-        const result=await request(`/app/sessions/${encodeURIComponent(source)}/${version?'versions':'fork'}`,body);
+        const path=`/app/sessions/${encodeURIComponent(source)}/${version?'versions':'fork'}`;
+        const editing=version&&mode==='edit'&&attempt;
+        const result=editing?await confirmEdit(path,body,attempt,conversationOf(source)):await request(path,body);
         if(closed)throw new Error('fork_closed');
         if(result.ok!==true || result.created?.provider!==provider || result.created.id===source || (result.draft!==undefined&&typeof result.draft!=='string'))throw new Error('fork_contract_mismatch');
         if(attempt&&(result.created.id!==attachmentForkId(attempt)||
             (questionBranch&&!sameAttachments(result.draft_attachments,attempt.attachments))))throw Error('fork_contract_mismatch');
-        await refreshSessions();
+        if(!editing)await refreshSessions();
         if(version && !state.versions.some(e=>e.version_id===result.created.id && e.root_id===conversationOf(source)))throw new Error('invalid_versions');
         // Do not redirect a user who has selected another session meanwhile.
         if(state.active!==source)throw new Error('fork_selection_changed');
@@ -948,6 +995,13 @@
         // Wait for the new context's status before enabling that explicit send.
         await refreshGeneration(result.created.id);
         if(closed)throw new Error('fork_closed');
+        if(editing){
+          const target=room(result.created.id);
+          if(target.outbox||target.file||target.fileMissing||target.draft!==attempt.text||
+             !sameAttachments(target.retainedAttachments,attempt.attachments)||target.generation||
+             [...target.messages.values()].some(m=>m.kind!=='thinking'&&!m.meta?.version_copy))
+            throw Error('edit_target_changed');
+        }
         if(!attempt&&typeof result.draft==='string'&&!room(result.created.id).draft)draft(result.draft,null,result.created.id);
         if(state.active!==result.created.id)throw new Error('fork_selection_changed');
         return result.created;
@@ -1111,8 +1165,11 @@
       return r.draft.trim()===item.text && r.file===item.file && (r.file || r.fileMissing || sameAttachments(r.retainedAttachments,item.attachments||[]));
     }
     function clearSentDraft(r){r.draft='';r.file=null;r.fileMissing=false;r.retainedAttachments=[];}
-    async function send({retainedAttachments}={}) {
+    async function send({retainedAttachments,edit}={}) {
       const id=state.active,r=room(id), text=r.draft.trim(), file=r.file;
+      if(edit&&(edit.target!==id||edit.text!==text||file||r.fileMissing||
+         !validSendId(edit.requestId)||!sameAttachments(r.retainedAttachments,retainedAttachments||[])))
+        throw Error('edit_target_changed');
       if(retainedAttachments?.length&&!file&&!r.outbox&&!deletedIds.has(id)){r.retainedAttachments=retainedAttachments;persist();}
       const originalAttachments=r.retainedAttachments;
       if(!view().canSend || (!text&&!file&&!originalAttachments.length))throw new Error('send_unavailable');
@@ -1122,7 +1179,7 @@
         if(!text)throw Error('voice_transcript_required');
       }else if((file||originalAttachments.length)&&!canAttachImage(id))throw Error('image_input_unavailable');
       if(!recording&&originalAttachments.length&&!isImageList(originalAttachments))throw Error('fork_attachment_resend_unavailable');
-      const item=r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString(),request_id:crypto.randomUUID(),since:r.cursor,attachments:originalAttachments};notify();
+      const item=r.outbox={text,file,phase:'posting',ts:new Date(now()).toISOString(),request_id:edit?.requestId??crypto.randomUUID(),since:r.cursor,attachments:originalAttachments};notify();
       let posted=false;
       try {
         await saveReceipt();
@@ -1144,6 +1201,12 @@
         if(closed)return;
         const canonical=Number(result.id || result.canonical_message_id);
         if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');
+        if(edit){
+          const actual=r.messages.get(canonical);
+          if((result.api_session&&result.api_session!==id)||canonical<=item.since||
+             actual&&(actual.from!=='human'||actual.meta?.version_copy||transcriptOf(actual)!==text))
+            throw Error('send_receipt_conflict');
+        }
         if(recording&&(result.ok!==true||result.api_session!==id||result.generation_id!==`codex-gen-${canonical}`))throw Error('invalid_send_ack');
         if(hasGenerationControls(id)&&canonical>(r.messageDeletion?.through_id??0)){
           const generationId=`${generationProvider(id)}-gen-${canonical}`;

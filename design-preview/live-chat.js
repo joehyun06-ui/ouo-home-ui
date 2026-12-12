@@ -304,7 +304,10 @@
     const actions=ui.messageActions(article,{
       human:m.from==='human',text:m.text,busy:view.versionBusy,runLabel,
       favorite:window.GuitingHome.buttonFor(m),onAction:mode=>messageAction(m,mode),
-      isCurrent:()=>client===owner&&owner.state.active===sessionId&&nodes.get(String(m.id))===article,
+      isCurrent:()=>client===owner&&owner.state.active===sessionId&&nodes.get(String(m.id))===article&&
+        owner.view().messages.some(row=>row.id===m.id&&row.text===m.text&&row.kind===m.kind&&row.from===m.from&&
+          !row.streaming&&!!row.incomplete===!!m.incomplete&&
+          JSON.stringify(row.meta?.attachments||[])===JSON.stringify(m.meta?.attachments||[])),
       canExport,onCopy:()=>hasText?window.GuitingDialogs.copy(m.text):shareMessage(m,true),
       onShare:()=>shareMessage(m),
       moreActions:add=>{
@@ -375,6 +378,9 @@
     if(['voice_versions_unavailable','voice_draft_changed','voice_transcript_required'].includes(error.message))return errorText(error);
     if(error.message==='fork_history_attachment_unavailable')return '原图暂不可读取，原消息已保留。';
     if(error.message==='fork_draft_changed')return '原提问已更新，请同步后再创建分支。';
+    if(error.message==='edit_target_changed'||error.message==='send_receipt_conflict')return '新版本内容与本次编辑不一致，请同步后核对。不会自动重发。';
+    if(error.message==='codex_fork_history_unavailable')return '这条消息之前的 Codex 记录不完整，无法建立新版本。改稿仍在编辑框中。';
+    if(error.message==='fork_history_too_large')return '这段历史过长，无法建立新版本。请先复制改稿。';
     if(error.message==='fork_draft_storage')return '无法保存草稿，请检查本机存储后重试。';
     if(error.message==='fork_attachment_resend_unavailable')return '暂时无法保留这条消息的附件。';
     return fallback;
@@ -383,8 +389,9 @@
     if(window.GuitingChat.isRecording(attachments)&&!text.trim())throw Error('voice_transcript_required');
     const created=await owner.forkSession(messageId,mode,requestId,{version:true,versionDraft:{text,attachments}});
     if(owner!==client||owner.state.active!==created.id)throw Error('fork_selection_changed');
-    owner.draft(text);
-    const sending=owner.send({retainedAttachments:attachments});
+    const edit=mode==='edit'?{target:created.id,requestId,text}:null;
+    if(!edit)owner.draft(text);
+    const sending=owner.send({retainedAttachments:attachments,edit});
     render();
     await sending;
   }
@@ -443,18 +450,34 @@
     }
     $('#message-action-form label').textContent=recording?'转写文字':'消息内容';
     const pending=mode==='edit'?owner.pendingEdit(message.id):null;
-    field.value=pending?.text??(recording?window.GuitingChat.transcriptOf(human):view.messages[index].text);
+    const original=recording?window.GuitingChat.transcriptOf(human):view.messages[index].text;
+    field.value=pending?.text??original;
+    let composing=false;
+    const ime=new AbortController();
+    field.addEventListener('compositionstart',()=>{composing=true;},{signal:ime.signal});
+    field.addEventListener('compositionend',()=>{composing=false;},{signal:ime.signal});
+    dialog.addEventListener('close',()=>ime.abort(),{once:true});
+    field.oninput=()=>{if(!attempted)$('#message-action-feedback').textContent='';};
     field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':'保存并发送';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
     if(pending)$('#message-action-feedback').textContent='已恢复上次未确认的改稿。请核对后再保存。';
     const requestId=pending?.requestId??crypto.randomUUID();let attempted=false;
     cancel.onclick=()=>dialog.close();dialog.oncancel=e=>{if(dialog.dataset.busy==='true')e.preventDefault();};
     $('#message-action-form').onsubmit=async event=>{event.preventDefault();if(dialog.dataset.busy==='true'||attempted)return;
+      if(mode==='edit'&&composing){$('#message-action-feedback').textContent='请先确认输入法中的文字。';return;}
       const text=field.value.trim();
+      if(mode==='edit'&&text===original.trim()){
+        $('#message-action-feedback').textContent='文字还没有变化，请修改后再发送。';return;
+      }
       if(mode!=='branch'&&!text&&(recording||!attachments.length)){
         $('#message-action-feedback').textContent=recording?'请填写录音的转写文字。':'消息不能为空。';return;
       }
       if(owner!==client||owner.state.active!==source){$('#message-action-feedback').textContent='当前会话已变化，请关闭后重试。';return;}
-      rememberDraft();attempted=true;dialog.dataset.busy='true';confirm.disabled=cancel.disabled=true;
+      const current=owner.view().messages.find(row=>row.id===message.id);
+      if(!current||current.text!==message.text||current.kind!==message.kind||
+         JSON.stringify(current.meta?.attachments||[])!==JSON.stringify(message.meta?.attachments||[])){
+        $('#message-action-feedback').textContent='消息内容已更新，请复制改稿后重新打开。';return;
+      }
+      rememberDraft();attempted=true;field.readOnly=true;dialog.dataset.busy='true';confirm.disabled=cancel.disabled=true;
       try{
         if(mode==='branch'){
           const created=await owner.forkSession(message.id,mode,requestId);
@@ -466,7 +489,7 @@
         if(owner.state.active===source&&['fork_history_attachment_unavailable','rewrite_voice_recording_unavailable','fork_draft_storage'].includes(error.message)){attempted=false;confirm.disabled=false;}
         $('#message-action-feedback').textContent=messageVersionError(error,'操作结果尚未确认，请取消后同步会话列表。若已进入新版本，请查看保留的草稿或发送提示。不会自动重发。');
       }
-      finally{dialog.dataset.busy='false';cancel.disabled=false;}
+      finally{dialog.dataset.busy='false';cancel.disabled=false;field.readOnly=mode!=='edit';}
     };
     dialog.showModal();if(mode==='edit')field.focus();else cancel.focus();
   }

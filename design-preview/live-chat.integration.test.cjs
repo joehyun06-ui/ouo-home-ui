@@ -12,7 +12,7 @@ const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
 test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{timeout:90000},async()=>{
   const backendRoot=process.env.GUITING_BACKEND_ROOT;assert.ok(backendRoot,'set GUITING_BACKEND_ROOT');
-  const calls=[],frames=[],errors=[];let cancelledConnection=false,waitForStop=false,loseVersionResponse=false;
+  const calls=[],frames=[],errors=[];let cancelledConnection=false,waitForStop=false,loseVersionResponse=false,loseConfirmation=false;
   const upstream=http.createServer(async(req,res)=>{
     if(req.url==='/v1/models'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'integration-model-a'}]}));return;}
     if(req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
@@ -39,9 +39,12 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     if(!req.headers.cookie?.includes('preview_test_session=yes')){res.writeHead(401).end();return;}
     const target=new URL(req.url.slice('/design-preview/relay'.length),backendUrl);
     proxyRequests.push({method:req.method,path:target.pathname});
+    if(loseConfirmation&&req.method==='GET'&&target.pathname==='/app/sessions'){
+      loseConfirmation=false;res.writeHead(504).end();return;
+    }
     const upstreamRequest=http.request(target,{method:req.method,headers:{...req.headers,host:target.host}},response=>{
       if(loseVersionResponse&&req.method==='POST'&&target.pathname.endsWith('/versions')&&response.statusCode===200){
-        loseVersionResponse=false;response.resume();response.on('end',()=>res.writeHead(504).end());return;
+        loseVersionResponse=false;loseConfirmation=true;response.resume();response.on('end',()=>res.writeHead(504).end());return;
       }
       if(loseSendResponse&&req.method==='POST'&&target.pathname==='/app/send'){
         loseSendResponse=false;response.resume();response.on('end',()=>res.writeHead(504,{'Content-Type':'application/json'}).end('{"error":"synthetic_lost_send_ack"}'));return;
@@ -433,13 +436,13 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await checkRetry();
     await page.locator('#messages .human [aria-label="下一个版本"]').click();
     await checkAction(page.locator('#messages .ai').last(),'删除消息');
-    // Drop only the version receipt after the real backend committed it.
+    // Lose both the receipt and the read-only confirmation. The edit must stay unsent.
     await page.locator('#message-input').fill('原分支草稿');
     await chooseMessageAction(imagePrompt,'编辑');
     await page.locator('#message-action-text').fill('掉线前改过的提问');
     loseVersionResponse=true;await page.locator('#message-action-confirm').click();
     await page.waitForFunction(()=>document.querySelector('#message-action-feedback').textContent.length>0);
-    assert.equal(loseVersionResponse,false);
+    assert.equal(loseVersionResponse,false);assert.equal(loseConfirmation,false);
     await page.reload();
     await page.waitForFunction(()=>document.querySelector('#message-input').value==='掉线前改过的提问'&&
       document.querySelector('#attachment-preview img')?.naturalWidth===2);

@@ -862,3 +862,75 @@ test('Codex rewrite stays on its own provider and selects the saved answer only 
     assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);
   }finally{await f.client.close();}
 });
+
+for(const provider of ['api','codex']){
+  test(provider+' edit pins new prompt to its branch across a stale refresh and a stale composer',async()=>{
+    const requestId=crypto.randomUUID(),id=provider+'-fork-'+requestId.replaceAll('-','');
+    const root={id:'a',provider},created={id,provider},text='好想你啊';
+    const version={version_id:id,root_id:'a',parent_id:'a',mode:'edit',message_id:3,point_key:3,prompt_key:3};
+    const prefix=[human(5,'早安',id),reply(6,'早呀',id)].map(m=>({...m,meta:{...m.meta,version_copy:true}}));
+    const hold=Promise.withResolvers(),started=Promise.withResolvers();
+    let stale=false;const sends=[];
+    const f=fixture(async(path,opt)=>{
+      if(path==='/app/provider/capabilities')return {contract_version:1,web_sessions:{provider_immutable:true,
+        providers:{[provider]:{create:true,message_versions:true}}}};
+      if(path==='/app/sessions'){
+        if(stale){started.resolve();await hold.promise;}
+        return {sessions:[root],active_session:'a'};
+      }
+      if(path==='/app/conversation-versions')return {ok:true,versions:[],selections:[]};
+      if(path.startsWith('/app/history?')){
+        const q=new URL('http://test'+path).searchParams,since=Number(q.get('since'));
+        const rows=q.get('session_id')==='a'?[human(1,'早安'),reply(2,'早呀'),human(3,'原提问'),reply(4,'原回复')]:
+          [...prefix,...(sends.length?[human(7,text,id),reply(8,'新回复',id)]:[])];
+        return {messages:rows.filter(m=>m.id>since)};
+      }
+      if(path==='/app/sessions/a/versions')return {ok:true,created,version};
+      if(path==='/app/send'){sends.push(JSON.parse(opt.body));return {id:7,api_session:id};}
+    });
+    try{
+      await f.client.start();f.streams.at(-1).onopen();
+      f.client.draft('原草稿');stale=true;
+      const old=f.client.refreshSessions();await started.promise;
+      stale=false;
+      await f.client.forkSession(3,'edit',requestId,{version:true,versionDraft:{text,attachments:[]}});
+      hold.resolve();await old;
+      assert.equal(f.client.state.active,id);
+      assert.equal(f.client.view().draft,text);
+      assert.equal(f.client.view('a').draft,'原草稿');
+      const edit={target:id,requestId,text};
+      f.client.draft('被自动填回的原提问');
+      await assert.rejects(f.client.send({edit}),/edit_target_changed/);
+      assert.equal(sends.length,0);
+      f.client.draft(text);
+      await f.client.send({edit});
+      assert.equal(sends.length,1);
+      assert.deepEqual([sends[0].session_id,sends[0].text,sends[0].client_request_id],[id,text,requestId]);
+      await f.client.sync();
+      assert.deepEqual(f.client.view().messages.map(m=>m.text),['早安','早呀',text,'新回复']);
+      assert.deepEqual(f.client.view('a').messages.map(m=>m.text),['早安','早呀','原提问','原回复']);
+    }finally{hold.resolve();await f.client.close();}
+  });
+
+  test(provider+' edit cannot overwrite a non-empty version after a lost acknowledgement',async()=>{
+    const requestId=crypto.randomUUID(),id=provider+'-fork-'+requestId.replaceAll('-','');
+    const root={id:'a',provider},created={id,provider};
+    const version={version_id:id,root_id:'a',parent_id:'a',mode:'edit',message_id:1,point_key:1,prompt_key:1};
+    let createdOnServer=false;
+    const f=fixture(path=>{
+      if(path==='/app/provider/capabilities')return {contract_version:1,web_sessions:{provider_immutable:true,
+        providers:{[provider]:{create:true,message_versions:true}}}};
+      if(path==='/app/sessions')return {sessions:createdOnServer?[root,created]:[root],active_session:'a'};
+      if(path==='/app/conversation-versions')return {ok:true,versions:createdOnServer?[version]:[],
+        selections:createdOnServer?[{root_id:'a',version_id:id}]:[]};
+      if(path.startsWith('/app/history?'))return {messages:path.includes('session_id=a&')?[human(1,'原问题')]:[human(3,'已发送',id)]};
+      if(path.endsWith('/versions')){createdOnServer=true;throw Error('lost ack');}
+    });
+    try{
+      await f.client.start();f.streams.at(-1).onopen();
+      await assert.rejects(f.client.forkSession(1,'edit',requestId,{version:true,versionDraft:{text:'新改稿',attachments:[]}}),/edit_target_changed/);
+      assert.equal(f.calls.filter(c=>c.path.endsWith('/versions')).length,1);
+      assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);
+    }finally{await f.client.close();}
+  });
+}
