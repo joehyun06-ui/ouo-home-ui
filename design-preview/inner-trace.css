@@ -1,0 +1,54 @@
+#messages .inner-trace {
+  order: -2;
+  flex: 0 0 100%;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+  text-align: left;
+}
+.inner-trace summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 36px;
+  padding: 2px 5px;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: .035em;
+  cursor: pointer;
+  list-style: none;
+}
+.inner-trace summary::-webkit-details-marker { display: none }
+.inner-trace summary::before { content: '✧'; font-size: 17px }
+.inner-trace summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-inline-end: 1.25px solid;
+  border-bottom: 1.25px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+.inner-trace[open] summary { color: var(--ink) }
+.inner-trace[open] summary::after { transform: translateY(2px) rotate(225deg) }
+.trace-sheet {
+  margin: 1px 0 10px;
+  max-width: 35em;
+  padding: 13px 16px 4px;
+  border-radius: 17px;
+  background: var(--control);
+  background: color-mix(in srgb, var(--shell) 76%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.trace-original, .trace-value { white-space: pre-wrap; user-select: text; -webkit-user-select: text }
+.trace-original { font-family: Georgia, "Songti SC", serif; font-size: 1.06em }
+.trace-translation { margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--gt-hairline) }
+.trace-label { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: .15em }
+.trace-controls { display: flex; justify-content: space-between; align-items: center; min-height: 38px; font-size: 13px }
+.trace-action { color: var(--ink); background: transparent; border: 0; min-height: 38px; min-width: 44px; padding: 0 2px; font-size: inherit; cursor: pointer }
+.trace-action:disabled, .trace-status { color: var(--muted) }
+.inner-trace :is(summary, button):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 8px }
