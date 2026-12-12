@@ -1,0 +1,73 @@
+{
+  "ok": true,
+  "contract_version": 1,
+  "basis": "supplied_plan_only",
+  "configuration_consistent": false,
+  "checks": {
+    "api_dynamic_routes_reviewed": "missing_or_conflicting",
+    "api_fingerprint_key_declared": "missing_or_conflicting",
+    "api_routes_matched": "declared",
+    "authenticated_routes": "missing_or_conflicting",
+    "continuations": "missing_or_conflicting",
+    "ledger_separate_from_source_databases": "declared",
+    "ledger_under_persistent_root": "declared",
+    "message_counts": "missing_or_conflicting",
+    "retention_reviewed": "missing_or_conflicting",
+    "session_authority": "missing_or_conflicting",
+    "session_delete": "missing_or_conflicting",
+    "version_delete": "missing_or_conflicting"
+  },
+  "api": {
+    "planned": true,
+    "sources": [
+      "web_chat"
+    ],
+    "declared_route_count": 1,
+    "matched_route_count": 1,
+    "unmatched_route_indices": [],
+    "unused_profile_count": 0,
+    "unknown_dialect_count": 1,
+    "unpriced_profile_count": 1,
+    "actual_usage_and_charges": "requires_observation"
+  },
+  "codex": {
+    "planned": false
+  },
+  "excluded_sources": [
+    "pre_capture_history",
+    "telegram",
+    "channel_bridge",
+    "kelivo",
+    "operit_share",
+    "background_jobs",
+    "direct_provider_calls",
+    "other_codex_clients"
+  ],
+  "unplanned_sources": [
+    "web_codex",
+    "web_mcp"
+  ],
+  "excluded_charges": [
+    "mcp_tool_service_charges",
+    "non_token_fees",
+    "official_subscription_billing"
+  ],
+  "production_verified": false,
+  "enables_production": false,
+  "billing_complete": null,
+  "pending_acceptance": [
+    "live_composition_review",
+    "physical_storage_and_backup_review",
+    "configuration_change_inventory",
+    "observation_continuity_acceptance",
+    "explicit_enabling_decision"
+  ],
+  "verification_scope": {
+    "backend_commit": "c19f5fa0d4ec2ff3a92f503207698ddd892f6ca4",
+    "network_and_sqlite_blocked": true,
+    "runtime_started": false,
+    "live_requests": false,
+    "storage_paths": "offline-only illustrative declarations",
+    "codex_null": "isolated preflight only; do not replace current production Codex plan"
+  }
+}

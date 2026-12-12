@@ -1,0 +1,29 @@
+{
+  "backend_commit": "c19f5fa0d4ec2ff3a92f503207698ddd892f6ca4",
+  "backend_module_blobs_verified": 5,
+  "basis": "synthetic_offline_replay_not_provider_response",
+  "billing_complete": null,
+  "checks": [
+    "candidate_keeps_unknown_dialect_and_no_price",
+    "fixture_is_explicitly_synthetic",
+    "synthetic_counts_match_historical_observations",
+    "recorded_preflight_is_reproducible",
+    "unknown_dialect_never_guesses_fields",
+    "hypothetical_mapping_keeps_missing_metrics_unknown",
+    "missing_write_quantity_cannot_produce_complete_cost",
+    "counterfactual_zero_reproduces_arithmetic_only",
+    "displayed_charge_difference_is_preserved",
+    "provider_default_preserves_request_body",
+    "usage_snapshots_replace_and_detach",
+    "actual_model_alias_withdraws_requested_price",
+    "credential_shaped_usage_is_rejected",
+    "network_and_sqlite_were_not_used"
+  ],
+  "enables_production": false,
+  "network_calls": 0,
+  "ok": true,
+  "passed": 14,
+  "production_verified": false,
+  "raw_provider_usage_verified": false,
+  "sqlite_connections": 0
+}

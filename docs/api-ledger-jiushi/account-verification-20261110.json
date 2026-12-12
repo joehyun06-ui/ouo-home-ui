@@ -1,0 +1,26 @@
+{
+  "basis": "existing_authenticated_console_observation",
+  "observed_on": "2026-11-10",
+  "public_metadata_observed_at": "2026-11-10T14:03:55Z",
+  "account_group": "default",
+  "target_token_group": "default",
+  "target_token_group_multiplier": "1",
+  "model_name": "[Pro按量]gpt-5.6-sol",
+  "displayed_price_per_million_tokens": {
+    "currency": "CNY",
+    "input": "1.2500",
+    "output": "7.5000",
+    "cache_read": "0.1250",
+    "cache_create": "1.5630"
+  },
+  "cache_create_price_derived_from_displayed_input_and_public_ratio": "1.5625",
+  "limits": {
+    "account_group_verified_at_observation": true,
+    "raw_provider_usage_available": false,
+    "future_price_effective_period_verified": false,
+    "all_account_specific_ratio_overrides_verified": false,
+    "charge_rounding_rule_verified": false,
+    "cache_write_quantity_verified": false,
+    "authorizes_production": false
+  }
+}
