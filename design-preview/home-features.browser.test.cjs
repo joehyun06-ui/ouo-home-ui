@@ -67,7 +67,7 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
   let holdNetwork=false,networkGate=Promise.resolve(),releaseNetwork=()=>{},heldReads=0;
   let sessions=[{id:'a',title:'我们的日常与所有想慢慢记住的小事',provider:'api',delete_allowed:true},{id:'v',title:'回答版本',provider:'api',delete_allowed:true},{id:'b',title:'另一本日常',provider:'api',delete_allowed:true}];
   let versions=[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}],selected='v';
-  const source='这是旧版本的原文。\n把这段话单独收藏。\n<img src=x onerror=alert(1)> '+('长文也保留。'.repeat(70));
+  const source='这是旧版本的原文。🙂\r\n把这段话单独收藏。\r\n<img src=x onerror=alert(1)> '+('长文也保留。'.repeat(70));
   const row=(id,text,sid,ts,from='ai')=>({id,from,kind:from==='ai'?'reply':'user',text,ts,meta:{api_session:sid}});
   const messages=[row(1,'昨天的问题','a','2026-10-05T17:00:00Z','human'),row(2,source,'a','2026-10-05T17:35:00Z'),
     ...Array.from({length:128},(_,i)=>row(i+3,'今天第 '+(i+1)+' 条日常','a',new Date(Date.parse('2026-10-06T17:00:00Z')+i*60000).toISOString())),
@@ -167,6 +167,8 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await page.locator('#chat-back').click();await page.locator('#conversation-search').fill('初夏散步');await page.locator('#search-cancel').click();assert.equal(await page.locator('#conversation-search').inputValue(),'');assert.equal(await page.locator('#search-navigation').isVisible(),false);
     await page.locator('#conversation-list [data-session-id="a"]').click();await openSaved();
     await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
+    const snippet=page.locator('.real-favorite').filter({hasText:'片段'}).locator('.favorite-copy');
+    assert.equal(await snippet.textContent(),'把这段话单独收藏。');
     assert.equal(await page.locator('#saved-items img').count(),0);
     fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});
     await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-mobile.png`)});

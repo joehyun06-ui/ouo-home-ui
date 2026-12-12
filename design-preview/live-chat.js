@@ -142,8 +142,9 @@
       const body=document.createElement('div');body.className='message-body';const bubble=document.createElement('div');bubble.className='bubble';body.append(bubble);article.append(avatar,body);nodes.set(String(m.id),article);
     }
     article.readingKey=readingKey(m);
-    const retryId=view.regenerate?.prompt_id===m.id?view.regenerate.reply_id:null;
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,client.state.status,window.GuitingHome.revision]);
+    const retryId=view.stoppedPrompt===m.id?m.id:view.regenerate?.prompt_id===m.id?view.regenerate.reply_id:null;
+    const stoppedVersions=client.stoppedVersions(m);
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.version_usage,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -181,7 +182,7 @@
       runInfo.textContent=[typeof model==='string'?model:'',`用时 ${(elapsed/1000).toFixed(1)} 秒`].filter(Boolean).join(' · ');
       runInfo.title='服务端记录的请求耗时，包含等待与传输；模型名称来自实际请求。';
     }else runInfo?.remove();
-    renderMessageActions(article,m,view);return article;
+    renderMessageActions(article,m,view,retryId,stoppedVersions);return article;
   }
   // Fetch only a validated relay upload. Never pass the authenticated URL,
   // uploaded filename or the original file's metadata to the system share sheet.
@@ -223,7 +224,7 @@
           JSON.stringify(window.GuitingHomeData.questionImages(row))===signature)
     });
   }
-  function renderMessageActions(article,m,view) {
+  function renderMessageActions(article,m,view,retryId,stoppedVersions) {
     article.querySelector('.message-actions')?.remove();if(m.streaming)return;
     const actions=document.createElement('div');actions.className='message-actions';actions.setAttribute('aria-label','消息操作');
     const hasText=!!m.text.trim(),canExport=hasText||window.GuitingHomeData.questionImages(m).length>0;
@@ -231,9 +232,9 @@
       if(!canExport&&(name==='copy'||name==='share'))continue;
       const button=document.createElement('button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(ui.icon(name));button.onclick=operation;if(['edit','retry','branch'].includes(name))button.disabled=view.versionBusy;actions.append(button);
     }
-    if(view.regenerate?.prompt_id===m.id){
+    if(retryId){
       const button=document.createElement('button');button.type='button';button.title='重新生成';button.setAttribute('aria-label',button.title);
-      button.append(ui.icon('retry'));button.disabled=!view.canDeleteMessage;button.onclick=()=>retryDeletedAnswer(m,view.regenerate.reply_id);actions.append(button);
+      button.append(ui.icon('retry'));button.disabled=view.stoppedPrompt!==m.id&&!view.canDeleteMessage;button.onclick=()=>retryUnanswered(m,retryId);actions.append(button);
     }
     if(view.canDeleteMessage&&Number.isSafeInteger(m.id)&&['user','voice','reply'].includes(m.kind)){
       const button=document.createElement('button');button.type='button';button.title='删除消息';button.setAttribute('aria-label',button.title);
@@ -257,6 +258,7 @@
     }
     const favorite=window.GuitingHome.buttonFor(m);if(favorite)actions.append(favorite);
     const versions=client.messageVersions(m);if(versions)actions.append(versionNav(versions,view));
+    if(stoppedVersions&&!client.pendingVersion())actions.append(versionNav(stoppedVersions,view));
     article.querySelector('.message-body').append(actions);
   }
   function versionNav(versions,view=client.view()){
@@ -307,20 +309,21 @@
     return fallback;
   }
   async function sendMessageVersion(owner,messageId,{mode,requestId,text,attachments}){
-    const voiceDraft=window.GuitingChat.isRecording(attachments)?{text,attachments}:null;
-    if(voiceDraft&&!text.trim())throw Error('voice_transcript_required');
-    const created=await owner.forkSession(messageId,mode,requestId,{version:true,voiceDraft});
+    if(window.GuitingChat.isRecording(attachments)&&!text.trim())throw Error('voice_transcript_required');
+    const created=await owner.forkSession(messageId,mode,requestId,{version:true,versionDraft:{text,attachments}});
     if(owner!==client||owner.state.active!==created.id)throw Error('fork_selection_changed');
     owner.draft(text);
     const sending=owner.send({retainedAttachments:attachments});
     render();
     await sending;
   }
-  async function retryDeletedAnswer(prompt,replyId){
+  async function retryUnanswered(prompt,retryId){
     const owner=client,view=owner.view();
-    if(!view.canDeleteMessage||view.regenerate?.reply_id!==replyId||view.regenerate.prompt_id!==prompt.id)return;
+    const stopped=view.stoppedPrompt===prompt.id&&retryId===prompt.id;
+    const deleted=view.canDeleteMessage&&view.regenerate?.reply_id===retryId&&view.regenerate.prompt_id===prompt.id;
+    if(!stopped&&!deleted)return;
     rememberDraft();
-    try{await sendMessageVersion(owner,replyId,{mode:'regenerate',requestId:crypto.randomUUID(),text:window.GuitingChat.transcriptOf(prompt),attachments:prompt.meta?.attachments||[]});}
+    try{await sendMessageVersion(owner,retryId,{mode:'regenerate',requestId:crypto.randomUUID(),text:window.GuitingChat.transcriptOf(prompt),attachments:prompt.meta?.attachments||[]});}
     catch(error){if(owner===client)ui.toast(messageVersionError(error,'新回答尚未确认，请同步聊天后查看。'));}
   }
   async function messageAction(message,mode){
@@ -368,9 +371,11 @@
       $('#message-action-description').textContent=`保存并发送文字的新版本，随新版本保留 ${attachments.length} 张原图。可用左右箭头找回原消息及后续对话。`;
     }
     $('#message-action-form label').textContent=recording?'转写文字':'消息内容';
-    field.value=recording?window.GuitingChat.transcriptOf(human):view.messages[index].text;
+    const pending=mode==='edit'?owner.pendingEdit(message.id):null;
+    field.value=pending?.text??(recording?window.GuitingChat.transcriptOf(human):view.messages[index].text);
     field.readOnly=mode!=='edit';confirm.textContent=mode==='branch'?'创建分支':'保存并发送';confirm.disabled=cancel.disabled=false;$('#message-action-feedback').textContent='';dialog.dataset.busy='false';
-    const requestId=crypto.randomUUID();let attempted=false;
+    if(pending)$('#message-action-feedback').textContent='已恢复上次未确认的改稿。请核对后再保存。';
+    const requestId=pending?.requestId??crypto.randomUUID();let attempted=false;
     cancel.onclick=()=>dialog.close();dialog.oncancel=e=>{if(dialog.dataset.busy==='true')e.preventDefault();};
     $('#message-action-form').onsubmit=async event=>{event.preventDefault();if(dialog.dataset.busy==='true'||attempted)return;
       const text=field.value.trim();
@@ -743,7 +748,7 @@
   }
   function askDeleteSession(session) {
     const owner=client;rememberDraft();
-    window.GuitingDialogs.askDelete({description:`${owner.continuityInfo(session.id)?'这里只删除当前底层窗口；本机连续对话分组将撤下，其他窗口保留。\n':''}确定删除“${session.title || '新的日常'}”吗？\n聊天记录、所有消息版本和本机草稿将永久删除，无法恢复。收藏的文字副本和已保存的记忆会保留。`,onDelete:async()=>{
+    window.GuitingDialogs.askDelete({description:`${owner.continuityInfo(session.id)?'这里只删除当前底层窗口；本机连续对话分组将撤下，其他窗口保留。\n':''}确定删除“${session.title || '新的日常'}”吗？\n本会话的聊天记录、所有消息版本和本机草稿将永久删除，无法恢复。独立分支及其草稿引用的附件、收藏的文字副本和已保存的记忆会保留。`,onDelete:async()=>{
       if(!owner || owner!==client)throw new Error('登录状态已变化，请重新打开会话后操作。');
       try {const deleted=await owner.deleteSession(session.id);render();ui.toast(deleted.attachment_cleanup_failed>0?'会话已删除，部分附件尚未清理':'会话已删除');}
       catch(error){

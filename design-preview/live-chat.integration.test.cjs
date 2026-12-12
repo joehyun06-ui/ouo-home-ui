@@ -11,12 +11,17 @@ const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
 test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{timeout:90000},async()=>{
   const backendRoot=process.env.GUITING_BACKEND_ROOT;assert.ok(backendRoot,'set GUITING_BACKEND_ROOT');
-  const calls=[],frames=[],errors=[];let cancelledConnection=false;
+  const calls=[],frames=[],errors=[];let cancelledConnection=false,waitForStop=false,loseVersionResponse=false;
   const upstream=http.createServer(async(req,res)=>{
     if(req.url==='/v1/models'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'integration-model-a'}]}));return;}
     if(req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
     const chunks=[];for await(const chunk of req)chunks.push(chunk);calls.push(JSON.parse(Buffer.concat(chunks).toString()));
     res.writeHead(200,{'Content-Type':'text/event-stream'});
+    if(waitForStop){
+      waitForStop=false;
+      res.write(': connected\n\n');
+      return;
+    }
     if(calls.at(-1).messages.at(-1).content==='停止验收'){
       res.on('close',()=>{cancelledConnection=true;});
       res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content:'已经收到的半段回复'},finish_reason:null}]})+'\n\n');
@@ -34,6 +39,9 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     const target=new URL(req.url.slice('/design-preview/relay'.length),backendUrl);
     proxyRequests.push({method:req.method,path:target.pathname});
     const upstreamRequest=http.request(target,{method:req.method,headers:{...req.headers,host:target.host}},response=>{
+      if(loseVersionResponse&&req.method==='POST'&&target.pathname.endsWith('/versions')&&response.statusCode===200){
+        loseVersionResponse=false;response.resume();response.on('end',()=>res.writeHead(504).end());return;
+      }
       if(loseSendResponse&&req.method==='POST'&&target.pathname==='/app/send'){
         loseSendResponse=false;response.resume();response.on('end',()=>res.writeHead(504,{'Content-Type':'application/json'}).end('{"error":"synthetic_lost_send_ack"}'));return;
       }
@@ -335,6 +343,58 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     assert.equal(await page.locator('#messages .ai').count(),0);
     assert.ok(proxyRequests.some(r=>r.method==='DELETE'));assert.ok(proxyRequests.some(r=>r.path.endsWith('/retire')));
     await checkAnswerDeletion({page,frames,auth,calls,ready,tailDelete});
+    // Follow a pure image into an independent branch, interrupt the first
+    // follow-up before any answer and explicitly retry it after reloading.
+    await page.locator('#chat-back').click();await page.locator('#page-list [data-new-chat]').click();
+    const sendInput=async text=>{
+      await page.locator('#message-input').fill(text);
+      await page.waitForFunction(()=>!document.querySelector('#send-button').disabled&&document.querySelector('#send-button').dataset.action!=='stop');
+      await page.locator('#send-button').click();
+    };
+    const start=calls.length;
+    await page.waitForFunction(()=>!document.querySelector('#messages .message')&&document.querySelector('#chat-name').textContent==='新的日常'&&!document.querySelector('#add-image').disabled);
+    await page.locator('#message-input').fill('');
+    await page.locator('#image-input').setInputFiles({name:'only.png',mimeType:'image/png',buffer:imageBytes});
+    await page.getByRole('button',{name:'发送消息',exact:true}).click();
+    await page.locator('#messages').getByText(`第 ${start+1} 次回答。`,{exact:true}).waitFor();
+    const imagePrompt=page.locator('#messages .human').first();
+    await imagePrompt.getByRole('button',{name:'创建分支',exact:true}).click();
+    await page.locator('#message-action-confirm').click();await page.locator('#message-action-dialog').waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.querySelector('#messages .live-attachment img')?.naturalWidth===2);
+    const question='看分支起点的图片。';
+    waitForStop=true;
+    await sendInput(question);
+    await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop'&&!document.querySelector('#send-button').disabled);
+    for(let i=0;i<100&&waitForStop;i++)await new Promise(resolve=>setTimeout(resolve,50));
+    assert.equal(waitForStop,false);
+    await page.getByRole('button',{name:'停止生成',exact:true}).click();
+    const retry=page.locator('#messages .human [aria-label="重新生成"]');
+    await retry.waitFor();await page.reload();await retry.waitFor();
+    assert.equal(calls.length,start+2);
+    await retry.click();
+    await page.locator('#messages').getByText(`第 ${start+3} 次回答。`,{exact:true}).waitFor();
+    for(const call of calls.slice(start+1)){
+      const prompts=call.messages.filter(m=>m.role==='user');
+      assert.deepEqual(prompts.filter(m=>Array.isArray(m.content)).map(m=>m.content),[calls[start].messages.at(-1).content]);
+      assert.equal(prompts.filter(m=>m.content===question).length,1);
+    }
+    await page.locator('#messages .ai [aria-label="上一个版本"]').click();
+    await retry.waitFor();
+    await page.locator('#messages .human [aria-label="下一个版本"]').click();
+    await page.locator('#messages .ai [aria-label="删除消息"]').waitFor();
+    // Drop only the version receipt after the real backend committed it.
+    await page.locator('#message-input').fill('原分支草稿');
+    await imagePrompt.getByRole('button',{name:'编辑',exact:true}).click();
+    await page.locator('#message-action-text').fill('掉线前改过的提问');
+    loseVersionResponse=true;await page.locator('#message-action-confirm').click();
+    await page.waitForFunction(()=>document.querySelector('#message-action-feedback').textContent.length>0);
+    assert.equal(loseVersionResponse,false);
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#message-input').value==='掉线前改过的提问'&&
+      document.querySelector('#attachment-preview img')?.naturalWidth===2);
+    await page.locator('#message-version-recovery [aria-label="上一个版本"]').click();
+    await page.waitForFunction(()=>document.querySelector('#message-input').value==='原分支草稿');
+    assert.equal(calls.length,start+3);
     assert.deepEqual(errors,[]);await context.close();
   } finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}
 });
