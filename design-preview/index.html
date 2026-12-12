@@ -604,7 +604,17 @@
     </form>
   </dialog>
   <dialog id="rename-dialog" class="confirm-panel" aria-labelledby="rename-title"><h2 id="rename-title">重命名会话</h2><form id="rename-form"><label class="field-label" for="rename-input">会话名称</label><input id="rename-input" required maxlength="240" autocomplete="off"><p id="rename-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="rename-cancel">取消</button><button type="submit" id="rename-save">保存</button></div></form></dialog>
-  <dialog id="memory-evidence-dialog" class="context-panel" aria-labelledby="memory-evidence-title"><div class="sheet-header"><h2 id="memory-evidence-title">会话记忆证据</h2><button type="button" id="memory-evidence-close" class="icon-button" aria-label="关闭记忆证据">×</button></div><p id="memory-evidence-session"></p><p id="memory-evidence-feedback" role="status">尚未读取</p><ul id="memory-evidence-list" aria-label="记忆检索结果"></ul><div class="dialog-actions"><button type="button" id="memory-evidence-refresh">刷新</button></div></dialog>
+  <dialog id="memory-evidence-dialog" class="context-panel" aria-labelledby="memory-evidence-title">
+    <div class="sheet-header">
+      <h2 id="memory-evidence-title" tabindex="-1" autofocus>会话记忆证据</h2>
+      <button type="button" id="memory-evidence-close" class="icon-button" aria-label="关闭记忆证据">×</button>
+    </div>
+    <label id="memory-space-picker" hidden>查看对话<select id="memory-space-session"></select></label>
+    <p id="memory-evidence-session"></p>
+    <p id="memory-evidence-feedback" role="status"></p>
+    <ul id="memory-evidence-list" aria-label="记忆检索结果"></ul>
+    <div class="dialog-actions"><button type="button" id="memory-evidence-refresh">刷新</button></div>
+  </dialog>
   <dialog id="memory-confirm-review-dialog" class="context-panel" aria-labelledby="memory-confirm-review-title">
     <div class="sheet-header"><h2 id="memory-confirm-review-title">记忆确认 · 离线交互预览</h2>
       <button type="button" class="icon-button" id="memory-confirm-review-close" aria-label="关闭记忆确认预览">×</button></div>

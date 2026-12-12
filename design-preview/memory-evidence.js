@@ -35,15 +35,50 @@
       list=doc.getElementById('memory-evidence-list'),
       refreshButton=doc.getElementById('memory-evidence-refresh'),
       closeButton=doc.getElementById('memory-evidence-close');
-    let target=null,serial=0,busy=false,returnFocus=null;
+    const heading=doc.getElementById('memory-evidence-title'),
+      picker=doc.getElementById('memory-space-picker'),
+      select=doc.getElementById('memory-space-session');
+    let choices=null,target=null,serial=0,busy=false,returnFocus=null;
     const feedback=(message)=>{note.textContent=message;};
     const clear=()=>list.replaceChildren();
     const make=(tag,className,value)=>{
       const el=doc.createElement(tag);if(className)el.className=className;
       el.textContent=value;return el;
     };
+    function renderSpace(rows){
+      const confirmed=rows.filter(row=>row.status==='found'&&row.answer.trim())
+        .sort((a,b)=>b.asOf.localeCompare(a.asOf));
+      if(!confirmed.length){
+        feedback(rows.length?'这段对话里还没有能确认的记忆。':'这段对话暂时没有可展示的记忆。');
+      }else{
+        feedback('按最后确认日期排列 · 仅供回看');
+      }
+      for(const row of confirmed){
+        const item=make('li','memory-evidence-item','');
+        const details=make('details','memory-space-detail','');
+        details.append(make('summary','','查看来源（'+row.sources.length+'）'),
+          make('p','memory-evidence-sources','服务端提供的来源编号：'+row.sources.join('、')));
+        item.append(make('p','memory-evidence-date','最后确认 · '+row.asOf),
+          make('p','memory-evidence-answer',row.answer),details);
+        list.append(item);
+      }
+      const pending=rows.length-confirmed.length;
+      if(pending){
+        const item=make('li','memory-space-note','');
+        const reasons={conflict_abstain:'来源有分歧',not_found:'没有找到来源',
+          ambiguous_or_unsupported_question:'问题还不够明确或暂不支持',found:'没有可展示的文字'};
+        const detail=make('details','memory-space-detail','');
+        detail.append(make('summary','','还有 '+pending+' 条未展示'));
+        for(const row of rows){
+          if(!confirmed.includes(row))detail.append(make('p','',row.asOf+' · '+reasons[row.status]));
+        }
+        item.append(detail);
+        list.append(item);
+      }
+    }
     function render(rows){
       clear();
+      if(choices){renderSpace(rows);return;}
       if(!rows.length){feedback('当前会话没有符合来源及会话绑定要求的可展示记录；不代表记忆库为空。');return;}
       const labels={found:'已找到',conflict_abstain:'来源冲突 · 暂不作答',
         not_found:'未找到',ambiguous_or_unsupported_question:'问题不明确 · 暂不作答'};
@@ -62,35 +97,97 @@
     async function refresh(){
       if(!dialog.open||!target||busy)return;
       const owner=target,attempt=++serial;
-      if(!owner.isCurrent()){clear();feedback('登录或会话已变化，请关闭后重新打开。');return;}
-      busy=true;refreshButton.disabled=true;clear();feedback('正在读取本会话记忆证据…');
+      if(!owner.isCurrent()){dismiss();return;}
+      busy=true;refreshButton.disabled=true;clear();feedback(choices?'正在读取这段对话的记忆…':'正在读取本会话记忆证据…');
       try {
         const result=await owner.request('/app/sessions/'+encodeURIComponent(owner.id)+'/memory/evidence');
-        if(attempt!==serial||owner!==target||!dialog.open||!owner.isCurrent())return;
+        if(attempt!==serial||owner!==target||!dialog.open)return;
+        if(!owner.isCurrent()){dismiss();return;}
         const rows=normalize(result,owner.id);render(rows);
       }catch(error){
         if(attempt!==serial||owner!==target||!dialog.open)return;
+        if(!owner.isCurrent()){dismiss();return;}
         clear();
-        feedback(String(error?.message)==='404'||String(error?.message)==='501'?
-          '后端尚未提供会话记忆证据接口；当前不会显示模拟记忆。':
-          '暂时无法验证记忆证据，请核对连接与服务端契约。');
+        const status=String(error?.message);
+        if(status==='401'||status==='403')feedback('当前账号无法读取这段对话的记忆。');
+        else if(status==='404'||status==='501')feedback('服务端尚未提供这段对话的记忆。');
+        else if(doc.defaultView.navigator.onLine===false)feedback('当前离线，联网后可点「刷新」。');
+        else feedback('暂时无法核实这段对话的记忆，请稍后刷新。');
       }finally{
         if(attempt===serial){busy=false;refreshButton.disabled=false;}
       }
     }
-    function open(next){
-      if(dialog.open||!next?.isCurrent())return;
-      target=next;returnFocus=doc.activeElement;title.textContent=next.title||'当前会话';
-      clear();feedback('');dialog.showModal();void refresh();
+    function choose(next){
+      ++serial;
+      busy=false;
+      target=next;
+      dialog.scrollTop=0;
+      void refresh();
     }
-    closeButton.addEventListener('click',()=>dialog.close());
+    function open(next,sessions=null){
+      if(dialog.open||(!next&&!sessions?.length)||(next&&!next.isCurrent()))return false;
+      reset();
+      choices=sessions;
+      returnFocus=doc.activeElement;
+      heading.textContent=choices?'记忆':'会话记忆证据';
+      closeButton.setAttribute('aria-label',choices?'关闭记忆':'关闭记忆证据');
+      dialog.toggleAttribute('data-memory-space',!!choices);
+      if(picker)picker.hidden=!choices;
+      title.hidden=!!choices;
+      title.textContent=choices?'':next.title||'当前会话';
+      if(choices){
+        select.replaceChildren(...choices.map((entry,index)=>{
+          const option=make('option','',entry.title||'未命名对话');
+          option.value=String(index);
+          option.selected=entry===next;
+          return option;
+        }));
+      }
+      if(!next){
+        // A legacy or restricted chat must never silently read a different session.
+        const prompt=make('option','','请选择对话');
+        prompt.disabled=true;prompt.selected=true;prompt.value='';
+        select.prepend(prompt);select.value='';
+        refreshButton.disabled=true;
+        feedback('请选择一段对话，查看其中的记忆。');
+      }
+      dialog.showModal();
+      if(next)choose(next);
+      return true;
+    }
+    select?.addEventListener('change',()=>{
+      const next=select.value===''?null:choices?.[Number(select.value)];
+      if(!dialog.open||!next?.isCurrent()){dismiss();return;}
+      choose(next);
+    });
+    function reset(){
+      ++serial;target=null;choices=null;busy=false;refreshButton.disabled=false;
+      title.textContent='';select?.replaceChildren();clear();feedback('');
+    }
+    function dismiss(){
+      if(dialog.open)dialog.close();
+      reset();
+    }
+    function reconcile(sessions){
+      if(target&&!target.isCurrent()){dismiss();return;}
+      if(!choices)return;
+      const available=new Set(sessions.filter(s=>s.provider!=='invalid').map(s=>s.id));
+      if(choices.some(entry=>!available.has(entry.id)))dismiss();
+    }
+    for(const event of ['guiting:auth-change','pagehide'])doc.defaultView.addEventListener(event,dismiss);
+    closeButton.addEventListener('click',dismiss);
     dialog.addEventListener('close',()=>{
-      ++serial;target=null;busy=false;refreshButton.disabled=false;clear();feedback('');
+      if(dialog.open)return;
+      reset();
       if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});
+      returnFocus=null;
     });
     refreshButton.addEventListener('click',()=>void refresh());
-    return {open};
+    return {open,reconcile};
   }
   let ui=null;
-  return Object.freeze({normalize,mount,open(next){if(!ui&&typeof document!=='undefined')ui=mount(document);ui?.open(next);}});
+  return Object.freeze({normalize,mount,open(next,sessions){
+    if(!ui&&typeof document!=='undefined')ui=mount(document);
+    return ui?.open(next,sessions);
+  },reconcile(sessions){ui?.reconcile(sessions);}});
 });
