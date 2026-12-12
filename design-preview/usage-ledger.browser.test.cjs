@@ -15,7 +15,7 @@ async function fixture(page){
       const mode=q.get('mode'),scope=q.get('scope'),tokens=mode==='codex'?1000:ledgerMock.tokens,threshold=ledgerMock.settings.policy.threshold_tokens;
       return structuredClone({ok:true,contract_version:1,session_id:id,mode,scope,timezone:'Asia/Shanghai',summary,daily:summary,monthly:summary,last_round:summary,
         context:{tokens,limit:200000,remaining:200000-tokens,used_percent:tokens/2000,distance_to_threshold:Math.max(0,threshold-tokens),warning:threshold-tokens<=32000,stale:false,source:'offline_mock',...ledgerMock.context},
-        collection_health:{unconfirmed:0,issues:{},retention:{}},message_counts:{total:null,visible:null,turns:null,folded:null,archived:null},
+        collection_health:{unconfirmed:0,issues:{},retention:ledgerMock.retention||{}},message_counts:{total:null,visible:null,turns:null,folded:null,archived:null},
         settings:ledgerMock.settings,models:['mock-model'],events:[],configuration_changes:[],cache_diagnostics:[],trends:[],budgets:ledgerMock.budgets,
         ...(ledgerMock.preview===undefined?{}:{rollover_preview:ledgerMock.preview})});
     };
@@ -33,7 +33,7 @@ async function fixture(page){
           if(p.includes('/records?')){
             ledgerMock.recordReads++;const second=q.has('cursor'),mode=q.get('mode'),scope=q.get('scope');
             return {ok:true,mode,scope,session_id:scope==='session'?id:null,model:q.get('model')||null,next_cursor:second?null:'synthetic-page-2',
-              records:Array.from({length:second?2:25},(_,n)=>({mode,session_id:id,at:'2026-10-26T02:00:00Z',model:'mock-model',status:'completed',normalized:{metrics:{input:n+1,output:1}},cost:{amount:null}}))};
+              records:Array.from({length:second?2:25},(_,n)=>({mode,session_id:id,at:'2026-10-26T02:00:00Z',model:q.get('model')||'mock-model',status:'completed',normalized:{metrics:{input:n+1,output:1}},cost:{amount:null},...ledgerMock.rawRows?.[mode]?.[second?1:0]?.[n]}))};
           }
           ledgerMock.reads++;
           if(ledgerMock.fail)throw Error(ledgerMock.fail);
@@ -64,6 +64,57 @@ async function run(engine,body){
 }
 
 for(const engine of [chromium,webkit]){
+  test(`ledger previews and copies only the selected retained raw usage in ${engine.name()}`,{timeout:60000},async()=>run(engine,async page=>{
+    const raw={prompt_tokens:4725,completion_tokens:38,prompt_tokens_details:{cached_tokens:4224},cache_creation_input_tokens:0,extra:[null,{'vendor_count':1}]};
+    await page.evaluate(raw=>{
+      ledgerMock.rawRows={api:[[
+        {raw_usage:raw,usage_complete:false},
+        {raw_usage:null},
+        {raw_usage:{prompt_tokens:999},_retention:{raw_removed:true}},
+        {raw_usage:{prompt_tokens:9007199254740992}}
+      ],[{raw_usage:{prompt_tokens:8}}]],codex:[[{raw_usage:{total:{inputTokens:9000}},usage_complete:true}]]};
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{
+        if(ledgerMock.rejectCopy)throw Error('clipboard blocked');ledgerMock.copied=value;
+      }}});
+    },raw);
+    await page.locator('#ledger-refresh').click();
+    const rows=page.locator('#ledger-record-list .ledger-record');
+    const preview=index=>rows.nth(index).getByRole('button',{name:'查看原始用量',exact:true});
+    const panel=page.locator('#ledger-raw-dialog'),field=page.locator('#ledger-raw-json');
+    await preview(0).waitFor();
+    assert.match(await rows.nth(1).textContent(),/原始用量不可用/);
+    assert.match(await rows.nth(2).textContent(),/原始用量已清理/);
+    assert.equal(await preview(1).count()+await preview(2).count(),0);
+    await preview(3).click();assert.match(await rows.nth(3).textContent(),/可导出 JSON 核对/);
+    const reads=await page.evaluate(()=>ledgerMock.requests.length);
+    await preview(0).click();assert.equal(await panel.isVisible(),true);
+    assert.match(await page.locator('#ledger-raw-source').textContent(),/API · 单次请求.*mock-model/);
+    assert.match(await page.locator('#ledger-raw-note').textContent(),/历史记录 · 上报不完整/);
+    assert.deepEqual(JSON.parse(await field.inputValue()),raw);
+    await page.locator('#ledger-raw-copy').click();
+    assert.deepEqual(JSON.parse(await page.evaluate(()=>ledgerMock.copied)),raw);
+    assert.equal(await page.evaluate(()=>ledgerMock.requests.length),reads);
+    await page.evaluate(()=>ledgerMock.rejectCopy=true);await page.locator('#ledger-raw-copy').click();
+    assert.match(await page.locator('#ledger-raw-feedback').textContent(),/手动选择 JSON/);
+    await panel.getByRole('button',{name:'关闭原始用量'}).click();
+    await page.waitForFunction(()=>document.querySelector('#ledger-raw-json').value==='');
+    await page.locator('#ledger-record-next').click();await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 2 页'));
+    await preview(0).click();assert.deepEqual(JSON.parse(await field.inputValue()),{prompt_tokens:8});
+    await page.evaluate(()=>{
+      ledgerMock.retention={raw_before:'2026-10-26T03:00:00Z'};
+      ledgerMock.rawRows.api=[[{raw_usage:null,_retention:{raw_removed:true}}]];
+    });
+    await page.clock.runFor(15000);
+    await page.waitForFunction(()=>!document.querySelector('#ledger-raw-dialog').open&&document.querySelector('#ledger-record-status').textContent.includes('第 1 页'));
+    assert.equal(await field.inputValue(),'');assert.equal(await preview(0).count(),0);
+    await page.locator('#ledger-mode').selectOption('codex');await preview(0).click();
+    assert.match(await page.locator('#ledger-raw-note').textContent(),/线程累计值/);
+    assert.deepEqual(JSON.parse(await field.inputValue()),{total:{inputTokens:9000}});
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
+    assert.equal(await panel.isVisible(),false);assert.equal(await field.inputValue(),'');
+    assert.equal(await page.evaluate(()=>ledgerMock.requests.every(r=>r.method==='GET')),true);
+  }));
+
   test(`usage displays observed rollover stages without actions and withdraws failed snapshots in ${engine.name()}`,{timeout:60000},async()=>run(engine,async page=>{
     assert.equal(await page.locator('#ledger-title').textContent(),'归汀 · 使用量');
     assert.equal(await page.locator('#ledger-rollover-stage').textContent(),'不可用');

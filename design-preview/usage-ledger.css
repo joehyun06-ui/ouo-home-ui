@@ -23,3 +23,7 @@
 
 .ledger-panel {position:fixed;inset:0;z-index:10;}
 .ledger-panel>.sheet-header {position:sticky;top:calc(-1 * max(24px,env(safe-area-inset-top)));z-index:1;background:var(--paper);padding:12px 0;}
+#ledger-record-list .ledger-record p {margin:0;}
+#ledger-record-list .ledger-record button {margin-top:6px;}
+#ledger-raw-source {overflow-wrap:anywhere;}
+#ledger-raw-json {font-family:ui-monospace,monospace;line-height:1.5;resize:vertical;max-height:45dvh;}
