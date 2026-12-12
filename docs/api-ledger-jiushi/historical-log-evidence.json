@@ -1,0 +1,38 @@
+{
+  "basis": "user_supplied_historical_log_screenshot",
+  "request_time_displayed": "2026-10-29 11:03:19",
+  "timezone": "not_shown",
+  "protocol_path": "/v1/chat/completions",
+  "group": "default",
+  "group_multiplier": "1",
+  "requested_and_billed_model": "[Pro按量]gpt-5.6-sol",
+  "actual_model_displayed": "gpt-5.6-sol",
+  "observed": {
+    "input_tokens": 4725,
+    "cache_read_tokens": 4224,
+    "output_tokens": 38,
+    "reasoning_tokens": null,
+    "cache_write_tokens": null,
+    "displayed_charge_cny": "0.001440"
+  },
+  "historical_price_per_million_tokens": {
+    "currency": "CNY",
+    "ordinary_input": "1.250000",
+    "output": "7.500000",
+    "cache_read": "0.125000",
+    "cache_write": null
+  },
+  "derived": {
+    "ordinary_input_tokens": 501,
+    "recalculated_cost_cny": "0.00143925",
+    "cache_read_share_of_input_percent": "89.3968253968254",
+    "cache_saving_estimate_cny": "0.004752"
+  },
+  "limits": {
+    "raw_usage_json_available": false,
+    "current_account_group_verified": false,
+    "current_rate_effective_period_verified": false,
+    "reason_for_charge_rounding_difference_verified": false,
+    "authorizes_production": false
+  }
+}

@@ -1,0 +1,33 @@
+name: Jiushi ledger evidence (offline)
+
+on:
+  pull_request:
+    paths:
+      - 'docs/api-ledger-jiushi/**'
+      - 'scripts/verify-jiushi-ledger.py'
+      - '.github/workflows/api-ledger-evidence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout the pinned ledger backend
+        uses: actions/checkout@v4
+        with:
+          repository: joehyun06-ui/Tidal_Echo
+          ref: c19f5fa0d4ec2ff3a92f503207698ddd892f6ca4
+          path: .integration/jiushi-ledger
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.11'
+      - name: Replay synthetic usage with network and SQLite blocked
+        run: python scripts/verify-jiushi-ledger.py --backend-root .integration/jiushi-ledger
