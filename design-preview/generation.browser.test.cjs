@@ -125,6 +125,18 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await saved.locator('dl').waitFor();
     assert.match(await saved.innerText(),/1 · 已完成 → 2 · 已取消/);
     assert.match(await saved.innerText(),/已中断/);
+    // Only the usage source changes. Null must retract the previous value in
+    // both the bubble and the open technical view without collapsing either.
+    assert.match(await saved.innerText(),/输入 8 · 输出 6/);
+    stopped.meta.version_usage=null;emit(stopped);
+    await saved.locator('dd').getByText('Token · 服务未提供',{exact:true}).waitFor();
+    const bubbleUsage=page.locator('#messages .ai .message-usage').first();
+    assert.equal(await bubbleUsage.textContent(),'Token · 服务未提供');
+    assert.match(await bubbleUsage.getAttribute('aria-label'),/此消息版本/);
+    stopped.meta.version_usage={total_tokens:0};emit(stopped);
+    await saved.locator('dd').getByText('0 Token',{exact:true}).waitFor();
+    assert.equal(await bubbleUsage.textContent(),'0 Token');
+    assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
     await page.setViewportSize({width:320,height:844});
     assert.equal(await saved.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth),true);
     await page.setViewportSize({width:390,height:844});

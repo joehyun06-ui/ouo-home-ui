@@ -145,7 +145,7 @@
     article.readingKey=readingKey(m);
     const retryId=view.stoppedPrompt===m.id?m.id:view.regenerate?.prompt_id===m.id?view.regenerate.reply_id:null;
     const stoppedVersions=client.stoppedVersions(m);
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.version_usage,m.meta?.public_process,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -176,7 +176,14 @@
     for(const node of [...bubble.childNodes])if(!parts.includes(node))node.remove();
     parts.forEach((node,i)=>{if(bubble.childNodes[i]!==node)bubble.insertBefore(node,bubble.childNodes[i] || null);});
     if(m.kind==='thinking')return article;
-    let usage=article.querySelector('.message-usage');if(!usage){usage=document.createElement('small');usage.className='message-usage';usage.title='上游返回的整轮请求用量，输入包含上下文；缓存和推理是其中的子项。';article.querySelector('.message-body').append(usage);}usage.textContent=window.GuitingUsage.messageUsage(m);
+    const info=window.GuitingUsage.messageUsageInfo(m);
+    let usage=article.querySelector('.message-usage');
+    if(!usage){
+      usage=document.createElement('small');usage.className='message-usage';
+      article.querySelector('.message-body').append(usage);
+    }
+    usage.textContent=info.text;usage.title=info.title;
+    usage.setAttribute('aria-label',info.text+'。'+info.title);
     processUI.reply(article,m,client.state.active,view.session.provider);
     renderMessageActions(article,m,view,retryId,stoppedVersions);return article;
   }
@@ -780,7 +787,7 @@
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
     window.GuitingMcpChat?.update({sid:client.state.active,provider:view.session.provider,online:client.state.status==='online',generationActive:view.generationActive});
-    const latest=view.messages.filter(m=>m.from==='ai'&&!m.streaming).at(-1);if(latest&&Number(latest.id)>lastReplyId){lastReplyId=Number(latest.id);window.dispatchEvent(new Event('guiting:reply-complete'));}
+    const latest=view.messages.findLast(m=>m.from==='ai'&&m.kind==='reply'&&!m.streaming);if(latest&&Number(latest.id)>lastReplyId){lastReplyId=Number(latest.id);window.dispatchEvent(new Event('guiting:reply-complete'));}
     if(token && client.state.status==='online') {
       $('#live-login').hidden=true;$('#live-settings').hidden=false;
       if(!loginSaved)rememberLogin();

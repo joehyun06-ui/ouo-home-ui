@@ -162,12 +162,14 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     await page.locator('[data-message-id="4"] .live-message-text').getByText('已同步的新版本 🙂',{exact:true}).waitFor();
     assert.equal(await rewriteDialog.isVisible(),false);
     assert.equal(await page.locator('#messages').getByText('PRIVATE_UNCLASSIFIED',{exact:false}).count(),0);
+    await page.evaluate(()=>{window.completions=0;window.addEventListener('guiting:reply-complete',()=>window.completions++);});
     const finishedThought=row(5,'**过程**\n\n第一段\n\n第二段','ai','thinking',{stream_id:'thought',public_summary:true});
     messages.push(finishedThought);emit(finishedThought);
     await thinking.waitFor({state:'detached'});
     const summary=page.locator('[data-message-id="5"] .live-thinking');
     assert.equal(await summary.evaluate(el=>el.open),false);
     assert.equal(await summary.locator('summary').textContent(),'公开摘要');
+    assert.equal(await page.evaluate(()=>window.completions),0,'an explicit summary must not announce a completed reply');
     await rewriteButton.click();assert.equal(await sourceField.inputValue(),updated.text);
     await sourceField.evaluate(el=>{const i=el.value.indexOf('新版本');el.setSelectionRange(i,i+3);});
     await useSelection.click();

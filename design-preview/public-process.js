@@ -32,14 +32,17 @@
     const id = live ? turn.id : meta.generation_id;
     const copy = !live && !!(meta.branch_origin || meta.version_copy);
     const rewrite = !live && meta.source === 'web_rewrite';
-    const bound = !!sid && ['api','codex'].includes(provider) && count(mid) > 0 &&
-      id === provider+'-gen-'+mid && (live ? (!turn.provider || turn.provider === provider)
+    const associated = !!sid && ['api','codex'].includes(provider) && count(mid) > 0 &&
+      id === provider+'-gen-'+mid && (live ? ((!turn.provider || turn.provider === provider) &&
+          (!turn.api_session || turn.api_session === sid))
         : !copy && !rewrite && meta.api_session === sid && meta.provider === provider &&
           meta.source === provider+'_generation' && String(mid) === String(meta.reply_to));
     const raw = turn.public_process;
-    const verified = bound && raw?.version === 1 && raw.provider === provider && raw.question_id === mid;
+    const verified = associated && raw?.version === 1 && raw.provider === provider && raw.question_id === mid;
+    // A legacy task can still have timing. Conflicting references cannot be combined.
+    const bound = associated && (raw == null || verified);
     const f = verified ? raw : {};
-    const state = live ? (stale ? 'stale' : turn.status) : meta.finish_reason;
+    const state = live ? (stale || !bound ? 'stale' : turn.status) : bound ? meta.finish_reason : null;
     const status = known(states,state) ? states[state] : '已保存';
     const model = bound ? modelName(live ? turn.model : provider === 'api' ? meta.api?.model : f.model) : '';
     const ms = bound ? count(live ? turn.elapsed_ms : provider === 'api' ? meta.generation?.elapsed_ms : f.elapsed_ms) : null;
@@ -50,7 +53,8 @@
     const images = count(f.images), history = count(f.history_messages);
     const used = count(f.context_tokens), windowSize = count(f.context_window);
     const source = copy ? '分支历史副本' : rewrite ? '已保存的局部改写' :
-      bound ? (provider === 'api' ? 'API' : 'Codex')+(live ? ' 任务状态' : ' 回复记录') : '本地历史记录';
+      bound ? (provider === 'api' ? 'API' : 'Codex')+(live ? ' 任务状态' : ' 回复记录') :
+      live ? '任务待核对' : '本地历史记录';
     const task = copy ? '查看历史副本' : rewrite ? '查看改写版本' :
       f.transcript === true ? '回答录音提问' : images > 0 ? '回答带图提问' : '回复消息';
     const sources = [source], evidence = [], limits = [];
@@ -71,7 +75,7 @@
         tools.filter(t => t === 'completed').length+' 次。');
     } else {
       evidence.push(copy ? '这条回答沿用原会话内容。' : rewrite ? '这条回答来自局部改写保存。' :
-        bound ? '已关联本轮生成任务。' : '只找到了这条消息的历史记录。');
+        bound ? '已关联本轮生成任务。' : live ? '无法核实本轮任务的来源。' : '只找到了这条消息的历史记录。');
     }
     evidence.push(live ? '任务状态为“'+status+'”。' : copy ? '副本没有发起新的模型请求。' :
       rewrite ? '保存版本时没有重新生成整条回答。' :
@@ -84,14 +88,21 @@
         (windowSize > 0 ? usage.format(windowSize) : unknown)+' Token';
     } else if (history !== null) context = '历史 '+history+' 条 · 窗口未提供';
     if (!verified) limits.push(copy || rewrite ? '无法从此版本核实原请求' : '本轮来源记录不完整');
-    if (stale || ['dispatch_uncertain','stop_uncertain'].includes(state)) limits.push('当前状态待核实');
-    if (f.upstream_unknown === true || (provider === 'api' && state === 'interrupted')) limits.push('上游执行及计费待确认');
+    if (['stale','dispatch_uncertain','stop_uncertain'].includes(state)) limits.push('当前状态待核实');
+    if (f.upstream_unknown === true || (bound && live && turn.upstream_result_unknown === true) ||
+        (provider === 'api' && state === 'interrupted' && !(live && turn.upstream_result_unknown === false))) {
+      limits.push('上游执行及计费待确认');
+    }
     if (count(f.omitted_groups) > 0) limits.push(f.omitted_groups+' 组历史图片未带入');
     if (tools?.some(t => ['pending','approved','executing'].includes(t))) limits.push('部分工具尚无最终结果');
     if (tools?.some(t => t === 'unknown' || t === 'failed')) limits.push('部分工具未成功或结果未知');
     if (f.tools_truncated) limits.push('工具记录只展示前 24 项');
-    const tokens = live ? (turn.terminal ? unknown : '完成后更新') : usage.messageUsage(message);
-    if (meta.api?.usage_complete === false) limits.push('用量不完整');
+    const record = !live && bound ? usage.messageUsageInfo(message) : null;
+    const tokens = live ? (turn.terminal ? unknown : '完成后更新') :
+      copy ? '历史副本 · 未产生新用量' : rewrite ? '保存版本未重新生成整条回答' :
+      record?.text || 'Token · 服务未提供';
+    if (record?.issues.length) limits.push('部分用量数据待核对');
+    if (record?.incomplete) limits.push('用量不完整');
     const missing = [!model && '模型', ms === null && '耗时', tokens.includes(unknown) && '用量',
       !(windowSize > 0) && '上下文窗口', tools === null && '工具记录'].filter(Boolean);
     if (missing.length) limits.push(missing.join('、')+'未提供');
@@ -181,16 +192,18 @@
     function clear() { host.replaceChildren(); liveKey = ''; captionTurn = ''; }
     function live(view, sid, online, atEnd) {
       const generation = view.generation, provider = view.session.provider;
+      const tip = generation?.terminal && view.messages.findLast(m => !m.streaming && m.kind !== 'thinking');
       const noReply = generation?.terminal && generation.assistant_message_id === null &&
         ['interrupted','failed'].includes(generation.status) &&
-        view.messages.some(m => m.id === generation.canonical_message_id && m.from === 'human');
+        tip?.from === 'human' && tip.id === generation.canonical_message_id;
       if (!atEnd || !(view.generationActive || noReply) || !generation ||
           generation.id !== provider+'-gen-'+generation.canonical_message_id) return clear();
       const turn = sid+'/'+generation.id+(noReply ? '/closed' : '');
       if (turn !== liveKey) { clear(); liveKey = turn; }
       const stale = !noReply && (!online || !!view.generationError);
-      display(host,project({generation,sid,provider,stale}),!noReply);
-      const eligible = !stale && known(captions,tone.value) && generation.status === 'running' &&
+      const report = project({generation,sid,provider,stale});
+      display(host,report,!noReply);
+      const eligible = !stale && known(captions,tone.value) && report.status === states.running &&
         count(generation.elapsed_ms) >= 2500;
       if (eligible && Date.now()-lastCaption >= 60000) { lastCaption = Date.now(); captionTurn = turn; }
       const line = host.querySelector('.process-caption');

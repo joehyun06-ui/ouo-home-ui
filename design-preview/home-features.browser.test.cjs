@@ -64,7 +64,8 @@ async function checkImageActions(page,openSaved,origin){
 
 for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: favorites, latest navigation, offline, scope isolation and quiet mode`,{timeout:120000},async()=>{
   const streams=new Set(),writes=[],errors=[];
-  let holdNetwork=false,networkGate=Promise.resolve(),releaseNetwork=()=>{},heldReads=0;
+  let holdNetwork=false,networkGate=Promise.resolve(),releaseNetwork=()=>{},markSelectionHeld;
+  const selectionHeld=new Promise(resolve=>{markSelectionHeld=resolve;});
   let sessions=[{id:'a',title:'我们的日常与所有想慢慢记住的小事',provider:'api',delete_allowed:true},{id:'v',title:'回答版本',provider:'api',delete_allowed:true},{id:'b',title:'另一本日常',provider:'api',delete_allowed:true}];
   let versions=[{root_id:'a',version_id:'v',parent_id:'a',mode:'regenerate',point_key:2,prompt_key:1,message_id:2}],selected='v';
   const source='这是旧版本的原文。🙂\r\n把这段话单独收藏。\r\n<img src=x onerror=alert(1)> '+('长文也保留。'.repeat(70));
@@ -85,7 +86,10 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
         res.writeHead(200,{'Content-Type':'image/png'}).end(images.get(endpoint));return;
       }
       if(req.method!=='GET'){const chunks=[];for await(const chunk of req)chunks.push(chunk);body=chunks.length?JSON.parse(Buffer.concat(chunks)):{};writes.push({endpoint,method:req.method,body});}
-      if(holdNetwork&&(['/app/history','/app/sessions','/app/conversation-versions'].includes(endpoint)||endpoint.endsWith('/version-selection'))){heldReads++;await networkGate;}
+      if(holdNetwork&&(['/app/history','/app/sessions','/app/conversation-versions'].includes(endpoint)||endpoint.endsWith('/version-selection'))){
+        if(endpoint==='/app/sessions/a/version-selection'&&body.version_id==='v')markSelectionHeld();
+        await networkGate;
+      }
       if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'}).write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
       if(endpoint==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,message_versions:true},codex:{create:false}}}});return;}
       if(endpoint==='/app/sessions'){json({sessions,active_session:'a',legacy_available:false,legacy_delete_allowed:false});return;}
@@ -177,7 +181,16 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await page.locator('.real-favorite').getByRole('button',{name:'展开全文'}).click();assert.ok((await page.locator('.favorite-copy').textContent()).length>500);
     networkGate=new Promise(resolve=>{releaseNetwork=resolve;});holdNetwork=true;
     await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();await page.locator('[data-message-id="202"].favorite-target').waitFor({timeout:2000});
-    assert.ok(heldReads>0,'cached navigation must complete while the HTTP server is held');holdNetwork=false;releaseNetwork();
+    // A cached paint can precede the request reaching Node, especially in WebKit.
+    // Keep responses blocked until both the target and its exact write are observed.
+    let deadline;
+    try{
+      await Promise.race([selectionHeld,new Promise((_,reject)=>{
+        deadline=setTimeout(()=>reject(Error('version selection did not reach the held server')),5000);
+      })]);
+      assert.equal(selected,'a','cached navigation must complete before the server commits the selection');
+      assert.equal(await page.locator('[data-message-id="202"].favorite-target').isVisible(),true);
+    }finally{clearTimeout(deadline);holdNetwork=false;releaseNetwork();}
     await page.evaluate(()=>window.GuitingLive.prepareUpdate());assert.equal(selected,'v');await page.reload();await page.locator('[data-message-id="202"]').waitFor();
     await openSaved();await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
     await page.locator('#saved-search').fill('把这段话');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();

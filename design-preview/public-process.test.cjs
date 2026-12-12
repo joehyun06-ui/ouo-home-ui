@@ -40,3 +40,29 @@ test('legacy and stale turns never claim a live outcome or unreported usage',()=
   assert.equal(stale.status,'等待同步');assert.doesNotMatch(JSON.stringify(stale),/PRIVATE|已完成/);
   assert.match(Object.fromEntries(stale.fields).不确定性,/待核实/);
 });
+test('technical view never assigns foreign usage, timing, or outcomes to another version',()=>{
+  const old={api:{model:'old-model',usage:{total_tokens:999}},generation:{elapsed_ms:345},usage:{total_tokens:999}};
+  for(const [raw,patch] of [[{question_id:5},{}],[{provider:'codex'},{}],[{},{api_session:'b'}],
+    [{},{source:'web_rewrite',version_usage:null}],[{},{branch_origin:{}}],[{},{version_copy:true,version_usage:{total_tokens:999}}]]){
+    const r=sample('api',raw,{...old,...patch});
+    assert.doesNotMatch(JSON.stringify(r),/old-model|999|345|已完成/);
+    assert.equal(r.evidence.length,2);
+  }
+  const empty=sample('api',{},{...old,version_usage:null});
+  assert.match(Object.fromEntries(empty.fields).用量,/服务未提供/);
+  const conflicting=sample('api',{},{api:{usage:{total_tokens:999,input_tokens:8,output_tokens:2}}});
+  const fields=Object.fromEntries(conflicting.fields);
+  assert.match(fields.用量,/输入 8 · 输出 2/);assert.doesNotMatch(fields.用量,/999/);
+  assert.match(fields.不确定性,/待核对/);
+});
+test('empty terminal turns distinguish unknown dispatch from a confirmed stop in the queue',()=>{
+  const turn={id:'api-gen-1',canonical_message_id:1,provider:'api',api_session:'a',terminal:true,
+    assistant_message_id:null,public_process:{provider:'api',version:1,question_id:1,images:2,tools:[]}};
+  const fields=patch=>Object.fromEntries(project({generation:{...turn,...patch},sid:'a',provider:'api'}).fields);
+  const failed=fields({status:'failed',upstream_result_unknown:true});
+  assert.match(failed.不确定性,/上游执行及计费待确认/);assert.match(failed.当前任务,/带图提问 · 未完成/);
+  assert.equal(failed.用量,'未提供');
+  assert.doesNotMatch(fields({status:'interrupted',upstream_result_unknown:false}).不确定性,/上游执行及计费/);
+  const foreign=fields({status:'running',api_session:'b',model:'foreign'});
+  assert.equal(foreign.模型,'未提供');assert.match(foreign.当前任务,/等待同步/);
+});

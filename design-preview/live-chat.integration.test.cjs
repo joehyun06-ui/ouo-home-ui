@@ -388,9 +388,20 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.getByRole('button',{name:'停止生成',exact:true}).click();
     const retry=page.locator('#messages .human [aria-label="重新生成"]');
     await retry.waitFor();await page.reload();await retry.waitFor();
+    const noAnswer=page.locator('#live-process .reply-process');
+    await noAnswer.locator(':scope > summary').waitFor();
+    assert.equal(await noAnswer.evaluate(el=>el.open),false);
+    await noAnswer.locator(':scope > summary').click();
+    await noAnswer.locator('.process-tech > summary').click();
+    const stoppedFacts=await noAnswer.innerText();
+    assert.match(stoppedFacts,/已关联本轮提问/);
+    assert.match(stoppedFacts,/已中断/);assert.match(stoppedFacts,/上游执行及计费待确认/);
+    assert.doesNotMatch(stoppedFacts,/已完成|等待确认|完成后更新/);
+    await noAnswer.locator(':scope > summary').click();
     assert.equal(calls.length,start+2);
     await retry.click();
     await page.locator('#messages').getByText(`第 ${start+3} 次回答。`,{exact:true}).waitFor();
+    await noAnswer.waitFor({state:'detached'});
     for(const call of calls.slice(start+1)){
       const prompts=call.messages.filter(m=>m.role==='user');
       assert.deepEqual(prompts.filter(m=>Array.isArray(m.content)).map(m=>m.content),[calls[start].messages.at(-1).content]);
