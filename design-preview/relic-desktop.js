@@ -292,17 +292,15 @@
       }
     }
 
-    // Dock 2「记忆」: opens existing Memory Library Connection placeholder dialog (distinct from session Memory Evidence)
-    function openMemoryConnection() {
-      const memoryTrigger = document.querySelector('[data-open-memory]');
-      if (memoryTrigger) {
-        memoryTrigger.click();
-        return;
-      }
-      openSpaceDialog('us', {
-        title: '记忆库连接',
-        status: 'PLANNED · 记忆库入口',
-        body: '记忆库连接设置可在「设置 → 记忆库连接」中查看；查看当前会话的只读记忆证据请从第二页「记忆证据」进入。'
+    // The Dock reads memories without opening settings or selecting a chat.
+    function openMemorySpace() {
+      const connected = !authTransitioning && hasAuthenticatedLiveSession();
+      if (connected && window.GuitingLive.openMemorySpace?.()) return;
+      openSpaceDialog('memory', {
+        title: '记忆',
+        status: connected ? '还没有可查看的对话' : '尚未连接',
+        body: connected ? '有了可用的对话，就可以在这里回看记忆。'
+          : '连接归汀后，就能在这里按对话回看记忆。请前往「设置 → 模型与连接」登录。'
       });
     }
 
@@ -611,7 +609,7 @@
       const action = target.dataset.relicAction;
       switch (action) {
         case 'chat': openRealChat(); break;
-        case 'memory': openMemoryConnection(); break;
+        case 'memory': target.focus({ preventScroll: true }); openMemorySpace(); break;
         case 'memory_evidence': openRealMemoryEvidence(); break;
         case 'saved': openRealSaved(); break;
         case 'settings': openRealSettings(); break;
@@ -715,7 +713,7 @@
       openRealSaved,
       openRealSettings,
       openRealEcho,
-      openMemoryConnection,
+      openMemorySpace,
       openRealMemoryEvidence,
       disconnectObserver: () => sourceObserver?.disconnect()
     };

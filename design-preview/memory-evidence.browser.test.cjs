@@ -8,6 +8,7 @@ const html=`
 <dialog id="memory-evidence-dialog">
   <h2 id="memory-evidence-title">会话记忆证据</h2>
   <button id="memory-evidence-close">关闭</button>
+  <label id="memory-space-picker" hidden>查看对话<select id="memory-space-session"></select></label>
   <p id="memory-evidence-session"></p>
   <p id="memory-evidence-feedback"></p>
   <ul id="memory-evidence-list"></ul>
@@ -63,5 +64,48 @@ test('browser never renders late result after closing dialog',async()=>{
     await page.waitForTimeout(100);
     assert.equal(await page.locator('#memory-evidence-dialog').evaluate(el=>el.open),false);
     assert.equal(await page.locator('#memory-evidence-list li').count(),0);
+  }finally{await browser.close();}
+});
+test('memory space isolates slow reads, abstains on conflicts and clears on sign-out',async()=>{
+  const {browser,page}=await createPage();
+  try{
+    await page.evaluate(data=>{
+      const found=data.views[0];
+      const first={id:'s1',title:'第一段',isCurrent:()=>true,request:()=>new Promise(resolve=>{window.finish=()=>resolve(data);})};
+      const second={id:'s2',title:'第二段',isCurrent:()=>true,request:async()=>({...data,api_session:'s2',views:[
+        {...found,answer:'早些时候'}, {...found,as_of:'2026-12-01',answer:'后来'},
+        {...found,retrieval_status:'conflict_abstain',answer:'不可显示'}
+      ]})};
+      window.GuitingMemoryEvidence.open(first,[first,second]);
+    },payload);
+    await page.selectOption('#memory-space-session','1');
+    await page.locator('.memory-evidence-answer').first().waitFor();
+    await page.evaluate(()=>window.finish());
+    assert.deepEqual(await page.locator('.memory-evidence-answer').allTextContents(),['后来','早些时候']);
+    assert.doesNotMatch(await page.locator('#memory-evidence-list').textContent(),/不可显示|img src/);
+    await page.selectOption('#memory-space-session','0');
+    assert.equal(await page.locator('#memory-evidence-list').textContent(),'');
+    await page.evaluate(()=>{window.dispatchEvent(new Event('guiting:auth-change'));window.finish();});
+    assert.equal(await page.locator('dialog').isVisible(),false);
+    assert.equal(await page.locator('#memory-space-session option').count(),0);
+    assert.equal(await page.locator('#memory-evidence-list').textContent(),'');
+  }finally{await browser.close();}
+});
+test('a restricted active chat waits for an explicit choice and clears removed sessions',async()=>{
+  const {browser,page}=await createPage();
+  try{
+    await page.evaluate(data=>{
+      window.reads=[];
+      const choice={id:'s1',title:'可查看',isCurrent:()=>true,request:async path=>{window.reads.push(path);return data;}};
+      window.GuitingMemoryEvidence.open(undefined,[choice]);
+    },payload);
+    assert.equal(await page.inputValue('#memory-space-session'),'');
+    assert.deepEqual(await page.evaluate(()=>window.reads),[]);
+    await page.selectOption('#memory-space-session','0');
+    await page.locator('.memory-evidence-answer').waitFor({timeout:5000});
+    assert.deepEqual(await page.evaluate(()=>window.reads),['/app/sessions/s1/memory/evidence']);
+    await page.evaluate(()=>window.GuitingMemoryEvidence.reconcile([]));
+    assert.equal(await page.locator('dialog').isVisible(),false);
+    assert.equal(await page.locator('#memory-evidence-list').textContent(),'');
   }finally{await browser.close();}
 });

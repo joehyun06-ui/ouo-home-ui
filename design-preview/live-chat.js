@@ -556,14 +556,30 @@
       isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id),
     });
   }
-  function openMemory(session,owner=client){
-    if(!owner||owner!==client)return;
+  function memoryTarget(session,owner){
+    if(!owner||owner!==client||!token||!session||session.provider==='invalid')return null;
     const transport=relay;
-    window.GuitingMemoryEvidence?.open({id:session.id,title:session.title,isCurrent:()=>owner===client&&!!token&&owner.state.sessions.some(row=>row.id===session.id),request:async path=>{
-      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
-      try{const response=await transport.request(path,{cache:'no-store',redirect:'error',signal:controller.signal});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(String(response.status));return data;}
-      finally{clearTimeout(timer);}
-    }});
+    return {id:session.id,title:session.title,
+      isCurrent:()=>owner===client&&!!token&&transport===relay&&owner.state.sessions.some(row=>row.id===session.id&&row.provider!=='invalid'),
+      request:async path=>{
+        const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+        try{
+          const response=await transport.request(path,{cache:'no-store',redirect:'error',signal:controller.signal});
+          if(!response.ok)throw Error(String(response.status));
+          return await response.json();
+        }finally{clearTimeout(timer);}
+      }
+    };
+  }
+  function openMemory(session,owner=client){
+    window.GuitingMemoryEvidence?.open(memoryTarget(session,owner));
+  }
+  function openMemorySpace(){
+    if(!active||!client||!token||!window.GuitingMemoryEvidence)return false;
+    const choices=client.state.sessions.filter(s=>s.id&&s.provider!=='invalid').map(s=>memoryTarget(s,client));
+    if(!choices.length)return false;
+    const current=choices.find(s=>s.id===client.state.active);
+    return window.GuitingMemoryEvidence.open(current,choices);
   }
   function ledgerTarget(session,owner=client){
     if(!session||session.provider==='invalid'||!owner||owner!==client)return null;const transport=relay;
@@ -770,6 +786,7 @@
   }
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
+    window.GuitingMemoryEvidence?.reconcile(client.state.sessions);
     window.GuitingDialogs.reconcileShare();
     rewrite?.reconcile();
     window.GuitingVoiceQuestion?.reconcile();
@@ -904,7 +921,7 @@
       onSaved:async()=>{ui.toast('录音已发送');await owner.sync(sid);await owner.refreshGeneration(sid);}});
     return true;
   }
-  window.GuitingLive={openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
+  window.GuitingLive={openMemorySpace,openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
     prepareUpdate:async()=>{if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
   window.GuiTingProviderHost={request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};

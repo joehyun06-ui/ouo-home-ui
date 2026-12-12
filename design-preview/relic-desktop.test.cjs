@@ -295,9 +295,11 @@ test('2. Memory Evidence delegates via sessionActions -> #session-memory, and bl
   assert.equal(hUnauth.spaceDialog.open, true);
   assert.match(hUnauth.spaceStatus.textContent, /UNAVAILABLE/);
 
-  // Case B: Dock 2「记忆」opens Memory Library Connection ([data-open-memory]), distinct from Memory Evidence
-  hUnauth.api.openMemoryConnection();
-  assert.equal(hUnauth.memoryConnClicked, true);
+  // The Dock never falls through to connection settings.
+  hUnauth.spaceDialog.close();
+  hUnauth.api.openMemorySpace();
+  assert.equal(hUnauth.memoryConnClicked, false);
+  assert.equal(hUnauth.spaceStatus.textContent, '尚未连接');
 
   // Case C: Connected with valid session -> delegates cleanly via sessionActions -> #session-memory
   let delegatedEvidenceOpened = 0;
@@ -482,7 +484,7 @@ test('5. Chat preserves active conversation (zero newChat/createSession) and the
   vm.runInNewContext(`${swJs}\nthis.__nav = navigationAllowed;\nthis.__validAsset = validAsset;\nthis.__CACHE = CACHE;\nthis.__PREFIX = PREFIX;`, swSandbox);
 
   assert.equal(swSandbox.__PREFIX, 'guiting-preview-shell-');
-  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261212-91-chat-process');
+  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261212-92-memory-space');
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?view=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=chat')), true);

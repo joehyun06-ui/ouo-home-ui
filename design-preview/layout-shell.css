@@ -1076,3 +1076,58 @@ dialog.chat-sheet {
   overflow-wrap: anywhere;
   margin: 4px 0;
 }
+
+/* Dock memories share the evidence sheet, with the answer first. */
+#memory-space-picker:not([hidden]) {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#memory-evidence-dialog #memory-space-session {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: var(--gt-radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+#memory-evidence-dialog #memory-evidence-title:focus {
+  outline: none;
+}
+#memory-evidence-dialog[data-memory-space] :is(#memory-evidence-feedback, li.memory-evidence-item, #memory-evidence-close, #memory-evidence-refresh) {
+  border: 0;
+}
+#memory-evidence-dialog[data-memory-space] li.memory-evidence-item {
+  background: color-mix(in srgb, var(--ink) 4%, var(--card));
+  padding-block-end: 8px;
+}
+#memory-evidence-dialog[data-memory-space] #memory-evidence-feedback {
+  background: transparent;
+  padding: 0;
+}
+#memory-evidence-dialog[data-memory-space] #memory-evidence-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+#memory-evidence-dialog[data-memory-space] :is(.memory-evidence-date, .memory-evidence-sources, .memory-space-detail) {
+  font-size: 13px;
+  color: var(--muted);
+  opacity: 1;
+  overflow-wrap: anywhere;
+}
+.memory-space-detail summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 11px;
+  box-sizing: border-box;
+  color: var(--ink);
+}
+#memory-evidence-dialog :is(#memory-evidence-refresh, #memory-evidence-close) {
+  min-height: 44px;
+  min-width: 44px;
+}

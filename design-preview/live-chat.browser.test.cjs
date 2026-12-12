@@ -121,6 +121,26 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     await page.locator('#relay-secret').fill('browser-fixture-secret');await page.locator('#live-connect').click();
     await page.locator('#messages').getByText('来自服务器的日常',{exact:true}).waitFor();
     await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
+    // Dock memory reads only the selected session and never activates another chat.
+    await page.evaluate(()=>window.GuitingPreview.showPage('desktop'));
+    const dockMemory=page.locator('[data-relic-action="memory"]');
+    assert.equal(requests.some(p=>p.endsWith('/memory/evidence')),false);
+    await dockMemory.click();
+    await page.locator('#memory-evidence-list summary').waitFor({timeout:5000});
+    assert.equal(await page.locator('#memory-evidence-title').innerText(),'记忆');
+    assert.equal(await page.locator('#memory-evidence-list img').count(),0);
+    assert.equal(await page.locator('.memory-evidence-sources').isVisible(),false);
+    await page.locator('#memory-evidence-list summary').click();
+    assert.match(await page.locator('#memory-evidence-list').innerText(),/memory-source-1/);
+    await page.locator('#memory-space-session').selectOption({label:'Codex B'});
+    await page.waitForFunction(()=>document.querySelector('#memory-evidence-feedback').textContent.includes('尚未提供'));
+    assert.equal(await page.locator('#memory-evidence-list').textContent(),'');
+    assert.deepEqual(requests.filter(p=>p.endsWith('/memory/evidence')),
+      ['/relay/app/sessions/a/memory/evidence','/relay/app/sessions/b/memory/evidence']);
+    await page.locator('#memory-evidence-close').click();
+    assert.ok(await dockMemory.evaluate(el=>el===document.activeElement));
+    assert.equal(await page.evaluate(()=>window.GuiTingProviderHost.sessionId()),'a');
+    await page.evaluate(()=>window.GuitingPreview.showPage('chat'));
     // Real logged-in session actions use the same authenticated relay transport.
     await page.evaluate(()=>window.GuitingLive.sessionActions());
     await page.locator('#session-memory').click();
