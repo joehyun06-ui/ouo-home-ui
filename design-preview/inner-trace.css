@@ -46,6 +46,8 @@
 }
 .trace-original, .trace-value { white-space: pre-wrap; user-select: text; -webkit-user-select: text }
 .trace-original { font-family: Georgia, "Songti SC", serif; font-size: 1.06em }
+.trace-sheet[lang="zh-CN"] { padding-bottom: 13px }
+.trace-sheet[lang="zh-CN"] .trace-original { font: inherit }
 .trace-translation { margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--gt-hairline) }
 .trace-label { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: .15em }
 .trace-controls { display: flex; justify-content: space-between; align-items: center; min-height: 38px; font-size: 13px }

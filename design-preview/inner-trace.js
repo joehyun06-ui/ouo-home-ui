@@ -77,6 +77,10 @@
           button.textContent='收起译文';
         } else {
           original.textContent=content;
+          if(data.source_language==='zh-CN'){
+            pane.lang='zh-CN';
+            controls.remove();
+          }
           loaded=true;
         }
       } catch {
