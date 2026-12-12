@@ -342,6 +342,48 @@ test('an image branch recovered after a lost response keeps its draft once witho
     assert.equal([...first.calls,...second.calls].filter(c=>c.path==='/app/send'||c.path.startsWith('/app/upload')).length,0);
   }finally{await first.client.close();await second?.client.close();}
 });
+test('lost edit acknowledgement restores the right provider, version and unsent draft once',async()=>{
+  for(const provider of ['api','codex'])for(const image of [true,false]){
+    const requestId=crypto.randomUUID(),id=provider+'-fork-'+requestId.replaceAll('-','');
+    const attachments=image?[{kind:'image',url:'/uploads/att-abcdefghijklmn.png',mime:'image/png',size:72}]:[];
+    const versionDraft={text:'改过的提问',attachments},sessions=[{id:'a',provider}],versions=[];
+    const writes=[];
+    function relay(path,options){
+      if(path==='/app/provider/capabilities')return {contract_version:1,web_sessions:{provider_immutable:true,
+        providers:{[provider]:{create:true,message_versions:true,image_input:true,message_image_versions:true}}}};
+      if(path==='/app/sessions')return {sessions,active_session:'a'};
+      if(path==='/app/conversation-versions')return {ok:true,versions,selections:[]};
+      if(path.startsWith('/app/history?'))return {messages:path.includes('session_id=a&since=0')?
+        [{...human(1),meta:{api_session:'a',attachments}}]:[]};
+      if(options.method==='POST'){
+        writes.push(path);
+        assert.deepEqual(JSON.parse(options.body),{mode:'edit',message_id:1,request_id:requestId});
+        throw Error('lost ack');
+      }
+    }
+    const first=fixture(relay);let second;
+    try{
+      await first.client.start();first.streams.at(-1).onopen();
+      first.client.draft('旧草稿');
+      await assert.rejects(first.client.forkSession(1,'edit',requestId,{version:true,versionDraft}),/lost ack/);
+      await first.client.close();
+      second=fixture(relay,first.storage.value);await second.client.start();second.streams.at(-1).onopen();
+      assert.equal(second.client.pendingEdit(1).text,versionDraft.text);
+      sessions.push({id,provider});
+      versions.push({root_id:'a',version_id:id,parent_id:'a',message_id:1,point_key:1,prompt_key:1,mode:'edit'});
+      await second.client.refreshSessions();
+      assert.equal(second.client.pendingEdit(1),undefined);
+      assert.equal(second.client.view('a').draft,'旧草稿');
+      assert.equal(second.client.view(id).draft,versionDraft.text);
+      assert.deepEqual(second.client.view(id).retainedAttachments,attachments);
+      second.client.draft('再次修改',null,id,true);
+      await second.client.refreshSessions();
+      assert.equal(second.client.view(id).draft,'再次修改');
+      assert.deepEqual(second.client.view(id).retainedAttachments,[]);
+      assert.deepEqual(writes,['/app/sessions/a/versions']);
+    }finally{await first.client.close();await second?.client.close();}
+  }
+});
 test('voice draft and send receipts survive lost replies without replaying the recording',async()=>{
   const sessions=[{id:'a',provider:'codex'}];
   const attachment={kind:'audio',url:'/uploads/voice-abcdefghijklmn.wav',mime:'audio/wav',size:123};

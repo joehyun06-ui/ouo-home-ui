@@ -25,14 +25,17 @@
     const other=b[i];return item&&other&&['url','kind','mime','name'].every(key=>(item[key]??null)===(other[key]??null));
   });
   const pendingAttachments=item=>!item?.file&&!item?.fileMissing&&Array.isArray(item?.attachments)?item.attachments:[];
-  const attachmentForkId=attempt=>'codex-fork-'+attempt.requestId.replaceAll('-','');
+  const attachmentForkId=attempt=>(attempt.provider||'codex')+'-fork-'+attempt.requestId.replaceAll('-','');
   const isImageList=items=>Array.isArray(items)&&items.length>0&&items.length<=4&&items.every(item=>item?.kind==='image'&&typeof item.url==='string');
   const isRecording=items=>Array.isArray(items)&&items.length===1&&items[0]?.kind==='audio'&&
     typeof items[0].url==='string'&&typeof items[0].mime==='string'&&items[0].mime.startsWith('audio/')&&positiveId(items[0].size);
   const transcriptOf=m=>m.kind==='voice'?m.text.replace(/^🎤 /,''):m.text;
   const restoreAttachmentForks=items=>Array.isArray(items)?items.filter(a=>a&&validSendId(a.requestId)&&
     typeof a.source==='string'&&positiveId(a.messageId)&&typeof a.text==='string'&&
-    (isImageList(a.attachments)||isRecording(a.attachments))):[];
+    (a.provider===undefined||['api','codex'].includes(a.provider))&&
+    (a.mode===undefined||['branch','edit','regenerate'].includes(a.mode))&&
+    (isImageList(a.attachments)||a.provider!=='api'&&isRecording(a.attachments)||
+      a.mode==='edit'&&Array.isArray(a.attachments)&&!a.attachments.length&&a.text.trim())):[];
   const validContinuation=value=>value&&['api','codex'].includes(value.provider)&&typeof value.request_id==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value.request_id)&&typeof value.source_version_id==='string'&&value.source_version_id.length>0&&value.source_version_id.length<=128&&!/[\r\n\0]/.test(value.source_version_id)&&typeof value.text==='string'&&!!value.text.trim()&&value.text===value.text.trim()&&value.text.length<=12000;
   const validCopy=value=>(value.auto_rollover===undefined||typeof value.auto_rollover==='boolean')&&(value.keep_chat===undefined||typeof value.keep_chat==='boolean')&&(value.reading_mode===undefined||typeof value.reading_mode==='boolean')&&(value.context_snapshot===undefined||contextCopy.validSnapshot(value.context_snapshot))&&['context_copy_started','context_copy_skipped'].every(k=>value[k]===undefined||typeof value[k]==='boolean'&&!!value.context_snapshot);
   const restoreContinuation=(value,id)=>value==null?null:validContinuation(value)&&validCopy(value)&&(!value.context_snapshot||value.context_snapshot.source_root_id===id)?structuredClone(value):{unavailable:true};
@@ -173,7 +176,12 @@
       pendingAttachmentForks=pendingAttachmentForks.filter(attempt=>{
         const targetId=attachmentForkId(attempt);
         if(deletedIds.has(targetId))return false;
-        if(!data.sessions.some(s=>s.id===targetId&&s.provider==='codex'))return data.sessions.some(s=>s.id===attempt.source);
+        const provider=attempt.provider||'codex';
+        if(!data.sessions.some(s=>s.id===targetId&&s.provider===provider))
+          return data.sessions.some(s=>s.id===attempt.source&&s.provider===provider);
+        if(attempt.mode&&attempt.mode!=='branch'&&!state.versions.some(edge=>
+            edge.version_id===targetId&&edge.parent_id===attempt.source&&edge.mode===attempt.mode&&
+            edge.message_id===attempt.messageId))return true;
         const target=room(targetId);
         if(!target.draft&&!target.file&&!target.fileMissing&&!target.retainedAttachments.length&&!target.outbox){
           target.draft=attempt.text;
@@ -416,6 +424,11 @@
       return message.id;
     }
     function messageVersions(message){return message.streaming||message.kind==='thinking'?null:versionFamily(message.from==='human'?'edit':'regenerate',messageKey(message));}
+    function stoppedVersions(message){
+      if(message.from!=='human')return null;
+      const child=state.versions.find(e=>e.parent_id===state.active&&e.mode==='regenerate'&&e.message_id===message.id);
+      return child?versionFamily('regenerate',child.point_key):null;
+    }
     function pendingVersion(){
       const edge=state.versions.find(e=>e.version_id===state.active);
       const r=room(state.active);
@@ -824,31 +837,41 @@
       if(reusable){await select(reusable.id);return reusable.id;}
       const created=await createSession(provider);return created?.id;
     }
-    async function forkSession(messageId,mode,requestId,{version=false,voiceDraft=null}={}) {
+    function pendingEdit(messageId){
+      return pendingAttachmentForks.findLast(a=>a.mode==='edit'&&a.source===state.active&&
+        (a.provider||'codex')===activeProvider()&&a.messageId===messageId);
+    }
+    async function forkSession(messageId,mode,requestId,{version=false,versionDraft=null}={}) {
       if(closed || state.status!=='online')throw new Error('fork_offline');
       const source=state.active,provider=activeProvider();
       if(!state.capabilities?.web_sessions?.providers?.[activeProvider()]?.[version?'message_versions':'message_fork'])throw new Error('fork_unavailable');
       if(creating || deleting.size || renaming.size || room(source).outbox || generationActive(room(source)))throw new Error('session_busy');
       const message=room(source).messages.get(messageId);
       const questionBranch=!version&&mode==='branch'&&provider==='codex'&&message?.from==='human';
-      const attachments=questionBranch?message.meta?.attachments:voiceDraft?.attachments;
+      const attachments=questionBranch?message.meta?.attachments:versionDraft?.attachments;
+      const saveVersion=version&&versionDraft&&(mode==='edit'||attachments?.length);
+      const features=state.capabilities.web_sessions.providers[provider];
       const recording=isRecording(attachments);
       if(recording&&!canReuseRecording(source))throw Error('voice_versions_unavailable');
-      if(attachments?.length&&!recording&&(!questionBranch||!canAttachImage(source)||
-          !state.capabilities.web_sessions.providers.codex.image_branch_draft||
-          message.kind!=='user'||!isImageList(attachments)))throw Error('fork_attachment_resend_unavailable');
+      if(attachments?.length&&!recording&&(!canAttachImage(source)||!isImageList(attachments)||
+          (questionBranch?(!features.image_branch_draft||message.kind!=='user'):!version||!features.message_image_versions)))
+        throw Error('fork_attachment_resend_unavailable');
       let attempt;
       creating=true;notify();
       try {
         const body={message_id:messageId,mode,request_id:requestId};
-        if(attachments?.length){
+        if(attachments?.length||saveVersion){
           attempt=pendingAttachmentForks.find(a=>a.source===source&&a.messageId===messageId&&
             (a.mode||'branch')===mode&&(!version||a.requestId===requestId));
           const newRequest=!attempt;
           if(newRequest){
             if(!validSendId(requestId))throw Error('invalid_fork_request');
-            const text=version?voiceDraft.text:transcriptOf(message);
-            attempt={requestId,source,messageId,mode,text,attachments};
+            const text=version?versionDraft.text:transcriptOf(message);
+            attempt={requestId,source,messageId,mode,provider,text,attachments};
+          }else if(saveVersion){
+            // A second explicit save can change the text while the same
+            // version request is unresolved. Never post a second version ID.
+            attempt.text=versionDraft.text;
           }
           if(questionBranch){
             const key=recording?'voice_draft':'image_draft';
@@ -893,11 +916,14 @@
       const provider=state.capabilities?.web_sessions?.providers?.[activeProvider()];
       return provider?.message_rewrite===true&&provider.message_versions===true;
     }
-    function canDeleteMessage(id=state.active){
-      const r=room(id),provider=generationProvider(id);
-      return !closed&&state.status==='online'&&state.capabilities?.web_sessions?.providers?.[provider]?.message_delete===true&&
+    function idleForMessageAction(id){
+      const r=room(id);
+      return !closed&&state.status==='online'&&
         r.loaded&&!r.error&&!creating&&!deleting.size&&!renaming.size&&!r.outbox&&!r.streams.size&&!generationActive(r)&&
         (!hasGenerationControls(id)||r.generationChecked&&!r.generationError);
+    }
+    function canDeleteMessage(id=state.active){
+      return idleForMessageAction(id)&&state.capabilities?.web_sessions?.providers?.[generationProvider(id)]?.message_delete===true;
     }
     function messageDeletePath(id,mid){return `/app/sessions/${encodeURIComponent(id)}/messages/${mid}`;}
     async function messageDeletePlan(mid){
@@ -1014,8 +1040,13 @@
     function view(id=state.active) {
       const r=room(id), session=state.sessions.find(s=>s.id===id) || {id:LEGACY,title:'旧主线记录',provider:'invalid'};
       const messages=[...r.messages.values()].sort((a,b)=>a.id-b.id),retry=r.messageDeletion?.regenerate;
+      const tip=messages.findLast(m=>['user','voice','reply'].includes(m.kind)),g=r.generation;
+      const stopped=session.provider==='api'&&hasGenerationControls(id)&&g?.terminal&&g.status==='interrupted'&&
+        g.assistant_message_id===null&&tip?.kind==='user'&&tip.from==='human'&&tip.id===g.canonical_message_id&&
+        state.capabilities.web_sessions.providers.api.message_versions===true;
       return {...r,messages:messages.concat([...r.streams.values()]),canDeleteMessage:canDeleteMessage(id),
-        regenerate:retry&&messages.findLast(m=>['user','voice','reply'].includes(m.kind))?.id===retry.prompt_id?retry:null,
+        stoppedPrompt:stopped&&idleForMessageAction(id)?tip.id:null,
+        regenerate:retry&&tip?.id===retry.prompt_id?retry:null,
         canReuseRecording:canReuseRecording(id),canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
         canSteer:state.capabilities?.web_sessions?.providers?.[session.provider]?.steer===true&&
           state.status==='online'&&!r.generationError&&!r.stopping&&r.generation?.status==='running'&&
@@ -1160,7 +1191,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,steerGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf,isRecording,transcriptOf};

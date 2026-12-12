@@ -47,7 +47,7 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
         if(sid==='codex-voice'&&recordingMissing){json({detail:JSON.stringify({error:'rewrite_voice_recording_unavailable'})},409);return;}
         const prefix=messages.filter(m=>m.meta.api_session===sid&&m.id<=body.message_id),selected=prefix.at(-1),prompt=body.mode==='regenerate'?prefix.findLast(m=>m.from==='human'):selected;
         const questionBranch=body.mode==='branch'&&selected.from==='human',kept=body.mode==='branch'&&!questionBranch?prefix:prefix.filter(m=>m.id<prompt.id);
-        const created={id:body.image_draft||sid==='codex-voice'?'codex-fork-'+body.request_id.replaceAll('-',''):'fork-'+(++next),title:'新的版本',provider:source.provider};sessions.push(created);
+        const created={id:source.provider+'-fork-'+body.request_id.replaceAll('-',''),title:'新的版本',provider:source.provider};sessions.push(created);
         const version=endpoint.endsWith('/versions'),root=versions.find(e=>e.version_id===sid)?.root_id || sid;
         for(const old of kept)messages.push(row(old.text,created.id,old.from,{branch_origin:{session_id:sid,message_id:old.id},...(version?{version_copy:true,version_key:old.meta.version_key || old.id}:{})}));
         const edge={version_id:created.id,root_id:root,parent_id:sid,mode:body.mode,message_id:body.message_id,point_key:selected.id,prompt_key:prompt.id};

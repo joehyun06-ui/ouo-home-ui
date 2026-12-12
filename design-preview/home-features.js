@@ -73,7 +73,17 @@
   document.addEventListener('selectionchange',()=>{if($('#favorite-dialog').open)selectionChanged();});
   async function saveEditor(part){
     const current=editor;if(!current||$('#favorite-dialog').dataset.busy==='true')return;
-    const range=part?{start:$('#favorite-text').selectionStart,end:$('#favorite-text').selectionEnd}:null;
+    let range=null;
+    if(part){
+      const input=$('#favorite-text');
+      const parts=window.GuitingRewrite.selectionParts(current.message.text,input.selectionStart,input.selectionEnd);
+      if(!parts?.selected.trim()){
+        $('#favorite-feedback').textContent='请重新选择要收藏的文字。';
+        return;
+      }
+      // Persist offsets into the unmodified source, including any CRLFs.
+      range={start:parts.before.length,end:parts.before.length+parts.selected.length};
+    }
     const dialog=$('#favorite-dialog');dialog.dataset.busy='true';updateEditorControls();
     try{
       const item=await data.favorite({...current,range});
