@@ -161,7 +161,7 @@
     article.readingKey=readingKey(m);
     const retryId=view.stoppedPrompt===m.id?m.id:view.regenerate?.prompt_id===m.id?view.regenerate.reply_id:null;
     const stoppedVersions=client.stoppedVersions(m);
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.thought_id,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -202,6 +202,9 @@
     }
     usage.textContent=info.text;usage.title=info.title;
     usage.setAttribute('aria-label',info.text+'。'+info.title);
+    const owner=client,sid=owner.state.active;
+    window.GuitingInnerTrace.render(article,m,sid,relay,()=>owner===client && !!token &&
+      owner.state.active===sid && nodes.get(String(m.id))===article);
     const runLabel=processUI.reply(article,m,client.state.active,view.session.provider);
     renderMessageActions(article,m,view,retryId,stoppedVersions,runLabel);
     return article;
