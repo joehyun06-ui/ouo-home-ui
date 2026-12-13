@@ -63,6 +63,7 @@
   <script src="nest.js" defer></script>
   <script src="interaction-mode.js" defer></script>
   <script src="mirror.js" defer></script>
+  <script src="moment.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
@@ -71,6 +72,7 @@
   <link rel="stylesheet" href="nest.css">
   <link rel="stylesheet" href="interaction-mode.css">
   <link rel="stylesheet" href="mirror.css">
+  <link rel="stylesheet" href="moment.css">
   <script src="worldbook.js" defer></script>
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
@@ -754,12 +756,26 @@
   <dialog id="nest-dialog" aria-labelledby="nest-title">
     <header class="nest-head">
       <h2 tabindex="-1" id="nest-title">小窝</h2>
+      <button type="button" id="moment-open" aria-haspopup="dialog" aria-controls="moment-dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 5v7l4 2M1 12h4m14 0h4"/></svg>此刻</button>
       <button type="button" id="mirror-open" aria-haspopup="dialog" aria-controls="mirror-dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.5" fill="none"><ellipse cx="9" cy="12" rx="6" ry="9"/><ellipse cx="15" cy="12" rx="6" ry="9"/></svg>镜面</button>
       <button type="button" id="nest-switch" role="switch" aria-checked="false">小窝模式</button>
       <button type="button" id="nest-close" aria-label="关闭小窝"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
     </header>
     <p id="nest-status" role="status" aria-live="polite"></p>
     <div id="nest-body"></div>
+  </dialog>
+  <dialog id="moment-dialog" aria-labelledby="moment-title">
+    <header class="mo-head">
+      <button id="moment-back" aria-label="返回" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <h2 id="moment-title" tabindex="-1">此刻</h2>
+      <button id="moment-history" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18c4-1 4-11 8-11s3 8 7 8 3-8 5-10"/></svg>回看</button>
+    </header>
+    <div id="moment-status" role="status" aria-live="polite"></div>
+    <div id="moment-body"></div>
+    <footer id="moment-actions" hidden>
+      <button id="moment-cancel" type="button">取消</button>
+      <button id="moment-save" type="button">保存此刻</button>
+    </footer>
   </dialog>
   <dialog id="mirror-dialog" aria-labelledby="mirror-title">
     <header class="mirror-head">

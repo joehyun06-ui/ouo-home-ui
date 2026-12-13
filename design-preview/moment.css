@@ -1,0 +1,108 @@
+/* Paired reports follow the nest's theme. No personal field appears on the launcher. */
+#nest-dialog #moment-open{color:var(--gt-link);background:var(--nest-wash);padding:0 12px;border-radius:28px;font-size:13px}
+#nest-dialog #moment-open[hidden],#moment-dialog [hidden]{display:none}
+@media(max-width:400px){
+  #nest-dialog .nest-head{gap:4px}
+  #nest-dialog :is(#moment-open,#mirror-open){padding:0 8px}
+  #nest-dialog #nest-switch{padding:0 5px}
+}
+@media(max-width:355px){
+  #nest-dialog :is(#moment-open,#mirror-open) svg{display:none}
+  #nest-dialog .nest-head h2{font-size:19px}
+}
+#moment-dialog{
+  --pad:clamp(14px,4.6vw,26px);
+  --serif:"Songti SC","Noto Serif CJK SC",var(--gt-font-serif);
+  --paper:color-mix(in srgb,var(--ink) 5%,var(--shell));
+  --hair:color-mix(in srgb,var(--ink) 12%,transparent);
+  --rose:color-mix(in srgb,#de846e 53%,var(--ink));
+  --iris:color-mix(in srgb,#9671cd 53%,var(--ink));
+  --tide:color-mix(in srgb,#489b96 55%,var(--ink));
+  color:var(--ink);background:var(--shell);font:14px/1.55 var(--gt-font-sans);
+  position:fixed;inset:var(--viewport-top,0px) 0 var(--viewport-bottom,0px);margin:auto;
+  width:min(530px,100%);max-width:100%;height:min(850px,var(--visible-height,100dvh));
+  max-height:var(--visible-height,100dvh);overflow:hidden;overscroll-behavior:contain;
+  border:0;padding:0;border-radius:24px;box-shadow:var(--gt-shadow-shell);text-align:left;overflow-wrap:anywhere
+}
+#moment-dialog[open]{display:flex;flex-direction:column}
+#moment-dialog::backdrop{background:var(--gt-backdrop)}
+#moment-dialog *{box-sizing:border-box;min-width:0}
+#moment-dialog :is(p,h2,h3,figure,ul,li){margin:0;padding:0;letter-spacing:normal;color:inherit}
+#moment-dialog button{background:none;border:0;cursor:pointer;min-height:42px;display:inline-flex;align-items:center;
+  justify-content:center;gap:5px;color:var(--gt-link);padding:0 8px;margin:0;border-radius:16px;
+  font:500 14px/1.5 var(--gt-font-sans);touch-action:manipulation;white-space:nowrap}
+#moment-dialog button:disabled{opacity:.52;cursor:default}
+#moment-dialog :is(button,textarea,select,input,summary):focus-visible{outline:2px solid var(--gt-focus);outline-offset:1px}
+#moment-dialog svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5}
+#moment-dialog .mo-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;flex:none;
+  padding:calc(10px + env(safe-area-inset-top,0px)) calc(var(--pad) - 6px) 9px}
+#moment-back{justify-self:start;width:42px}
+#moment-history{justify-self:end}
+#moment-dialog h2{font:600 22px/1.45 var(--serif);letter-spacing:.12em;outline:none}
+#moment-status:not(:empty){flex:none;color:var(--gt-link);padding:7px var(--pad);background:var(--paper);font-size:13px;max-height:23%;overflow:auto}
+#moment-body{overflow:auto;overscroll-behavior:contain;min-height:0;flex:1;padding:4px var(--pad) calc(24px + env(safe-area-inset-bottom,0px));scrollbar-width:thin}
+#moment-dialog .mo-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#moment-dialog .mo-caption,#moment-dialog small{font:400 12px/1.65 var(--gt-font-sans);color:var(--muted)}
+#moment-dialog .mo-caption{margin:6px 1px 10px}
+#moment-dialog .mo-card{
+  padding:13px clamp(14px,4.6vw,22px) 16px;border-radius:22px;
+  background:radial-gradient(ellipse at 2% 0%,color-mix(in srgb,var(--tone) 13%,transparent),transparent 72%),var(--paper);
+  margin-bottom:13px
+}
+#moment-dialog [data-side="user"]{--tone:var(--rose)}
+#moment-dialog [data-side="ai"]{--tone:var(--iris)}
+#moment-dialog [data-side="xinchao"]{--tone:var(--tide)}
+#moment-dialog .mo-by{display:flex;align-items:center;gap:11px;min-height:44px}
+#moment-dialog .mo-by svg{width:39px;height:39px;color:var(--tone);stroke-width:1.25;flex:none}
+#moment-dialog h3{font:600 18px/1.45 var(--serif)}
+#moment-dialog .mo-by small{display:block;font-size:11.5px;font-variant-numeric:tabular-nums}
+#moment-dialog #moment-edit{color:var(--tone);font-size:13px;padding-right:1px}
+#moment-dialog .mo-thought{font:500 17px/1.65 var(--serif);white-space:pre-wrap;margin:13px 0 15px}
+#moment-dialog .mo-empty{font:400 14px/1.8 var(--gt-font-sans);color:var(--muted);margin:13px 0 4px}
+#moment-dialog .mo-scales{display:grid;grid-template-columns:1fr 1fr;gap:13px 8%;margin:14px 0}
+#moment-dialog .mo-scale{font-size:13px}
+#moment-dialog .mo-scale b{font:500 16px/1.2 var(--serif);color:var(--tone);font-variant-numeric:tabular-nums}
+#moment-dialog .mo-bar{border-radius:4px;height:4px;background:var(--hair);margin-top:6px}
+#moment-dialog .mo-bar i{display:block;height:100%;background:var(--tone);border-radius:inherit}
+#moment-dialog .mo-state{padding-top:11px;border-top:1px solid var(--hair);font-size:13px}
+#moment-dialog .mo-state strong{font-weight:500;color:var(--tone)}
+#moment-dialog .mo-lock{width:13px;height:13px;vertical-align:-1px;margin-left:4px;color:var(--muted)}
+#moment-dialog .mo-wave{color:var(--tide);width:35px;height:26px;flex:none}
+#moment-dialog .mo-source{padding:6px 3px 0}
+#moment-dialog .mo-source h3{display:flex;align-items:center;gap:10px;font-size:17px}
+#moment-dialog .mo-source button{font-size:13px;padding-right:0}
+#moment-dialog .mo-source p{font-size:13px;color:var(--muted);margin:5px 0}
+#moment-dialog .mo-record{padding:5px 1px 7px;border-bottom:1px solid var(--hair)}
+#moment-dialog .mo-record label{font-weight:500;font-size:15px}
+#moment-dialog .mo-record button{font-size:13px;padding:0 4px;color:var(--muted)}
+#moment-dialog .mo-record button[aria-pressed="true"]{color:var(--rose)}
+#moment-dialog .mo-record output{font-variant-numeric:tabular-nums;color:var(--rose);width:36px}
+#moment-dialog .mo-record input{flex:1;accent-color:var(--rose);margin:0;height:34px}
+#moment-dialog .mo-record input[data-empty="true"]{opacity:.46}
+#moment-dialog :is(textarea,select){font:16px/1.6 var(--gt-font-sans);width:100%;background:var(--paper);color:var(--ink);
+  border:0;border-radius:14px;padding:9px 12px;display:block;resize:vertical}
+#moment-dialog select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 20px) 52%,calc(100% - 15px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+#moment-dialog option{background:var(--shell)}
+#moment-dialog #moment-actions:not([hidden]){display:flex;gap:12px;flex:none;justify-content:flex-end;padding:10px var(--pad) calc(11px + env(safe-area-inset-bottom,0px))}
+#moment-dialog #moment-save{background:var(--gt-link);color:var(--shell);padding:0 26px;border-radius:24px}
+#moment-dialog .mo-tabs{display:flex;background:var(--paper);padding:3px;gap:3px;border-radius:24px;margin:3px 0 20px}
+#moment-dialog .mo-tabs button{flex:1;border-radius:22px}
+#moment-dialog .mo-tabs [aria-pressed="true"]{background:var(--shell);box-shadow:var(--gt-shadow-card);color:var(--ink)}
+#moment-dialog .mo-plot{width:100%;height:auto;display:block;stroke:none;margin:18px 0 6px}
+#moment-dialog .mo-plot text{font:12px var(--gt-font-sans);fill:var(--muted);stroke:none}
+#moment-dialog .mo-plot .mo-grid{stroke:var(--hair);stroke-width:1}
+#moment-dialog .mo-plot polyline{fill:none;stroke:var(--tone);stroke-width:2}
+#moment-dialog .mo-plot circle{fill:var(--tone);stroke:var(--shell);stroke-width:1}
+#moment-dialog .mo-repeat{display:flex;align-items:center;gap:7px;min-height:42px;font-size:13px;color:var(--muted)}
+#moment-dialog .mo-repeat input{accent-color:var(--rose);width:17px;height:17px;margin:0}
+#moment-dialog .mo-key{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);margin:10px 0;font-size:13px}
+#moment-dialog .mo-key span{color:var(--tone);display:inline-flex;align-items:center;gap:6px}
+#moment-dialog .mo-key span::before{content:"";width:17px;border-top:2px solid}
+#moment-dialog .mo-key [data-side=ai]::before{border-top-style:dashed}
+#moment-dialog .mo-key [data-side=xinchao]::before{border-top-style:dotted}
+#moment-dialog summary{cursor:pointer;padding:12px 0;color:var(--gt-link)}
+#moment-dialog li{list-style:none;padding:8px 0;border-top:1px solid var(--hair);font-size:13px}
+#moment-dialog li b{color:var(--tone)}
+@media(max-width:560px){#moment-dialog{border-radius:0;height:var(--visible-height,100dvh)}}
+@media(max-width:355px){#moment-dialog .mo-scale{font-size:12px}#moment-dialog .mo-scales{column-gap:6%}}

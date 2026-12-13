@@ -10,6 +10,13 @@ for(const engine of [chromium,webkit])test(`home entry and lost send receipts re
     const json=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'private, no-store'}).end(JSON.stringify(data));};
     if(req.headers.authorization!=='Bearer synthetic-receipt-key'&&u.searchParams.get('token')!=='synthetic-receipt-key')return json({error:'unauthorized'},401);
     const p=u.pathname.slice(6);if(offlineRelay)return json({error:'synthetic_offline'},503);
+    const match=/^\/app\/sessions\/([ab])\/context\/mode$/.exec(p);
+    if(match&&req.method==='GET'){
+      const presets=Object.entries({comfort:'安慰',talk:'正经讨论',work:'技术工作',play:'玩闹',quiet:'安静陪伴',write:'写作 / AU'})
+        .map(([id,name])=>({id,name,cue:'测试会话偏好'}));
+      return json({ok:true,contract_version:1,api_session:match[1],root_id:match[1],presets,
+        revision:0,mode:'',selected:'',state_enabled:true,capsule_enabled:true});
+    }
     if(p==='/app/provider/capabilities')return json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:true}}}});
     if(p==='/app/sessions')return json({sessions:[{id:'a',title:'合成 API 会话',provider:'api'},{id:'b',title:'合成 Codex 会话',provider:'codex'}],active_session:'a',legacy_available:false});
     if(p==='/app/history')return json({messages:visible?messages.filter(m=>m.meta.api_session===u.searchParams.get('session_id')&&m.id>Number(u.searchParams.get('since'))):[]});
@@ -40,10 +47,15 @@ for(const engine of [chromium,webkit])test(`home entry and lost send receipts re
     assert.equal(await page.locator('#page-list').isVisible(),true);
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-entry-list-${engine.name()}.png`)});
     await page.locator('#conversation-list [data-session-id="a"]').click();
+    // The header reads the current mode asynchronously. Wait for its acknowledged
+    // state before leaving a chat so WebKit doesn't cancel an in-flight fixture
+    // response during document teardown. Keep the page-error assertion intact.
+    const modeReady=()=>page.locator('#chat-mode[aria-label="会话温度 · 自然聊天"]').waitFor({state:'attached'});
     for(const [sid,mode]of [['a','API'],['b','Codex']]){
       if(sid==='b'){await page.locator('#chat-back').click();await page.locator('#conversation-list [data-session-id="b"]').click();}
       visible=false;await page.locator('#message-input').fill(`${mode} 合成消息，等待核对`);await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
       await page.locator('#send-recovery').waitFor({state:'visible'});const count=posts.length;
+      await modeReady();
       await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#page-desktop').isVisible(),true);await page.locator('.rd-brand-mark').click();await page.locator(`#conversation-list [data-session-id="${sid}"]`).click();await page.locator('#send-recovery').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
       await page.locator('#recovery-check').click();await page.waitForFunction(()=>!document.querySelector('#recovery-check').disabled);assert.equal(await page.locator('#send-recovery').isVisible(),true);assert.equal(posts.length,count);
       await page.locator('#message-input').fill(`${mode} 新写的草稿`);
@@ -51,8 +63,10 @@ for(const engine of [chromium,webkit])test(`home entry and lost send receipts re
       visible=true;await page.locator('#recovery-check').click();await page.locator('#send-recovery').waitFor({state:'hidden'});
       assert.equal(await page.locator('#message-input').inputValue(),`${mode} 新写的草稿`);assert.equal(posts.length,count);
       assert.equal(await page.locator('#messages .human').count(),1);assert.equal(await page.locator('#messages .ai').count(),0);
+      await modeReady();
       await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#page-desktop').isVisible(),true);await page.locator('.rd-brand-mark').click();await page.locator(`#conversation-list [data-session-id="${sid}"]`).click();assert.equal(await page.locator('#send-recovery').isVisible(),false);assert.equal(await page.locator('#message-input').inputValue(),`${mode} 新写的草稿`);
       await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-send-confirmed-${mode.toLowerCase()}-${engine.name()}.png`)});
+      await modeReady();
     }
     offlineRelay=true;await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='offline');assert.equal(await page.locator('#page-desktop').isVisible(),true);await page.locator('.rd-brand-mark').click();await page.locator('#conversation-list [data-session-id="b"]').click();assert.equal(await page.locator('#message-input').inputValue(),'Codex 新写的草稿');
     offlineRelay=false;await page.goto(origin+'/design-preview/?page=profile');await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#page-profile').isVisible(),true);
