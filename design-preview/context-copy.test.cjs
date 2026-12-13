@@ -252,3 +252,31 @@ test('reviewed legacy and extended snapshots are confirmed across compact defaul
     assert.equal(writes,1);assert.ok(copy.equal(value.config,config));
   }
 });
+
+test('a reviewed sleep opt-out survives continuation without a timestamp or active sign-off',async()=>{
+  const initial={...report('a',defaults(),2),sleep_enabled:false,time:{rest:'goodnight',local_time:'private'}};
+  const saved=copy.capture(initial,'a');
+  assert.equal(saved.sleep_enabled,false);
+  assert.equal(copy.validSnapshot(saved),true);
+  assert.match(copy.describe(saved),/睡眠模式已关闭/);
+  assert.doesNotMatch(JSON.stringify(saved),/goodnight|private/);
+  let current={...report('b',defaults(),0),sleep_enabled:true},writes=0,marked=0;
+  const io={read:async()=>current,patch:async(id,body)=>{
+    assert.equal(id,'b');assert.equal(body.sleep_enabled,false);assert.equal(body.revision,0);
+    writes++;return current={...report('b',body.config),sleep_enabled:body.sleep_enabled};
+  },beforeWrite:async()=>{marked++;},check:()=>{}};
+  await copy.ensure(saved,'b',io);
+  await copy.ensure(saved,'b',{...io,started:true});
+  assert.equal(writes,1);assert.equal(marked,1);assert.equal(current.sleep_enabled,false);
+  await assert.rejects(copy.ensure(saved,'b',{...io,read:async()=>report('b',defaults(),0)}),/unconfirmed/);
+  assert.equal(writes,1);
+});
+test('an old server cannot silently claim a sleep preference and stale destinations stay intact',async()=>{
+  assert.throws(()=>copy.payload({...report('a',defaults(),0),sleep_enabled:false},'a'));
+  assert.throws(()=>copy.payload({...report('a',defaults()),sleep_enabled:'false'},'a'));
+  const old=copy.capture(report('a',defaults()),'a');
+  assert.equal(copy.validSnapshot(old),true);
+  assert.equal(copy.validSnapshot({...old,sleep_enabled:null}),false);
+  assert.equal(copy.validSnapshot({...old,sleep_enabled:false,extra:true}),false);
+  await assert.rejects(copy.ensure(old,'b',{check:()=>{},read:async()=>({...report('b',defaults(),1),sleep_enabled:false})}),/target_changed/);
+});

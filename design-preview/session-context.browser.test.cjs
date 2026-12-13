@@ -248,3 +248,92 @@ for(const engine of [chromium,webkit])test('state capsule review, explicit ident
     assert.equal(await page.evaluate(()=>capsuleFixture.writes),2);assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+for(const engine of [chromium,webkit])test('time preview follows the selected version and guards pending reads in '+engine.name(),{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try{
+    browser=await engine.launch({headless:true});
+    const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block',timezoneId:'Asia/Singapore'});
+    const errors=[];
+    await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():(errors.push('external'),r.abort()));
+    const page=await context.newPage(),loc=s=>page.locator(s);
+    page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(8000);
+    await page.goto(origin+'/design-preview/?page=chat');
+    await page.evaluate(async()=>{
+      const config={user_name:'',assistant_name:'',relationship:'',tone:'',avoid:'',mode:'',recent:'',project:'',agreements:'',
+        timezone:'',state_enabled:true,relationship_enabled:true,time_enabled:true};
+      const f=window.turnFixture={selected:'alt',revision:3,config,reads:[],writes:[],sleep_enabled:true,scenario:'ok'};
+      window.openTime=()=>GuitingContext.open({id:'room',root:'room',title:'雨天的阅读计划',provider:'api',
+        isCurrent:()=>true,clockVersion:()=>f.selected,request:async(path,opts={})=>{
+          if(path.includes('/clock?')){
+            f.reads.push(path);
+            const val={ok:true,contract_version:1,root_id:'room',revision:f.revision,api_session:f.scenario==='foreign'?'wrong':f.selected,
+              time:{local_time:'2026-12-14T00:05:00+08:00',weekday:'周一',timezone:'Asia/Singapore',
+                previous_user_time:'2026-12-13T23:55:00+08:00',previous_role:'assistant',gap_seconds:30,user_gap_seconds:600,
+                ...(f.sleep_enabled?{rest:'soon'}:{})}};
+            if(f.scenario==='hold')await new Promise(r=>window.finishClock=r);
+            if(f.scenario==='bad')val.time.user_gap_seconds=-1;
+            if(f.scenario==='mismatch')val.time.user_gap_seconds=900;
+            if(f.scenario==='incomplete')delete val.time.gap_seconds;
+            if(f.scenario==='stale')val.revision--;
+            return val;
+          }
+          if(path!=='/app/sessions/room/context')throw Error('unexpected');
+          if(opts.method==='PATCH'){
+            const b=JSON.parse(opts.body);f.writes.push(b);
+            if(b.revision!==f.revision)throw Error('409');
+            ++f.revision;f.config=b.config;f.sleep_enabled=b.sleep_enabled;
+          }
+          return {ok:true,contract_version:1,capsule_version:1,root_id:'room',revision:f.revision,config:f.config,
+            ...(f.scenario==='legacy'?{}:{sleep_enabled:f.sleep_enabled})};
+        }});
+      await window.openTime();
+    });
+    const jump=loc('#clock-jump'),fetchTime=loc('#clock-refresh'),sample=loc('#clock-sample');
+    const pref=loc('[name=sleep_enabled]'),time=loc('[name=time_enabled]');
+    await jump.click();
+    assert.equal(await pref.isChecked(),true);
+    assert.deepEqual(await page.evaluate(()=>turnFixture.reads),[]);
+    await fetchTime.click();
+    await sample.getByText(/距你上次发言/).waitFor();
+    assert.match(await sample.innerText(),/23:55/);
+    assert.match(await sample.innerText(),/10 分钟/);
+    assert.match(await sample.innerText(),/30 秒/);
+    assert.match(await sample.innerText(),/刚说过晚安/);
+    assert.deepEqual(await page.evaluate(()=>turnFixture.reads),['/app/sessions/alt/context/clock?timezone=Asia%2FSingapore']);
+    for(const width of [320,390,1280]){
+      await page.setViewportSize({width,height:800});
+      assert.ok(await loc('#context-dialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+      const heights=await loc('#clock-jump,#clock-card .context-toggle,#clock-refresh').evaluateAll(
+        buttons=>buttons.map(el=>el.getBoundingClientRect().height));
+      assert.equal(heights.length,4);
+      assert.ok(heights.every(h=>h>=44));
+    }
+    await page.setViewportSize({width:390,height:844});
+    await pref.uncheck();assert.ok(await fetchTime.isDisabled());assert.equal(await sample.textContent(),'');
+    await loc('#context-save').click();await page.getByText('已保存，从下一条消息生效。',{exact:true}).waitFor();
+    assert.ok(await time.isChecked());
+    await fetchTime.click();await sample.getByText(/距你上次发言/).waitFor();assert.doesNotMatch(await sample.innerText(),/晚安/);
+    const writes=await page.evaluate(()=>turnFixture.writes);
+    assert.equal(writes.length,1);assert.equal(writes[0].sleep_enabled,false);assert.equal(writes[0].config.time_enabled,true);
+    await time.uncheck();assert.ok(await fetchTime.isDisabled());assert.ok(await pref.isDisabled());await time.check();
+    await loc('[name=capsule_enabled]').uncheck();assert.ok(await fetchTime.isDisabled());await loc('[name=capsule_enabled]').check();
+    for(const scenario of ['foreign','stale','bad','mismatch','incomplete']){
+      await page.evaluate(s=>turnFixture.scenario=s,scenario);await fetchTime.click();
+      await sample.filter({hasText:/请刷新|无法核对/}).waitFor();
+      assert.doesNotMatch(await sample.textContent(),/23:55/);
+    }
+    await page.evaluate(()=>turnFixture.scenario='hold');
+    await fetchTime.click();await page.waitForFunction(()=>!!window.finishClock);
+    await page.evaluate(()=>{turnFixture.selected='new';finishClock();delete window.finishClock;});
+    await sample.filter({hasText:/版本或设置已变化/}).waitFor();
+    await fetchTime.click();await page.waitForFunction(()=>!!window.finishClock);
+    await page.evaluate(()=>{window.dispatchEvent(new Event('guiting:auth-change'));finishClock();});
+    await loc('#context-dialog').waitFor({state:'hidden'});assert.equal(await sample.textContent(),'');
+    await page.evaluate(async()=>{turnFixture.scenario='legacy';await window.openTime();});
+    assert.ok(await jump.isHidden());assert.ok(await pref.isHidden());assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

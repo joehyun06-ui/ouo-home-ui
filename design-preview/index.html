@@ -592,6 +592,7 @@
         <label class="context-toggle"><strong>状态胶囊</strong><input type="checkbox" name="capsule_enabled" role="switch" checked></label>
         <p id="capsule-status" class="field-note" aria-live="polite"></p>
         <details id="capsule-preview"><summary>查看会带上的内容</summary><p id="capsule-value"></p></details>
+        <button type="button" id="clock-jump" hidden>时间与睡眠<span aria-hidden="true">↓</span></button>
         <p id="capsule-history" class="field-note"></p>
       </section>
       <p class="field-note">同一对话的不同版本共用设置。创建分支时会复制一份，之后各自修改。</p>
@@ -629,10 +630,17 @@
         <label>语气偏好<textarea name="tone" maxlength="500" rows="2" placeholder="例如 自然、直接，偶尔开个小玩笑"></textarea></label>
         <label>不喜欢的表达<textarea name="avoid" maxlength="500" rows="2" placeholder="希望避免的词句或表达方式"></textarea></label>
       </fieldset>
-      <fieldset class="context-card"><legend>时间上下文</legend>
-        <label class="context-toggle"><input name="time_enabled" type="checkbox" checked>告知消息时间与间隔</label>
+      <fieldset class="context-card" id="clock-card"><legend id="clock-legend">时间上下文</legend>
+        <label class="context-toggle">告知消息时间与间隔<input name="time_enabled" type="checkbox" role="switch" checked></label>
+        <p class="field-note" id="clock-help">使用服务器接收时间和上一条消息时间计算间隔。</p>
         <label>时区<input name="timezone" maxlength="80" placeholder="留空跟随发送设备，例如 Asia/Shanghai" spellcheck="false"></label>
-        <p class="field-note">使用服务器接收时间和上一条消息时间计算间隔。关闭后，后续回复不再附带时间上下文。</p>
+        <section id="clock-options" hidden>
+          <label class="context-toggle">睡眠模式<input name="sleep_enabled" role="switch" type="checkbox" checked aria-describedby="sleep-help"></label>
+          <p id="sleep-help" class="field-note">明确道晚安后，半小时内回来就接着聊，之后按当地时间接话。只提示下一轮，满 12 小时失效。不会判定你已入睡或主动发消息。</p>
+          <p class="field-note" id="clock-notice" role="status"></p>
+          <button id="clock-refresh" type="button">查看此刻的时间与间隔</button>
+          <div id="clock-sample" aria-live="polite" hidden></div>
+        </section>
       </fieldset>
       <p class="field-note">只用作对话背景，不写入长期记忆。关闭后保留填写内容，已发送的消息和模型收到的历史仍会保留。</p>
       <p id="context-feedback" role="status" aria-live="polite"></p>

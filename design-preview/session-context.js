@@ -16,11 +16,101 @@
     const d=new Date(iso);
     return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
   };
+  let sleepSaved=null,clockTurn=0,readingClock=false;
+  const supportsClock=()=>sleepSaved!==null;
+  function clearClock(){
+    ++clockTurn;readingClock=false;
+    $('#clock-sample').replaceChildren();$('#clock-sample').hidden=true;
+    $('#clock-refresh').textContent='查看此刻的时间与间隔';
+  }
+  function clockControls(){
+    const supported=supportsClock();
+    $('#clock-options').hidden=$('#clock-jump').hidden=!supported;
+    $('#clock-legend').textContent=supported?'时间与睡眠':'时间上下文';
+    $('#clock-help').textContent=supported?'按服务器收到消息的时间，分别计算距上一条消息和距你上次发言的间隔。':'使用服务器接收时间和上一条消息时间计算间隔。';
+    if(!supported)return;
+    const enabled=field('time_enabled').checked&&field('capsule_enabled').checked;
+    const changed=enabled&&(!saved?.capsule_enabled||!saved.time_enabled||field('timezone').value.trim()!==saved.timezone||
+      field('sleep_enabled').checked!==sleepSaved);
+    const notice=$('#clock-notice');
+    notice.textContent=!enabled?'关闭时间或状态胶囊时，睡眠模式也会暂停。':
+      changed?'保存后可以查看新的时间设置。':'';
+    notice.hidden=!notice.textContent;
+    field('sleep_enabled').disabled=busy||!enabled;
+    $('#clock-refresh').disabled=busy||readingClock||!enabled||changed||revision===null;
+    if(!enabled||changed||revision===null)clearClock();
+  }
+  function duration(seconds){
+    if(!Number.isSafeInteger(seconds)||seconds<0)throw Error('clock_invalid');
+    if(seconds<60)return seconds+' 秒';
+    const mins=Math.floor(seconds/60),hours=Math.floor(mins/60),days=Math.floor(hours/24);
+    return days?days+' 天'+(hours%24?' '+hours%24+' 小时':''):
+      hours?hours+' 小时'+(mins%60?' '+mins%60+' 分钟':''):mins+' 分钟';
+  }
+  function clockLines(report,id,root){
+    if(report?.ok!==true||report.contract_version!==1||report.api_session!==id||report.root_id!==root||
+       report.revision!==revision||!report.time)throw Error('clock_changed');
+    const c=report.time;
+    const date=v=>{
+      if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/.test(v)||!Number.isFinite(Date.parse(v)))throw Error('clock_invalid');
+      return v.slice(0,10).replaceAll('-','/')+' · '+v.slice(11,16);
+    };
+    if(typeof c.timezone!=='string'||!/^[a-zA-Z0-9_+./-]{1,80}$/.test(c.timezone)||!/^周[一二三四五六日]$/.test(c.weekday))throw Error('clock_invalid');
+    const lines=[date(c.local_time)+'  '+c.weekday,c.timezone];
+    if((c.user_gap_seconds===undefined)!==(c.previous_user_time===undefined)||
+       (c.previous_role===undefined)!==(c.gap_seconds===undefined)||
+       c.previous_role!==undefined&&!['user','assistant'].includes(c.previous_role))throw Error('clock_invalid');
+    if(c.user_gap_seconds!==undefined){
+      lines.push('上次发言　'+date(c.previous_user_time),'距你上次发言　'+duration(c.user_gap_seconds));
+      const delta=(Date.parse(c.local_time)-Date.parse(c.previous_user_time))/1000-c.user_gap_seconds;
+      if(delta<0||delta>1||c.previous_role==='user'&&c.gap_seconds!==c.user_gap_seconds)throw Error('clock_invalid');
+    }else lines.push('当前版本没有可核对的上次发言时间。');
+    if(c.previous_role==='assistant')lines.push('距上条回复　'+duration(c.gap_seconds));
+    if(c.rest!==undefined){
+      if(!sleepSaved||!['soon','later'].includes(c.rest)||c.user_gap_seconds===undefined||
+          c.user_gap_seconds>=43200||(c.rest==='soon')!==(c.user_gap_seconds<1800))throw Error('clock_invalid');
+      lines.push(c.rest==='soon'?'刚说过晚安，回来可以接着聊。':'上次说过晚安，回来时按当地时间接话。');
+    }
+    lines.push('仅供核对，发送时会重新计算。');
+    return lines;
+  }
+  $('#clock-jump').onclick=()=>{
+    field('time_enabled').focus({preventScroll:true});
+    $('#clock-card').scrollIntoView({block:'center'});
+  };
+  $('#clock-refresh').onclick=async()=>{
+    if(!supportsClock()||!current()||$('#clock-refresh').disabled)return;
+    const owner=target,version=()=>owner.clockVersion?owner.clockVersion():owner.id;
+    const id=version(),root=owner.root||owner.id,box=$('#clock-sample');
+    clearClock();const ticket=clockTurn;
+    const live=()=>clockTurn===ticket&&dialog.open&&owner===target&&current();
+    readingClock=true;clockControls();
+    box.hidden=false;box.textContent='正在核对…';
+    try{
+      if(!id)throw Error('clock_changed');
+      const tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+      const value=await owner.request(endpoint(id)+'/clock?timezone='+encodeURIComponent(tz));
+      if(!live())return;
+      if(id!==version())throw Error('clock_changed');
+      const lines=clockLines(value,id,root);
+      box.replaceChildren(...lines.map((line,index)=>{
+        const p=document.createElement(index===0?'strong':'p');p.textContent=line;return p;
+      }));
+    }catch(e){
+      if(live())box.textContent=e.message==='clock_changed'?'版本或设置已变化，请刷新后核对。':'暂时无法核对时间，请稍后重试。';
+    }finally{
+      if(live()){
+        readingClock=false;$('#clock-refresh').textContent='重新核对时间';clockControls();
+        if(!box.hidden)box.scrollIntoView({block:'nearest'});
+      }
+    }
+  };
   function pending(value){
     busy=value;dialog.dataset.busy=String(value);
     for(const el of dialog.querySelectorAll('input,textarea,select,button'))el.disabled=value;
     $('#context-save').disabled=value||revision===null;
     $('#capsule-review').disabled=value||!$('#capsule-source').value;
+    clockControls();
   }
   function values(){
     const config=Object.fromEntries([...fields.map(key=>[key,field(key).value.trim()]),...toggles.map(key=>[key,field(key).checked])]);
@@ -41,6 +131,7 @@
   function paint(){
     clearTimeout(expiryTimer);
     if(!extended||!dialog.open)return;
+    clockControls();
     const status=$('#capsule-status'),preview=$('#capsule-value');
     preview.textContent='';
     $('#capsule-preview').hidden=true;
@@ -52,11 +143,13 @@
         remaining<=0?'已到期，下一条不会带上这项。':'到期自动停用，原文仍保留。';
       if(remaining>0)expiryTimer=setTimeout(paint,Math.min(remaining+10,2147483647));
       const lines=copy.preview(c);
+      if(supportsClock()&&c.capsule_enabled&&c.time_enabled&&field('sleep_enabled').checked)
+        lines.push('睡眠模式 · 明确道晚安后只提示下一轮');
       $('#capsule-preview').hidden=!lines.length;
       preview.textContent=lines.join('\n');
       if(remaining>0&&c.capsule_enabled&&c.state_enabled)
         preview.textContent+='\n\n短期状态到 '+new Date(c.short_term_until).toLocaleString('zh-CN')+' 自动停用。';
-      const dirty=!copy.equal(c,saved);
+      const dirty=!copy.equal(c,saved)||supportsClock()&&field('sleep_enabled').checked!==sleepSaved;
       status.textContent=revision===null?'保存状态待核对':(dirty?'预览 · 保存后':'下一条消息')+
         (c.capsule_enabled?(!lines.length?'没有附加设置':'会带上 '+lines.length+' 项设置'):'不附上设置和时间');
       if(remaining!==null&&remaining<=0&&c.capsule_enabled&&c.state_enabled)status.textContent+=' · 短期状态已到期';
@@ -78,6 +171,8 @@
     const copy=window.GuitingContextCopy;
     const value=copy.payload(result,target.root||target.id);
     extended=result.capsule_version===1||Object.hasOwn(value.config,'capsule_enabled');
+    clearClock();sleepSaved=value.sleep_enabled??null;
+    field('sleep_enabled').checked=sleepSaved!==false;
     saved=copy.expand(value.config);revision=value.revision;
     for(const key of [...fields,...extra])field(key).value=saved[key];
     for(const key of [...toggles,'capsule_enabled'])field(key).checked=saved[key];
@@ -91,7 +186,7 @@
   }
   async function refresh(){
     if(!current()||busy)return;
-    const attempt=++serial, owner=target;revision=null;clearSources();pending(true);note('正在读取本窗设置…');
+    const attempt=++serial, owner=target;revision=null;clearClock();clearSources();pending(true);note('正在读取本窗设置…');
     try{
       const result=await owner.request(endpoint(owner.id));
       if(attempt!==serial||owner!==target||!current())return;
@@ -109,7 +204,7 @@
   }
   function clearDialog(){
     ++serial;target=null;revision=null;saved=null;busy=false;extended=false;
-    clearTimeout(expiryTimer);clearSources();form.reset();note('');
+    clearTimeout(expiryTimer);clearClock();sleepSaved=null;clearSources();form.reset();clockControls();note('');
     for(const el of form.querySelectorAll('[data-capsule]'))el.hidden=true;
     for(const key of ['context-session-name','capsule-status','capsule-value','capsule-history'])$('#'+key).textContent='';
   }
@@ -123,7 +218,7 @@
     if(!e.detail?.connected&&dialog.open){clearDialog();dialog.close();}
   });
   $('#context-refresh').onclick=refresh;
-  $('#context-reset').onclick=()=>{form.reset();clearSources();paint();note('表单已恢复默认，点击保存后才会生效。');};
+  $('#context-reset').onclick=()=>{form.reset();clearClock();clearSources();paint();note('表单已恢复默认，点击保存后才会生效。');};
   form.addEventListener('input',paint);
   form.addEventListener('change',paint);
   $('#capsule-recent').ontoggle=()=>{
@@ -189,12 +284,14 @@
     try{config=values();window.GuitingContextCopy.expand(config);}
     catch{note('请检查文字长度、特殊字符和短期状态截止时间。',true);return;}
     if(config.timezone){try{new Intl.DateTimeFormat('zh-CN',{timeZone:config.timezone}).format();}catch{note('请填写有效时区，例如 Asia/Shanghai，或留空跟随设备。',true);return;}}
-    const attempt=serial, owner=target;resetReview();pending(true);note('正在保存…');
+    const sleep=supportsClock()?{sleep_enabled:field('sleep_enabled').checked}:{};
+    const attempt=serial, owner=target;clearClock();resetReview();pending(true);note('正在保存…');
     try{
-      const result=await owner.request(endpoint(owner.id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,config})});
+      const result=await owner.request(endpoint(owner.id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,config,...sleep})});
       if(attempt!==serial||owner!==target||!current())return;
       const copy=window.GuitingContextCopy,confirmed=copy.payload(result,owner.root||owner.id);
-      if(confirmed.revision!==revision+1||!copy.equal(confirmed.config,config))throw Error('unconfirmed');
+      if(confirmed.revision!==revision+1||!copy.equal(confirmed.config,config)||
+         supportsClock()&&confirmed.sleep_enabled!==sleep.sleep_enabled)throw Error('unconfirmed');
       fill(result);note('已保存，从下一条消息生效。');
     }catch(error){if(attempt===serial){revision=null;note(String(error?.message).includes('409')?'设置已在其他页面修改；请刷新后再编辑，避免覆盖。':'保存结果尚未确认，请刷新核对。填写的内容仍在此处。',true);}}
     finally{if(attempt===serial){pending(false);paint();}}
