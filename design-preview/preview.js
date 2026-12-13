@@ -112,13 +112,13 @@
       add('branch', '创建分支', () => onAction('branch'), busy);
       moreActions?.(add);
       for (const field of article.querySelectorAll('.message-timestamp, .message-usage')) {
-        if (!field.textContent) continue;
+        if (!field.textContent || (root.dataset.nest === 'on' && field.classList.contains('message-usage'))) continue;
         const line = document.createElement('p');
         line.textContent = field.textContent;
         if (field.title) line.title = field.title;
         details.append(line);
       }
-      if (runLabel) {
+      if (runLabel && root.dataset.nest !== 'on') {
         const line = document.createElement('p');
         line.textContent = runLabel;
         details.append(line);

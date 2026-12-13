@@ -1,0 +1,130 @@
+/* The quiet switch only affects presentation. Keep recovery and action confirmations visible. */
+html[data-nest="on"] :is(#model-button,#chat-route,#mcp-chat-button,#session-budget,#session-ledger,
+ #session-context,#session-memory,#session-memory-review,#session-continuation,#session-continuation-links,
+ #home-mode,.process-settings,.reply-process,[aria-labelledby="settings-usage-title"],
+ .settings-menu [data-open-connection],.settings-menu [data-open-memory],.settings-menu [data-open-mcp]){
+  display:none;
+}
+#nest-mode{display:flex;align-items:center;justify-content:space-between;gap:14px;text-align:start;width:100%;font:500 14px/1.5 var(--gt-font-sans);padding:10px 4px}
+#nest-mode small{display:block;color:var(--muted);font-size:12px;margin-top:5px}
+#nest-mode-status{flex:none;font-size:12px;background:var(--gt-raised);border-radius:22px;padding:7px 12px}
+#nest-mode[aria-checked="true"] #nest-mode-status{background:var(--gt-hover);color:var(--ink)}
+#nest-logout{padding:12px 4px;color:var(--muted);font-size:13px}
+#rd-us-widget[data-paper] #rd-us-text,#rd-us-widget #nest-whisper[hidden]{display:none}
+#nest-whisper{overflow-wrap:anywhere}
+#nest-dialog,#nest-home,.nest-bookmarks{
+  --nest-serif:"Songti SC","Noto Serif CJK SC",var(--gt-font-serif);
+  --nest-rule:color-mix(in srgb,var(--ink) 11%,transparent);
+  --nest-wash:color-mix(in srgb,var(--gt-link) 9%,var(--shell));
+  overflow-wrap:anywhere;
+}
+#nest-home{margin:0 0 12px}
+#nest-home button,#nest-dialog :is(button,a,summary),.nest-bookmarks{
+  appearance:none;margin:0;padding:0;background:transparent;border:0;color:inherit;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:40px;
+  font:500 14px/1.5 var(--gt-font-sans);border-radius:12px;text-decoration:none;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+#nest-dialog :is(button,a,summary):focus-visible,#nest-home button:focus-visible{outline:2px solid var(--gt-focus);outline-offset:1px}
+:is(#nest-dialog,#nest-home) button:disabled{opacity:.58}
+#nest-dialog svg,#nest-home svg,.nest-bookmarks svg{width:16px;height:16px;flex:none}
+.nest-shortcuts{display:flex;gap:2px;align-items:center;justify-content:space-between}
+#nest-home .nest-shortcuts button{padding:0 4px;font-size:13px;letter-spacing:.02em;color:var(--muted)}
+#nest-home .nest-shortcuts button:first-child{color:var(--ink);font-weight:600}
+#nest-home .nest-shortcuts button:hover,#nest-dialog .nest-tabs button:hover{background:var(--nest-wash)}
+#saved-real .nest-bookmarks{width:100%;justify-content:flex-start;gap:8px;padding:12px 14px;background:var(--nest-wash);margin-bottom:15px}
+.nest-bookmarks span{color:var(--muted);margin-inline-start:auto;font-size:12px}
+#nest-paper{
+  position:relative;margin-bottom:4px;padding:3px 17px 4px;border-radius:17px;
+  background:linear-gradient(112deg,var(--nest-wash),color-mix(in srgb,var(--gt-link) 3%,var(--shell)));
+  box-shadow:0 6px 18px #170e200b;
+}
+.nest-byline,.nest-paper-actions,.nest-meta,.nest-heading,.nest-links,.nest-form-actions,.nest-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.nest-byline,#nest-dialog .nest-date{font:500 12px/1.6 var(--gt-font-sans);letter-spacing:.05em;color:var(--muted)}
+#nest-home .nest-dismiss{width:40px;margin-right:-10px}
+#nest-home .nest-hand{
+  display:-webkit-box;width:100%;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-align:left;
+  font:500 17px/1.75 var(--nest-serif);white-space:pre-wrap;margin-bottom:4px;border-radius:0;min-height:0;
+}
+.nest-paper-actions{flex-wrap:wrap;gap:0 9px}
+#nest-home .nest-paper-actions button,#nest-dialog .nest-paper-actions button{font-size:13px;color:var(--gt-link)}
+.nest-paper-actions button[aria-pressed="true"] svg{fill:currentColor}
+#nest-dialog{
+  position:fixed;inset:var(--viewport-top,0px) 0 var(--viewport-bottom,0px);
+  width:min(580px,100%);max-width:100%;height:min(818px,var(--visible-height,100dvh));max-height:var(--visible-height,100dvh);
+  --pad:clamp(16px,5vw,28px);padding:0;border:0;margin:auto;border-radius:22px;
+  color:var(--ink);background:var(--shell);text-align:start;box-shadow:0 20px 74px #160d2254;
+  overflow:hidden;overscroll-behavior:contain;font:15px/1.65 var(--gt-font-sans);
+}
+#nest-dialog[open]{display:flex;flex-direction:column}
+#nest-dialog::backdrop{background:var(--gt-backdrop)}
+#nest-dialog *{box-sizing:border-box;min-width:0}
+#nest-dialog :is(p,h2,h3,h4){margin:0;color:inherit;letter-spacing:normal;text-align:start}
+#nest-dialog .nest-head{padding:calc(10px + env(safe-area-inset-top,0px)) var(--pad) 7px;flex:none}
+#nest-dialog h2{flex:1;font:600 23px/1.4 var(--nest-serif)}
+#nest-title:focus{outline:none}
+#nest-dialog #nest-switch{font-size:12px;color:var(--muted);padding:0 10px;border-radius:22px}
+#nest-dialog #nest-switch[aria-checked="true"]{background:var(--gt-hover);color:var(--ink)}
+#nest-dialog #nest-close{width:42px;margin-right:-10px}
+#nest-close svg{width:20px;height:20px}
+#nest-dialog #nest-status:not(:empty){padding:8px var(--pad);font-size:13px;color:var(--gt-link);background:var(--nest-wash);overflow:auto;max-height:24%}
+#nest-body{overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;padding:0 var(--pad) calc(26px + env(safe-area-inset-bottom,0px))}
+.nest-tabs{display:flex;justify-content:space-between;gap:2px;border-bottom:1px solid var(--nest-rule);padding:5px 0 12px}
+#nest-dialog .nest-tabs button{flex:auto;color:var(--muted);font-size:14px;border-radius:22px}
+#nest-dialog .nest-tabs [aria-pressed="true"]{background:var(--gt-hover);color:var(--ink);font-weight:600}
+.nest-heading{padding:22px 0 14px}
+#nest-dialog h3{font:600 19px/1.55 var(--nest-serif)}
+#nest-dialog .nest-primary{background:var(--gt-link);color:var(--shell);border-radius:24px;min-height:42px;padding:0 15px;font-weight:600;flex:none}
+#nest-dialog .nest-links button{font-size:13px;color:var(--gt-link)}
+.nest-links{margin:-3px 0 13px}
+.nest-card{position:relative;display:flex;align-items:flex-start;flex-direction:column;padding:6px 16px 10px;margin-bottom:14px;background:var(--nest-wash);border-radius:17px}
+.nest-meta,.nest-paper-actions{width:100%}
+.nest-meta{align-items:baseline;flex-wrap:wrap;gap:0}
+#nest-dialog .nest-options summary{display:inline-flex;list-style:none;color:var(--muted);font-size:13px;padding-inline:6px}
+.nest-options summary::-webkit-details-marker{display:none}
+#nest-dialog .nest-options button{font-size:13px;padding:0 8px}
+#nest-dialog .nest-danger{color:var(--gt-link)}
+#nest-dialog .nest-options:not([open]) button{display:none}
+#nest-dialog h4{font:600 17px/1.6 var(--nest-serif);margin:4px 0}
+#nest-dialog .nest-copy{margin:3px 0 9px;font:16px/1.82 var(--nest-serif);white-space:pre-wrap;user-select:text}
+.nest-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+#nest-dialog :is(.nest-source,.nest-file){font-size:13px;text-align:start;justify-content:flex-start;color:var(--gt-link);max-width:100%;overflow-wrap:anywhere}
+#nest-dialog .nest-file{background:var(--shell);padding:8px 12px;border-radius:9px;margin:7px 0}
+.nest-photo{display:block;max-width:100%;height:auto;max-height:50vh;object-fit:contain;border-radius:10px}
+#nest-dialog .nest-more{width:100%;background:var(--nest-wash)}
+#nest-dialog .nest-empty{padding:9vh 10px 10px;color:var(--muted)}
+#nest-dialog .nest-empty p{font:15px/1.9 var(--nest-serif);text-align:center}
+.nest-art{display:block;width:78px;height:78px;object-fit:contain;margin:0 auto 16px}
+#nest-dialog .nest-editor{display:grid;gap:14px;margin:10px 0 0}
+#nest-dialog .nest-field{display:block;font:500 13px/1.6 var(--gt-font-sans);color:var(--muted)}
+.nest-fields{display:flex;gap:12px}
+.nest-fields label{flex:1}
+#nest-dialog :is(input,textarea,select){display:block;box-sizing:border-box;width:100%;max-width:100%;min-height:45px;padding:9px 12px;margin:5px 0 0;color:var(--ink);font:16px/1.6 var(--gt-font-sans);background:var(--nest-wash);border:0;border-radius:12px}
+#nest-dialog input[type="date"]{appearance:none;font-size:14px;text-align:start}
+#nest-dialog input[type="file"]{font-size:13px}
+#nest-dialog textarea{resize:vertical;min-height:115px;white-space:pre-wrap}
+#nest-dialog :is(.nest-hint,.nest-from){font-size:13px;color:var(--muted)}
+#nest-dialog .nest-form-actions button{min-width:80px}
+#nest-dialog [hidden],#nest-home [hidden],#nest-logout[hidden],#nest-home[hidden]{display:none}
+@media(max-width:600px){#nest-dialog{height:var(--visible-height,100dvh);border-radius:0}}
+@media(max-width:365px){
+  #nest-dialog .nest-tabs button,#nest-home .nest-shortcuts button{font-size:12px;padding:0}
+  #nest-dialog h3{font-size:17px}
+  #nest-dialog .nest-fields{flex-direction:column}
+  #nest-dialog .nest-primary{padding:0 10px;font-size:13px}
+  #nest-dialog .nest-paper-actions button,#nest-home .nest-paper-actions button{font-size:12px}
+}
+
+.nest-caption{display:inline-flex;align-items:center;gap:7px}
+#nest-home .nest-caption svg{width:15px;height:15px;color:var(--gt-link)}
+#nest-body[data-shelf="timeline"] .nest-entries{position:relative;padding-left:16px}
+#nest-body[data-shelf="timeline"] .nest-entries:has(article)::before{
+  content:"";position:absolute;top:24px;bottom:0;left:3px;width:1px;
+  background:linear-gradient(var(--gt-focus),var(--nest-rule) 75%,transparent);
+}
+#nest-body[data-shelf="timeline"] .nest-card::before{
+  content:"";position:absolute;top:21px;left:-16px;width:7px;height:7px;transform:rotate(45deg);
+  background:var(--gt-focus);box-shadow:0 0 0 4px var(--shell);border-radius:2px;
+}

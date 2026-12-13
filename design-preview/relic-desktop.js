@@ -607,6 +607,9 @@
       const target = e.target.closest('[data-relic-action]');
       if (!target) return;
       const action = target.dataset.relicAction;
+      const shelves = { us:'note', diary:'diary', album:'media', letters:'note', timeline:'timeline' };
+      if (Object.hasOwn(shelves,action) && !authTransitioning && hasAuthenticatedLiveSession() &&
+          window.GuitingNest?.open(shelves[action])) return;
       switch (action) {
         case 'chat': openRealChat(); break;
         case 'memory': target.focus({ preventScroll: true }); openMemorySpace(); break;
