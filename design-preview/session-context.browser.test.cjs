@@ -194,10 +194,17 @@ for(const engine of [chromium,webkit])test('state capsule review, explicit ident
     await loc('#capsule-preview summary').click();
     assert.match(await loc('#capsule-value').textContent(),/昨天读完第三章/);
     await loc('#capsule-recent summary').click();await loc('#capsule-destination').selectOption('unresolved');
-    await page.evaluate(()=>capsuleFixture.messages=[]);await loc('#capsule-excerpts button').click();
+    // The details toggle is asynchronous. Simulate deletion only once the
+    // original message is offered, then try that same rendered choice.
+    const offered=loc('#capsule-excerpts').getByRole('button',{name:'附录里的日期还没核对',exact:true});
+    await offered.waitFor({state:'visible'});
+    await page.evaluate(()=>capsuleFixture.messages=[]);await offered.click();
+    assert.equal(await loc('#capsule-excerpt-note').textContent(),'原消息已变化，请重新展开。');
+    assert.equal(await loc('#capsule-excerpts button').count(),0);
     assert.equal(await input('unresolved').inputValue(),'');
     await page.evaluate(()=>capsuleFixture.messages=[{id:14,text:'第一版的插画在哪一页？'}]);
-    await loc('#capsule-recent summary').click();await loc('#capsule-recent summary').click();await loc('#capsule-excerpts button').click();
+    await loc('#capsule-recent summary').click();await loc('#capsule-recent summary').click();
+    await loc('#capsule-excerpts').getByRole('button',{name:'第一版的插画在哪一页？',exact:true}).click();
     assert.equal(await input('unresolved').inputValue(),'第一版的插画在哪一页？');
     await input('short_term').fill('在地铁上，回复短一些');
     await input('short_term_until').fill('2001-01-01T08:00');

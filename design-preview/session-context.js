@@ -102,8 +102,10 @@
   async function open(next){
     if(dialog.open)return;
     if(!next?.isCurrent()){window.GuitingPreview.toast('请先连接归汀并打开一个会话。');return;}
+    // A close event may still be queued when another conversation opens.
+    clearDialog();
     target=next;revision=null;returnFocus=document.activeElement;$('#context-session-name').textContent=next.title||'当前会话';
-    form.reset();dialog.showModal();dialog.scrollTop=0;await refresh();
+    dialog.showModal();dialog.scrollTop=0;await refresh();
   }
   function clearDialog(){
     ++serial;target=null;revision=null;saved=null;busy=false;extended=false;
