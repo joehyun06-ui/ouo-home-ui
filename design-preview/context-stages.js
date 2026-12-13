@@ -28,5 +28,10 @@
     const action=viewingVersion||!pending&&busy?'budget':'continuation';
     return {stage:plan.stage,headline,detail,action,label:viewingVersion?'查看当前版本':pending?'核对原建窗请求':action==='budget'?'查看上下文':'核对续窗包'};
   }
-  return {analyze,priority,MAX_AGE_MS,MIN_CAPACITY,LINES};
+  function cacheNote(usage){
+    const input=usage?.input_tokens,cached=usage?.cached_input_tokens;
+    if(!integer(input)||!integer(cached)||cached>input)return '';
+    return '上次报告的输入中，'+cached.toLocaleString('zh-CN')+' 个 Token 来自缓存，已计入输入总数。';
+  }
+  return {analyze,priority,cacheNote,MAX_AGE_MS,MIN_CAPACITY,LINES};
 });
