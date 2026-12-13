@@ -8,3 +8,39 @@
 #mcp-chat-actions{display:grid;gap:12px}
 #mcp-chat-notice{display:block;width:100%;border:0;border-radius:14px;padding:9px 14px;margin-bottom:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:12px}
 #mcp-chat-notice[hidden]{display:none}
+#mcp-dialog,#mcp-policy{max-height:86dvh;overflow:auto;overscroll-behavior:contain}
+#mcp-dialog .dialog-actions,#mcp-policy .dialog-actions{flex-wrap:wrap}
+#mcp-dialog .mcp-card .dialog-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:12px}
+#mcp-dialog .mcp-card .dialog-actions button{min-width:0;padding:7px 2px;font-size:12px;min-height:40px;background:var(--control);border-radius:10px}
+#mcp-dialog .mcp-card .dialog-actions button:first-child{background:var(--ink);color:var(--paper)}
+#mcp-dialog .mcp-card .dialog-actions button:last-child{color:var(--danger,#a4574b)}
+#mcp-dialog .mcp-card .mcp-status,#mcp-chat-dialog .mcp-status{font-size:12px;line-height:1.6}
+#mcp-dialog .mcp-form,.mcp-rule,#mcp-policy-name{min-width:0;overflow-wrap:anywhere}
+#mcp-dialog .mcp-timeouts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mcp-timeouts input,.mcp-rule select{display:block;min-width:0;width:100%;background:var(--page);color:var(--ink);font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;min-height:40px;box-sizing:border-box;padding:7px 9px}
+.mcp-timeouts input{margin-top:6px}
+.mcp-panel .mcp-policy-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#mcp-policy .mcp-policy-heading{margin-top:18px}
+.mcp-policy-heading h3{margin:0;font-size:14px;font-weight:600}
+.mcp-policy-heading button{background:var(--control);padding:9px 12px;border-radius:10px;min-height:38px;line-height:1.4;font-size:12px}
+#mcp-policy .field-note,#mcp-chat-actions .field-note,.mcp-rule p{color:var(--muted);font-size:12px;line-height:1.65;margin:9px 0}
+#mcp-operation-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:13px}
+#mcp-operation-list label,.mcp-rule label{font-size:13px;display:flex;align-items:center;gap:7px;cursor:pointer;min-height:42px}
+#mcp-operation-list label{justify-content:center;background:var(--control);border-radius:12px}
+#mcp-policy input{accent-color:var(--gt-focus);width:16px;height:16px;margin:0;flex-shrink:0}
+#mcp-operation-list label:has(:checked){background:color-mix(in srgb,var(--gt-focus) 13%,var(--paper))}
+.mcp-rule{display:grid;grid-template-columns:minmax(0,1fr) 86px;align-items:center;gap:7px;background:var(--page);padding:13px 15px;border-radius:16px;margin:10px 0}
+.mcp-rule p,.mcp-rule small{grid-column:1/-1;margin:0}
+.mcp-rule strong{font-size:14px;font-weight:550}
+.mcp-rule small{font-size:11px;color:var(--muted)}
+.mcp-rule small[data-allowed=true]{color:var(--gt-focus)}
+.mcp-rule select{background:var(--paper);font-size:14px}
+#mcp-policy-feedback{font-size:12px}
+.mcp-action-kind{float:right;font-size:12px;font-weight:550;padding:5px 10px;border-radius:12px;margin-left:9px;background:var(--control)}
+.mcp-action-kind[data-kind=delete],.mcp-action-kind[data-kind=write]{color:var(--danger,#994833);background:color-mix(in srgb,currentColor 9%,var(--paper))}
+#mcp-chat-actions h3{font-size:15px;margin:6px 0}
+#mcp-chat-actions pre{background:var(--page);border-radius:12px;padding:11px 13px}
+@media(max-width:370px){
+  #mcp-operation-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mcp-dialog .mcp-card .dialog-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

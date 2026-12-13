@@ -26,6 +26,21 @@
     }
     return out;
   }
+  const secret=/(?:\bbearer\s+\S+|\b(?:sk-|ghp_|xox[baprs]-)[a-z0-9_-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\beyJ[\w-]+\.[\w-]+\.[\w-]+|(?:api[-_]?key|token|authorization|passwd|password|client[-_]?secret|cookie)\s*["']?\s*[=:]\s*\S+)/i;
+  function permissions(value){
+    const actions=['read','write','delete','other'],names=new Set();
+    const invalid=()=>{throw new Error('工具权限格式有误，请刷新配置后再试。');};
+    if(!value||Object.keys(value).sort().join()!=='blocked,tools'||!Array.isArray(value.blocked)||!Array.isArray(value.tools)||value.tools.length>100||
+       new Set(value.blocked).size!==value.blocked.length||value.blocked.some(a=>!actions.includes(a)))invalid();
+    const tools=value.tools.map(rule=>{
+      if(!rule||Object.keys(rule).sort().join()!=='action,digest,enabled,name'||typeof rule.name!=='string'||!rule.name||rule.name.trim()!==rule.name||
+         [...rule.name].length>160||/[\x00-\x1f\x7f]/.test(rule.name)||secret.test(rule.name)||names.has(rule.name)||!actions.includes(rule.action)||
+         typeof rule.enabled!=='boolean'||typeof rule.digest!=='string'||!/^[a-f0-9]{64}$/.test(rule.digest))invalid();
+      names.add(rule.name);
+      return {...rule};
+    });
+    return {blocked:[...value.blocked],tools};
+  }
   function plugin(value) {
     const id=String(value.id||crypto.randomUUID()),transport=value.transport;
     if(!['streamable-http','sse','stdio'].includes(transport))throw new Error('请选择有效的连接方式。');
@@ -37,12 +52,18 @@
       if(!Array.isArray(value.args)||value.args.length>100||value.args.some(v=>typeof v!=='string'||v.length>1000||/[\x00-\x1f]/.test(v)))throw new Error('参数须为 JSON 字符串数组。');
       result.command=value.command.trim();result.args=value.args;
     }else result.url=address(value.url);
+    if([result.name,serverId,result.command,result.url,result.options.cwd,...(result.args||[]),
+        ...(result.options.enabled_tools||[]),...(result.options.disabled_tools||[])].some(v=>v&&secret.test(v))||
+        result.args?.some(v=>/^-+(?:x[-_])?(?:api[-_]?key|authorization|cookie|(?:(?:access|refresh|id|auth|bearer)[-_]?)?token|secret|private[-_]?key|client[-_]?secret|password|passwd)$/i.test(v)))
+      throw new Error('配置里疑似有密钥，请移除并在「密钥」中单独保存。');
+    if(Object.hasOwn(value,'permissions'))result.permissions=permissions(value.permissions);
     return result;
   }
   function toml(entries) {
     const literal=v=>Array.isArray(v)?`[${v.map(literal).join(', ')}]`:JSON.stringify(v);
     return entries.map(value=>{
       const p=plugin(value);
+      if(p.permissions)throw new Error('Codex 配置不支持归汀的逐项权限。为保留这些限制，已停止导出。');
       if(p.transport==='sse')throw new Error('Codex 官方配置使用 STDIO 或 Streamable HTTP；请先将 SSE 插件改为服务支持的连接方式。');
       const values=p.transport==='stdio'?{command:p.command,args:p.args}:{url:p.url};
       const headers=p.options.env_http_headers;

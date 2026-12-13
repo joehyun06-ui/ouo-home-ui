@@ -65,3 +65,22 @@ test('memory drafts validate independently and carry no secret values',()=>{
  assert.throws(()=>settings.memory({name:'记忆',url:'https://user:pass@example.com',kind:'http'}),/不能包含/);
  assert.throws(()=>settings.memory({name:'记忆',url:'https://example.com',kind:'http',authEnv:'secret-key-value'}),/环境变量/);
 });
+test('reviewed MCP policies round trip and cannot silently lose limits on export',()=>{
+ const rule={name:'lookup',action:'read',digest:'a'.repeat(64),enabled:true};
+ const p={name:'阅读',id:'reviewed',transport:'streamable-http',url:'https://example.com/mcp',permissions:{blocked:['write','delete','other'],tools:[rule]}};
+ const checked=settings.plugin(p);
+ assert.deepEqual(checked.permissions,p.permissions);assert.notEqual(checked.permissions.tools[0],rule);
+ assert.throws(()=>settings.toml([p]),/权限/);
+ for(const change of [{digest:'short'},{name:'\ntest'},{enabled:1},{action:'admin'},{auth:'secret'}]){
+   assert.throws(()=>settings.plugin({...p,permissions:{blocked:[],tools:[{...rule,...change}]}}),/权限/);
+ }
+ for(const permissions of [null,{blocked:['read','read'],tools:[]},{blocked:[],tools:[rule,rule]}]){
+   assert.throws(()=>settings.plugin({...p,permissions}),/权限/);
+ }
+});
+test('MCP drafts reject literal credentials in names, commands and arguments',()=>{
+ const p={name:'文字统计',id:'local',transport:'stdio',command:'guiting-text',args:[]};
+ for(const change of [{args:['--token','synthetic']},{command:'service --password=fixture'},{args:['Bearer synthetic']},{name:'api_key=synthetic'}]){
+   assert.throws(()=>settings.plugin({...p,...change}),/密钥/);
+ }
+});
