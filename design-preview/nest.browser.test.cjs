@@ -47,6 +47,10 @@ for (const engine of [chromium,webkit]) test('Nest paper, archive, exact sources
         const key=new URL(path,location.href).searchParams.get('tab');
         if(key==='home'&&f.delay)await new Promise(done=>{f.finish=done;});
         const items=values.filter(x=>key==='star'?x.starred:key==='timeline'?x.on_line:key==='home'?x.pinned:x.kind===key);
+        // A backdated pin is outside the first page. Loading older entries must not repeat it.
+        if(key==='note'&&f.backdated&&!path.includes('before='))return response({
+          items:[{...items[0],pinned:false,id:'b'.repeat(32),text:'更新的纸条'}],next:'2026-01-01:4'
+        });
         return response({items,next:''});
       }};
       GuitingNest.bind(f.account);
@@ -115,7 +119,17 @@ for (const engine of [chromium,webkit]) test('Nest paper, archive, exact sources
     assert.equal(await loc('#nest-body').evaluate(x=>x.scrollWidth<=x.clientWidth+1),true);
     await close();
     await page.evaluate(()=>{
-      fixture.values.find(r=>r.kind==='note').pinned=true;fixture.delay=true;
+      fixture.values.find(r=>r.kind==='note').pinned=true;fixture.backdated=true;
+      GuitingNest.open('note');
+    });
+    await dlg.getByText('更新的纸条').waitFor();
+    assert.match(await dlg.locator('.nest-copy').first().innerText(),/下次读到/);
+    await press('查看更多');
+    await dlg.getByText('查看更多').waitFor({state:'hidden'});
+    assert.equal(await dlg.locator('.nest-card').count(),2);
+    await close();
+    await page.evaluate(()=>{
+      fixture.delay=true;
       GuitingNest.bind(fixture.account);GuitingNest.open('media');
     });
     await page.waitForFunction(()=>!!fixture.finish);

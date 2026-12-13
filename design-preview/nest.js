@@ -190,16 +190,26 @@
     }
     const list=el('div','entries'),more=btn('查看更多',()=>load(next),'more');
     let next='';
-    if(featured)list.append(card(featured,true));
+    // A paper can be repinned from years ago, outside the first page of the inbox.
+    const priority=which==='note'?refreshHome():null;
+    const displayed=new Set();
+    function append(item,full=false){
+      if(!item||displayed.has(item.id))return;
+      displayed.add(item.id);list.append(card(item,full));
+    }
+    append(featured,true);
     body.append(list,more);
     async function load(cursor){
       more.hidden=true;status('正在翻开…');
       try{
-        const v=await request(own,'?tab='+which+(cursor?'&before='+encodeURIComponent(cursor):''));
+        const [v]=await Promise.all([
+          request(own,'?tab='+which+(cursor?'&before='+encodeURIComponent(cursor):'')),priority
+        ]);
         if(n!==page||!current(own))return;
         if(!Array.isArray(v.items)||typeof v.next!=='string')throw Error('load');
         status('');
-        for(const r of v.items)if(r.id!==featured?.id)list.append(card(r));
+        if(!cursor&&which==='note')append(v.items.find(r=>r.pinned)||home,true);
+        for(const r of v.items)append(r);
         if(!list.childElementCount){
           const img=el('img','art');img.alt='';img.src='relic-assets/26_satin_bow_heart.png';
           list.append(row('empty',img,el('p','',hints[tab])));
@@ -211,7 +221,6 @@
       }
     }
     void load('');
-    if(which==='note')void refreshHome();
   }
   function card(r,full=false){
     const x=el('article','card');x.dataset.entry=r.id;
