@@ -1188,6 +1188,7 @@
     updateSteer(view);
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
+    window.GuitingMoment?.sync({owner,online:!!token&&owner.state.status==='online',request:(...args)=>relay.request(...args)});
     window.GuitingMirror?.sync({owner,sid:owner.state.active,root:owner.conversationOf(owner.state.active),
       title:owner.displayTitle(owner.state.active)||view.session?.title||'当前对话',
       online:!!token&&owner.state.status==='online',active:!!view.generationActive,
@@ -1315,7 +1316,7 @@
     return true;
   }
   window.GuitingLive={openMemorySpace,openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
-    prepareUpdate:async()=>{window.GuitingMirror?.prepareUpdate();interactionMode?.prepareUpdate();if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
+    prepareUpdate:async()=>{window.GuitingMoment?.prepareUpdate();window.GuitingMirror?.prepareUpdate();interactionMode?.prepareUpdate();if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
   window.GuiTingProviderHost={hasModelRouting:()=>client?.state.capabilities?.model_routing===1,request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};
   // Keep AU navigation on the existing session and per-session draft paths.
