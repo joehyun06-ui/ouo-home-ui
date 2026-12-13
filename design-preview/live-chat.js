@@ -1152,8 +1152,17 @@
     return {paint,preview};
   })();
 
+  const interactionMode=window.GuitingMood?.create(()=>{
+    if(!client||!token||!active||$('#app-shell').dataset.page!=='chat')return null;
+    const owner=client,id=owner.state.active,session=owner.state.sessions.find(s=>s.id===id);
+    if(!session||!['api','codex'].includes(session.provider))return null;
+    const transport=relay,root=owner.conversationOf(id);
+    return {owner,id,root,online:owner.state.status==='online',title:owner.displayTitle(id)||session.title||'当前对话',
+      request:(...args)=>transport.request(...args),settings:()=>openContext(session,owner)};
+  });
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
+    interactionMode?.sync();
     window.GuitingMemoryEvidence?.reconcile(client.state.sessions);
     window.GuitingDialogs.reconcileShare();
     rewrite?.reconcile();
@@ -1293,7 +1302,7 @@
     return true;
   }
   window.GuitingLive={openMemorySpace,openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
-    prepareUpdate:async()=>{if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
+    prepareUpdate:async()=>{interactionMode?.prepareUpdate();if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
   window.GuiTingProviderHost={hasModelRouting:()=>client?.state.capabilities?.model_routing===1,request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};
   // Keep AU navigation on the existing session and per-session draft paths.

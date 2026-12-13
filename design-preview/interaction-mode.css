@@ -1,0 +1,94 @@
+/* The title and mode share one line. Leave the model picker on its own row. */
+.mode-title-line{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0}
+.chat-identity .mode-title-line h1{min-width:0;flex:0 1 auto}
+.chat-identity:has(#chat-route:not([hidden])) .mode-title-line h1{margin-inline:0}
+#chat-mode:not([hidden]){
+  display:inline-flex;flex:none;align-items:center;justify-content:center;gap:4px;
+  position:relative;z-index:1;border-radius:20px;min-height:26px;padding:3px 9px;
+  background:color-mix(in srgb,var(--gt-link) 8%,transparent);
+  font:500 12px/1.4 var(--gt-font-sans);color:var(--muted);white-space:nowrap;
+}
+#chat-mode::before{content:"";position:absolute;inset:-5px 0 -2px}
+#chat-mode svg{width:15px;height:15px;flex:none}
+#chat-mode:not([hidden])[data-chosen="true"],#chat-mode:not([hidden]):hover{
+  color:var(--gt-link);background:color-mix(in srgb,var(--gt-link) 15%,transparent);
+}
+#mode-tool[hidden],#chat-mode[hidden],#mode-dialog [hidden]{display:none}
+#mode-dialog{
+  --mode-gap:clamp(15px,4.7vw,26px);
+  --mode-paper:color-mix(in srgb,var(--gt-link) 6%,var(--shell));
+  --mode-selected:color-mix(in srgb,var(--gt-link) 15%,var(--shell));
+  position:fixed;inset:var(--viewport-top,0px) 0 var(--viewport-bottom,0px);
+  margin:auto;padding:0;width:min(526px,100%);max-width:100%;min-width:0;
+  max-height:var(--visible-height,100dvh);border:0;border-radius:24px;
+  color:var(--ink);background:var(--shell);text-align:start;box-shadow:0 18px 65px #0b061749;
+  overflow:hidden;overscroll-behavior:contain;font:14px/1.6 var(--gt-font-sans);overflow-wrap:anywhere;
+}
+#mode-dialog[open]{display:flex;flex-direction:column}
+#mode-dialog::backdrop{background:var(--gt-backdrop)}
+#mode-dialog *{box-sizing:border-box;min-width:0}
+#mode-dialog :is(p,h2,button,summary){margin:0;padding:0;color:inherit;letter-spacing:normal;text-align:start}
+#mode-dialog :is(button,summary){
+  border:0;appearance:none;background:transparent;min-height:42px;cursor:pointer;
+  font:500 14px/1.5 var(--gt-font-sans);border-radius:14px;touch-action:manipulation;
+}
+#mode-dialog :is(button,summary):focus-visible,#chat-mode:focus-visible{outline:2px solid var(--gt-focus);outline-offset:1px}
+#mode-dialog button:disabled{opacity:.55}
+.mode-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px var(--mode-gap) 7px}
+#mode-dialog h2{font:600 23px/1.45 "Songti SC","Noto Serif CJK SC",var(--gt-font-serif)}
+#mode-heading:focus{outline:0}
+#mode-dialog #mode-session{font-size:12px;line-height:1.5;color:var(--muted);margin-top:4px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#mode-dialog #mode-close{display:grid;place-items:center;flex:none;width:42px;margin-right:-9px;color:var(--muted)}
+#mode-close svg{height:19px;width:19px}
+#mode-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--mode-gap) calc(18px + env(safe-area-inset-bottom,0px))}
+#mode-dialog #mode-note{margin:5px 0 16px;color:var(--muted);font-size:13px}
+#mode-alert:not(:empty){color:var(--gt-link);font-size:14px;margin:5px 0 10px}
+#mode-dialog #mode-refresh,#mode-dialog #mode-settings{color:var(--gt-link);padding:0 12px;background:var(--gt-hover);margin-bottom:12px}
+#mode-paused{font-size:13px;margin-bottom:7px}
+#mode-dialog #mode-settings{margin:6px 0 10px}
+#mode-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#mode-dialog #mode-options button{
+  display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:7px;
+  border-radius:17px;padding:14px;background:var(--mode-paper);--glyph:var(--gt-link);
+}
+#mode-dialog #mode-options button[data-mode="natural"]{grid-column:1/-1;gap:4px}
+#mode-dialog #mode-options button[aria-pressed="true"]{background:var(--mode-selected);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gt-link) 32%,transparent)}
+#mode-options button span{display:flex;align-items:center;gap:8px}
+#mode-options svg{width:19px;height:19px;color:var(--glyph);fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.6;flex:none}
+#mode-options svg:last-child{width:16px;height:16px;margin-left:auto;color:var(--gt-link)}
+#mode-options strong{font-size:15px;font-weight:600}
+#mode-options small{display:block;font-size:12.5px;line-height:1.63;color:var(--muted)}
+#mode-options button[data-mode="natural"] small{margin-inline-start:27px}
+#mode-dialog #mode-options [data-mode="comfort"]{--glyph:color-mix(in srgb,#e58191 65%,var(--ink))}
+#mode-dialog #mode-options [data-mode="talk"]{--glyph:color-mix(in srgb,#7daea3 68%,var(--ink))}
+#mode-dialog #mode-options [data-mode="work"]{--glyph:color-mix(in srgb,#709cde 70%,var(--ink))}
+#mode-dialog #mode-options [data-mode="play"]{--glyph:color-mix(in srgb,#db9c43 69%,var(--ink))}
+#mode-dialog #mode-options [data-mode="quiet"]{--glyph:color-mix(in srgb,#9480c8 65%,var(--ink))}
+#mode-dialog #mode-options [data-mode="write"]{--glyph:color-mix(in srgb,#c88263 60%,var(--ink))}
+#mode-other{margin-top:11px}
+#mode-dialog #mode-other summary{padding:10px 5px;cursor:pointer;color:var(--gt-link)}
+#mode-form label,#mode-count{color:var(--muted);font-size:13px}
+#mode-count[data-invalid="true"]{color:var(--gt-danger)}
+#mode-form textarea{display:block;width:100%;padding:12px;margin:6px 0 12px;border:0;border-radius:12px;background:var(--mode-paper);color:var(--ink);font:16px/1.55 var(--gt-font-sans);resize:vertical}
+#mode-form>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#mode-dialog #mode-save{padding:0 16px;border-radius:22px;background:var(--gt-link);color:var(--shell)}
+@media(hover:hover){#mode-dialog #mode-options button:hover{background:var(--mode-selected)}}
+@media(max-width:600px){
+  #mode-dialog{margin:auto auto 0;border-radius:24px 24px 0 0;max-height:calc(var(--visible-height,100dvh) - env(safe-area-inset-top,0px))}
+  .chat-header:has(#jump-latest:not([hidden])) #chat-mode span{display:none}
+  .chat-header:has(#jump-latest:not([hidden])) #chat-mode{padding:3px 6px}
+}
+@media(max-width:360px){
+  #mode-options{gap:8px}
+  #mode-dialog #mode-options button{padding:11px;gap:5px}
+  #mode-options button span{gap:5px}
+  #mode-options strong{font-size:14px}
+  #mode-options small{font-size:12px}
+  #mode-options button[data-mode="natural"] small{margin-inline-start:24px}
+  #chat-mode:not([hidden]){padding:3px 6px;font-size:11px}
+}
+@media(max-height:500px){.mode-top{padding-top:9px}}
+@media(prefers-reduced-motion:no-preference){
+  #mode-dialog[open]{animation:mode-in .16s ease-out}
+  @keyframes mode-in{from{opacity:.2;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+}

@@ -61,12 +61,14 @@
   <script src="public-process.js" defer></script>
   <script src="inner-trace.js" defer></script>
   <script src="nest.js" defer></script>
+  <script src="interaction-mode.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
   <link rel="stylesheet" href="layout-shell.css">
   <link rel="stylesheet" href="worldbook.css">
   <link rel="stylesheet" href="nest.css">
+  <link rel="stylesheet" href="interaction-mode.css">
   <script src="worldbook.js" defer></script>
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
@@ -293,7 +295,7 @@
         </div>
       </section>
       <section class="page chat-page" id="page-chat" aria-label="聊天预览" hidden>
-        <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><div><h1 id="chat-name">欧欧</h1><button type="button" id="chat-route" aria-haspopup="dialog" aria-controls="route-dialog" hidden><span></span><svg aria-hidden="true" viewBox="0 0 12 12"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div><div class="chat-header-actions"><button type="button" id="jump-latest" class="jump-latest glass-control" aria-label="回到会话内最新消息" aria-controls="message-scroll" title="回到最新消息" hidden>回到最新</button><button class="icon-button glass-control" id="chat-more" aria-label="会话选项" aria-haspopup="dialog"><svg><use href="#i-more"/></svg></button></div></header>
+        <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><div><div class="mode-title-line"><h1 id="chat-name">欧欧</h1><button type="button" id="chat-mode" aria-haspopup="dialog" aria-controls="mode-dialog" aria-label="会话温度" hidden><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 10h3l2.5-5 4 10 2.7-5H18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg><span>会话温度</span></button></div><button type="button" id="chat-route" aria-haspopup="dialog" aria-controls="route-dialog" hidden><span></span><svg aria-hidden="true" viewBox="0 0 12 12"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div><div class="chat-header-actions"><button type="button" id="jump-latest" class="jump-latest glass-control" aria-label="回到会话内最新消息" aria-controls="message-scroll" title="回到最新消息" hidden>回到最新</button><button class="icon-button glass-control" id="chat-more" aria-label="会话选项" aria-haspopup="dialog"><svg><use href="#i-more"/></svg></button></div></header>
         <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-steer" hidden aria-haspopup="dialog">纠偏</button><button type="button" id="live-refresh">重新同步</button></div>
         <div id="continuation-return-bar" class="continuation-return-bar" hidden><span>正在核对续窗包原文</span><button type="button" id="continuation-return">回到续窗包</button><button type="button" id="continuation-return-close" aria-label="关闭原文返回提示">×</button></div>
         <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p>
@@ -664,7 +666,8 @@
       <p class="field-note">同一对话的不同版本共用设置。创建分支时会复制一份，之后各自修改。</p>
       <fieldset class="context-card"><legend>此刻想怎么聊</legend>
         <label class="context-toggle"><input name="state_enabled" type="checkbox" checked>启用本窗状态</label>
-        <label>当前模式<input name="mode" maxlength="80" list="context-modes" placeholder="自然聊天"><datalist id="context-modes"><option value="安慰 / 抱抱"><option value="正经讨论"><option value="技术工作"><option value="玩闹"><option value="安静陪着"><option value="写作 / AU"></datalist></label>
+        <label>当前模式<input name="mode" maxlength="80" list="context-modes" placeholder="自然聊天"><datalist id="context-modes"><option value="安慰"><option value="正经讨论"><option value="技术工作"><option value="玩闹"><option value="安静陪伴"><option value="写作 / AU"></datalist></label>
+        <p id="context-mode-cue" class="field-note" hidden></p>
         <details class="capsule-source" id="capsule-recent" data-capsule hidden>
           <summary>从我最近发的消息里摘录</summary>
           <p class="field-note">仅显示当前版本最近 4 条可用文字。摘录会加到下方，保存后生效。</p>
@@ -755,12 +758,34 @@
     <p id="nest-status" role="status" aria-live="polite"></p>
     <div id="nest-body"></div>
   </dialog>
+  <dialog id="mode-dialog" aria-labelledby="mode-heading" aria-describedby="mode-note">
+    <div class="mode-top">
+      <div><h2 id="mode-heading" tabindex="-1">会话温度</h2><p id="mode-session"></p></div>
+      <button id="mode-close" type="button" aria-label="关闭会话温度"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div id="mode-scroll">
+      <p id="mode-note">选好后，从下一条消息开始沿用，直到你再切换。</p>
+      <div id="mode-alert" role="status" aria-live="polite"></div>
+      <button id="mode-refresh" type="button" hidden>重新核对</button>
+      <div id="mode-paused" hidden><span></span><button type="button" id="mode-settings">查看本窗状态 ›</button></div>
+      <div id="mode-options" role="group" aria-label="互动模式"></div>
+      <details id="mode-other" hidden>
+        <summary>自定义</summary>
+        <form id="mode-form" autocomplete="off">
+          <label for="mode-text">用自己的话说说想怎么聊</label>
+          <textarea id="mode-text" rows="3" placeholder="比如，陪我梳理思路，先别给结论。" aria-describedby="mode-count"></textarea>
+          <div><span id="mode-count"></span><button type="submit" id="mode-save">保存自定义</button></div>
+        </form>
+      </details>
+    </div>
+  </dialog>
   <dialog id="chat-tools-dialog" class="chat-sheet" aria-labelledby="chat-tools-title">
     <div class="sheet-header">
       <h2 id="chat-tools-title">聊天工具</h2>
       <button type="button" class="icon-button" data-close-dialog aria-label="关闭聊天工具"><svg><use href="#i-close"/></svg></button>
     </div>
     <div class="chat-choices">
+      <button type="button" id="mode-tool" aria-haspopup="dialog" aria-controls="mode-dialog" hidden><svg aria-hidden="true"><use href="#i-heart"/></svg><span>会话温度</span><small></small></button>
       <button type="button" data-nest-open="note" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-letter"/></svg><span>小窝</span></button>
       <button type="button" id="model-button" data-open-connection aria-label="预览模型与连接入口" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-cloud"/></svg>模型与连接<small id="model-label">API</small></button>
       <button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-plug"/></svg><span id="mcp-chat-label">插件</span></button>

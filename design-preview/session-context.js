@@ -129,6 +129,9 @@
     return config;
   }
   function paint(){
+    const modeCue=window.GuitingMood?.cue(field('mode').value.trim())||'';
+    $('#context-mode-cue').hidden=!modeCue;
+    $('#context-mode-cue').textContent=modeCue;
     clearTimeout(expiryTimer);
     if(!extended||!dialog.open)return;
     clockControls();
@@ -206,7 +209,7 @@
     ++serial;target=null;revision=null;saved=null;busy=false;extended=false;
     clearTimeout(expiryTimer);clearClock();sleepSaved=null;clearSources();form.reset();clockControls();note('');
     for(const el of form.querySelectorAll('[data-capsule]'))el.hidden=true;
-    for(const key of ['context-session-name','capsule-status','capsule-value','capsule-history'])$('#'+key).textContent='';
+    for(const key of ['context-mode-cue','context-session-name','capsule-status','capsule-value','capsule-history'])$('#'+key).textContent='';
   }
   $('#context-close').onclick=()=>{if(!busy)dialog.close();};
   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
