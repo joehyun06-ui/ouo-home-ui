@@ -98,3 +98,34 @@ test('unavailable rollover data cannot carry an actionable phase or a fabricated
   }
   for(const reason of ['future_unavailable_reason','toString','constructor']){const value=withPreview('missing');value.rollover_preview.reason=reason;assert.equal(validReport(value,owner),true);}
 });
+
+const {routePreview,messageDetails,modelName}=require('./usage-data.js');
+test('draft preview respects one-turn, lock, ordered tasks, Unicode length and unconfigured tasks',()=>{
+  const policy={mode:'auto',locked:'',once:'',rules:{image:'img',code:'dev',translate:'lang',write:'story',long:'reader'}};
+  const choose=(text,image=false,extra={})=>routePreview({default_model:'base',policy:{...policy,...extra}},text,image).model;
+  assert.equal(choose('翻译代码',true,{once:'manual'}),'manual');
+  assert.equal(choose('翻译代码',true,{mode:'locked',locked:'sticky'}),'sticky');
+  assert.equal(choose('翻译代码',true),'img');
+  assert.equal(choose('翻译代码'),'lang');
+  assert.equal(choose('写一段 Python 代码'),'dev');
+  assert.equal(choose('写一首诗'),'story');
+  assert.equal(choose('晚安'),'base');
+  assert.equal(choose('月'.repeat(512)+'翻译'),'base');
+  assert.equal(choose('🌒'.repeat(1999)),'base');
+  assert.equal(choose('🌒'.repeat(2000)),'reader');
+  assert.equal(choose('翻译代码',false,{rules:{code:'dev'}}),'base');
+  for(const bad of ['sk-example','https://secret.invalid','unsafe\n','token?key=1',{},null])assert.equal(modelName(bad),'');
+});
+test('reply price is scoped, exact, separated by currency and never recycled from a copy',()=>{
+  const reply_cost={basis:'estimated_price_snapshot',scope:'reply_tokens',requests:3,priced:2,
+    amounts:[{currency:'USD',amount:'0.000000000000100'},{currency:'CNY',amount:'0.00'}]};
+  const meta={provider:'api',model_route:{reason:'translate',model:'asked'},api:{reported_model:'returned',model:'asked',reply_cost}};
+  const details=(extra={},props={})=>messageDetails({kind:'reply',from:'ai',meta:{...meta,...extra},...props},'api');
+  assert.equal(details(),'翻译 · returned · 预估 USD 0.0000000000001 / CNY 0（仅 2/3 次请求）');
+  for(const extra of [{branch_origin:'copy'},{version_copy:true},{version_usage:null},{source:'web_rewrite'},{provider:'codex'}])assert.equal(details(extra),'');
+  for(const props of [{from:'human'},{streaming:true},{kind:'thinking'}])assert.equal(details({},props),'');
+  for(const bad of [null,{priced:0},{basis:'new'},{scope:'all'},{amounts:[{amount:'-1',currency:'USD'}]},
+    {amounts:[{currency:'USD',amount:'0'},{currency:'USD',amount:'2'}]}])
+    assert.equal(details({api:{reply_cost:bad&&{...reply_cost,...bad}}}),'翻译 · asked · 费用不可用');
+  assert.equal(messageDetails({kind:'reply',from:'ai',meta:{model_route:{reason:'once',model:'alternate'},api:meta.api}},'codex'),'单次 · alternate');
+});

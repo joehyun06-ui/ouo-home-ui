@@ -10,7 +10,7 @@
   function render(){
     $('#quota-refresh').disabled=!!controller||!authenticated()||!navigator.onLine;
     $('#quota-status').textContent=!authenticated()?'连接归汀后同步':error || (status?.connected===false?'尚未登录 Codex 账户':status?.connected?`Codex · ${status.plan_type || '已登录'}`:'等待同步');
-    $('#quota-windows').replaceChildren();const rows=usage.windows(status);
+    $('#quota-windows').replaceChildren();const rows=status?.connected===true?usage.windows(status):[];
     for(const row of rows){const card=document.createElement('div');card.className='quota-window';
       const title=document.createElement('strong');title.textContent=`${row.label} · ${row.name}`;
       const value=document.createElement('span');value.textContent=`已用 ${row.used}% · 剩余 ${Math.round((100-row.used)*100)/100}%`;
@@ -30,8 +30,8 @@
     try{
       const current=await get('/provider/status',own.signal);if(epoch!==generation)return;
       if(typeof current.connected!=='boolean')throw new Error('invalid_status');
-      status=current;lastAt=Date.now();error='';
-      if(current.connected){try{const nextTokens=await get('/provider/usage',own.signal);if(epoch!==generation)return;tokens=nextTokens;usageAt=Date.now();usageError='';}catch{if(epoch===generation)usageError='用量同步失败，显示上次结果';}}
+      status=current;lastAt=current.connected&&usage.windows(current).length?Date.now():0;error=current.connected&&!lastAt?'已登录 Codex，官方暂未返回有效额度窗口':'';
+      if(current.connected){try{const nextTokens=await get('/provider/usage',own.signal);if(epoch!==generation)return;tokens=nextTokens;usageAt=Date.now();usageError='';}catch{if(epoch===generation)usageError=usageAt?'用量同步失败，显示上次结果':'用量暂不可用';}}
       else{tokens=null;usageAt=0;usageError='';}
     }catch{if(epoch===generation)error='暂时无法同步，已有数值为上次结果';}
     finally{clearTimeout(timeout);if(epoch===generation){controller=null;render();if(visible()&&authenticated())timer=setTimeout(refresh,30000);}}

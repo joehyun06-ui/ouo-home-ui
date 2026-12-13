@@ -287,7 +287,7 @@
         </div>
       </section>
       <section class="page chat-page" id="page-chat" aria-label="聊天预览" hidden>
-        <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><div><h1 id="chat-name">欧欧</h1></div></div><div class="chat-header-actions"><button type="button" id="jump-latest" class="jump-latest glass-control" aria-label="回到会话内最新消息" aria-controls="message-scroll" title="回到最新消息" hidden>回到最新</button><button class="icon-button glass-control" id="chat-more" aria-label="会话选项" aria-haspopup="dialog"><svg><use href="#i-more"/></svg></button></div></header>
+        <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><div><h1 id="chat-name">欧欧</h1><button type="button" id="chat-route" aria-haspopup="dialog" aria-controls="route-dialog" hidden><span></span><svg aria-hidden="true" viewBox="0 0 12 12"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div><div class="chat-header-actions"><button type="button" id="jump-latest" class="jump-latest glass-control" aria-label="回到会话内最新消息" aria-controls="message-scroll" title="回到最新消息" hidden>回到最新</button><button class="icon-button glass-control" id="chat-more" aria-label="会话选项" aria-haspopup="dialog"><svg><use href="#i-more"/></svg></button></div></header>
         <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-steer" hidden aria-haspopup="dialog">纠偏</button><button type="button" id="live-refresh">重新同步</button></div>
         <div id="continuation-return-bar" class="continuation-return-bar" hidden><span>正在核对续窗包原文</span><button type="button" id="continuation-return">回到续窗包</button><button type="button" id="continuation-return-close" aria-label="关闭原文返回提示">×</button></div>
         <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p>
@@ -429,6 +429,32 @@
     <p id="appearance-feedback" class="appearance-feedback" role="status" aria-live="polite">正在读取外观设置…</p>
     <p class="sheet-footnote">仅保存在当前浏览器，不会上传。清除网站数据会移除设置。</p>
   </dialog>
+  <dialog id="route-dialog" class="context-panel" aria-labelledby="route-title">
+    <div class="sheet-header">
+      <div><h2 id="route-title">本窗模型</h2><div id="route-name" class="context-session-name"></div></div>
+      <button type="button" class="icon-button" data-close-dialog aria-label="关闭本窗模型" autofocus><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="route-source"><div><small id="route-provider"></small><strong id="route-default"></strong></div><button type="button" id="route-catalog" disabled>读取列表</button></div>
+    <form id="route-form" autocomplete="off" novalidate>
+      <div id="route-fields" hidden>
+        <div class="route-modes" role="group" aria-label="本窗模型选择方式">
+          <button type="button" data-route-mode="default" aria-pressed="true">跟随默认</button>
+          <button type="button" data-route-mode="locked" aria-pressed="false">锁定模型</button>
+          <button type="button" data-route-mode="auto" aria-pressed="false">按任务自动</button>
+        </div>
+        <p class="field-note" id="route-hint"></p>
+        <div id="route-lock" hidden><label>固定使用<input id="route-locked" aria-label="锁定的模型" list="route-models" maxlength="256" placeholder="填写或选择模型 ID" autocapitalize="none" spellcheck="false"></label></div>
+        <div id="route-rules" hidden></div>
+        <div class="route-next">
+          <label>仅下一条<input id="route-once" aria-label="仅下一条使用的模型" list="route-models" maxlength="256" placeholder="留空按上方设置" autocapitalize="none" spellcheck="false"></label>
+          <p class="field-note">优先使用一次，消息送达后自动恢复。只在当前连接内切换模型。</p>
+        </div>
+        <datalist id="route-models"></datalist>
+      </div>
+      <p id="route-feedback" role="status" aria-live="polite"></p>
+      <div class="dialog-actions"><button type="button" id="route-reload">重新读取</button><button type="button" id="route-clear">恢复默认</button><button type="submit" id="route-save" class="upload-button primary-action">保存</button></div>
+    </form>
+  </dialog>
   <dialog class="connection-panel" id="connection-dialog" aria-labelledby="connection-title">
     <div class="sheet-header"><h2 id="connection-title">模型与连接</h2><button class="icon-button" data-close-dialog aria-label="关闭模型与连接"><svg><use href="#i-close"/></svg></button></div>
     <div id="sample-connection"><p class="sheet-intro">当前是外观示例。连接归汀后，可以继续真实对话。</p><div class="connection-options"><button type="button" data-provider="API" aria-pressed="true"><strong>API</strong><span>使用配置好的服务与模型</span><svg><use href="#i-check"/></svg></button><button type="button" data-provider="Codex CLI" aria-pressed="false"><strong>Codex CLI</strong><span>账户登录与模型切换</span><svg><use href="#i-check"/></svg></button></div></div>
@@ -438,7 +464,7 @@
       <p class="field-note">验证后此设备会自动连接，关闭应用再打开也无需重复输入。换设备、主动退出或清除网站数据后需要重新验证。</p>
     </form>
     <p id="connection-feedback" class="connection-feedback" role="status" aria-live="polite"></p>
-    <div id="live-settings" hidden><p id="device-login-status" class="field-note" role="status"></p><div id="providerSettings"></div><button type="button" id="live-logout" class="reset-button danger-button">退出此设备并清除聊天缓存</button></div>
+    <div id="live-settings" hidden><p id="device-login-status" class="field-note" role="status"></p><button type="button" id="settings-route" aria-haspopup="dialog" aria-controls="route-dialog" hidden>本窗模型与自动选择</button><div id="providerSettings"></div><button type="button" id="live-logout" class="reset-button danger-button">退出此设备并清除聊天缓存</button></div>
   </dialog>
   <dialog id="delete-dialog" class="confirm-panel" aria-labelledby="delete-title" aria-describedby="delete-description">
     <h2 id="delete-title">删除会话？</h2>

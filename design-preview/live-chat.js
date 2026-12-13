@@ -136,7 +136,7 @@
   scroll.addEventListener('scroll',scheduleSeen,{passive:true});
   document.addEventListener('visibilitychange',scheduleSeen);
   window.addEventListener('guiting:page-change',scheduleSeen);
-  function inputChanged(){rememberDraft();resize();paintPriority();}
+  function inputChanged(){rememberDraft();resize();paintPriority();routePanel.preview();}
   function resize(){
     input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;
     const view=client?.view(),button=$('#send-button'),stop=!!view?.generationActive;
@@ -209,7 +209,7 @@
     article.readingKey=readingKey(m);
     const retryId=view.stoppedPrompt===m.id?m.id:view.regenerate?.prompt_id===m.id?view.regenerate.reply_id:null;
     const stoppedVersions=client.stoppedVersions(m);
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.thought_id,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
+    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.model_route,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.thought_id,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -250,11 +250,20 @@
     }
     usage.textContent=info.text;usage.title=info.title;
     usage.setAttribute('aria-label',info.text+'。'+info.title);
+    const details=window.GuitingUsage.messageDetails(m,view.session.provider);
+    let cost=article.querySelector('.message-model-cost');
+    if(details){
+      if(!cost){cost=document.createElement('small');cost.className='message-model-cost';usage.after(cost);}
+      cost.textContent=details;
+      cost.title='本次回复的模型。API 费用按可核对的回复请求和当时的价格估算，仅含 Token，不含后台任务。';
+    }else cost?.remove();
     const owner=client,sid=owner.state.active;
     window.GuitingInnerTrace.render(article,m,sid,relay,()=>owner===client && !!token &&
       owner.state.active===sid && nodes.get(String(m.id))===article);
     const runLabel=processUI.reply(article,m,client.state.active,view.session.provider);
-    renderMessageActions(article,m,view,retryId,stoppedVersions,runLabel);
+    const detailLabel=runLabel&&details.startsWith(runLabel.split(' · ')[0]+' · ')
+      ?[runLabel,...details.split(' · ').slice(1)].join(' · '):[runLabel,details===runLabel?'':details].filter(Boolean).join(' · ');
+    renderMessageActions(article,m,view,retryId,stoppedVersions,detailLabel);
     return article;
   }
   // Fetch only a validated relay upload. Never pass the authenticated URL,
@@ -585,7 +594,7 @@
     const visible=!!(next||missing||retained);
     if(next===file&&missing===fileMissing&&retained===retainedAttachments&&preview.hidden===!visible)return;
     if(fileUrl)URL.revokeObjectURL(fileUrl);
-    fileUrl='';file=next;fileMissing=missing;retainedAttachments=retained;
+    fileUrl='';file=next;fileMissing=missing;retainedAttachments=retained;routePanel.preview();
     preview.replaceChildren();preview.hidden=!visible;if(!visible)return;
     if(file){fileUrl=URL.createObjectURL(file);const image=document.createElement('img');image.src=fileUrl;image.alt='待发送的图片';preview.append(image);}
     const recording=window.GuitingChat.isRecording(retained);
@@ -964,6 +973,182 @@
       }
     }});
   }
+  // Keep one in-memory view, scoped to the authorized session version. Do not cache a draft or key here.
+  const routePanel=(()=>{
+    const dialog=$('#route-dialog'),form=$('#route-form'),entry=$('#chat-route'),settings=$('#settings-route');
+    const fields=$('#route-fields'),catalog=$('#route-models'),feedback=$('#route-feedback'),usage=window.GuitingUsage;
+    const tasks={image:'图片',translate:'翻译',code:'编程',write:'写作',long:'长文'};
+    const labels={api:'API',codex:'Codex CLI'};
+    const hints={default:'使用上方默认模型。修改连接中的默认模型后，本窗跟随更新。',
+      locked:'本窗一直使用指定模型。切换消息版本时保留这项选择。',
+      auto:'从上到下取第一个匹配项。留空或未匹配时用默认模型。文字按开头 512 字判断，长文从 2,000 字起。'};
+    const errors={model_route_changed:'本窗设置或连接已变化，请重新读取后再保存。',
+      model_busy:'Codex 正在工作，请稍后再保存。',model_unavailable:'Codex 未提供这个模型，请读取列表重新选择。',
+      model_connection_unavailable:'请在「模型与连接」中确认当前配置。API 选模需要一个已配置的连接。',
+      model_session_unavailable:'当前会话暂时无法设置模型，请切回可用会话。',
+      model_route_invalid:'请检查模型 ID 和选择方式。',offline:'当前离线，重新连接后再试。'};
+    for(const [key,label] of Object.entries(tasks)){
+      const row=document.createElement('label'),field=$('#route-locked').cloneNode();
+      field.id='route-'+key;field.placeholder='默认模型';field.setAttribute('aria-label',label+'模型');
+      row.append(label,field);$('#route-rules').append(row);
+    }
+    let target=null,data=null,readKey='',mode='default',busy=false,serial=0,controller=null,failed=false,liveModel='';
+    const valid=()=>!!target&&client===target.owner&&active&&!!token&&client.state.active===target.sid&&
+      client.activeProvider()===target.provider&&client.state.capabilities?.model_routing===1;
+    function note(text,error=false){feedback.textContent=text;feedback.dataset.error=String(error);}
+    function choose(value){
+      mode=value;
+      for(const button of $$('[data-route-mode]'))button.setAttribute('aria-pressed',String(button.dataset.routeMode===mode));
+      $('#route-lock').hidden=mode!=='locked';$('#route-rules').hidden=mode!=='auto';
+      $('#route-hint').textContent=hints[mode];
+    }
+    function fill(policy){
+      choose(policy?.mode||'default');
+      $('#route-locked').value=policy?.locked||'';$('#route-once').value=policy?.once||'';
+      for(const key of Object.keys(tasks))$('#route-'+key).value=policy?.rules?.[key]||'';
+    }
+    function pending(value){
+      busy=value;
+      for(const el of dialog.querySelectorAll('input,button:not([data-close-dialog])'))el.disabled=value||!data&&el.id!=='route-reload';
+    }
+    function cancel(){
+      serial++;controller?.abort();controller=null;pending(false);
+    }
+    function clearPanel(){
+      catalog.replaceChildren();fill(null);fields.hidden=true;note('');
+      for(const id of ['route-name','route-provider','route-default'])$('#'+id).textContent='';
+    }
+    function reset(){
+      cancel();target=data=null;readKey=liveModel='';failed=false;
+      if(dialog.open)dialog.close();
+      clearPanel();entry.hidden=settings.hidden=true;entry.firstElementChild.textContent='';entry.removeAttribute('title');entry.removeAttribute('aria-label');
+    }
+    function preview(){
+      if(!valid())return;
+      const name=labels[target.provider];
+      let label=name+' · '+(failed?'重新读取':'本窗模型');
+      if(client.state.status!=='online')label=name+' · 离线';
+      else if(liveModel)label='回复中 · '+liveModel;
+      else if(data?.stale)label='连接已更改 · 核对模型';
+      else if(data){
+        const hasImage=!!file||!!retainedAttachments?.some(a=>a.kind==='image'||a.mime?.startsWith('image/'));
+        const choice=usage.routePreview(data,input.value,hasImage);
+        label=[choice.reason,choice.model].filter(Boolean).join(' · ');
+      }
+      entry.firstElementChild.textContent=label;entry.title=name+' · '+label;
+      entry.setAttribute('aria-label','本窗模型，'+name+'，'+label);
+    }
+    function display(){
+      if(!dialog.open||!valid())return;
+      $('#route-name').textContent=client.displayTitle(client.conversationOf())||client.view().session.title||'当前会话';
+      $('#route-provider').textContent=labels[target.provider]+' · 默认模型';
+      $('#route-default').textContent=data?.default_model||'暂不可用';fields.hidden=!data;
+      if(!data)return;
+      fill(data.stale?null:data.policy);
+      if(data.stale)note('连接已更改。旧规则已暂停，请重新设置，或直接保存以恢复默认。',true);
+      else note(target.provider==='codex'?'保存时会核对新模型是否可用。':'请使用当前 API 支持的模型 ID。');
+    }
+    function policy(){
+      const read=id=>$('#route-'+id).value.trim();
+      const p={mode,once:read('once'),locked:mode==='locked'?read('locked'):'',rules:{}};
+      if(mode==='auto')for(const key of Object.keys(tasks))if(read(key))p.rules[key]=read(key);
+      if(mode==='auto'&&!Object.keys(p.rules).length)throw Error('请至少为一种任务选择模型。');
+      if(mode==='locked'&&!p.locked)throw Error('请填写要锁定的模型 ID。');
+      if([p.once,p.locked,...Object.values(p.rules)].some(v=>v&&!usage.modelName(v)))throw Error('只需填写模型 ID，请勿填写密钥或网址。');
+      return p;
+    }
+    function check(value){
+      const p=value?.policy;
+      if(value?.ok!==true||value.contract_version!==1||value.api_session!==target.sid||value.provider!==target.provider||
+        value.root_id!==client.conversationOf()||!/^[a-f0-9]{64}$/.test(value.basis)||usage.count(value.revision)===null||
+        !usage.modelName(value.default_model)||!Object.hasOwn(hints,p?.mode)||!p.rules||typeof p.rules!=='object'||
+        typeof p.once!=='string'||typeof p.locked!=='string'||Object.keys(p.rules).some(k=>!Object.hasOwn(tasks,k))||
+        [p.once,p.locked,...Object.values(p.rules)].some(v=>v!==''&&!usage.modelName(v)))throw Error('invalid');
+      return value;
+    }
+    async function request(kind='read',body=null){
+      if(!valid())return;
+      cancel();const run=serial,own=controller=new AbortController(),timeout=setTimeout(()=>own.abort(),25000);
+      const current=()=>run===serial&&valid(),saving=kind==='save',listing=kind==='list';
+      const path=listing?(target.provider==='codex'?'/provider/models':'/app/provider/api/models')
+        :'/app/sessions/'+encodeURIComponent(target.sid)+'/model-routing';
+      pending(true);
+      if(dialog.open)note(saving?'正在保存…':listing?'正在读取可用模型…':'正在读取本窗设置…');
+      try{
+        if(client.state.status!=='online'||!navigator.onLine)throw Error('offline');
+        const response=await relay.request(path,{cache:'no-store',redirect:'error',signal:own.signal,
+          ...(saving?{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+        const value=await response.json();if(!current())return;
+        if(!response.ok)throw Error(value?.detail||value?.error||'failed');
+        if(listing){
+          const names=Array.isArray(value.models)?value.models.map(m=>usage.modelName(target.provider==='api'?m:m?.model)).filter(Boolean):[];
+          if(!names.length)throw Error('empty');
+          catalog.replaceChildren(...[...new Set(names)].map(name=>new Option(name,name)));
+          note('已读取 '+catalog.options.length+' 个模型。点输入框选择，也可以填写模型 ID。');
+          return;
+        }
+        const checked=check(value);
+        if(saving&&checked.revision!==body.revision+1)throw Error('invalid');
+        data=checked;failed=false;
+        if(saving){dialog.close();ui.toast('已保存本窗模型');}
+        else display();
+      }catch(error){
+        if(!current())return;
+        const editable=['model_busy','model_unavailable','model_route_invalid'].includes(error.message);
+        if(kind==='read'||saving&&!editable){data=null;failed=true;}
+        if(kind==='read')display();
+        if(dialog.open)note(Object.hasOwn(errors,error.message)?errors[error.message]:listing?'暂时无法读取列表，可以手动填写模型 ID。':
+          saving?'尚未确认保存结果。请重新读取核对，不会自动重试。':'暂时无法读取本窗模型，请重新读取。',true);
+      }finally{
+        clearTimeout(timeout);
+        if(current()){controller=null;pending(false);preview();}
+      }
+    }
+    function paint(view){
+      const provider=view.session.provider,sid=client.state.active;
+      if(!active||!token||!sid||!Object.hasOwn(labels,provider)||client.state.capabilities?.model_routing!==1||
+          provider==='codex'&&view.session.delete_allowed===true){if(target)reset();return;}
+      if(!valid()){reset();target={owner:client,sid,provider};}
+      entry.hidden=settings.hidden=false;
+      liveModel=view.generationActive?usage.modelName(view.generation?.model):'';
+      const mid=view.messages.findLast(m=>m.from==='human'&&!m.streaming)?.id||0;
+      const key=String(mid);
+      if(client.state.status!=='online')readKey='';
+      else if(!dialog.open&&liveChatVisible()&&readKey!==key){
+        readKey=key;void request();
+      }
+      preview();
+    }
+    function open(){
+      if(!valid()||dialog.open)return;
+      clearPanel();dialog.showModal();dialog.scrollTop=0;display();void request();
+    }
+    form.onsubmit=event=>{
+      event.preventDefault();if(!valid()||busy||!data)return;
+      try{void request('save',{basis:data.basis,root_id:data.root_id,revision:data.revision,policy:policy()});}
+      catch(e){note(e.message,true);}
+    };
+    const changed=()=>{if(data&&!busy)note('保存后只影响本窗接下来的消息。');};
+    form.addEventListener('input',changed);
+    for(const button of $$('[data-route-mode]'))button.onclick=()=>{choose(button.dataset.routeMode);changed();};
+    $('#route-clear').onclick=()=>{fill(null);note('保存后将清除本窗规则和单次选择。');};
+    $('#route-catalog').onclick=()=>void request('list');
+    $('#route-reload').onclick=()=>{catalog.replaceChildren();void request();};
+    entry.onclick=settings.onclick=open;
+    dialog.addEventListener('close',()=>{
+      if(dialog.open)return;
+      const refresh=busy||failed;cancel();clearPanel();if(refresh)invalidate();
+    });
+    function invalidate(){
+      if(!target||dialog.open)return;
+      readKey='';if(valid()){data=null;paint(client.view());}
+    }
+    for(const event of ['guiting:profile-close','guiting:page-change','online','pageshow'])window.addEventListener(event,invalidate);
+    window.addEventListener('guiting:auth-change',event=>{if(!event.detail?.connected)reset();});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)invalidate();});
+    return {paint,preview};
+  })();
+
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
     window.GuitingMemoryEvidence?.reconcile(client.state.sessions);
@@ -1003,12 +1188,14 @@
     if(view.session.provider==='api'&&client.state.status==='online'&&view.generation?.status==='interrupted')status='已停止接收 · 上游计费以供应商为准';
     if(view.session.provider==='api'&&client.state.status==='online'&&view.generation?.status==='failed'&&view.generation.upstream_result_unknown)status='本次回复未完成 · 上游结果不确定，不会自动重发';
     if(view.session.provider==='api'&&view.generation?.error==='api_mcp_unavailable')status='插件准备未完成，请在本窗插件中核对配置与连接';
+    if(view.generation?.error==='api_route_changed')status='连接已变化，请点标题下的模型重新设置';
+    if(view.generation?.error==='codex_generation_model_unavailable')status='当前模型不可用，请核对本窗模型';
     if(client.state.storageError)status+=' · 本机保存失败，请勿关闭页面';
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
     $('#live-toolbar').dataset.idle=String(status===labels.online);
     $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
     $('#message-input').readOnly=view.sending||!!view.reconciling;
-    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);resize();renderMessages(view,changedSession,resetHistory);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
+    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);routePanel.paint(view);resize();renderMessages(view,changedSession,resetHistory);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
     $('#add-image').disabled=view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
     if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，可核对服务端记录；不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
@@ -1104,7 +1291,7 @@
   }
   window.GuitingLive={openMemorySpace,openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
     prepareUpdate:async()=>{if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
-  window.GuiTingProviderHost={request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
+  window.GuiTingProviderHost={hasModelRouting:()=>client?.state.capabilities?.model_routing===1,request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};
   window.GuiTingProviderSwitch={switchProvider:async p=>{rememberDraft();return client?.switchProvider(p);}};
   $('#live-login').onsubmit=e=>{e.preventDefault();void connect($('#relay-secret').value.trim());};

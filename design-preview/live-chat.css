@@ -63,3 +63,34 @@ html[data-chat-mode="live"] .sample-label{display:none}html[data-chat-mode="live
 .voice-question{width:min(26rem,calc(100% - 2rem));max-height:90dvh;overflow:auto;padding:1.25rem;border:1px solid var(--line);border-radius:1rem;background:var(--card);color:var(--ink)}
 .voice-question label,.voice-question audio,.voice-question textarea{display:block;max-width:100%;margin:.6rem 0}.voice-question textarea,.voice-question audio{width:100%}.voice-question audio[hidden]{display:none}
 .attachment-preview audio{min-width:0;width:min(58%,18rem);height:36px}
+
+/* Model and task selection stay within the active conversation. */
+.chat-identity:has(#chat-route:not([hidden])) h1{margin-inline:auto}
+#chat-route:not([hidden]){position:relative;display:flex;align-items:center;justify-content:center;gap:5px;max-width:min(46vw,320px);min-width:0;min-height:24px;margin:1px auto -3px;padding:0 4px;font-size:12px;line-height:1.45;color:var(--muted);background:transparent;border:0}
+#chat-route::before{content:'';position:absolute;inset:-20px 0 0}
+#chat-route span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chat-route svg{width:11px;height:11px;flex:none}
+#chat-route:is(:hover,:focus-visible){color:var(--ink)}
+#settings-route{width:100%;min-height:44px;border-radius:14px;background:var(--control);color:var(--ink);margin:6px 0 14px;font-size:14px}
+#route-dialog{overscroll-behavior:contain;text-align:left}
+#route-dialog .sheet-header{margin:0 0 16px}
+#route-dialog .sheet-header>div{min-width:0}
+#route-dialog button{min-height:44px}
+#route-dialog .route-source{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--control);border-radius:16px;padding:12px 12px 12px 16px}
+#route-dialog .route-source div{min-width:0;overflow-wrap:anywhere}
+#route-provider{font-size:12px;color:var(--muted)}
+#route-default{display:block;font-size:16px;font-weight:600;margin-top:3px}
+#route-catalog{flex:none;font-size:13px;color:var(--ink);background:var(--paper);padding:0 12px;border-radius:12px}
+#route-dialog .route-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0 10px;padding:4px;gap:2px;background:var(--control);border-radius:15px}
+#route-dialog [data-route-mode]{background:transparent;color:var(--muted);padding:3px;font-size:13px;border-radius:12px}
+#route-dialog [data-route-mode][aria-pressed=true]{color:var(--paper);background:var(--ink);font-weight:600;box-shadow:0 2px 8px var(--gt-hairline)}
+#route-dialog label{display:grid;grid-template-columns:5.2em minmax(0,1fr);align-items:center;gap:5px;font-size:13px;margin-top:8px}
+#route-dialog input{width:100%;min-width:0;min-height:44px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--control);color:var(--ink);font:inherit;font-size:16px}
+#route-dialog input:focus-visible{outline:2px solid var(--gt-focus);outline-offset:2px}
+#route-dialog .field-note{color:var(--muted);font-size:12px;line-height:1.65;margin:8px 0 0}
+#route-dialog .route-next{margin-top:16px;padding-top:8px;border-top:1px solid var(--line)}
+#route-feedback{font-size:13px;line-height:1.55;overflow-wrap:anywhere;margin:12px 0}
+#route-dialog .dialog-actions{margin-top:16px;align-items:center}
+#route-dialog .dialog-actions button{font-size:13px;flex:1;min-width:0;padding:8px 4px}
+#messages .message-model-cost{color:var(--muted);font-size:12px;line-height:1.55;flex-basis:100%;min-width:0;overflow-wrap:anywhere;order:2}
+html[data-home-mode=cozy] #messages .message-model-cost{display:none}
