@@ -8,7 +8,7 @@
 #mcp-chat-actions{display:grid;gap:12px}
 #mcp-chat-notice{display:block;width:100%;border:0;border-radius:14px;padding:9px 14px;margin-bottom:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:12px}
 #mcp-chat-notice[hidden]{display:none}
-#mcp-dialog,#mcp-policy{max-height:86dvh;overflow:auto;overscroll-behavior:contain}
+#mcp-dialog,#mcp-policy{overscroll-behavior:contain}
 #mcp-dialog .dialog-actions,#mcp-policy .dialog-actions{flex-wrap:wrap}
 #mcp-dialog .mcp-card .dialog-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:12px}
 #mcp-dialog .mcp-card .dialog-actions button{min-width:0;padding:7px 2px;font-size:12px;min-height:40px;background:var(--control);border-radius:10px}
