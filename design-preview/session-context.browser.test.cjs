@@ -337,3 +337,85 @@ for(const engine of [chromium,webkit])test('time preview follows the selected ve
     assert.ok(await jump.isHidden());assert.ok(await pref.isHidden());assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+for(const engine of [chromium,webkit])test('model selection stays scoped to one chat in '+engine.name(),{timeout:75000},async()=>{
+  const server=createPreview({fixture:false}),serve=server.listeners('request')[0],streams=new Set();
+  const errors=[],writes=[],catalog=[],blocked=[];
+  const path='/app/sessions/room/model-routing',basis='c'.repeat(64);
+  let settings={ok:true,contract_version:1,api_session:'room',root_id:'room',provider:'api',revision:0,
+    default_model:'base',stale:false,basis,policy:{mode:'default',locked:'',once:'',rules:{}}};
+  server.removeAllListeners('request');
+  server.on('request',async(req,res)=>{
+    const u=new URL(req.url,'http://fixture.invalid'),p=u.pathname.slice(6);
+    if(!u.pathname.startsWith('/relay/'))return serve(req,res);
+    const json=(data,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'private, no-store'}).end(JSON.stringify(data));
+    if(req.headers.authorization!=='Bearer synthetic-routing'&&u.searchParams.get('token')!=='synthetic-routing')return json({},401);
+    if(req.method!=='GET'){
+      let raw='';for await(const chunk of req)raw+=chunk;
+      const body=JSON.parse(raw||'{}');writes.push([p,req.method,body]);
+      if(req.method!=='PATCH'||p!==path)return json({},400);
+      if(body.revision!==settings.revision)return json({detail:'model_route_changed'},409);
+      settings={...settings,policy:body.policy,revision:settings.revision+1};return json(settings);
+    }
+    if(p===path)return json(settings);
+    if(p==='/app/provider/capabilities')return json({contract_version:1,model_routing:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:false}}}});
+    if(p==='/app/sessions')return json({active_session:'room',legacy_available:false,sessions:[{id:'room',provider:'api',title:'读书会'}]});
+    if(p==='/app/history')return json({messages:Number(u.searchParams.get('since'))>0?[]:[
+      {id:1,from:'human',kind:'user',text:'时间？',ts:'2026-12-12T01:00:00Z',meta:{api_session:'room'}},
+      {id:2,from:'ai',kind:'reply',text:'周六。',ts:'2026-12-12T01:00:05Z',meta:{api_session:'room',provider:'api',api:{model:'base',usage:{total_tokens:20},reply_cost:{
+        basis:'estimated_price_snapshot',scope:'reply_tokens',requests:1,priced:1,amounts:[{currency:'USD',amount:'0.002'}]}}}}]});
+    if(p==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.write(': ready\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
+    if(p==='/app/provider/api/models'){catalog.push(p);return json({models:['base','dev','quick']});}
+    if(p==='/app/provider/api/config')return json({model:'base',url:'https://fixture.invalid',has_key:true});
+    if(p==='/provider/status')return json({connected:false});
+    if(p==='/app/brain')return json({target:'loop'});
+    return json({},404);
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try{
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():(blocked.push(r.request().url()),r.abort()));
+    await ctx.addInitScript(apiBase=>window.GUITING_CONFIG={apiBase},origin+'/relay');
+    const page=await ctx.newPage(),$=selector=>page.locator(selector);
+    page.setDefaultTimeout(9000);page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(origin+'/design-preview/?page=chat');
+    await page.evaluate(base=>GuitingLogin.remember(base,'synthetic-routing'),origin+'/relay');
+    await page.reload();
+    const label=async value=>page.waitForFunction(v=>document.querySelector('#chat-route span')?.textContent===v,value);
+    const open=async()=>{await $('#chat-route').click();await page.waitForFunction(()=>!document.querySelector('#route-save').disabled);};
+    await label('base');
+    await $('.message-model-cost').waitFor({state:'attached'});
+    assert.equal(await $('.message-model-cost').isVisible(),false);
+    await $('.message-more').last().click();
+    assert.match(await $('#message-details-content').textContent(),/预估 USD 0\.002/);
+    await page.evaluate(()=>document.querySelector('#message-details').closest('dialog').close());
+    await open();assert.deepEqual(catalog,[]);
+    await $('#route-catalog').click();await page.waitForFunction(()=>document.querySelector('#route-models').options.length===3);
+    await $('[data-route-mode=auto]').click();await $('#route-save').click();
+    assert.match(await $('#route-feedback').textContent(),/至少/);
+    await $('#route-code').fill('dev');await $('#route-once').fill('quick');
+    assert.equal(await $('#route-feedback').getAttribute('data-error'),'false');
+    assert.deepEqual(writes,[]);
+    await $('#route-save').click();await label('仅下一条 · quick');
+    assert.deepEqual(writes,[[path,'PATCH',{revision:0,root_id:'room',basis,policy:{mode:'auto',rules:{code:'dev'},once:'quick',locked:''}}]]);
+    settings={...settings,revision:2,policy:{...settings.policy,once:''}};
+    await page.reload();await label('自动 · base');await $('#message-input').fill('写一段代码');await label('编程 · dev');
+    await open();await $('[data-route-mode=locked]').click();await $('#route-locked').fill('dev');
+    settings={...settings,revision:3};await $('#route-save').click();
+    await page.waitForFunction(()=>document.querySelector('#route-feedback').textContent.includes('已变化'));
+    assert.equal(await $('#route-save').isDisabled(),true);
+    await $('#route-reload').click();await page.waitForFunction(()=>!document.querySelector('#route-save').disabled);
+    await $('#route-clear').click();await $('#route-save').click();await label('base');
+    assert.equal(await $('#message-input').inputValue(),'写一段代码');
+    await open();await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
+    assert.equal(await $('#route-dialog').isVisible(),false);
+    assert.equal(await $('#route-default').textContent(),'');
+    assert.equal(writes.length,3);assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
+  }finally{
+    for(const res of streams)res.end();
+    await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));
+  }
+});

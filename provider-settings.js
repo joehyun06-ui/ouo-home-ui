@@ -56,7 +56,7 @@
       <label>推理强度<select id="providerCodexEffort" disabled><option value="">模型默认</option></select></label>
       <div class="provider-actions"><button type="button" id="providerCodexModelsRefresh">刷新模型</button><button type="button" class="provider-primary" id="providerModelSave">应用到当前 Codex 会话</button><button type="button" id="providerUseCodex">使用 Codex</button></div>
       <p class="provider-status" id="providerModelStatus" role="status" aria-live="polite"></p>
-      <p class="provider-note">模型和推理强度从下一条消息生效，保留本会话历史。Codex 当前支持文字消息。</p>
+      <p class="provider-note">更改本会话的默认模型和推理强度，保留聊天历史。</p>
     </div>`;
   const el = (id) => document.getElementById(id);
   const state = {busy:false, open:false, tab:"api", connected:false, pending:false, canCodex:false, models:[], selection:null, config:null, poll:null, deadline:0};
@@ -139,7 +139,7 @@
     const data=await request(`/app/sessions/${encodeURIComponent(sid)}/model`);
     if(sid!==host.sessionId()) throw new Error("session_changed");
     state.selection=data;
-    message("providerModelStatus",`当前模型：${data.model}${data.reasoning_effort ? " · "+data.reasoning_effort : ""}`);
+    message("providerModelStatus",`${host.hasModelRouting?.()?"本窗默认模型":"当前模型"}：${data.model}${data.reasoning_effort ? " · "+data.reasoning_effort : ""}`);
   }
   function options(select, rows){select.replaceChildren();for(const [value,label] of rows){const o=document.createElement("option");o.value=value;o.textContent=label;select.append(o);}}
   function efforts(preferred){
@@ -190,7 +190,7 @@
     const body={url:el("providerApiUrl").value.trim(),model:el("providerApiModel").value.trim()};
     const key=el("providerApiKey").value.trim();if(key)body.key=key;
     await request("/app/provider/api/config",body);await config();
-    message("providerApiStatus","已保存，API 会话的下一条消息使用此配置。");
+    message("providerApiStatus",host.hasModelRouting?.()?"已保存 API 默认配置。本窗规则优先，更换连接后请重新核对规则。":"已保存，API 会话的下一条消息使用此配置。");
   });};
   el("providerApiRefresh").onclick=()=>void action("providerApiStatus",async()=>{
     const data=await request("/app/provider/api/models");options(el("providerApiModels"),(data.models||[]).map(m=>[m,m]));
@@ -220,7 +220,7 @@
     if(!state.selection || state.selection.session_id!==sid)throw new Error("session_changed");
     const data=await request(`/app/sessions/${encodeURIComponent(sid)}/model`,{model:el("providerCodexModel").value,reasoning_effort:el("providerCodexEffort").value || null});
     if(sid!==host.sessionId())throw new Error("session_changed");
-    state.selection=data;message("providerModelStatus",`已切换为 ${data.model}，从下一条消息生效。`);
+    state.selection=data;message("providerModelStatus",host.hasModelRouting?.()?`本窗默认模型已设为 ${data.model}，单次选择和本窗规则优先。`:`已切换为 ${data.model}，从下一条消息生效。`);
   });
   ["api","codex"].forEach(provider=>{el(provider==="api"?"providerUseApi":"providerUseCodex").onclick=()=>void action(provider==="api"?"providerApiStatus":"providerModelStatus",async()=>{
     const sid=await window.GuiTingProviderSwitch?.switchProvider(provider);
