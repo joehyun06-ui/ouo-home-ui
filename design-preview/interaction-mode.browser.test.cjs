@@ -20,7 +20,7 @@ for(const engine of [chromium,webkit])test('Conversation mood: presets, private 
     assert.equal(await btn.isVisible(),false);
     const modes={comfort:'安慰',talk:'正经讨论',work:'技术工作',play:'玩闹',quiet:'安静陪伴',write:'写作 / AU'};
     await page.evaluate(modes=>{
-      const f=window.fixture={posts:[],target:null,record:{revision:0,mode:''}};
+      const f=window.fixture={posts:[],reads:[],target:null,record:{revision:0,mode:''}};
       const presets=Object.entries(modes).map(([id,name])=>({id,name,cue:'当前会话的互动偏好'}));
       f.target={owner:{},id:'version',root:'main',title:'仅用于测试',online:true,
         async request(path,opts){
@@ -32,13 +32,17 @@ for(const engine of [chromium,webkit])test('Conversation mood: presets, private 
             if(f.conflict)return new Response('{}',{status:409});
             if(!f.unconfirmed)f.record={mode:body.mode,revision:body.revision+1};
           }
+          if(!opts.method)f.reads.push(id);
           const result={ok:true,contract_version:1,api_session:id,root_id:root,
             state_enabled:!f.paused,capsule_enabled:true,...f.record,selected:f.record.mode,presets};
           if(f.late)await new Promise(r=>{f.done=r;});
           return new Response(JSON.stringify(result));
         }};
       f.controller=GuitingMood.create(()=>f.target);
+      const real=f.target;
+      f.target={...real,id:'brief',root:'brief'};
       f.controller.sync();
+      f.target=real;f.controller.sync();f.controller.sync(true);
     },modes);
     const label=name=>page.waitForFunction(x=>document.querySelector('#chat-mode span').textContent===x,name);
     async function open(){
@@ -50,6 +54,7 @@ for(const engine of [chromium,webkit])test('Conversation mood: presets, private 
       await dlg.waitFor({state:'hidden'});await label(name);
     }
     await label('自然聊天');
+    assert.deepEqual(await page.evaluate(()=>fixture.reads),['version']);
     for(const [key,name] of Object.entries(modes)){
       await open();
       assert.equal(await loc('#mode-options [aria-pressed=true]').count(),1);

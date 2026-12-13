@@ -41,7 +41,7 @@
     const customMode=v=>!!v.selected&&!v.presets.some(p=>p.name===v.selected);
     const same=(a,b)=>!!a&&!!b&&a.owner===b.owner&&a.id===b.id&&a.root===b.root;
     const channel=(()=>{try{return new BroadcastChannel('guiting-mode-change-v1');}catch{return null;}})();
-    let current=null,confirmed=null,seq=0,pending=null,writing=false,firstValue='',stale=false;
+    let current=null,confirmed=null,seq=0,scheduled,pending=null,writing=false,firstValue='',stale=false;
     function dirty(){return dialog.open&&custom.value!==firstValue;}
     function locked(){
       dialog.dataset.busy=String(writing||dirty());
@@ -67,7 +67,7 @@
       locked();
     }
     function reset(){
-      ++seq;pending?.abort();pending=null;writing=stale=false;
+      clearTimeout(scheduled);++seq;pending?.abort();pending=null;writing=stale=false;
       current=confirmed=null;catalog=[];dialog.close();clearSheet();header();
     }
     function item(id,name,description,value,chosen){
@@ -104,6 +104,7 @@
       if(!t||!same(t,resolve())||writing)return;
       const before=confirmed,write=value!==undefined;
       if(write&&(!before||pending))return;
+      clearTimeout(scheduled);
       const stamp=++seq;
       pending?.abort();pending=null;
       if(!t.online||!navigator.onLine){failed('离线时不能更改会话温度。联网后请重新核对。');return;}
@@ -138,18 +139,27 @@
         if(stamp===seq){pending=null;writing=false;locked();}
       }
     }
+    // Login, session selection and the first render can arrive together. Coalesce
+    // passive reads. An explicit open always reads immediately and cancels this one.
+    function refreshHeader(){
+      clearTimeout(scheduled);
+      if(!current.online){void exchange();return;}
+      scheduled=setTimeout(()=>{
+        if(!document.hidden&&!dialog.open&&!writing)void exchange();
+      },120);
+    }
     function sync(force=false){
       const next=resolve();
       if(!same(next,current)){
         if(current||confirmed)reset();
         if(!next)return;
-        current=next;header();void exchange();return;
+        current=next;header();refreshHeader();return;
       }
       const changed=next.online!==current.online;
       current=next;
       if(!changed&&!force)return;
       if(writing||dialog.open){stale=true;return;}
-      void exchange();
+      refreshHeader();
     }
     async function choose(value){
       if(!confirmed||writing||pending||!dialog.open||!same(resolve(),current))return;
@@ -176,9 +186,18 @@
     dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
     dialog.addEventListener('close',()=>{if(dialog.open)return;clearSheet();if(stale){stale=false;sync(true);}});
     $('#context-dialog').addEventListener('close',()=>sync(true));
-    window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)reset();else sync(true);});
+    window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)reset();else sync();});
     window.addEventListener('guiting:page-change',()=>sync());
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(true);});
+    window.addEventListener('pagehide',()=>{
+      clearTimeout(scheduled);
+      if(!writing&&pending){++seq;pending.abort();pending=null;locked();}
+    });
+    window.addEventListener('pageshow',e=>{
+      if(!e.persisted)return;
+      sync(true);
+      if(dialog.open&&!writing&&!pending)void exchange();
+    });
     if(channel)channel.onmessage=()=>sync(true);
     header();
     return {sync,prepareUpdate(){if(writing||dirty())throw Error('mode_busy');}};
