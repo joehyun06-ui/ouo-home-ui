@@ -780,7 +780,7 @@ dialog::backdrop {
 }
 
 /* Keep the established full-height desktop drawers and mobile bottom sheets. */
-dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
+dialog:is(#context-dialog, #budget-dialog, #branch-dialog, #continuation-dialog,
   #continuation-links-dialog, #continuation-search-dialog, #mcp-chat-dialog,
   #memory-evidence-dialog):modal {
   --gt-sheet-width: min(440px, 92vw);
@@ -791,7 +791,7 @@ dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
 }
 
 @media (min-width: 761px) {
-  dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
+  dialog:is(#context-dialog, #budget-dialog, #branch-dialog, #continuation-dialog,
     #continuation-links-dialog, #continuation-search-dialog, #mcp-chat-dialog,
     #memory-evidence-dialog):modal {
     inset: var(--viewport-top, 0px) 0 var(--viewport-bottom, 0px) auto;
@@ -803,7 +803,7 @@ dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
 }
 
 @media (max-width: 760px) {
-  dialog:is(#context-dialog, #budget-dialog, #continuation-dialog,
+  dialog:is(#context-dialog, #budget-dialog, #branch-dialog, #continuation-dialog,
     #continuation-links-dialog, #continuation-search-dialog, #mcp-chat-dialog,
     #memory-evidence-dialog, .chat-sheet):modal {
     inset-inline: 0;

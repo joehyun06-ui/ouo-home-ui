@@ -678,7 +678,7 @@
   }
   $('#search-more').onclick=()=>{searchLimit+=50;renderNavigation();};
   $('#search-retry').onclick=()=>{searchJob=null;renderNavigation();};
-  function sessionActions(session=client?.view().session){if(!session)return;const owner=client,identity=owner.continuityInfo(session.id),renameSource=owner.state.sessions.find(s=>s.id===identity?.anchor_id)||session,continuationSource=owner.state.sessions.find(s=>s.id===owner.conversationOf(session.id))||session;window.GuitingDialogs.sessionActions({context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),ledger:session.provider==='invalid'?null:()=>openLedger(session,owner),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),continuationLinks:session.provider==='invalid'?null:()=>openContinuationLinks(continuationSource,owner),continuationPending:!!owner.pendingContinuation(continuationSource.id),continuation:session.provider==='invalid'?null:()=>openContext(continuationSource,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:renameSource.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(renameSource.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
+  function sessionActions(session=client?.view().session){if(!session)return;const owner=client,identity=owner.continuityInfo(session.id),renameSource=owner.state.sessions.find(s=>s.id===identity?.anchor_id)||session,continuationSource=owner.state.sessions.find(s=>s.id===owner.conversationOf(session.id))||session;window.GuitingDialogs.sessionActions({branches:session.provider==='invalid'?null:()=>openBranches(continuationSource,owner),context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),ledger:session.provider==='invalid'?null:()=>openLedger(session,owner),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),continuationLinks:session.provider==='invalid'?null:()=>openContinuationLinks(continuationSource,owner),continuationPending:!!owner.pendingContinuation(continuationSource.id),continuation:session.provider==='invalid'?null:()=>openContext(continuationSource,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:renameSource.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(renameSource.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
   function openMemoryReview(session,owner=client){
     if(!owner||owner!==client||!token||!window.GuitingMemoryConfirmReview?.isEnabled())return;
     window.GuitingMemoryConfirmReview.open({
@@ -863,6 +863,38 @@
   $('#continuous-chat-detach').onclick=async()=>{const owner=client;if(!owner)return;rememberDraft();try{await owner.detachContinuity(owner.state.active);if(client===owner)render();}catch{if(client===owner)ui.toast('分组选择尚未保存，原记录继续保留。');}};
   window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected){$('#continuous-chat-bar').hidden=true;$('#continuous-chat-note').textContent='';}});
   window.addEventListener('guiting:page-change',updateContinuousChat);
+  function openBranches(session,owner){
+    const link=ledgerTarget(session,owner);
+    if(!link)return;
+    const initial=owner.state.active,root=session.id,transport=relay;
+    const activeRoot=owner.conversationOf(initial)===root;
+    const id=activeRoot?initial:owner.selectedVersion(root);
+    const valid=()=>link.isCurrent()&&relay===transport&&owner.state.active===initial&&
+      owner.state.status==='online'&&owner.conversationOf(id)===root&&(activeRoot||owner.selectedVersion(root)===id);
+    const idle=key=>{
+      const view=owner.view(key);
+      return !view.outbox&&!view.streams.size&&!view.generationActive&&!view.reconciling&&!view.versionBusy&&!view.deleting;
+    };
+    window.GuitingBranches.open({...link,id,root,activeId:initial,isCurrent:valid,
+      budget:()=>openContext({...session,id},owner,'budget'),
+      continuation:()=>openContext(session,owner,'continuation'),
+      navigate:async(node,mid,guard)=>{
+        const ready=()=>valid()&&guard();
+        if(!ready()||!idle(initial)||!idle(node.id))throw Error('busy');
+        rememberDraft();
+        if(mid){
+          await owner.refreshSessions();
+          if(!ready()||owner.conversationOf(node.id)!==node.root_id)throw Error('changed');
+          await owner.sync(node.id);
+          if(!ready()||!idle(initial)||!idle(node.id))throw Error('changed');
+          await openFavorite({source:{conversationId:node.root_id,sessionId:node.id,messageId:mid}},guard);
+        }else{
+          await owner.selectRelated(node.root_id,node.id,session.provider,{isCurrent:ready});
+          if(owner!==client||!token||owner.state.active!==node.id)throw Error('changed');
+          displayEnd=null;render();ui.showPage('chat',{openLatest:false});
+        }
+      }});
+  }
   function openLedger(session,owner=client){window.GuitingLedger.open(ledgerTarget(session,owner));}
   function openContext(session,owner=client,mode='settings'){
     if(!owner||owner!==client)return;const transport=relay;
@@ -1032,9 +1064,9 @@
   async function send(){if(!client || shownSession!==client.state.active||client.view().generationActive)return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
   function attach(next){if(!next || !client)return;if(!client.view().canAttachImage){ui.toast('此连接尚未启用图片，请刷新连接后重试');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
-  async function openFavorite(item){
+  async function openFavorite(item,guard=()=>true){
     const owner=client,attempt=++referenceNavigation;if(!owner)throw new Error('reference_changed');rememberDraft();
-    const isCurrent=()=>owner===client&&attempt===referenceNavigation;
+    const isCurrent=()=>owner===client&&attempt===referenceNavigation&&guard();
     const verify=item.source.textHash?message=>window.GuitingHomeData.matchesFavorite(item.source,message):null;
     await owner.openReference(item.source,{isCurrent,verify});
     if(!isCurrent()||owner.state.active!==item.source.sessionId)throw new Error('reference_changed');
