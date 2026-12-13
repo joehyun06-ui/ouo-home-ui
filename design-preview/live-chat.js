@@ -1293,6 +1293,31 @@
     prepareUpdate:async()=>{if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
   window.GuiTingProviderHost={hasModelRouting:()=>client?.state.capabilities?.model_routing===1,request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};
+  // Keep AU navigation on the existing session and per-session draft paths.
+  window.GuitingWorldHost={
+    authenticated:()=>Boolean(client&&token),
+    sessionId:()=>client?.state.active,
+    provider:()=>client?.activeProvider()==='codex'?'codex':'api',
+    request:(...args)=>relay.request(...args),
+    list:()=>ui.showPage('list'),
+    async select(id,from,exact=false){
+      const owner=client;
+      const available=()=>{
+        if(!owner||owner!==client||!token||owner.state.active!==from||owner.state.status!=='online')return false;
+        const view=owner.view();
+        return !view.generationActive&&!view.versionBusy&&!view.outbox&&!view.streams.size;
+      };
+      if(!available())throw Error('busy');
+      rememberDraft();
+      await owner.refreshSessions();
+      if(!available()||!owner.state.sessions.some(s=>s.id===id))throw Error('busy');
+      await owner.select(id,{exact});
+      if(owner!==client||!token)throw Error('changed');
+      displayEnd=null;
+      render();
+      ui.showPage('chat',{openLatest:false});
+    }
+  };
   window.GuiTingProviderSwitch={switchProvider:async p=>{rememberDraft();return client?.switchProvider(p);}};
   $('#live-login').onsubmit=e=>{e.preventDefault();void connect($('#relay-secret').value.trim());};
   $$('[data-open-connection]').forEach(button=>button.addEventListener('click',()=>{if(client&&token)window.dispatchEvent(new Event('guiting:profile-open'));}));
