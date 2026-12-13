@@ -375,8 +375,8 @@
           <section class="workspace-panel settings-group process-settings" aria-labelledby="process-title">
             <h2 id="process-title">回复过程</h2>
             <label>显示方式<select id="process-mode"><option value="light">轻量</option><option value="technical">技术透明</option></select></label>
-            <label>角色化字幕<select id="process-tone"><option value="off">关闭</option><option value="calm">冷静</option><option value="bold">坏一点</option><option value="soft">软一点</option></select></label>
-            <p>展开回答下方的「回复过程」可查看公开依据。温馨模式下，技术详情默认收起。字幕只在等待时偶尔出现。</p>
+            <label>等待提示<select id="process-tone"><option value="off">关闭</option><option value="on">开启</option></select></label>
+            <p>开启后，等待回复时偶尔会看到「i see you」。回复有心迹时，点正文下方的「心迹 · 他刚才在想什么」展开。可在「回复过程」的技术详情里查看本轮心迹状态。温馨模式下，技术详情默认收起。</p>
           </section>
           <section class="workspace-panel settings-group" aria-labelledby="settings-usage-title">
             <h2 id="settings-usage-title">用量</h2>
@@ -499,7 +499,7 @@
     <div class="sheet-header"><h2 id="mcp-chat-title">本窗插件与调用</h2><button type="button" id="mcp-chat-close" class="icon-button" aria-label="关闭本窗插件"><svg><use href="#i-close"/></svg></button></div>
     <p class="sheet-intro">选择本窗可用的插件。确认后才发送参数，返回内容会用于回复。历史记录只显示工具、动作和状态。</p>
     <details><summary>本窗可用插件</summary><div id="mcp-chat-plugins"></div><div class="dialog-actions"><button type="button" id="mcp-chat-save" disabled class="primary-action">保存选择</button></div></details>
-    <div class="settings-toolbar"><button type="button" id="mcp-chat-refresh">刷新状态</button></div>
+    <div class="settings-toolbar"><button type="button" id="mcp-chat-refresh">刷新状态</button><button type="button" id="mcp-chat-enable" hidden>启用本窗工具</button></div>
     <p id="mcp-chat-feedback" class="dialog-feedback" role="status"></p>
     <div id="mcp-chat-actions"></div>
     <p class="sheet-footnote">等待确认最多保留 10 分钟。关闭窗口不会同意调用；已发出的操作不会自动重试。</p>

@@ -7,6 +7,12 @@
   let actionVersion=0;
   let scope=null,epoch=0,settings=null,busy=false,reading=false,ready=false,fingerprint='',timer=null,actions=[];
   const host=()=>window.GuiTingProviderHost;
+  const enableButton=$('#mcp-chat-enable');
+  let upgradeRevision=null;
+  function offerUpgrade(revision){
+    upgradeRevision=typeof revision==='string'&&/^[a-f0-9]{64}$/.test(revision)?revision:null;
+    enableButton.hidden=!upgradeRevision;
+  }
   function current(owner){return owner===epoch&&scope?.sid===host()?.sessionId()&&host()?.authenticated();}
   function feedback(text){$('#mcp-chat-feedback').textContent=text;}
   function updateLabel(label,warning=false){
@@ -20,12 +26,13 @@
   function controls(){
     $('#mcp-chat-save').disabled=busy||!ready||!scope?.online;
     $('#mcp-chat-refresh').disabled=busy;
+    enableButton.disabled=busy||!upgradeRevision||!scope?.online||!!scope.generationActive;
     for(const input of $('#mcp-chat-plugins').querySelectorAll('input'))input.disabled=busy||!ready||!scope?.online;
     for(const button of list.querySelectorAll('button'))button.disabled=busy||!ready||!scope?.online;
   }
   async function request(path,options={}){
     if(!host()?.authenticated())throw Error('请先连接归汀。');
-    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),path.endsWith('/enable-tools')?35000:20000);
     try{
       const response=await host().request(path,{...options,cache:'no-store',signal:controller.signal});
       if(!response.ok)throw Error(response.status===409?'状态已变化，请刷新后核对。':'暂时无法确认结果，请刷新核对。');
@@ -88,10 +95,16 @@
   }
   async function load(){
     if(!scope||busy)return;
-    const owner=epoch;ready=false;controls();feedback('正在读取…');
+    const owner=epoch;ready=false;offerUpgrade(null);controls();feedback('正在读取…');
     try{
       const value=await request(path());if(!current(owner))return;
-      if(value.supported===false){$('#mcp-chat-plugins').replaceChildren();feedback(value.reason==='codex_new_session_required'?'此旧 Codex 会话尚未注册插件工具，请新建 Codex 会话后选择插件。':'此会话暂不支持插件调用。');return;}
+      if(value.supported===false){
+        $('#mcp-chat-plugins').replaceChildren();
+        if(scope.provider==='codex'&&value.reason==='codex_new_session_required')offerUpgrade(value.tool_upgrade_revision);
+        feedback(upgradeRevision?'这个旧窗口尚未启用备注工具。回复结束后，可在这里启用并保留当前对话。':
+          value.reason==='codex_new_session_required'?'此旧 Codex 会话尚未注册插件工具，请新建 Codex 会话后选择插件。':'此会话暂不支持插件调用。');
+        return;
+      }
       if(value.supported!==true||!Number.isSafeInteger(value.revision)||!Number.isSafeInteger(value.config_revision)||!Array.isArray(value.plugin_ids)||!Array.isArray(value.plugins))throw Error('插件选择格式不正确。');
       settings=value;ready=true;const container=$('#mcp-chat-plugins');container.replaceChildren();
       for(const plugin of value.plugins){
@@ -105,6 +118,22 @@
     }catch(error){if(current(owner)){ready=false;feedback(error.message);}}
     finally{if(current(owner))controls();}
   }
+  enableButton.onclick=async()=>{
+    const owner=epoch,revision=upgradeRevision;
+    if(!current(owner)||!revision||!scope?.online||scope.generationActive||busy)return;
+    if(!confirm('启用本窗工具？归汀会保留本窗和聊天记录，用当前可见消息重建 Codex 内部上下文。旧的压缩摘要不会转入，长对话下次可能使用更多 Token。不会改变备注授权或选中外部插件。'))return;
+    busy=true;offerUpgrade(null);controls();feedback('正在为本窗启用工具…');
+    try{
+      const value=await request(path()+'/enable-tools',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({enable_tools:revision})});
+      if(!current(owner))return;
+      if(value.supported!==true)throw Error();
+      busy=false;await load();
+      if(current(owner)&&ready)feedback('已启用本窗工具。下一条消息起可使用备注功能，原有授权保持不变。');
+    }catch{
+      if(current(owner))feedback('暂时无法确认是否启用。请在回复结束后刷新状态，系统不会自动重试。');
+    }finally{if(current(owner)){busy=false;controls();}}
+  };
   async function save(){
     if(busy||!ready||!settings)return;
     const plugin_ids=[...$('#mcp-chat-plugins').querySelectorAll('input:checked')].map(input=>input.value);
@@ -129,7 +158,7 @@
   function update(next){
     const changed=scope?.sid!==next.sid||scope?.provider!==next.provider;
     scope=next;
-    if(changed){epoch++;settings=null;busy=reading=ready=false;fingerprint='';actions=[];list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');if(dialog.open)dialog.close();if(next.online)void readActions();}
+    if(changed){epoch++;offerUpgrade(null);settings=null;busy=reading=ready=false;fingerprint='';actions=[];list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');if(dialog.open)dialog.close();if(next.online)void readActions();}
     $('#mcp-chat-button').disabled=!next.sid||!next.online;
     controls();
     if(next.online&&(next.generationActive||dialog.open)){
@@ -140,7 +169,7 @@
   $('#mcp-chat-save').onclick=()=>void save();$('#mcp-chat-refresh').onclick=()=>{if(!busy)void load();};
   $('#mcp-chat-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{if(scope)update(scope);});
-  window.addEventListener('guiting:auth-change',()=>{epoch++;clearTimeout(timer);timer=null;scope=null;settings=null;actions=[];ready=reading=busy=false;fingerprint='';list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');$('#mcp-chat-button').disabled=true;if(dialog.open)dialog.close();});
+  window.addEventListener('guiting:auth-change',()=>{epoch++;offerUpgrade(null);clearTimeout(timer);timer=null;scope=null;settings=null;actions=[];ready=reading=busy=false;fingerprint='';list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');$('#mcp-chat-button').disabled=true;if(dialog.open)dialog.close();});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&scope)void readActions();});
   window.GuitingMcpChat=Object.freeze({update});
 })();

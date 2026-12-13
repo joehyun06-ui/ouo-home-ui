@@ -13,6 +13,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
   let generation=null,progress=null,next=0;
   const signals=[];
   const tid='a'.repeat(32), chineseId='b'.repeat(32), translations=[], reads=[];
+  const deepId='c'.repeat(32), deepText='我想留住这一瞬。'.repeat(124)+'窗外一片月光。🌙';
   const emit=value=>{for(const stream of streams)stream.write(`data: ${JSON.stringify(value)}\n\n`);};
   const save=value=>{messages.push(value);emit(value);};
   const envelope=()=>({ok:true,contract_version:1,api_session:'codex-chat',generation,snapshot:progress});
@@ -22,6 +23,10 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     const json=(value,status=200)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(value));
     if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!=='Bearer generation-fixture'){json({error:'unauthorized'},401);return;}
     const endpoint=url.pathname.slice(6);
+    if(endpoint==='/api/thoughts/'+deepId){
+      reads.push([req.method,url.searchParams.get('session_id')]);
+      json({thought_id:deepId,message_id:9,source_language:'zh-CN',content:deepText});return;
+    }
     if(endpoint==='/api/thoughts/'+chineseId){
       reads.push([req.method,url.searchParams.get('session_id')]);
       json({thought_id:chineseId,message_id:4,source_language:'zh-CN',content:'那一小段停顿，我还记得。'});return;
@@ -91,7 +96,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal(await page.locator('#process-mode').inputValue(),'light');
     assert.equal(await page.locator('#process-tone').inputValue(),'off');
     await page.locator('#process-mode').selectOption('technical');
-    await page.locator('#process-tone').selectOption('soft');
+    await page.locator('#process-tone').selectOption('on');
     await page.setViewportSize({width:320,height:844});
     const settings=page.locator('#page-profile .process-settings');
     await settings.scrollIntoViewIfNeeded();
@@ -104,12 +109,16 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await page.locator('#message-input').fill('好');await page.getByRole('button',{name:'发送消息',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop'&&!document.querySelector('#send-button').disabled);
     const report=page.locator('#live-process .reply-process');
-    await page.locator('#live-process .process-caption').getByText('角色字幕 · 再等我一小会儿呀。').waitFor();
+    const waiting=page.locator('#live-process .process-caption');
+    await waiting.waitFor({state:'visible'});
+    assert.equal(await waiting.innerText(),'i see you');
+    assert.equal(await page.locator('.inner-trace').count(),0);
+    assert.deepEqual(reads,[]);
     await report.locator(':scope > summary').click();
     await report.locator('dl').waitFor();
     assert.match(await report.innerText(),/turn-fixture/);
     assert.match(await report.innerText(),/1 · 已完成 → 2 · 等待确认/);
-    assert.doesNotMatch(await report.innerText(),/角色字幕/);
+    assert.doesNotMatch(await report.innerText(),/角色字幕|i see you/);
     await report.locator(':scope > summary').click();
     snapshot('哈哈',2);snapshot('哈哈，慢慢说给你听。',7);emit({...progress,revision:3,text:'旧片段'});
     await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
@@ -135,7 +144,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
     assert.equal(await page.locator('#process-mode').inputValue(),'technical');
-    assert.equal(await page.locator('#process-tone').inputValue(),'soft');
+    assert.equal(await page.locator('#process-tone').inputValue(),'on');
     await report.locator(':scope > summary').click();
     await report.locator('dl').waitFor();
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-active-${provider}-${engine.name()}.png`)});
@@ -206,6 +215,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     });
     for(const width of [320,390,1280]){await page.setViewportSize({width,height:844});const size=await shortBubble();assert.ok(size.width<=size.text+size.padding+3,JSON.stringify(size));assert.ok(size.right<2);}
     await page.setViewportSize({width:390,height:844});
+    const longAnswer='在这一页的末尾，还留着一点阳光。'.repeat(52);
     for(const caption of ['', '看看这张图']){
       assert.equal(await page.locator('#add-image').isDisabled(),false);
       await page.locator('#message-input').fill(caption);await page.locator('#image-input').setInputFiles({name:'test.png',mimeType:'image/png',buffer:fixtureImage});
@@ -213,12 +223,22 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
       try{await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop');}
       catch(error){error.message+=' '+JSON.stringify({provider,engine:engine.name(),posts:posts.length,uploads:uploads.length,ui:await page.evaluate(()=>({status:document.querySelector('#live-status').textContent,recovery:document.querySelector('#send-recovery-text').textContent,disabled:document.querySelector('#send-button').disabled}))});throw error;}
       assert.equal(posts.at(-1).text,caption);assert.equal(posts.at(-1).attachments[0].kind,'image');assert.deepEqual(uploads.at(-1),fixtureImage);
-      const reply={id:++next,from:'ai',kind:'reply',text:'图片已收到',ts:new Date().toISOString(),meta:{provider,api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id}};
+      const reply={id:++next,from:'ai',kind:'reply',text:caption?longAnswer:'图片已收到',ts:new Date().toISOString(),meta:{provider,api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id}};
       Object.assign(reply.meta,{thought_id:caption?tid:chineseId,finish_reason:'completed',source:provider+'_generation'});
       generation={...generation,status:'completed',terminal:true,can_stop:false,assistant_message_id:reply.id};progress=null;save(reply);
       await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='send');
     }
+    const visibleAtEnd=async()=>page.waitForFunction(()=>{
+      const area=document.querySelector('#message-scroll').getBoundingClientRect();
+      const last=document.querySelector('[data-message-id="6"]');
+      const title=last?.querySelector('.trace-title')?.getBoundingClientRect();
+      const bubble=last?.querySelector('.bubble')?.getBoundingClientRect();
+      return title && bubble.height>area.height && title.top>=bubble.bottom-1 &&
+        title.top>=area.top && title.bottom<=area.bottom+1;
+    });
+    await visibleAtEnd();
     await page.reload();await page.waitForFunction(()=>[...document.querySelectorAll('#messages .human .live-attachment img')].filter(img=>img.complete&&img.naturalWidth===192).length===2);
+    await visibleAtEnd();
     const chinese=page.locator('[data-message-id="4"] .inner-trace');
     const card=page.locator('[data-message-id="6"] .inner-trace');
     await card.waitFor();assert.equal(await page.locator('.inner-trace').count(),2);
@@ -243,7 +263,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal(await card.locator('.trace-value').isVisible(),false);
     await card.getByText('展开译文').click();
     assert.deepEqual(translations,Array(2).fill(['POST','codex-chat',{target_language:'zh-CN'}]));
-    assert.equal(await page.locator('[data-message-id="6"] .message-content').innerText(),'图片已收到');
+    assert.equal(await page.locator('[data-message-id="6"] .message-content').innerText(),longAnswer);
     assert.equal(await page.locator('#messages article').count(),6);
     assert.equal(uploads.length,2);assert.equal(posts.length,3);assert.deepEqual(errors,[]);
     // No signals for ordinary replies, typing, or a normal send.
@@ -260,5 +280,30 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
                              {event:'withdraw',session_id:'codex-chat',message_id:7}]);
     assert.deepEqual(errors,[]);
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-images-layout-${provider}-${engine.name()}.png`)});
+    // The server limits Unicode code points, not UTF-16 units. Reading a
+    // full-length piece starts at the top, even when following the chat tail.
+    assert.equal(Array.from(deepText).length,1000);
+    await page.setViewportSize({width:320,height:568});
+    await page.locator('#message-scroll').evaluate(el=>{el.scrollTop=el.scrollHeight;});
+    save({id:++next,from:'human',kind:'user',text:'我还记得。',ts:new Date().toISOString(),meta:{api_session:'codex-chat'}});
+    save({id:++next,from:'ai',kind:'reply',text:longAnswer,ts:new Date().toISOString(),
+      meta:{provider,api_session:'codex-chat',thought_id:deepId,source:provider+'_generation',
+        generation_id:provider+'-gen-8',reply_to:'8',finish_reason:'completed'}});
+    const deep=page.locator('[data-message-id="9"] .inner-trace');
+    await deep.locator('summary').waitFor();
+    assert.equal(reads.length,2);
+    for(let open=0;open<2;open++){
+      await deep.locator('summary').click();
+      await deep.locator('.trace-original').waitFor();
+      await page.waitForFunction(()=>{
+        const area=document.querySelector('#message-scroll').getBoundingClientRect();
+        const text=document.querySelector('[data-message-id="9"] .trace-original').getBoundingClientRect();
+        return text.height>area.height && text.top>=area.top && text.top<area.bottom-32;
+      });
+      assert.equal(await deep.locator('.trace-original').textContent(),deepText);
+      await deep.locator('summary').click();
+    }
+    assert.equal(reads.length,3);
+    assert.deepEqual(errors,[]);
   }finally{await browser?.close();for(const stream of streams)stream.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

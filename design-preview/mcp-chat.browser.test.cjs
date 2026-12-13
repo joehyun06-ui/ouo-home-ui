@@ -17,7 +17,12 @@ for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decision
       window.fixture={sid:'mcp-a',auth:true,posts:[],puts:[],reads:0,fail:false,revision:0,selected:[],actions:[],old:false};
       window.GuiTingProviderHost={authenticated:()=>fixture.auth,sessionId:()=>fixture.sid,request:async(url,options={})=>{
         const sid=url.split('/')[3],base={ok:true,contract_version:1,api_session:sid,supported:true};
-        if(fixture.old)return new Response(JSON.stringify({...base,supported:false,reason:'codex_new_session_required',actions:[]}),{status:200});
+        if(url.endsWith('/enable-tools')&&options.method==='POST'){
+          fixture.upgrades.push({sid,body:JSON.parse(options.body)});fixture.old=false;
+          return new Response(JSON.stringify(base));
+        }
+        if(fixture.old)return new Response(JSON.stringify({...base,supported:false,reason:'codex_new_session_required',actions:[],
+          tool_upgrade_revision:fixture.upgrades?'a'.repeat(64):undefined}),{status:200});
         if(options.method==='POST'){
           fixture.posts.push(JSON.parse(options.body));fixture.actions[0].status=JSON.parse(options.body).decision==='deny'?'denied':'approved';fixture.actions[0].revision++;
           if(fixture.fail)throw Error('synthetic response lost');
@@ -72,6 +77,22 @@ for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decision
     await page.getByText('已完成',{exact:true}).waitFor({timeout:8000});
     await page.locator('#mcp-chat-close').click();await page.evaluate(()=>{fixture.old=true;fixture.sid='old-codex';mcpUpdate();});
     await chooseChatTool(page,'#mcp-chat-button');await page.getByText('此旧 Codex 会话尚未注册插件工具，请新建 Codex 会话后选择插件。',{exact:true}).waitFor();assert.equal(await page.locator('#mcp-chat-save').isDisabled(),true);
+    const enable=page.locator('#mcp-chat-enable');
+    assert.equal(await enable.isVisible(),false);
+    await page.locator('#mcp-chat-close').click();
+    await page.evaluate(()=>{fixture.sid='codex';fixture.upgrades=[];mcpUpdate();});
+    await chooseChatTool(page,'#mcp-chat-button');
+    await enable.waitFor({state:'visible'});
+    assert.ok(await enable.isDisabled());
+    await page.evaluate(()=>GuitingMcpChat.update({sid:'codex',provider:'codex',online:true,generationActive:false}));
+    page.once('dialog',prompt=>prompt.dismiss());
+    await enable.click();
+    assert.deepEqual(await page.evaluate(()=>fixture.upgrades),[]);
+    page.once('dialog',prompt=>prompt.accept());
+    await enable.click();
+    await page.getByText('已启用本窗工具。下一条消息起可使用备注功能，原有授权保持不变。',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>fixture.upgrades),[{sid:'codex',body:{enable_tools:'a'.repeat(64)}}]);
+    assert.equal(await enable.isVisible(),false);
     await page.evaluate(()=>{fixture.auth=false;window.dispatchEvent(new Event('guiting:auth-change'));});assert.equal(await page.locator('#mcp-chat-dialog').evaluate(el=>el.open),false);
     assert.equal(await page.locator('#mcp-chat-actions').textContent(),'');assert.equal(await page.locator('#mcp-chat-button').isDisabled(),true);assert.deepEqual(errors,[]);
     await context.close();
