@@ -578,17 +578,42 @@
   </dialog>
   <dialog id="context-dialog" class="context-panel" aria-labelledby="context-title">
     <div class="sheet-header"><div><span id="context-session-name" class="context-session-name"></span><h2 id="context-title">本窗状态</h2></div><button type="button" id="context-close" class="icon-button" aria-label="关闭本窗状态"><svg><use href="#i-close"/></svg></button></div>
-    <p class="field-note">保存后用于下一条回复。本会话的消息版本共用这些设置，创建分支时会复制一份。</p>
     <form id="context-form" class="context-form" autocomplete="off">
+      <section id="capsule-card" class="capsule-card" data-capsule hidden>
+        <label class="context-toggle"><strong>状态胶囊</strong><input type="checkbox" name="capsule_enabled" role="switch" checked></label>
+        <p id="capsule-status" class="field-note" aria-live="polite"></p>
+        <details id="capsule-preview"><summary>查看会带上的内容</summary><p id="capsule-value"></p></details>
+        <p id="capsule-history" class="field-note"></p>
+      </section>
+      <p class="field-note">同一对话的不同版本共用设置。创建分支时会复制一份，之后各自修改。</p>
       <fieldset class="context-card"><legend>此刻想怎么聊</legend>
         <label class="context-toggle"><input name="state_enabled" type="checkbox" checked>启用本窗状态</label>
         <label>当前模式<input name="mode" maxlength="80" list="context-modes" placeholder="自然聊天"><datalist id="context-modes"><option value="安慰 / 抱抱"><option value="正经讨论"><option value="技术工作"><option value="玩闹"><option value="安静陪着"><option value="写作 / AU"></datalist></label>
+        <details class="capsule-source" id="capsule-recent" data-capsule hidden>
+          <summary>从我最近发的消息里摘录</summary>
+          <p class="field-note">仅显示当前版本最近 4 条可用文字。摘录会加到下方，保存后生效。</p>
+          <label>加到<select id="capsule-destination"><option value="recent">最近的事</option><option value="project">项目进度</option><option value="unresolved">未解决问题</option><option value="short_term">短期状态</option></select></label>
+          <div id="capsule-excerpts"></div><p id="capsule-excerpt-note" class="field-note" role="status"></p>
+        </details>
         <label>最近的事<textarea name="recent" maxlength="1000" rows="2" placeholder="想让这段对话接着记得的近况"></textarea></label>
-        <label>当前项目<textarea name="project" maxlength="1000" rows="2" placeholder="正在做什么，进展到哪里"></textarea></label>
+        <label>项目进度<textarea name="project" maxlength="1000" rows="2" placeholder="正在做什么，进展到哪里"></textarea></label>
+        <label data-capsule hidden>未解决问题<textarea name="unresolved" maxlength="600" rows="2" placeholder="下次还要接着聊什么"></textarea></label>
+        <label data-capsule hidden>短期状态<textarea name="short_term" maxlength="300" rows="2" placeholder="例如，今天在路上，回复短一些"></textarea></label>
+        <label data-capsule hidden>短期状态截止时间（设备当地时间）<input type="datetime-local" name="short_term_until" min="0001-01-01T00:00" max="9999-12-31T23:59"><span class="field-note" id="capsule-expiry">可选。留空会沿用到手动清空。</span></label>
         <label>临时约定<textarea name="agreements" maxlength="1000" rows="2" placeholder="这段对话里想保持的小约定"></textarea></label>
       </fieldset>
-      <fieldset class="context-card"><legend>称呼与语气</legend>
+      <fieldset class="context-card"><legend>身份、称呼与语气</legend>
         <label class="context-toggle"><input name="relationship_enabled" type="checkbox" checked>启用关系与语气配置</label>
+        <details class="capsule-source" id="capsule-import" data-capsule hidden>
+          <summary>从其他对话沿用身份与语气</summary>
+          <p class="field-note">可以在 API 和 Codex 之间沿用。只读取你选择的对话已启用的身份、称呼、关系和表达偏好。</p>
+          <label>来源对话<select id="capsule-source"></select></label>
+          <button type="button" id="capsule-review">查看设置</button>
+          <p id="capsule-import-note" class="field-note" role="status"></p>
+          <p id="capsule-import-value"></p>
+          <button type="button" id="capsule-apply" hidden>填入对应栏目</button>
+        </details>
+        <label data-capsule hidden>核心身份<textarea name="identity" maxlength="400" rows="2" placeholder="希望对方保持怎样的角色和互动方式"></textarea></label>
         <label>怎么称呼你<input name="user_name" maxlength="80" placeholder="你喜欢的称呼"></label>
         <label>怎么称呼对方<input name="assistant_name" maxlength="80" placeholder="例如 阿晏"></label>
         <label>关系称谓<input name="relationship" maxlength="500" placeholder="由你填写的关系设定"></label>
@@ -600,7 +625,7 @@
         <label>时区<input name="timezone" maxlength="80" placeholder="留空跟随发送设备，例如 Asia/Shanghai" spellcheck="false"></label>
         <p class="field-note">使用服务器接收时间和上一条消息时间计算间隔。关闭后，后续回复不再附带时间上下文。</p>
       </fieldset>
-      <p class="field-note">这些是你填写的本窗配置。关闭某一项会保留填写内容，之后可重新启用；已有聊天记录仍会保留。</p>
+      <p class="field-note">只用作对话背景，不写入长期记忆。关闭后保留填写内容，已发送的消息和模型收到的历史仍会保留。</p>
       <p id="context-feedback" role="status" aria-live="polite"></p>
       <div class="dialog-actions"><button type="button" id="context-refresh">刷新</button><button type="button" id="context-reset">恢复默认</button><button type="submit" id="context-save" class="upload-button primary-action">保存</button></div>
     </form>

@@ -156,3 +156,95 @@ for(const engine of [chromium,webkit])test(`session context save, conflict and m
     await page.locator('#context-close').click();assert.deepEqual(errors,[]);await context.close();
   }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+for(const engine of [chromium,webkit])test('state capsule review, explicit identity transfer and expiry in '+engine.name(),{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
+  try{
+    browser=await engine.launch({headless:true});
+    const context=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Asia/Singapore',serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(origin+'/design-preview/?page=chat');
+    await page.evaluate(()=>{
+      window.capsuleFixture={revision:1,writes:0,reads:0,current:true,messages:[{id:12,text:'附录里的日期还没核对'}],
+        config:{user_name:'',assistant_name:'',relationship:'',tone:'原本的语气',avoid:'',mode:'',recent:'昨天读完第三章',
+          project:'整理读书笔记',agreements:'',timezone:'',state_enabled:true,relationship_enabled:true,time_enabled:true}};
+      window.openCapsule=()=>window.GuitingContext.open({id:'api-version',root:'api-root',title:'读书的下午',provider:'api',
+        isCurrent:()=>capsuleFixture.current,recentMessages:()=>capsuleFixture.messages,
+        identitySources:()=>[{id:'native',title:'夜航',provider:'codex'},{id:'second',title:'其他对话',provider:'api'}],
+        request:async(path,options)=>{
+          const f=capsuleFixture;
+          if(path==='/app/sessions/native/context/identity'){
+            f.reads++;if(f.hold)await new Promise(r=>window.releaseIdentity=r);
+            return {ok:true,contract_version:1,root_id:'native',revision:7,identity:{identity:'一起读书的搭档',tone:'自然、简短',assistant_name:'小灯'}};
+          }
+          if(path!=='/app/sessions/api-version/context')throw Error('Unexpected transport');
+          if(options?.method==='PATCH'){
+            const body=JSON.parse(options.body);
+            if(body.revision!==f.revision)throw Error('409');
+            ++f.writes;++f.revision;f.config=body.config;
+          }
+          return {ok:true,contract_version:1,capsule_version:1,root_id:'api-root',revision:f.revision,config:{...f.config},updated_at:'2026-12-13'};
+        }});
+      return openCapsule();
+    });
+    const loc=s=>page.locator(s),input=k=>loc('[name="'+k+'"]');
+    await loc('#capsule-card').waitFor({state:'visible'});
+    await loc('#capsule-preview summary').click();
+    assert.match(await loc('#capsule-value').textContent(),/昨天读完第三章/);
+    await loc('#capsule-recent summary').click();await loc('#capsule-destination').selectOption('unresolved');
+    // The details toggle is asynchronous. Simulate deletion only once the
+    // original message is offered, then try that same rendered choice.
+    const offered=loc('#capsule-excerpts').getByRole('button',{name:'附录里的日期还没核对',exact:true});
+    await offered.waitFor({state:'visible'});
+    await page.evaluate(()=>capsuleFixture.messages=[]);await offered.click();
+    assert.equal(await loc('#capsule-excerpt-note').textContent(),'原消息已变化，请重新展开。');
+    assert.equal(await loc('#capsule-excerpts button').count(),0);
+    assert.equal(await input('unresolved').inputValue(),'');
+    await page.evaluate(()=>capsuleFixture.messages=[{id:14,text:'第一版的插画在哪一页？'}]);
+    await loc('#capsule-recent summary').click();await loc('#capsule-recent summary').click();
+    await loc('#capsule-excerpts').getByRole('button',{name:'第一版的插画在哪一页？',exact:true}).click();
+    assert.equal(await input('unresolved').inputValue(),'第一版的插画在哪一页？');
+    await input('short_term').fill('在地铁上，回复短一些');
+    await input('short_term_until').fill('2001-01-01T08:00');
+    assert.match(await loc('#capsule-status').textContent(),/到期/);
+    assert.doesNotMatch(await loc('#capsule-value').textContent(),/地铁/);
+    await input('short_term_until').fill('2099-01-01T08:00');
+    await loc('#capsule-import summary').click();await loc('#capsule-source').selectOption('native');
+    assert.equal(await page.evaluate(()=>capsuleFixture.reads),0);
+    await loc('#capsule-review').click();await loc('#capsule-apply').waitFor({state:'visible'});
+    assert.equal(await input('tone').inputValue(),'原本的语气');
+    await loc('#capsule-apply').click();assert.equal(await input('tone').inputValue(),'自然、简短');
+    assert.equal(await input('project').inputValue(),'整理读书笔记');
+    assert.equal(await page.evaluate(()=>capsuleFixture.writes),0);
+    for(const width of [320,390,1440]){
+      await page.setViewportSize({width,height:844});
+      assert.ok(await loc('#context-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    }
+    await page.setViewportSize({width:390,height:844});await loc('#context-save').click();
+    await page.getByText('已保存，从下一条消息生效。',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>capsuleFixture.config.short_term_until),'2099-01-01T00:00:00.000Z');
+    await loc('#context-dialog').evaluate(el=>el.scrollTop=0);
+    fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
+    await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-capsule-'+engine.name()+'.png')});
+    await input('capsule_enabled').uncheck();
+    assert.doesNotMatch(await loc('#capsule-value').textContent(),/小灯|地铁|第三章|插画/);
+    await loc('#context-save').click();await page.waitForFunction(()=>capsuleFixture.writes===2);
+    await loc('#context-close').click();await page.evaluate(()=>openCapsule());
+    assert.equal(await input('capsule_enabled').isChecked(),false);
+    assert.equal(await input('identity').inputValue(),'一起读书的搭档');
+    assert.equal(await input('short_term_until').inputValue(),'2099-01-01T08:00');
+    await input('capsule_enabled').check();
+    assert.match(await loc('#capsule-value').textContent(),/地铁/);
+    await page.evaluate(()=>capsuleFixture.hold=true);await loc('#capsule-import summary').click();
+    await loc('#capsule-source').selectOption('native');await loc('#capsule-review').click();
+    await page.waitForFunction(()=>!!window.releaseIdentity);
+    await page.evaluate(()=>{window.dispatchEvent(new Event('guiting:auth-change'));releaseIdentity();});
+    await loc('#context-dialog').waitFor({state:'hidden'});
+    assert.equal(await input('identity').inputValue(),'');
+    assert.equal(await loc('#capsule-import-value').textContent(),'');
+    assert.equal(await loc('#capsule-value').textContent(),'');
+    assert.equal(await page.evaluate(()=>capsuleFixture.writes),2);assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

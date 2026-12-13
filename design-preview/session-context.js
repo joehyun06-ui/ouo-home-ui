@@ -4,40 +4,200 @@
   const $=s=>document.querySelector(s), dialog=$('#context-dialog'), form=$('#context-form');
   const fields=['user_name','assistant_name','relationship','tone','avoid','mode','recent','project','agreements','timezone'];
   const toggles=['state_enabled','relationship_enabled','time_enabled'];
+  const extra=['identity','unresolved','short_term'];
+  const field=key=>form.elements.namedItem(key);
   let target=null, revision=null, serial=0, busy=false, returnFocus=null;
+  let extended=false, saved=null, expiryTimer=null, review=null, reviewToken=0;
   const note=(text,error=false)=>{const el=$('#context-feedback');el.textContent=text;el.dataset.error=String(error);};
   const current=()=>target?.isCurrent();
-  function pending(value){busy=value;dialog.dataset.busy=String(value);for(const el of dialog.querySelectorAll('input,textarea,select,button'))el.disabled=value;$('#context-save').disabled=value||revision===null;}
-  function fill(config){for(const key of fields)form.elements.namedItem(key).value=config[key]||'';for(const key of toggles)form.elements.namedItem(key).checked=config[key]===true;}
-  function values(){return Object.fromEntries([...fields.map(key=>[key,form.elements.namedItem(key).value.trim()]),...toggles.map(key=>[key,form.elements.namedItem(key).checked])]);}
-  function valid(payload){return payload?.ok===true&&payload.contract_version===1&&Number.isInteger(payload.revision)&&payload.revision>=0&&payload.config&&fields.every(key=>typeof payload.config[key]==='string')&&toggles.every(key=>typeof payload.config[key]==='boolean');}
+  const endpoint=id=>'/app/sessions/'+encodeURIComponent(id)+'/context';
+  const localDate=iso=>{
+    if(!iso)return '';
+    const d=new Date(iso);
+    return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  };
+  function pending(value){
+    busy=value;dialog.dataset.busy=String(value);
+    for(const el of dialog.querySelectorAll('input,textarea,select,button'))el.disabled=value;
+    $('#context-save').disabled=value||revision===null;
+    $('#capsule-review').disabled=value||!$('#capsule-source').value;
+  }
+  function values(){
+    const config=Object.fromEntries([...fields.map(key=>[key,field(key).value.trim()]),...toggles.map(key=>[key,field(key).checked])]);
+    if(extended){
+      for(const k of extra)config[k]=field(k).value.trim();
+      config.capsule_enabled=field('capsule_enabled').checked;
+      const date=field('short_term_until').value;
+      config.short_term_until='';
+      if(config.short_term&&date){
+        // Preserve the original UTC instant across a daylight saving fold.
+        const end=saved?.short_term_until;
+        config.short_term_until=end&&date===localDate(end)?end:new Date(date).toISOString();
+        if(localDate(config.short_term_until)!==date)throw Error('date_invalid');
+      }
+    }
+    return config;
+  }
+  function paint(){
+    clearTimeout(expiryTimer);
+    if(!extended||!dialog.open)return;
+    const status=$('#capsule-status'),preview=$('#capsule-value');
+    preview.textContent='';
+    $('#capsule-preview').hidden=true;
+    try{
+      const c=values(),copy=window.GuitingContextCopy;
+      const remaining=c.short_term_until?Date.parse(c.short_term_until)-Date.now():null;
+      const expiry=$('#capsule-expiry');
+      expiry.textContent=remaining===null?'可选。留空会沿用到手动清空。':
+        remaining<=0?'已到期，下一条不会带上这项。':'到期自动停用，原文仍保留。';
+      if(remaining>0)expiryTimer=setTimeout(paint,Math.min(remaining+10,2147483647));
+      const lines=copy.preview(c);
+      $('#capsule-preview').hidden=!lines.length;
+      preview.textContent=lines.join('\n');
+      if(remaining>0&&c.capsule_enabled&&c.state_enabled)
+        preview.textContent+='\n\n短期状态到 '+new Date(c.short_term_until).toLocaleString('zh-CN')+' 自动停用。';
+      const dirty=!copy.equal(c,saved);
+      status.textContent=revision===null?'保存状态待核对':(dirty?'预览 · 保存后':'下一条消息')+
+        (c.capsule_enabled?(!lines.length?'没有附加设置':'会带上 '+lines.length+' 项设置'):'不附上设置和时间');
+      if(remaining!==null&&remaining<=0&&c.capsule_enabled&&c.state_enabled)status.textContent+=' · 短期状态已到期';
+    }catch{status.textContent='请检查填写内容和截止时间。';}
+  }
+  function resetReview(){
+    ++reviewToken;review=null;
+    $('#capsule-import-note').textContent='';$('#capsule-import-value').textContent='';
+    $('#capsule-apply').hidden=true;
+    $('#capsule-review').disabled=busy||!$('#capsule-source').value;
+  }
+  function clearSources(){
+    resetReview();
+    $('#capsule-source').replaceChildren();
+    $('#capsule-excerpts').replaceChildren();$('#capsule-excerpt-note').textContent='';
+    for(const el of dialog.querySelectorAll('details'))el.open=false;
+  }
+  function fill(result){
+    const copy=window.GuitingContextCopy;
+    const value=copy.payload(result,target.root||target.id);
+    extended=result.capsule_version===1||Object.hasOwn(value.config,'capsule_enabled');
+    saved=copy.expand(value.config);revision=value.revision;
+    for(const key of [...fields,...extra])field(key).value=saved[key];
+    for(const key of [...toggles,'capsule_enabled'])field(key).checked=saved[key];
+    field('short_term_until').value=localDate(saved.short_term_until);
+    for(const el of form.querySelectorAll('[data-capsule]'))el.hidden=!extended;
+    $('#capsule-import').hidden=!extended||!target.identitySources;
+    $('#capsule-recent').hidden=!extended||!target.recentMessages;
+    $('#capsule-history').textContent=target.provider==='codex'?'最近对话由 Codex 线程接续，关闭胶囊不会清除历史。':
+      '最近对话按 API 历史设置带入，关闭胶囊不会清除历史。';
+    paint();
+  }
   async function refresh(){
-    if(!current()||busy)return;const attempt=++serial, owner=target;revision=null;pending(true);note('正在读取本窗设置…');
-    try{const result=await owner.request(`/app/sessions/${encodeURIComponent(owner.id)}/context`);if(attempt!==serial||owner!==target||!current())return;
-      if(!valid(result))throw Error('invalid');revision=result.revision;fill(result.config);note(result.updated_at?'已与服务器同步，保存后从下一条消息生效。':'还没有自定义设置，填写后保存即可。');
+    if(!current()||busy)return;
+    const attempt=++serial, owner=target;revision=null;clearSources();pending(true);note('正在读取本窗设置…');
+    try{
+      const result=await owner.request(endpoint(owner.id));
+      if(attempt!==serial||owner!==target||!current())return;
+      fill(result);note(result.updated_at?'已与服务器同步，保存后从下一条消息生效。':'还没有自定义设置，填写后保存即可。');
     }catch{if(attempt===serial)note('暂时无法读取设置，请联网后刷新。',true);}
-    finally{if(attempt===serial)pending(false);}
+    finally{if(attempt===serial){pending(false);paint();}}
   }
   async function open(next){
-    if(dialog.open)return;if(!next?.isCurrent()){window.GuitingPreview.toast('请先连接归汀并打开一个会话。');return;}
+    if(dialog.open)return;
+    if(!next?.isCurrent()){window.GuitingPreview.toast('请先连接归汀并打开一个会话。');return;}
+    // A close event may still be queued when another conversation opens.
+    clearDialog();
     target=next;revision=null;returnFocus=document.activeElement;$('#context-session-name').textContent=next.title||'当前会话';
-    fill({...Object.fromEntries(fields.map(k=>[k,''])),...Object.fromEntries(toggles.map(k=>[k,true]))});
-    dialog.showModal();await refresh();
+    dialog.showModal();dialog.scrollTop=0;await refresh();
+  }
+  function clearDialog(){
+    ++serial;target=null;revision=null;saved=null;busy=false;extended=false;
+    clearTimeout(expiryTimer);clearSources();form.reset();note('');
+    for(const el of form.querySelectorAll('[data-capsule]'))el.hidden=true;
+    for(const key of ['context-session-name','capsule-status','capsule-value','capsule-history'])$('#'+key).textContent='';
   }
   $('#context-close').onclick=()=>{if(!busy)dialog.close();};
   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
-  dialog.addEventListener('close',()=>{if(dialog.open)return;++serial;target=null;revision=null;busy=false;form.reset();note('');if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});});
+  dialog.addEventListener('close',()=>{
+    if(dialog.open)return;
+    clearDialog();if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});returnFocus=null;
+  });
+  window.addEventListener('guiting:auth-change',e=>{
+    if(!e.detail?.connected&&dialog.open){clearDialog();dialog.close();}
+  });
   $('#context-refresh').onclick=refresh;
-  $('#context-reset').onclick=()=>{form.reset();note('表单已恢复默认；点击保存后才会生效。');};
+  $('#context-reset').onclick=()=>{form.reset();clearSources();paint();note('表单已恢复默认，点击保存后才会生效。');};
+  form.addEventListener('input',paint);
+  form.addEventListener('change',paint);
+  $('#capsule-recent').ontoggle=()=>{
+    const el=$('#capsule-excerpts'),hint=$('#capsule-excerpt-note');
+    el.replaceChildren();hint.textContent='';
+    if(!$('#capsule-recent').open||!current()||busy)return;
+    const messages=target.recentMessages?.()||[];
+    if(!messages.length)hint.textContent='请在当前聊天加载完成后查看可用文字。';
+    for(const m of messages){
+      const button=document.createElement('button'),text=Array.from(m.text).slice(0,160).join('');
+      button.type='button';button.textContent=text+(text.length<m.text.length?'…（仅摘录所示部分）':'');
+      button.onclick=()=>{
+        if(!current()||busy||!target.recentMessages().some(row=>row.id===m.id&&row.text===m.text)){
+          el.replaceChildren();hint.textContent='原消息已变化，请重新展开。';return;
+        }
+        const dest=field($('#capsule-destination').value),joined=[dest.value.trim(),text.trim()].filter(Boolean).join('\n');
+        if(joined.length>dest.maxLength){hint.textContent='超过该栏长度，请先精简已有内容。';return;}
+        dest.value=joined;hint.textContent='已摘录到下方，仍需保存。';paint();dest.focus();
+      };
+      el.append(button);
+    }
+  };
+  const source=$('#capsule-source');
+  $('#capsule-import').ontoggle=()=>{
+    source.replaceChildren();resetReview();
+    if(!$('#capsule-import').open||!current()||busy)return;
+    const rows=target.identitySources?.()||[];
+    source.add(new Option(rows.length?'选择一条对话':'没有其他可选对话',''));
+    for(const row of rows)source.add(new Option((row.provider==='codex'?'Codex':'API')+' · '+(row.title||'未命名对话'),row.id));
+  };
+  source.onchange=resetReview;
+  function sourceAvailable(owner,id){
+    return owner===target&&current()&&id&&id===source.value&&id!==(owner.root||owner.id)&&
+      owner.identitySources?.().some(row=>row.id===id);
+  }
+  $('#capsule-review').onclick=async()=>{
+    const owner=target,id=source.value;
+    if(busy||!sourceAvailable(owner,id))return;
+    resetReview();
+    const attempt=reviewToken,hint=$('#capsule-import-note');
+    hint.textContent='正在核对…';
+    try{
+      const value=await owner.request(endpoint(id)+'/identity');
+      if(attempt!==reviewToken||!sourceAvailable(owner,id))return;
+      const item=window.GuitingContextCopy.reviewIdentity(value,id);
+      if(!item){hint.textContent='原对话没有启用的身份或语气设置。';return;}
+      review={...item,id};
+      $('#capsule-import-value').textContent=item.text;
+      hint.textContent='来源修订 '+item.revision+' · 填入会替换下列项目，其他栏目保留。';
+      $('#capsule-apply').hidden=false;
+    }catch{if(attempt===reviewToken)hint.textContent='无法核对来源，当前填写内容已保留。';}
+  };
+  $('#capsule-apply').onclick=()=>{
+    if(busy||!review||!sourceAvailable(target,review.id))return;
+    for(const [k,v] of Object.entries(review.fields))field(k).value=v;
+    resetReview();paint();
+    $('#capsule-import-note').textContent='已填入，核对后再保存。原有开关保持不变。';
+  };
   form.onsubmit=async event=>{
     event.preventDefault();if(busy||revision===null)return;
     if(!current()){note('会话或登录状态已变化，请重新打开本窗设置。',true);return;}
-    const config=values();if(config.timezone){try{new Intl.DateTimeFormat('zh-CN',{timeZone:config.timezone}).format();}catch{note('请填写有效时区，例如 Asia/Shanghai，或留空跟随设备。',true);return;}}
-    const attempt=serial, owner=target;pending(true);note('正在保存…');
-    try{const result=await owner.request(`/app/sessions/${encodeURIComponent(owner.id)}/context`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,config})});
-      if(attempt!==serial||owner!==target||!current())return;if(!valid(result))throw Error('invalid');revision=result.revision;fill(result.config);note('已保存，从下一条消息生效。');
+    let config;
+    try{config=values();window.GuitingContextCopy.expand(config);}
+    catch{note('请检查文字长度、特殊字符和短期状态截止时间。',true);return;}
+    if(config.timezone){try{new Intl.DateTimeFormat('zh-CN',{timeZone:config.timezone}).format();}catch{note('请填写有效时区，例如 Asia/Shanghai，或留空跟随设备。',true);return;}}
+    const attempt=serial, owner=target;resetReview();pending(true);note('正在保存…');
+    try{
+      const result=await owner.request(endpoint(owner.id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,config})});
+      if(attempt!==serial||owner!==target||!current())return;
+      const copy=window.GuitingContextCopy,confirmed=copy.payload(result,owner.root||owner.id);
+      if(confirmed.revision!==revision+1||!copy.equal(confirmed.config,config))throw Error('unconfirmed');
+      fill(result);note('已保存，从下一条消息生效。');
     }catch(error){if(attempt===serial){revision=null;note(String(error?.message).includes('409')?'设置已在其他页面修改；请刷新后再编辑，避免覆盖。':'保存结果尚未确认，请刷新核对。填写的内容仍在此处。',true);}}
-    finally{if(attempt===serial)pending(false);}
+    finally{if(attempt===serial){pending(false);paint();}}
   };
   const budgetDialog=$('#budget-dialog');
   let budgetTarget=null,budgetSerial=0,budgetBusy=false,budgetTimer=null,budgetFocus=null,budgetReport=null;

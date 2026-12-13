@@ -866,7 +866,20 @@
   function openLedger(session,owner=client){window.GuitingLedger.open(ledgerTarget(session,owner));}
   function openContext(session,owner=client,mode='settings'){
     if(!owner||owner!==client)return;const transport=relay;
+    const root=owner.conversationOf(session.id),version=owner.state.active;
     window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,provider:session.provider,
+      root,
+      identitySources:()=>owner.visibleSessions().filter(s=>s.id!==root&&['api','codex'].includes(s.provider))
+        .map(({id,title,provider})=>({id,title,provider})),
+      recentMessages:()=>{
+        if(owner!==client||transport!==relay||!token||owner.state.active!==version||owner.conversationOf(version)!==root||
+           owner.selectedVersion(root)!==version||owner.state.status!=='online')return [];
+        const view=owner.view();
+        if(view.loading||view.error||view.versionBusy)return [];
+        return view.messages.filter(m=>m.from==='human'&&m.kind==='user'&&m.meta?.api_session===version&&
+          !m.meta.web_deleted&&!m.meta.whisper&&!m.meta.private&&!m.meta.attachments?.length&&m.text.trim())
+          .slice(-4).reverse().map(m=>({id:m.id,text:m.text}));
+      },
       autoPrepareEnabled:()=>owner.preparationStatus(session.id).enabled,setAutoPrepare:enabled=>owner.setAutoPrepare(session.id,enabled),
       rolloverStatus:()=>owner.rolloverStatus(session.id),approveAutoRollover:enabled=>owner.approveAutoRollover(session.id,enabled),
       keepChat:()=>owner.keepChat(session.id),setKeepChat:enabled=>owner.setKeepChat(session.id,enabled),

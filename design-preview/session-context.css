@@ -67,3 +67,34 @@
 .continuation-outcome-panel{margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--paper);font-size:13px;overflow-wrap:anywhere;}.continuation-outcome-panel[hidden]{display:none;}.continuation-outcome-panel h3{font-size:16px;margin:0 0 8px;}.continuation-outcome-panel dl{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px 12px;}.continuation-outcome-panel dt{color:var(--muted);}.continuation-outcome-panel dd{margin:0;}.continuation-outcome-panel .dialog-actions{display:flex;flex-wrap:wrap;gap:8px;}
 
 .continuation-outcome-time{display:block;margin-top:4px;font-size:11px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere;}
+
+/* Session settings share the existing sheet and palette. */
+#context-form [hidden] {display:none;}
+#context-form {grid-template-columns:minmax(0,1fr);padding-top:10px;}
+#context-form .context-card {margin:0;min-inline-size:0;}
+#context-form .field-note {color:var(--muted);overflow-wrap:anywhere;}
+#context-form .capsule-card {display:grid;gap:8px;padding:16px;background:var(--control);border-radius:18px;}
+.capsule-card .context-toggle {display:flex;align-items:center;justify-content:space-between;font-size:15px;cursor:pointer;}
+#context-form input[role=switch] {appearance:none;width:44px;height:26px;margin:0;border-radius:18px;background:var(--muted);cursor:pointer;flex-shrink:0;}
+#context-form input[role=switch]::after {content:"";display:block;width:20px;height:20px;margin:3px;background:var(--paper);border-radius:50%;}
+#context-form input[role=switch]:checked {background:var(--ink);}
+#context-form input[role=switch]:checked::after {transform:translateX(18px);}
+#context-form :is(summary,.capsule-source button) {color:var(--ink);font-size:13px;cursor:pointer;line-height:1.65;}
+#context-form summary {padding:7px 0;}
+#context-form :is(.capsule-source,.capsule-card) {min-width:0;overflow-wrap:anywhere;}
+#context-form :is(label,input,textarea,select) {min-width:0;max-width:100%;}
+#context-form :is(input,textarea,select,button) {scroll-margin-block:90px;}
+#context-form input[type=datetime-local] {min-height:44px;text-align:left;}
+#context-form .capsule-source[open] {display:grid;gap:10px;grid-template-columns:minmax(0,1fr);}
+#context-form .capsule-source button {display:block;width:100%;text-align:left;background:var(--control);padding:10px 12px;border-radius:12px;white-space:pre-wrap;}
+#context-form .capsule-source button:disabled {opacity:.55;}
+#capsule-excerpts {display:grid;gap:8px;}
+#capsule-value,#capsule-import-value {margin:0;white-space:pre-wrap;max-height:30dvh;overflow:auto;font-size:13px;line-height:1.8;}
+#context-dialog>.sheet-header {position:sticky;top:-24px;z-index:2;margin-top:-24px;padding:20px 0 6px;background:var(--paper);}
+#context-dialog .dialog-actions {position:sticky;bottom:-24px;background:var(--paper);padding:12px 0 max(18px,env(safe-area-inset-bottom));margin:0 0 -24px;}
+#context-dialog .dialog-actions button {min-height:42px;}
+#context-feedback {margin:0;}
+@media(max-width:360px){
+  #context-form .context-card {padding:12px;}
+  #context-dialog .dialog-actions button {padding-inline:10px;}
+}
