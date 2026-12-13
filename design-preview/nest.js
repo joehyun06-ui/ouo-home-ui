@@ -271,6 +271,15 @@
     try{await navigator.clipboard.writeText(text);status('文字已复制。');}
     catch{status('请按住文字手动复制。');}
   }
+  function photoType(bytes){
+    // Only preview known raster signatures, independent of the uploaded filename.
+    const matches=(...signature)=>signature.every((value,i)=>bytes[i]===value);
+    if(matches(137,80,78,71,13,10,26,10))return 'image/png';
+    if(matches(255,216,255))return 'image/jpeg';
+    if(matches(71,73,70,56,55,97)||matches(71,73,70,56,57,97))return 'image/gif';
+    if(matches(82,73,70,70)&&String.fromCharCode(...bytes.slice(8,12))==='WEBP')return 'image/webp';
+    return '';
+  }
   async function getFile(r,b){
     const own=owner,n=page;b.disabled=true;
     try{
@@ -278,9 +287,9 @@
       if(!current(own)||n!==page)return;
       const bytes=Uint8Array.from(atob(v.data),s=>s.charCodeAt(0));
       if(bytes.length!==r.size)throw Error('file');
-      const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));urls.add(url);
+      const type=photoType(bytes),url=URL.createObjectURL(new Blob([bytes],{type:type||'application/octet-stream'}));urls.add(url);
       const a=el('a','source','下载 '+r.filename);a.href=url;a.download=r.filename;b.replaceWith(a);
-      if(/\.(png|gif|webp|jpe?g)$/i.test(r.filename)){
+      if(type){
         const img=el('img','photo');img.alt=r.filename;img.src=url;img.onerror=()=>img.remove();a.before(img);
       }else a.click();
     }catch{if(n===page)status('未能读取文件，请稍后重试。');}

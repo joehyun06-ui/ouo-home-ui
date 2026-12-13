@@ -37,6 +37,7 @@ for (const engine of [chromium,webkit]) test('Nest paper, archive, exact sources
           let item=values.find(x=>x.id===b.id);
           if(b.op==='create'){
             item={...b,pinned:b.kind==='note',starred:false,on_line:b.kind==='timeline',rev:1};
+            if(b.file){item.size=atob(b.file.data).length;item.filename=b.file.name;}
             values.unshift(item);
           }else if(b.op==='delete'){
             values.splice(values.indexOf(item),1);return response({deleted:b.id});
@@ -44,6 +45,7 @@ for (const engine of [chromium,webkit]) test('Nest paper, archive, exact sources
           else{item[{star:'starred',timeline:'on_line',pin:'pinned'}[b.op]]=b.value;item.rev++;}
           return response({item});
         }
+        if(path.endsWith('/file'))return response({data:values.find(item=>path.includes(item.id)).file.data});
         const key=new URL(path,location.href).searchParams.get('tab');
         if(key==='home'&&f.delay)await new Promise(done=>{f.finish=done;});
         const items=values.filter(x=>key==='star'?x.starred:key==='timeline'?x.on_line:key==='home'?x.pinned:x.kind===key);
@@ -99,9 +101,18 @@ for (const engine of [chromium,webkit]) test('Nest paper, archive, exact sources
       await loc('#nest-save').click();
       await loc('#nest-status').getByText(/有效/).waitFor();
       await loc('#nest-url').fill('https://example.org/');
+      if(shelf==='media')await loc('#nest-file').setInputFiles({
+        name:'book.dat',mimeType:'application/octet-stream',
+        buffer:require('node:fs').readFileSync(require('node:path').join(__dirname,'relic-assets','37_bat_book_page.png'))
+      });
       if(shelf==='material')await loc('#nest-file').setInputFiles({name:'chapter.txt',mimeType:'text/plain',buffer:Buffer.from('test')});
       await save();
       await dlg.locator('a[rel="noopener noreferrer"]').waitFor();
+      if(shelf==='media'){
+        await dlg.locator('.nest-file').click();
+        await dlg.locator('.nest-photo').evaluate(img=>img.decode());
+        assert.ok(await dlg.locator('.nest-photo').evaluate(img=>img.naturalWidth>0));
+      }
       await dlg.getByText(/回到原文/).click();await dlg.waitFor({state:'hidden'});
     }
     assert.deepEqual(await page.evaluate(()=>fixture.jumps),Array(3).fill('ver-2'));
