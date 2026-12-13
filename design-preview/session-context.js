@@ -71,7 +71,10 @@
     $('#budget-freshness').textContent=value.stale?'历史观测，尚未覆盖最新消息':'最近一次观测；下一次请求可能变化';
     const status=value.compaction?.status;
     $('#budget-compaction').textContent=!codex?'当前 API 未提供压缩状态':status==='compacting'?'Codex 正在压缩上下文':status==='completed'?'已观察到压缩完成':status==='unknown'?'上次压缩结果待确认':'尚未观察到压缩事件';
-    $('#budget-explanation').textContent=codex?'按最近一次上报估算，包含模型上下文开销；与官端显示口径可能不同。这不是订阅额度，也不保证下一轮一定容纳得下。':'输入、输出是最近一条实际回复的用量。API 未提供上下文窗口上限，因此不推算占用百分比或剩余 token。';
+    const note=window.GuitingContextStages.cacheNote?.(usage)||'';
+    $('#budget-explanation').textContent=note+(codex
+      ?'上下文占用包含模型开销，和订阅额度分开计算。下轮可用空间可能变化。'
+      :'输入和输出取自最近一次实际回复。API 未提供窗口上限，无法估算占用比例和剩余空间。');
   }
   async function refreshBudget(){
     if(!budgetDialog.open||budgetBusy||compactBusy||!budgetTarget)return;

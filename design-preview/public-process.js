@@ -68,7 +68,9 @@
       if (tools?.length) sources.push('MCP 操作记录');
       evidence.push((f.transcript === true ? '本轮提问来自录音转写' : '已关联本轮提问')+
         (images > 0 ? '，附有 '+images+' 张图片' : '')+'。');
+      const excerpts = provider === 'api' ? count(f.history_excerpted) : null;
       if (history !== null) evidence.push('请求带入 '+history+' 条历史消息'+
+        (excerpts > 0 && excerpts <= history ? '，其中 '+excerpts+' 条较早的长消息只带了摘录' : '')+
         (count(f.history_images) > 0 ? '，含 '+f.history_images+' 张历史图片' : '')+'。');
       if (count(f.corrections) > 0) evidence.push('本轮收到 '+f.corrections+' 次补充指令。');
       if (tools?.length) evidence.push('已记录 '+(f.tools_truncated ? '至少 ' : '')+tools.length+' 次 MCP 操作，完成 '+

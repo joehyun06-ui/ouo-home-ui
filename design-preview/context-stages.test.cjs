@@ -1,4 +1,12 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{analyze,MAX_AGE_MS}=require('./context-stages.js');
+test('cache reads are a reported subset of input and never change rollover thresholds',()=>{
+ const {cacheNote}=require('./context-stages.js');
+ assert.match(cacheNote({input_tokens:10000,cached_input_tokens:8000}),/8,000 个 Token 来自缓存，已计入输入总数/);
+ assert.match(cacheNote({input_tokens:12,cached_input_tokens:0}),/0 个 Token/);
+ for(const count of [undefined,null,-1,'1',true,13,NaN,1.5])assert.equal(cacheNote({input_tokens:12,cached_input_tokens:count}),'');
+ assert.equal(cacheNote({cached_input_tokens:10}),'');
+ assert.deepEqual(read({...base(),usage:{input_tokens:12,cached_input_tokens:8}}),read(base()));
+});
 const now=Date.parse('2026-11-03T00:00:00Z'),base=()=>({ok:true,contract_version:1,api_session:'a',provider:'codex',usage:{},context_tokens:0,context_window:1000000,stale:false,observed_at:new Date(now).toISOString(),compaction:null}),read=v=>analyze(v,{id:'a',provider:v.provider,now});
 test('exact 500K, 600K, 700K and 800K boundaries use current occupancy and confirmed capacity',()=>{
  for(const [used,stage]of [[0,'normal'],[499999,'normal'],[500000,'prepare'],[599999,'prepare'],[600000,'switch'],[700000,'fallback'],[800000,'emergency']]){const p=read({...base(),context_tokens:used,usage:{total_tokens:9999999}});assert.equal(p.stage,stage);assert.equal(p.remaining,Math.max(0,600000-used));}

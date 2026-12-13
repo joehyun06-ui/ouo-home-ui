@@ -7,6 +7,13 @@ function sample(provider, patch={}, extra={}){
     generation_id:provider+'-gen-4',finish_reason:'completed',public_process,...extra};
   return project({message:{from:'ai',kind:'reply',text:'PRIVATE',meta},provider,sid:'a'});
 }
+test('only bound API history can report excerpt counts',()=>{
+  const info={history_messages:24,history_excerpted:10};
+  assert.match(sample('api',info).evidence.join(''),/24 条历史消息，其中 10 条较早的长消息只带了摘录/);
+  for(const n of [undefined,0,-1,25,'10',true])assert.doesNotMatch(sample('api',{...info,history_excerpted:n}).evidence.join(''),/摘录/);
+  assert.doesNotMatch(sample('codex',info).evidence.join(''),/摘录/);
+  assert.doesNotMatch(sample('api',info,{version_copy:true}).evidence.join(''),/摘录/);
+});
 test('API process shows only public counts, real gateway aliases, missing groups and scoped tool statuses',()=>{
   const r=sample('api',{images:4,history_messages:3,history_images:2,corrections:1,omitted_groups:2,
     tools:['denied','PRIVATE','completed'],context:['time','PRIVATE','relationship'],raw:'PRIVATE'},
