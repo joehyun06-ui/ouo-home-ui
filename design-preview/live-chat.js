@@ -320,6 +320,8 @@
       canExport,onCopy:()=>hasText?window.GuitingDialogs.copy(m.text):shareMessage(m,true),
       onShare:()=>shareMessage(m),
       moreActions:add=>{
+        if(canExport&&!m.incomplete&&Number.isSafeInteger(m.id)&&['user','voice','reply'].includes(m.kind)&&window.GuitingNest)
+          add('letter','收进小窝',()=>window.GuitingNest.collect(owner,sessionId,m),view.versionBusy,true);
         if(retryId)add('retry','重新生成',()=>retryUnanswered(m,retryId),view.stoppedPrompt!==m.id&&!view.canDeleteMessage);
         if(rewrite&&m.from==='ai'&&m.kind==='reply'&&hasText&&!m.incomplete){
           add('edit','局部改写预览',()=>rewrite.open(m.text,()=>owner===client&&!!token&&sessionId===owner.state.active&&
@@ -618,6 +620,7 @@
     const remove=document.createElement('button');remove.type='button';remove.className='icon-button';remove.setAttribute('aria-label',recording?'移除录音':'移除图片');remove.append(ui.icon('close'));
     remove.onclick=()=>{renderAttachment(null);client?.draft(input.value,null,shownSession,true);resize();};preview.append(name,remove);
   }
+  window.addEventListener('guiting:nest-mode',()=>{if(client)scheduleRender();});
   function renderNavigation() {
     if(!client)return;
     const query=$('#conversation-search').value.trim().toLocaleLowerCase(), rows=client.displaySessions();
@@ -626,7 +629,7 @@
     if(client.state.legacyAvailable)rows.push({id:window.GuitingChat.LEGACY,title:'旧主线记录',provider:'invalid',delete_allowed:client.state.legacyDeleteAllowed});
     $('#sidebar-conversations').replaceChildren();$('#conversation-list').replaceChildren();let count=0;
     for(const session of rows) {
-      const view=client.view(client.selectedVersion(client.displayTarget(session.id))), last=view.messages.filter(m=>!m.streaming).at(-1), detail=last?.text || (session.provider==='codex'?'Codex CLI':session.provider==='api'?'API':'仅查看历史');
+      const view=client.view(client.selectedVersion(client.displayTarget(session.id))), last=view.messages.filter(m=>!m.streaming).at(-1), detail=last?.text || (document.documentElement.dataset.nest==='on'?'还没有消息':session.provider==='codex'?'Codex CLI':session.provider==='api'?'API':'仅查看历史');
       function button(side) {
         const grouped=!!client.continuityInfo(session.id),b=document.createElement('button');b.type='button';b.dataset.sessionId=session.id;b.setAttribute('aria-current',String(session.id===(client.continuityInfo()?.anchor_id||client.conversationOf())));
         const avatar=document.createElement('span');avatar.className=side?'sidebar-avatar':'list-avatar';avatar.append(ui.icon('bunny'));window.GuitingAppearance.attachAvatar(avatar,'ai');
@@ -1245,7 +1248,7 @@
       client=window.GuitingChat.create({api:relay,storage,onChange:()=>{scheduleRender();}});enterLiveUI();
       await client.start({offline:!navigator.onLine});if(!client || !token)return;
       if(!loginSaved)rememberLogin();
-      await window.GuitingHome.bind({client,storage,openReference:openFavorite,onChange:scheduleRender});
+      await window.GuitingHome.bind({client,storage,request:(...args)=>relay.request(...args),openReference:openFavorite,onChange:scheduleRender});
       window.dispatchEvent(new CustomEvent('guiting:auth-change',{detail:{connected:true}}));
       $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
       feedback(client.state.status==='offline'?'已打开本机记录。可以继续写草稿，联网后再发送。':'已连接归汀。这里的消息会写入真实聊天记录。');

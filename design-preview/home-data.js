@@ -58,5 +58,5 @@
       (s.range===null||(Number.isSafeInteger(s.range?.start)&&Number.isSafeInteger(s.range?.end)&&s.range.start>=0&&s.range.end>s.range.start&&s.range.end<=1048576&&s.range.end-s.range.start===value.text?.length))&&
       value.id===referenceId(s)&&['human','ai'].includes(value.role)&&typeof value.title==='string'&&value.title.length<=240&&validDate(value.savedAt)&&typeof value.messageAt==='string';
   }
-  return Object.freeze({dateLabel,messageTime,dayKey,hashText,favorite,isFavorite,referenceId,questionImages,matchesFavorite});
+  return Object.freeze({dateLabel,messageTime,dayKey,hashText,favorite,isFavorite,referenceId,questionImages,imageHash,matchesFavorite});
 });

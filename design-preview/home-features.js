@@ -10,21 +10,23 @@
     try{return JSON.parse(localStorage.getItem(MODE))?.cozy!==false;}catch{return true;}
   }
   function applyMode(){
-    const cozy=readMode();document.documentElement.dataset.homeMode=cozy?'cozy':'technical';
+    const quiet=document.documentElement.dataset.nest==='on';
+    const cozy=quiet||readMode();document.documentElement.dataset.homeMode=cozy?'cozy':'technical';
     $('#home-mode').setAttribute('aria-checked',String(cozy));$('#home-mode-status').textContent=cozy?'已开启':'已关闭';
     window.dispatchEvent(new Event('guiting:home-mode'));
   }
+  window.addEventListener('guiting:nest-mode',applyMode);
   $('#home-mode').onclick=()=>{
     try{const cozy=document.documentElement.dataset.homeMode!=='cozy';localStorage.setItem(MODE,JSON.stringify({version:1,cozy}));applyMode();}
     catch{ui.toast('浏览器未能保存模式，请稍后重试');}
   };
   function notify(){revision++;signature='';updateEditorControls();context?.onChange();renderSaved();}
   function clear(){
-    epoch++;context=null;items=[];ready=false;loadError='';editor=null;signature='';revision++;
+    window.GuitingNest?.clear();epoch++;context=null;items=[];ready=false;loadError='';editor=null;signature='';revision++;
     $('#favorite-dialog').close();$('#favorite-text').value='';$('#saved-items').replaceChildren();$('#saved-search').value='';
     $('#saved-feedback').textContent='连接归汀后查看当前设备的收藏。';$('#saved-count').textContent='';
   }
-  async function bind(next){clear();context=next;$('#saved-samples').hidden=true;$('#saved-real').hidden=false;await refresh();}
+  async function bind(next){clear();context=next;window.GuitingNest?.bind(next);$('#saved-samples').hidden=true;$('#saved-real').hidden=false;await refresh();}
   async function refresh(){
     const own=context,version=epoch;if(!own)return;
     try{const rows=await own.storage.loadFavorites();if(own!==context||version!==epoch)return;
@@ -160,6 +162,6 @@
   window.addEventListener('storage',event=>{if(!event.key||event.key===MODE)applyMode();if(context&&(!event.key||event.key===context.storage.favoritesSignal))void refresh();});
   window.addEventListener('focus',()=>void refresh());
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
-  window.GuitingHome=Object.freeze({bind,clear,buttonFor,renderSaved,get revision(){return revision;},prepareUpdate:async()=>{await Promise.all([...pending]);}});
+  window.GuitingHome=Object.freeze({bind,clear,buttonFor,renderSaved,get revision(){return revision;},prepareUpdate:async()=>{window.GuitingNest?.prepareUpdate();await Promise.all([...pending]);}});
   applyMode();
 })();

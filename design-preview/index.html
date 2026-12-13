@@ -60,11 +60,13 @@
   <script src="../voice-question.js" defer></script>
   <script src="public-process.js" defer></script>
   <script src="inner-trace.js" defer></script>
+  <script src="nest.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
   <link rel="stylesheet" href="layout-shell.css">
   <link rel="stylesheet" href="worldbook.css">
+  <link rel="stylesheet" href="nest.css">
   <script src="worldbook.js" defer></script>
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
@@ -155,7 +157,8 @@
                       <span class="rd-qa-badge rd-qa-demo">PLANNED</span>
                     </span>
                     <span class="rd-us-text" id="rd-us-text">今天没有什么大事。</span>
-                    <span class="rd-us-foot"><span>我们</span></span>
+                    <span class="rd-us-text" id="nest-whisper" hidden></span>
+                    <span class="rd-us-foot"><span>我们</span><span id="nest-whisper-label"></span></span>
                   </button>
 
                   <!-- Row 4: 日记 / 相册 / 信箱 / Pure Decor Raven -->
@@ -317,6 +320,16 @@
           <h1 id="list-title">我们的对话</h1>
         </header>
         <div class="workspace-content">
+          <section id="nest-home" aria-label="小窝" hidden>
+            <div id="nest-paper" hidden></div>
+            <div class="nest-shortcuts">
+              <button type="button" data-nest-open="note"><svg aria-hidden="true"><use href="#i-letter"/></svg>小窝</button>
+              <button type="button" data-nest-open="timeline">时间线</button>
+              <button type="button" data-nest-open="media">媒体柜</button>
+              <button type="button" data-nest-open="material">素材库</button>
+              <button type="button" data-nest-open="diary">日记</button>
+            </div>
+          </section>
           <div class="list-tools"><label class="search-box"><svg><use href="#i-search"/></svg><input id="conversation-search" type="search" placeholder="搜索对话" aria-label="搜索示例对话"></label><button type="button" class="icon-button glass-control" data-new-chat aria-label="新建示例对话"><svg><use href="#i-plus"/></svg></button></div>
           <div class="workspace-panel">
             <div id="search-navigation" class="search-navigation" hidden><p id="search-status" role="status"></p><div><button type="button" id="search-return">返回聊天</button><button type="button" id="search-cancel">取消</button><button type="button" id="search-retry" hidden>重试</button></div></div><div class="conversation-list" id="conversation-list"></div><button type="button" id="search-more" class="search-more" hidden>查看更多结果</button><p id="search-empty" class="empty-note" hidden>没有找到，换个词试试吧。</p>
@@ -350,6 +363,8 @@
               <button type="button" data-open-pwa><svg aria-hidden="true"><use href="#i-down"/></svg><span>安装到桌面<small id="pwa-menu-status">安装与离线使用</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
             </div>
             <div class="home-mode-setting">
+              <button type="button" id="nest-mode" role="switch" aria-checked="false"><span>小窝模式<small>只想聊天时，收起模型、用量和技术设置。关闭后恢复之前的显示。</small></span><span id="nest-mode-status" aria-hidden="true">已关闭</span></button>
+              <button type="button" id="nest-logout" hidden>退出此设备</button>
               <button type="button" id="home-mode" role="switch" aria-checked="true"><span>温馨模式<small>收起聊天用量和账户额度。单条用量可在消息详情查看。</small></span><span id="home-mode-status" aria-hidden="true">已开启</span></button>
             </div>
           </section>
@@ -375,7 +390,7 @@
           <h1 id="saved-title">收藏</h1>
         </header>
         <div class="workspace-content">
-          <div id="saved-samples"><article class="saved-note"><span class="note-date">日常碎片 · 示例</span><p>像一封每天都能打开的信。</p><button data-open-first><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><article class="saved-note"><span class="note-date">周末清单 · 示例</span><p>散步，翻几页书。<br>剩下的时间，留给临时的小心情。</p><button data-open-weekend><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><p class="workspace-note">当前显示收藏示例。连接后可查看此账户的收藏。</p></div><div id="saved-real" hidden><div class="saved-toolbar"><label><span class="sr-only">搜索收藏</span><input id="saved-search" type="search" placeholder="找一段想再读的话…" autocomplete="off"></label><button type="button" id="saved-refresh">刷新</button></div><p id="saved-count"></p><p class="saved-device-note">保存在当前设备。退出登录或清除网站数据会移除收藏；删除原会话会保留收藏的文字副本。</p><p id="saved-feedback" role="status"></p><div id="saved-items"></div></div></div>
+          <div id="saved-samples"><article class="saved-note"><span class="note-date">日常碎片 · 示例</span><p>像一封每天都能打开的信。</p><button data-open-first><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><article class="saved-note"><span class="note-date">周末清单 · 示例</span><p>散步，翻几页书。<br>剩下的时间，留给临时的小心情。</p><button data-open-weekend><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><p class="workspace-note">当前显示收藏示例。连接后可查看此账户的收藏。</p></div><div id="saved-real" hidden><button type="button" class="nest-bookmarks" data-nest-open="star"><svg aria-hidden="true"><use href="#i-letter"/></svg>收藏的小纸条 <span>跨设备查看 ›</span></button><div class="saved-toolbar"><label><span class="sr-only">搜索收藏</span><input id="saved-search" type="search" placeholder="找一段想再读的话…" autocomplete="off"></label><button type="button" id="saved-refresh">刷新</button></div><p id="saved-count"></p><p class="saved-device-note">保存在当前设备。退出登录或清除网站数据会移除收藏；删除原会话会保留收藏的文字副本。</p><p id="saved-feedback" role="status"></p><div id="saved-items"></div></div></div>
       </section>
     </div>
   </div>
@@ -731,12 +746,22 @@
     <p role="status" aria-live="polite" id="memory-confirm-review-feedback"></p>
   </dialog>
   <dialog id="memory-dialog" class="mcp-panel" aria-labelledby="memory-title"><div class="sheet-header"><h2 id="memory-title">记忆库连接</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭记忆库连接"><svg><use href="#i-close"/></svg></button></div><p class="sheet-intro">先保存连接信息，等你的记忆库完成后接入。当前不会读取、写入或改变已有记忆。</p><span class="mcp-status">待接入 · 本机配置</span><form id="memory-form" class="mcp-form" autocomplete="off"><label for="memory-name">记忆库名称</label><input id="memory-name" maxlength="60" required placeholder="我们的记忆库"><label for="memory-url">服务地址</label><input id="memory-url" type="url" required maxlength="2048" placeholder="https://example.com/memory" spellcheck="false"><label for="memory-kind">连接协议</label><select id="memory-kind"><option value="http">HTTP API（之后核对接口）</option><option value="mcp">MCP Streamable HTTP</option></select><label for="memory-namespace">记忆空间（可选）</label><input id="memory-namespace" maxlength="120" placeholder="例如 our-home"><label for="memory-auth">服务端密钥环境变量（可选）</label><input id="memory-auth" maxlength="120" placeholder="MEMORY_API_KEY" spellcheck="false"><label class="mcp-preference"><input id="memory-enabled" type="checkbox" checked>接入后启用记忆召回</label><div class="dialog-actions"><button type="button" id="memory-refresh">刷新配置</button><button type="button" id="memory-delete" class="danger-button">删除配置</button><button type="submit" id="memory-save">保存配置</button></div></form><p class="field-note">这里只存环境变量名称，请勿填写真实密钥。接口适配完成后再验证召回和写入。</p><p id="memory-feedback" class="dialog-feedback" role="status"></p></dialog>
+  <dialog id="nest-dialog" aria-labelledby="nest-title">
+    <header class="nest-head">
+      <h2 tabindex="-1" id="nest-title">小窝</h2>
+      <button type="button" id="nest-switch" role="switch" aria-checked="false">小窝模式</button>
+      <button type="button" id="nest-close" aria-label="关闭小窝"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+    <p id="nest-status" role="status" aria-live="polite"></p>
+    <div id="nest-body"></div>
+  </dialog>
   <dialog id="chat-tools-dialog" class="chat-sheet" aria-labelledby="chat-tools-title">
     <div class="sheet-header">
       <h2 id="chat-tools-title">聊天工具</h2>
       <button type="button" class="icon-button" data-close-dialog aria-label="关闭聊天工具"><svg><use href="#i-close"/></svg></button>
     </div>
     <div class="chat-choices">
+      <button type="button" data-nest-open="note" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-letter"/></svg><span>小窝</span></button>
       <button type="button" id="model-button" data-open-connection aria-label="预览模型与连接入口" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-cloud"/></svg>模型与连接<small id="model-label">API</small></button>
       <button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-plug"/></svg><span id="mcp-chat-label">插件</span></button>
       <button type="button" data-open-worlds aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-au"/></svg><span>AU 世界书</span></button>

@@ -1,0 +1,398 @@
+/* The shared scrapbook lives on the signed-in relay. No content in localStorage. */
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s), ui=window.GuitingPreview, data=window.GuitingHomeData;
+  const dialog=$('#nest-dialog'), body=$('#nest-body'), paper=$('#nest-paper'), root=document.documentElement;
+  const pref='guiting_nest_mode_v1';
+  const names={note:'纸条',timeline:'时间线',media:'媒体柜',material:'素材库',diary:'日记',star:'收藏的纸条'};
+  const kinds={
+    note:['想说的话','提醒','小记录'],
+    timeline:['日常','项目','电影','共读','AU','修好的问题','重要对话','决定'],
+    media:['电影','书','视频','帖子','论文','图片','链接','音乐'],
+    material:['文件','AU 设定','Prompt','项目资料','常用链接','图片','贴纸'],
+    diary:['日记']
+  };
+  const invite={note:'写张纸条',timeline:'记一件事',media:'收进媒体柜',material:'添加素材',diary:'写日记'};
+  const intro={note:'留在首页的话',timeline:'我们一起走过的日子',media:'一起看，一起读',material:'以后还会用到的东西',diary:'写下今天',star:'收藏的纸条'};
+  const hints={note:'在这里写下想说的话，或从对话里选一句。',timeline:'记下一个决定、一次共读，或今天解决的小问题。',
+    media:'从聊天里收下电影、书和链接，也可以直接添加。',material:'存一份文件、图片或常用的文字。',diary:'从一件很小的事开始写吧。',star:'点一下纸条上的收藏，就能在这里找到它。'};
+  const errors={changed:'另一台设备已更新。请先保留编辑内容，再重新打开核对。',missing:'这条记录已移除，请重新打开。',invalid:'请核对日期、网址或文字长度。',
+    too_large:'单个文件最多 2 MiB。',full:'小窝的文件空间已满（128 MiB）。',login:'请先连接归汀。',link:'请填写有效的 http 或 https 网址。',
+    reference_missing:'原消息已不可用，保存在小窝的内容仍在。',reference_busy:'请等当前回复结束后再打开原文。',reference_changed:'原文或会话版本已变化，未跳转。',reference_offline:'原文未缓存，联网后再试。'};
+  let owner=null,home=null,homeTicket=0,page=0,tab='note',writing=false,editing=false,dirty=false;
+  const active=new Set(), urls=new Set();
+  const current=own=>own&&own===owner;
+  const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
+  const status=t=>$('#nest-status').textContent=t;
+  const speak=t=>dialog.open?status(t):ui.toast(t);
+  function el(tag,cls='',text) {
+    const x=document.createElement(tag);
+    if(cls)x.className='nest-'+cls;
+    if(text!=null)x.textContent=text;
+    return x;
+  }
+  function row(cls,...children){const x=el('div',cls);x.append(...children);return x;}
+  function btn(label,fn,cls='',glyph=''){
+    const b=el('button',cls);b.type='button';b.onclick=fn;
+    if(glyph)b.append(ui.icon(glyph));
+    b.append(label);return b;
+  }
+  function mode(){
+    let enabled=false;
+    try{enabled=localStorage.getItem(pref)==='1';}catch{}
+    enabled=!!owner&&enabled;
+    root.dataset.nest=enabled?'on':'off';
+    $('#settings-connection-title').textContent=enabled?'共同创作':'账号与连接';
+    $('#nest-mode-status').textContent=enabled?'已开启':'已关闭';
+    $('#nest-logout').hidden=!enabled;
+    $('#nest-switch').textContent=enabled?'小窝模式 · 开':'小窝模式 · 关';
+    for(const id of ['#nest-switch','#nest-mode'])$(id).setAttribute('aria-checked',String(enabled));
+    window.dispatchEvent(new Event('guiting:nest-mode'));
+  }
+  function toggle(){
+    if(!owner)return ui.toast('请先连接归汀。');
+    try{localStorage.setItem(pref,root.dataset.nest==='on'?'0':'1');mode();}
+    catch{ speak('没有保存成功，请检查浏览器的存储设置。'); }
+  }
+  $('#nest-mode').onclick=$('#nest-switch').onclick=toggle;
+  $('#nest-logout').onclick=()=>$('#live-logout').click();
+  window.addEventListener('storage',e=>{if(!e.key||e.key===pref)mode();});
+
+  async function request(own,suffix='',post=null){
+    if(!current(own))throw Error('login');
+    const c=new AbortController(),timer=setTimeout(()=>c.abort(),25000);active.add(c);
+    try{
+      const r=await own.request('/app/nest'+suffix,{cache:'no-store',signal:c.signal,redirect:'error',
+        ...(post?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(post)}:{})});
+      const v=await r.json();
+      if(!current(own))throw Error('login');
+      if(!r.ok||v.ok!==true||v.contract_version!==1)throw Error(v.error||'load');
+      return v;
+    }finally{active.delete(c);clearTimeout(timer);}
+  }
+  function safeUrl(s){
+    if(!/^https?:\/\/[^\s\\]+$/i.test(s))return '';
+    try{const u=new URL(s);if(!u.username&&!u.password&&u.hostname&&u.port!=='0')return u.href;}catch{}
+    return '';
+  }
+  function release(){
+    for(const url of urls)URL.revokeObjectURL(url);
+    urls.clear();page++;editing=dirty=false;
+    body.replaceChildren();body.scrollTop=0;status('');
+  }
+  function busy(v){
+    writing=v;dialog.dataset.busy=String(v||editing);
+    body.inert=v;paper.inert=v;$('#nest-close').disabled=v;$('#nest-switch').disabled=v;
+    if(v)status('正在保存…');
+  }
+  function leave(){
+    if(writing||dirty&&!confirm('还没有保存，放弃这次编辑吗？'))return;
+    dialog.close();release();
+  }
+  $('#nest-close').onclick=leave;
+  dialog.addEventListener('cancel',e=>{e.preventDefault();leave();});
+  dialog.addEventListener('close',()=>{if(!dialog.open)release();});
+  function clear(){
+    owner=null;home=null;homeTicket++;
+    for(const c of active)c.abort();
+    release();busy(false);dialog.close();paintHome();mode();
+    $('#nest-home').hidden=true;$('#chat-tools-dialog [data-nest-open]').hidden=true;
+  }
+  function bind(next){
+    owner=next;$('#nest-home').hidden=false;$('#chat-tools-dialog [data-nest-open]').hidden=false;
+    mode();void refreshHome();
+  }
+  async function refreshHome(){
+    const own=owner;
+    if(!own||writing)return;
+    const n=++homeTicket;
+    try{
+      const result=await request(own,'?tab=home');
+      if(!current(own)||n!==homeTicket||!Array.isArray(result.items))return;
+      home=result.items[0]||null;paintHome();
+    }catch{/* Leave the last known paper on screen during a reconnect. */}
+  }
+  window.addEventListener('guiting:page-change',e=>{if(['desktop','list'].includes(e.detail?.page))void refreshHome();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshHome();});
+  window.addEventListener('online',refreshHome);
+
+  function paintHome(){
+    const h=home,whisper=$('#nest-whisper');
+    paper.replaceChildren();paper.hidden=!h;
+    whisper.hidden=!h;whisper.textContent=h?.text||'';$('#rd-us-widget').toggleAttribute('data-paper',!!h);
+    $('#nest-whisper-label').textContent=h?'读纸条 ›':'';
+    if(!h)return;
+    const close=btn('',()=>flag(h,'pin',false),'dismiss','close');
+    const label=el('span','caption',h.tag+'　·　'+h.day.replaceAll('-','.'));
+    label.prepend(ui.icon('letter'));
+    close.setAttribute('aria-label','从首页关闭纸条，保留在信箱');
+    const content=btn(h.text,()=>open('note',h),'hand');
+    content.setAttribute('aria-label','读完整纸条 · '+h.text.slice(0,32));
+    paper.append(row('byline',label,close),content,
+      row('paper-actions',star(h),line(h),btn('信箱 ›',()=>open('note'))));
+  }
+  function star(r){const b=btn(r.starred?'已收藏':'收藏',()=>flag(r,'star',!r.starred),'','heart');b.setAttribute('aria-pressed',String(!!r.starred));return b;}
+  function line(r){const b=btn(r.on_line?'已在时间线':'存入时间线',()=>flag(r,'timeline',!r.on_line),'','check');b.setAttribute('aria-pressed',String(!!r.on_line));return b;}
+  function flag(r,op,value){
+    if(op==='pin'&&value&&home&&!confirm('换掉首页上的纸条？原来那张会留在信箱里。'))return;
+    return change({id:r.id,rev:r.rev,op,value,pin:op==='pin'&&value?home?.id||'':''});
+  }
+  async function change(payload,after=tab){
+    const own=owner;
+    if(!own||writing)return;
+    ++homeTicket;busy(true);
+    try{
+      const res=await request(own,'',payload);
+      if(!current(own))return;
+      if(!res.item&&res.deleted!==payload.id)throw Error('save');
+      if(res.item?.pinned)home=res.item;
+      else if(home?.id===payload.id)home=null;
+      paintHome();busy(false);
+      if(dialog.open)showList(after);
+      else if(payload.op==='pin'&&!payload.value)ui.toast('已收回信箱');
+      else if(payload.op==='star')ui.toast(payload.value?'已存入收藏里的小纸条':'已取消收藏');
+      else if(payload.op==='timeline')ui.toast(payload.value?'已存入时间线':'已从时间线移除');
+      if(!dialog.open)void refreshHome();
+    }catch(e){
+      if(!current(own))return;
+      busy(false);speak(errors[e.message]||'还不能确认保存结果。请稍后核对，原文不会改变。');
+      void refreshHome();
+    }
+  }
+  function open(which='note',featured=null){
+    if(!owner||writing||!Object.hasOwn(names,which))return false;
+    if(!dialog.open)dialog.showModal();
+    showList(which,featured);return true;
+  }
+  for(const b of document.querySelectorAll('[data-nest-open]'))b.onclick=()=>open(b.dataset.nestOpen);
+  function head(title){
+    release();dialog.dataset.busy='false';
+    $('#nest-title').textContent=title;$('#nest-title').focus({preventScroll:true});
+  }
+  function showList(which,featured=null){
+    tab=which;head('小窝');
+    const n=page,own=owner;
+    body.dataset.shelf=tab;
+    const tabs=row('tabs');
+    tabs.setAttribute('role','group');tabs.setAttribute('aria-label','共同生活');
+    for(const k of Object.keys(kinds)){
+      const b=btn(names[k],()=>showList(k));
+      b.setAttribute('aria-pressed',String(k===tab));tabs.append(b);
+    }
+    body.append(tabs);
+    const heading=row('heading',el('h3','',intro[tab]));
+    if(which!=='star')heading.append(btn(invite[tab],()=>edit(tab),'primary','plus'));
+    body.append(heading);
+    if(tab==='note'||tab==='star'){
+      const links=row('links',btn(tab==='star'?'所有纸条':'收藏的纸条',()=>showList(tab==='star'?'note':'star'),'','heart'),
+        btn('聊天收藏 ›',()=>{dialog.close();release();ui.showPage('saved');}));
+      body.append(links);
+    }
+    const list=el('div','entries'),more=btn('查看更多',()=>load(next),'more');
+    let next='';
+    // A paper can be repinned from years ago, outside the first page of the inbox.
+    const priority=which==='note'?refreshHome():null;
+    const displayed=new Set();
+    function append(item,full=false){
+      if(!item||displayed.has(item.id))return;
+      displayed.add(item.id);list.append(card(item,full));
+    }
+    append(featured,true);
+    body.append(list,more);
+    async function load(cursor){
+      more.hidden=true;status('正在翻开…');
+      try{
+        const [v]=await Promise.all([
+          request(own,'?tab='+which+(cursor?'&before='+encodeURIComponent(cursor):'')),priority
+        ]);
+        if(n!==page||!current(own))return;
+        if(!Array.isArray(v.items)||typeof v.next!=='string')throw Error('load');
+        status('');
+        if(!cursor&&which==='note')append(v.items.find(r=>r.pinned)||home,true);
+        for(const r of v.items)append(r);
+        if(!list.childElementCount){
+          const img=el('img','art');img.alt='';img.src='relic-assets/26_satin_bow_heart.png';
+          list.append(row('empty',img,el('p','',hints[tab])));
+        }
+        next=v.next;more.hidden=!next;more.textContent='查看更多';
+      }catch{
+        if(n!==page||!current(own))return;
+        status('暂时无法读取，请联网后重试。');more.textContent='重试';more.hidden=false;
+      }
+    }
+    void load('');
+  }
+  function card(r,full=false){
+    const x=el('article','card');x.dataset.entry=r.id;
+    const meta=el('span','date',r.day.replaceAll('-','.')+'　·　'+r.tag+(r.pinned?'　·　首页':''));
+    const options=el('details','options'),summary=el('summary','','管理');
+    const remove=btn('删除',()=>{
+      if(confirm('从小窝删除这条记录及其附件？收藏和时间线中的同一条记录也会移除。聊天原文不受影响。'))
+        void change({op:'delete',id:r.id,rev:r.rev});
+    },'danger');
+    options.append(summary,btn('编辑',()=>edit(r.kind,r)),remove);
+    x.append(row('meta',meta,options));
+    if(r.title)x.append(el('h4','',r.title));
+    if(r.text){
+      const text=el('p','copy',r.text);
+      x.append(text);
+      if(!full&&r.text.length>160){
+        text.classList.add('nest-clamp');
+        const toggle=btn('展开全文',()=>{toggle.textContent=text.classList.toggle('nest-clamp')?'展开全文':'收起全文';},'source');
+        x.append(toggle);
+      }
+    }
+    if(safeUrl(r.url)){
+      const a=el('a','source','打开 '+new URL(r.url).hostname+' ↗');
+      a.href=safeUrl(r.url);a.rel='noopener noreferrer';a.target='_blank';x.append(a);
+    }
+    if(r.size){
+      const file=btn(r.filename+' · '+Math.ceil(r.size/1024)+' KiB',()=>getFile(r,file),'file','down');
+      x.append(file);
+    }
+    if(r.source){
+      const s=r.source;
+      const b=btn('回到原文 · '+s.title+(s.imageCount?' · '+s.imageCount+' 张图':'')+' ›',async()=>{
+        const own=owner,n=page;b.disabled=true;
+        try{
+          await own.openReference({source:s},()=>current(own)&&n===page&&dialog.open);
+          if(current(own)&&n===page){dialog.close();release();document.querySelector('.favorite-target')?.focus({preventScroll:true});}
+        }catch(e){if(n===page)status(errors[e.message]||'暂时没有找到原消息。');}
+        finally{b.disabled=false;}
+      },'source');
+      x.append(b);
+    }
+    if(r.kind==='note'){
+      x.append(row('paper-actions',star(r),line(r),btn(r.pinned?'撤下首页':'放到首页',()=>flag(r,'pin',!r.pinned))));
+    }else if(r.text)x.append(btn('复制文字',()=>uiCopy(r.text),'source','copy'));
+    return x;
+  }
+  async function uiCopy(text){
+    try{await navigator.clipboard.writeText(text);status('文字已复制。');}
+    catch{status('请按住文字手动复制。');}
+  }
+  function photoType(bytes){
+    // Only preview known raster signatures, independent of the uploaded filename.
+    const matches=(...signature)=>signature.every((value,i)=>bytes[i]===value);
+    if(matches(137,80,78,71,13,10,26,10))return 'image/png';
+    if(matches(255,216,255))return 'image/jpeg';
+    if(matches(71,73,70,56,55,97)||matches(71,73,70,56,57,97))return 'image/gif';
+    if(matches(82,73,70,70)&&String.fromCharCode(...bytes.slice(8,12))==='WEBP')return 'image/webp';
+    return '';
+  }
+  async function getFile(r,b){
+    const own=owner,n=page;b.disabled=true;
+    try{
+      const v=await request(own,'/'+encodeURIComponent(r.id)+'/file');
+      if(!current(own)||n!==page)return;
+      const bytes=Uint8Array.from(atob(v.data),s=>s.charCodeAt(0));
+      if(bytes.length!==r.size)throw Error('file');
+      const type=photoType(bytes),url=URL.createObjectURL(new Blob([bytes],{type:type||'application/octet-stream'}));urls.add(url);
+      const a=el('a','source','下载 '+r.filename);a.href=url;a.download=r.filename;b.replaceWith(a);
+      if(type){
+        const img=el('img','photo');img.alt=r.filename;img.src=url;img.onerror=()=>img.remove();a.before(img);
+      }else a.click();
+    }catch{if(n===page)status('未能读取文件，请稍后重试。');}
+    finally{b.disabled=false;}
+  }
+  function field(name,control,label){
+    control.id='nest-'+name;
+    const l=el('label','field');l.append(el('span','',label),control);return l;
+  }
+  function choices(values){
+    const x=el('select');
+    for(const [k,label] of Object.entries(values))x.add(new Option(label,k));
+    return x;
+  }
+  function encode(file){
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();reader.onerror=reader.onabort=()=>reject(Error('file'));
+      reader.onload=()=>resolve({name:file.name,data:String(reader.result).split(',')[1]});reader.readAsDataURL(file);
+    });
+  }
+  function edit(initial,record=null,origin=null){
+    const own=owner;
+    if(!own||writing)return;
+    if(!dialog.open)dialog.showModal();
+    head(origin?'收进小窝':record?'编辑'+names[initial]:invite[initial]);
+    editing=true;dialog.dataset.busy='true';
+    const n=page,pin=home?.id||'',id=record?.id||Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+    const form=el('form','editor');form.autocomplete='off';form.addEventListener('input',()=>{dirty=true;});
+    const source=record?.source||origin?.source||null;
+    if(source)form.append(el('p','from','摘自「'+source.title+'」 · '+(source.role==='ai'?'回复':'提问')+(source.imageCount?' · 图片请回到原文查看':'')));
+    const destination=choices(Object.fromEntries(Object.keys(kinds).map(k=>[k,names[k]])));
+    destination.value=initial;
+    const tag=el('select'),date=el('input'),title=el('input'),text=el('textarea'),url=el('input'),file=el('input');
+    date.type='date';date.value=record?.day||today();date.required=true;
+    title.maxLength=100;title.value=record?.title||'';title.placeholder='留个名字，方便再找';
+    text.value=record?.text??origin?.text??'';text.rows=6;
+    url.maxLength=2048;url.inputMode='url';url.placeholder='https://';url.value=record?.url||origin?.url||'';
+    file.type='file';
+    const tagField=field('tag',tag,'分类'),titleField=field('name',title,'标题 · 选填'),urlField=field('url',url,'网址 · 选填'),
+      fileField=field('file',file,'图片或文件 · 选填，最多 2 MiB');
+    const hint=el('p','hint'),save=el('button','primary','保存');save.type='submit';save.id='nest-save';
+    function update(){
+      const k=destination.value,note=k==='note';
+      tag.replaceChildren(...kinds[k].map(v=>new Option(v,v)));
+      if(record)tag.value=record.tag;
+      else if(source?.imageCount&&kinds[k].includes('图片'))tag.value='图片';
+      else if(url.value&&kinds[k].includes('链接'))tag.value='链接';
+      tagField.hidden=tag.options.length===1;
+      titleField.hidden=note;urlField.hidden=note||k==='diary';
+      fileField.hidden=!!record||!['media','material'].includes(k);
+      text.placeholder=note?'一句想说的话…':hints[k];text.required=note||k==='diary';
+      text.maxLength=note?500:12000;
+      save.textContent=note&&!record?'放到首页':'保存';
+      hint.textContent=note&&!record?(pin?'原来的纸条会留在信箱。':'首页会显示这一张纸条。')+'最多 500 字。':
+        record?.filename?'保留附件 · '+record.filename:'保存在归汀的小窝里，登录后可以跨设备查看。';
+    }
+    destination.onchange=update;update();
+    if(!record)form.append(field('kind',destination,'放在哪里'));
+    form.append(row('fields',tagField,field('date',date,'日期')),titleField,field('text',text,'内容'),urlField,fileField,hint,
+      row('form-actions',btn('取消',()=>{
+        if(origin)return leave();
+        if(!dirty||confirm('放弃这次编辑吗？'))showList(tab);
+      }),save));
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(writing||!current(own)||n!==page)return;
+      const k=destination.value,link=urlField.hidden?'':url.value.trim(),f=fileField.hidden?null:file.files[0],
+        name=titleField.hidden?'':title.value.trim(),value=text.value;
+      if(value.length>text.maxLength)return status('请将内容缩短至 '+text.maxLength+' 字以内再保存。');
+      if(!value.trim()&&(text.required||!(name||link||f)))return status('写点内容、填个标题或添加文件后再保存。');
+      if(link&&!safeUrl(link))return status(errors.link);
+      if(f&&(!f.size||f.size>2*1024*1024||f.name.length>160))return status('请选择非空文件，文件名不超过 160 字，大小不超过 2 MiB。');
+      const fields={id,tag:tag.value,day:date.value,title:name,text:value,url:link};
+      status('');
+      if(record)return change({...fields,op:'edit',rev:record.rev},tab);
+      let payload=null;
+      if(f){
+        busy(true);
+        try{payload=await encode(f);}
+        catch{if(n===page)status('无法读取这个文件，请重新选择。');return;}
+        finally{if(n===page)busy(false);}
+      }
+      if(!current(own)||n!==page)return;
+      await change({...fields,op:'create',kind:k,file:payload,source,pin:k==='note'?pin:''},k);
+    };
+    body.append(form);
+  }
+  async function collect(client,sid,m){
+    const own=owner,n=page;
+    if(!own||client!==own.client||sid!==client.state.active||writing||dialog.open)return;
+    try{
+      const conversationId=client.conversationOf(sid);
+      const images=data.questionImages(m);
+      const source={conversationId,sessionId:sid,messageId:m.id,role:m.from,
+        title:(client.state.sessions.find(s=>s.id===conversationId)?.title||'旧主线记录').slice(0,240),
+        textHash:await data.hashText(m.text),imageCount:images.length,imageHash:images.length?await data.imageHash(images):''};
+      if(!current(own)||n!==page||sid!==client.state.active||dialog.open||$('#page-chat').hidden)return;
+      const text=m.text||images.length+' 张图片',link=text.match(/https?:\/\/[^\s<>"「」]+/i)?.[0].replace(/[。，、；！？）]+$/,'')||'';
+      const url=safeUrl(link)?link:'';
+      edit(images.length||url?'media':text.length<=500?'note':'timeline',null,{source,text,url});
+    }catch{if(current(own))ui.toast('暂时无法保存原文位置，请稍后再试。');}
+  }
+  window.GuitingNest=Object.freeze({bind,clear,open,collect,prepareUpdate(){
+    if(writing||dirty)throw Error('nest_busy');
+  }});
+})();
