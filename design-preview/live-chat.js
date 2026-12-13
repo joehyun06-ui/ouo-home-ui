@@ -901,6 +901,11 @@
     const root=owner.conversationOf(session.id),version=owner.state.active;
     window.GuitingContext[mode==='budget'?'openBudget':mode==='continuation'?'openContinuation':'open']({id:session.id,title:session.title,provider:session.provider,
       root,
+      clockVersion:()=>{
+        if(owner!==client||!token||relay!==transport||owner.state.status!=='online'||owner.state.active!==version)return null;
+        const id=owner.conversationOf(version)===root?version:owner.selectedVersion(root);
+        return owner.conversationOf(id)===root&&owner.state.sessions.some(s=>s.id===id&&s.provider===session.provider)?id:null;
+      },
       identitySources:()=>owner.visibleSessions().filter(s=>s.id!==root&&['api','codex'].includes(s.provider))
         .map(({id,title,provider})=>({id,title,provider})),
       recentMessages:()=>{

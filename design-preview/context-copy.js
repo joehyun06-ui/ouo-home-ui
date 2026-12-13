@@ -34,8 +34,9 @@
     if(!id(root)||value?.ok!==true||value.contract_version!==1||value.root_id!==root||!revision(value.revision)||
        value.capsule_version!==undefined&&value.capsule_version!==1)throw Error('context_invalid');
     const clean=config(value.config);
-    if(value.revision===0&&!isDefault(clean))throw Error('context_invalid');
-    return {revision:value.revision,config:clean};
+    if(value.sleep_enabled!==undefined&&typeof value.sleep_enabled!=='boolean')throw Error('context_invalid');
+    if(value.revision===0&&(!isDefault(clean)||value.sleep_enabled===false))throw Error('context_invalid');
+    return {revision:value.revision,config:clean,...(value.sleep_enabled===undefined?{}:{sleep_enabled:value.sleep_enabled})};
   }
   function projected(value,now){
     const clean=config(value),on=clean.capsule_enabled!==false;
@@ -48,25 +49,31 @@
   }
   function capture(value,root){
     const v=payload(value,root);
-    return {contract_version:1,source_root_id:root,source_revision:v.revision,config:projected(v.config,Date.now())};
+    return {contract_version:1,source_root_id:root,source_revision:v.revision,config:projected(v.config,Date.now()),
+      ...(v.sleep_enabled===false?{sleep_enabled:false}:{})};
   }
   function validSnapshot(value){
     // Expiry after review does not change a previously confirmed copy's identity.
-    try{return value?.contract_version===1&&Object.keys(value).length===4&&id(value.source_root_id)&&revision(value.source_revision)
+    try{return value?.contract_version===1&&Object.keys(value).length===(value.sleep_enabled===false?5:4)&&
+      (!Object.hasOwn(value,'sleep_enabled')||value.sleep_enabled===false&&value.source_revision>0)&&
+      id(value.source_root_id)&&revision(value.source_revision)
       &&equal(projected(value.config,-Infinity),value.config)&&(value.source_revision!==0||isDefault(value.config));}
     catch{return false;}
   }
   async function ensure(snapshot,root,{read,patch,started,beforeWrite,check}){
     if(!validSnapshot(snapshot)||root===snapshot.source_root_id)throw Error('continuation_context_unconfirmed');
     let target;try{target=payload(await read(root),root);}catch{throw Error('continuation_context_unconfirmed');}check();
-    if(equal(target.config,snapshot.config))return;
+    const matches=v=>equal(v.config,snapshot.config)&&(v.sleep_enabled!==false)===(snapshot.sleep_enabled!==false);
+    if(matches(target))return;
+    if(snapshot.sleep_enabled===false&&target.sleep_enabled===undefined)throw Error('continuation_context_unconfirmed');
     if(target.revision!==0||!isDefault(target.config))throw Error('continuation_context_target_changed');
     if(started)throw Error('continuation_context_unconfirmed');
     await beforeWrite();check();
     try{
-      const written=payload(await patch(root,{revision:0,config:structuredClone(snapshot.config)}),root);check();
-      if(written.revision<1||!equal(written.config,snapshot.config))throw Error('context_invalid');
-      const confirmed=payload(await read(root),root);check();if(!equal(confirmed.config,snapshot.config))throw Error('continuation_context_target_changed');
+      const written=payload(await patch(root,{revision:0,config:structuredClone(snapshot.config),
+        ...(snapshot.sleep_enabled===false?{sleep_enabled:false}:{})}),root);check();
+      if(written.revision<1||!matches(written))throw Error('context_invalid');
+      const confirmed=payload(await read(root),root);check();if(!matches(confirmed))throw Error('continuation_context_target_changed');
     }catch(error){if(error.message==='continuation_context_target_changed')throw error;throw Error('continuation_context_unconfirmed');}
   }
   function linesFor(c,labels){
@@ -92,6 +99,7 @@
   function describe(s){
     if(!validSnapshot(s))return '设置副本不可用';
     const c=s.config,lines=['来源设置修订 '+s.source_revision];
+    if(s.sleep_enabled===false)lines.push('睡眠模式已关闭');
     if(c.capsule_enabled===false)return [...lines,'状态胶囊已关闭，内容未带入'].join('\n');
     for(const [flag,title,fields]of [['relationship_enabled','称呼与关系',persona],['state_enabled','本窗状态',state]]){
       lines.push(title+'：'+(c[flag]?'启用':'关闭，内容未带入'));
