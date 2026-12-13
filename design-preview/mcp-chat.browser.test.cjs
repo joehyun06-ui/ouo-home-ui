@@ -36,11 +36,15 @@ for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decision
     assert.deepEqual(await page.evaluate(()=>fixture.puts[0]),{revision:0,config_revision:1,plugin_ids:['reader']});
     await page.locator('#mcp-chat-close').click();
     await page.evaluate(()=>{
-      fixture.actions=[{id:'action1',revision:0,status:'pending',message_id:42,generation_id:'api-gen-42',plugin_name:'阅读插件',url:'https://example.com/mcp',tool_name:'lookup',arguments:{query:'合成参数 <img src=x onerror=alert(1)>'},result:null}];
+      fixture.actions=[{id:'action1',action:'delete',revision:0,status:'pending',message_id:42,generation_id:'api-gen-42',plugin_name:'阅读插件',url:'https://example.com/mcp',tool_name:'lookup',arguments:{query:'合成参数 <img src=x onerror=alert(1)>'},result:null}];
       window.mcpTicker=setInterval(mcpUpdate,100);
     });
     await page.locator('#mcp-chat-notice').waitFor({state:'visible'});await page.evaluate(()=>clearInterval(mcpTicker));await page.locator('#mcp-chat-notice').click();
     await page.locator('[data-action-id="action1"] [data-decision="approve"]').waitFor();assert.equal(await page.locator('#mcp-chat-actions img').count(),0);
+    assert.equal(await page.locator('.mcp-action-kind').textContent(),'删除');
+    assert.match(await page.locator('#mcp-chat-actions').textContent(),/无法恢复/);
+    assert.match(await page.locator('#mcp-chat-actions pre').textContent(),/合成参数/);
+    assert.doesNotMatch(await page.locator('#mcp-chat-actions').textContent(),/example.com\/mcp/);
     for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('#mcp-chat-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
     await page.setViewportSize({width:390,height:844});fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
     await page.screenshot({path:path.join(__dirname,'../test-artifacts/home-mcp-chat-'+engine.name()+'.png')});
@@ -53,11 +57,19 @@ for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decision
     await page.evaluate(()=>fixture.fail=false);await page.locator('#mcp-chat-refresh').click();await page.getByText('已确认，准备执行',{exact:true}).waitFor();assert.equal(await page.locator('[data-decision="approve"]').count(),0);
     await page.evaluate(()=>{fixture.actions[0].status='completed';fixture.actions[0].revision++;fixture.actions[0].result='<script>synthetic</script>';});
     await page.locator('#mcp-chat-refresh').click();await page.getByText('已完成',{exact:true}).waitFor();assert.equal(await page.locator('#mcp-chat-actions script').count(),0);
+    assert.doesNotMatch(await page.locator('#mcp-chat-actions').textContent(),/合成参数|synthetic|example.com/);
+    assert.equal(await page.locator('#mcp-chat-actions pre').count(),0);
     await page.locator('#mcp-chat-close').click();await chooseChatTool(page,'#mcp-chat-button');await page.getByText('已完成',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>fixture.posts.length),2);
     await page.evaluate(()=>{fixture.sid='codex';mcpUpdate();});assert.equal(await page.locator('#mcp-chat-dialog').evaluate(el=>el.open),false);
     await page.evaluate(()=>{fixture.actions[0].id='native-action';fixture.actions[0].generation_id='codex-gen-1';fixture.actions[0].status='pending';fixture.actions[0].revision=0;});
     await chooseChatTool(page,'#mcp-chat-button');await page.getByText('选择从下一条消息生效，每次调用都需要单独确认。',{exact:true}).waitFor();
     await page.locator('[data-action-id="native-action"] [data-decision="approve"]').click();await page.getByText('已确认，等待执行结果。',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>fixture.posts.length),3);
+    await page.locator('#mcp-chat-close').click();
+    await page.evaluate(()=>GuitingMcpChat.update({sid:'codex',provider:'codex',online:true,generationActive:false}));
+    await chooseChatTool(page,'#mcp-chat-button');
+    await page.getByText('已确认，准备执行',{exact:true}).waitFor();
+    await page.evaluate(()=>{fixture.actions[0].status='completed';fixture.actions[0].revision++;});
+    await page.getByText('已完成',{exact:true}).waitFor({timeout:8000});
     await page.locator('#mcp-chat-close').click();await page.evaluate(()=>{fixture.old=true;fixture.sid='old-codex';mcpUpdate();});
     await chooseChatTool(page,'#mcp-chat-button');await page.getByText('此旧 Codex 会话尚未注册插件工具，请新建 Codex 会话后选择插件。',{exact:true}).waitFor();assert.equal(await page.locator('#mcp-chat-save').isDisabled(),true);
     await page.evaluate(()=>{fixture.auth=false;window.dispatchEvent(new Event('guiting:auth-change'));});assert.equal(await page.locator('#mcp-chat-dialog').evaluate(el=>el.open),false);

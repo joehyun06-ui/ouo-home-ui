@@ -167,3 +167,61 @@ test('MCP drafts persist and edit safely; call information is in chat tools; sam
   }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
 
+
+for(const engine of [chromium,webkit])test('Reviewed plugin permissions and changed tool definitions in '+engine.name(),{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});let browser;
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
+  try{
+    browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=profile');
+    await page.evaluate(()=>{
+      window.inventory={ok:true,contract_version:1,storage:'server',execution_enabled:false,action_policy:1,revision:0,plugins:[]};
+      window.authenticated=true;window.checks=0;window.changed=false;window.puts=0;
+      window.GuiTingProviderHost={authenticated:()=>authenticated,request:async(path,options={})=>{
+        const reply=data=>new Response(JSON.stringify(data)),p=inventory.plugins[0];
+        if(path.endsWith('/inspect')){
+          checks++;
+          const tools=['lookup','save_note','delete_note','unknown'].map((name,i)=>({name,description:'<img src=x onerror=alert(1)>',
+            suggested_action:['read','write','delete','other'][i],supported:true,digest:(changed&&!i?'9':String(i)).repeat(64)}));
+          return reply({ok:true,execution_enabled:false,plugin_id:p.id,revision:inventory.revision,checked_at:new Date().toISOString(),status:'reachable',tools,truncated:false});
+        }
+        if(path.endsWith('/credentials'))return reply({ok:true,plugin_id:p.id,revision:inventory.revision,credential_revision:0,configured:false,bearer_configured:false,header_names:[],execution_enabled:false});
+        if(options.method==='PUT'){
+          const body=JSON.parse(options.body);puts++;
+          if(body.revision!==inventory.revision)return new Response('{}',{status:409});
+          inventory.plugins=body.plugins;inventory.revision++;
+        }
+        return reply(inventory);
+      }};
+      window.dispatchEvent(new Event('guiting:auth-change'));
+    });
+    const el=selector=>page.locator(selector),button=name=>page.getByRole('button',{name,exact:true});
+    await el('[data-open-mcp]').click();await el('#mcp-sample').click();
+    assert.equal(await el('#mcp-command').inputValue(),'guiting-text');
+    await el('#mcp-startup').fill('8');await el('#mcp-timeout').fill('36');
+    assert.deepEqual(JSON.parse(await el('#mcp-options').inputValue()),{startup_timeout_sec:8,tool_timeout_sec:36});
+    await el('#mcp-transport').selectOption('sse');await el('#mcp-name').fill('示例插件');await el('#mcp-url').fill('https://example.org/events');
+    await el('#mcp-env').fill('DEMO_KEY');await el('#mcp-save').click();await button('管理密钥 示例插件').click();
+    await page.getByText('尚未配置密钥',{exact:true}).waitFor();assert.equal(await el('#mcp-oauth-section').isVisible(),false);
+    await button('关闭插件密钥').click();
+    assert.deepEqual(await page.evaluate(()=>[checks,inventory.plugins[0].permissions,inventory.plugins[0].options.bearer_token_env_var]),[0,{blocked:['write','delete','other'],tools:[]},'DEMO_KEY']);
+    await button('工具与权限 示例插件').click();await el('#mcp-policy-check').click();await el('.mcp-rule').first().waitFor();
+    assert.equal(await el('#mcp-rule-list img').count(),0);
+    assert.equal(await el('.mcp-rule input:checked').count(),0);
+    assert.deepEqual(await el('.mcp-rule select').nth(2).locator('option').allTextContents(),['删除']);
+    await el('.mcp-rule input').first().check();await el('#mcp-operation-list input[value=write]').check();
+    await el('#mcp-read-only').click();assert.equal(await el('#mcp-operation-list input:checked').count(),1);
+    for(const width of [320,390,1440]){await page.setViewportSize({width,height:844});assert.ok(await el('#mcp-policy').evaluate(e=>e.scrollWidth<=e.clientWidth+1));}
+    await el('#mcp-policy-save').click();await el('#mcp-policy').waitFor({state:'hidden'});
+    assert.deepEqual(await page.evaluate(()=>inventory.plugins[0].permissions.tools.map(t=>t.enabled)),[true,false,false,false]);
+    await button('停用 示例插件').click();await button('启用 示例插件').click();
+    await button('编辑 示例插件').click();await el('#mcp-name').fill('新名称');await el('#mcp-save').click();
+    await button('工具与权限 新名称').click();assert.equal(await el('.mcp-rule input:checked').count(),1);
+    await page.evaluate(()=>window.changed=true);await el('#mcp-policy-check').click();
+    await page.getByText('定义已变化',{exact:false}).waitFor();assert.equal(await el('.mcp-rule input:checked').count(),0);
+    assert.equal(await page.evaluate(()=>checks),2);
+    await page.evaluate(()=>{window.authenticated=false;window.dispatchEvent(new Event('guiting:auth-change'));});
+    assert.equal(await el('#mcp-policy').isVisible(),false);assert.equal(await el('#mcp-rule-list').textContent(),'');assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

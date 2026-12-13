@@ -336,7 +336,7 @@
             <div class="settings-menu">
               <button type="button" data-open-connection><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>模型与连接<small>账号登录、API 与 Codex CLI</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
               <button type="button" data-open-memory><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>记忆库连接<small>查看记忆库连接状态</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
-              <button type="button" data-open-mcp><svg aria-hidden="true"><use href="#i-plug"/></svg><span>MCP 插件设置<small>管理插件与连接地址</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" data-open-mcp><svg aria-hidden="true"><use href="#i-plug"/></svg><span>MCP 插件设置<small>连接方式、密钥与工具权限</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
             </div>
           </section>
           <section class="workspace-panel settings-group" aria-labelledby="settings-device-title">
@@ -474,7 +474,7 @@
   </dialog>
   <dialog id="mcp-chat-dialog" class="mcp-panel" aria-labelledby="mcp-chat-title">
     <div class="sheet-header"><h2 id="mcp-chat-title">本窗插件与调用</h2><button type="button" id="mcp-chat-close" class="icon-button" aria-label="关闭本窗插件"><svg><use href="#i-close"/></svg></button></div>
-    <p class="sheet-intro">选择本窗可用的插件。模型能看到工具说明；确认调用时，所列参数会发送给插件。工具返回内容会用于继续回复。</p>
+    <p class="sheet-intro">选择本窗可用的插件。确认后才发送参数，返回内容会用于回复。历史记录只显示工具、动作和状态。</p>
     <details><summary>本窗可用插件</summary><div id="mcp-chat-plugins"></div><div class="dialog-actions"><button type="button" id="mcp-chat-save" disabled class="primary-action">保存选择</button></div></details>
     <div class="settings-toolbar"><button type="button" id="mcp-chat-refresh">刷新状态</button></div>
     <p id="mcp-chat-feedback" class="dialog-feedback" role="status"></p>
@@ -485,7 +485,7 @@
     <div class="sheet-header"><h2 id="mcp-credentials-title">插件密钥</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭插件密钥"><svg><use href="#i-close"/></svg></button></div>
     <p id="mcp-credentials-name" class="sheet-intro"></p>
     <p id="mcp-credentials-status" class="dialog-feedback" role="status"></p>
-    <section class="mcp-form" aria-label="OAuth 账号授权">
+    <section class="mcp-form" id="mcp-oauth-section" aria-label="OAuth 账号授权">
       <h3>账号授权</h3>
       <p id="mcp-oauth-status" class="sheet-intro">支持 OAuth 的插件可以在服务商页面登录。</p>
       <details><summary>已注册的客户端（可选）</summary>
@@ -511,22 +511,43 @@
       <div class="dialog-actions"><button type="button" id="mcp-credentials-refresh">刷新状态</button><button type="button" id="mcp-credentials-remove" class="danger-button">移除全部</button><button type="submit" id="mcp-credentials-save" class="primary-action">保存密钥</button></div>
     </form>
   </dialog>
+  <dialog id="mcp-policy" class="mcp-panel" aria-labelledby="mcp-policy-title">
+    <div class="sheet-header"><h2 id="mcp-policy-title">工具与权限</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭工具权限"><svg><use href="#i-close"/></svg></button></div>
+    <p id="mcp-policy-name" class="sheet-intro"></p>
+    <form id="mcp-policy-form" autocomplete="off">
+      <div class="mcp-policy-heading"><h3>允许的动作</h3><button type="button" id="mcp-read-only">仅允许读取</button></div>
+      <div id="mcp-operation-list"></div>
+      <p class="field-note">只开放勾选的工具。动作分类供你核对，实际行为取决于插件。每次调用仍需确认。</p>
+      <div class="mcp-policy-heading"><h3>工具清单</h3><button type="button" id="mcp-policy-check">检测连接</button></div>
+      <p id="mcp-policy-note" class="field-note"></p>
+      <div id="mcp-rule-list"></div>
+      <p id="mcp-policy-feedback" class="dialog-feedback" role="status"></p>
+      <div class="dialog-actions"><button type="button" data-close-dialog>取消</button><button type="submit" class="primary-action" id="mcp-policy-save">保存权限</button></div>
+    </form>
+  </dialog>
   <dialog id="mcp-dialog" class="mcp-panel" aria-labelledby="mcp-title">
     <div class="sheet-header"><h2 id="mcp-title">MCP 插件设置</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭 MCP 插件设置"><svg><use href="#i-close"/></svg></button></div>
-    <p id="mcp-storage-note" class="sheet-intro">连接归汀后可保存到服务器。插件连接与工具调用尚未接入。</p>
+    <p id="mcp-storage-note" class="sheet-intro">连接归汀后可同步配置、检测插件并设置工具权限。</p>
     <div class="settings-toolbar"><button type="button" id="mcp-refresh">刷新配置</button><button type="button" id="mcp-import" hidden>导入本机草稿</button><button type="button" id="mcp-export">导出 Codex 配置</button></div>
     <div id="mcp-list" class="mcp-list"></div>
     <form id="mcp-form" class="mcp-form" autocomplete="off">
-      <h3 id="mcp-form-title">添加插件</h3>
+      <div class="mcp-policy-heading"><h3 id="mcp-form-title">添加插件</h3><button type="button" id="mcp-sample" hidden>填入内置字数统计</button></div>
       <label for="mcp-name">插件名称</label><input id="mcp-name" required maxlength="60" placeholder="例如：阅读工具">
       <label for="mcp-server-id">配置 ID</label><input id="mcp-server-id" maxlength="64" placeholder="例如 reading（留空自动生成）" spellcheck="false">
-      <label for="mcp-transport">连接方式</label><select id="mcp-transport"><option value="streamable-http">Streamable HTTP</option><option value="stdio">STDIO（服务端进程）</option><option value="sse">SSE（兼容配置）</option></select>
+      <label for="mcp-transport">连接方式</label><select id="mcp-transport"><option value="streamable-http">Streamable HTTP</option><option value="stdio">STDIO（服务端进程）</option><option value="sse">SSE</option></select>
       <div id="mcp-http-fields"><label for="mcp-url">服务地址</label><input id="mcp-url" type="url" required maxlength="2048" inputmode="url" spellcheck="false" autocapitalize="none" placeholder="https://example.com/mcp" aria-describedby="mcp-url-note">
       <p class="field-note" id="mcp-url-note">只填写服务地址，请勿包含密钥或登录参数。需要 Bearer token 时，在插件卡片中打开「密钥」配置。</p>
       </div>
-      <div id="mcp-stdio-fields" hidden><label for="mcp-command">启动命令</label><input id="mcp-command" maxlength="300" placeholder="npx" spellcheck="false"><label for="mcp-args">参数（JSON 数组）</label><textarea id="mcp-args" rows="3" spellcheck="false">[]</textarea><p class="field-note">命令由未来接入的服务端执行，浏览器不会运行它。不要在参数里填写密钥。</p></div>
+      <div id="mcp-stdio-fields" hidden><label for="mcp-command">启动命令</label><input id="mcp-command" maxlength="300" placeholder="guiting-text" spellcheck="false"><label for="mcp-args">参数（JSON 数组）</label><textarea id="mcp-args" rows="3" spellcheck="false">[]</textarea><p class="field-note">仅运行已登记的 guiting-text，参数留空数组，不使用环境变量或工作目录。其他命令仅保存配置。请勿填写密钥。</p></div>
+      <div class="mcp-timeouts">
+        <label>连接超时（秒）<input type="number" step="any" min="0" max="3600" inputmode="decimal" id="mcp-startup" placeholder="15"></label>
+        <label>调用超时（秒）<input type="number" step="any" min="0" max="3600" inputmode="decimal" id="mcp-timeout" placeholder="30"></label>
+      </div>
+      <p class="field-note">归汀连接最长 15 秒，调用最长 60 秒。留空用默认值。</p>
+      <label id="mcp-env-label" for="mcp-env">Bearer 环境变量名</label><input id="mcp-env" placeholder="例如 READER_KEY" spellcheck="false" autocapitalize="none">
+      <p class="field-note">只填名称。归汀不会读取同名系统变量，请在「密钥」单独绑定凭据。</p>
       <details><summary>高级配置</summary><label for="mcp-options">官方字段（JSON 对象）</label><textarea id="mcp-options" rows="7" maxlength="12000" spellcheck="false" aria-describedby="mcp-options-note">{}</textarea><p id="mcp-options-note" class="field-note">支持 env_vars、cwd、bearer_token_env_var、env_http_headers、startup_timeout_sec、tool_timeout_sec、required、enabled_tools、disabled_tools。密钥留在服务端，这里只填环境变量名称。</p></details>
-      <label class="mcp-preference"><input id="mcp-enabled" type="checkbox" checked>接入后启用此插件</label>
+      <label class="mcp-preference"><input id="mcp-enabled" type="checkbox" checked>启用此插件</label>
       <div class="dialog-actions"><button type="button" id="mcp-cancel-edit" hidden>取消编辑</button><button type="submit" id="mcp-save" class="upload-button">保存配置</button></div>
     </form>
     <p id="mcp-feedback" class="dialog-feedback" role="status" aria-live="polite"></p>
