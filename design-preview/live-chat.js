@@ -164,6 +164,12 @@
     scroll.scrollTop=scroll.scrollHeight;
     latestTop=displayEnd===null && liveChatVisible()?scroll.scrollTop:null;
   }
+  function followingLatest(){
+    return latestTop!==null && Math.abs(scroll.scrollTop-latestTop)<=1 && liveChatVisible();
+  }
+  // An explicit disclosure is a reading action, not a new reply. The resize
+  // observer must not jump past the first line when the prose arrives.
+  function startReadingTrace(){latestTop=null;}
   function showLatest(){
     displayEnd=null;displayCount=100;
     for(const node of $$('#messages .favorite-target')){
@@ -259,7 +265,7 @@
     }else cost?.remove();
     const owner=client,sid=owner.state.active;
     window.GuitingInnerTrace.render(article,m,sid,relay,()=>owner===client && !!token &&
-      owner.state.active===sid && nodes.get(String(m.id))===article);
+      owner.state.active===sid && nodes.get(String(m.id))===article,startReadingTrace);
     const runLabel=processUI.reply(article,m,client.state.active,view.session.provider);
     const detailLabel=runLabel&&details.startsWith(runLabel.split(' · ')[0]+' · ')
       ?[runLabel,...details.split(' · ').slice(1)].join(' · '):[runLabel,details===runLabel?'':details].filter(Boolean).join(' · ');
@@ -544,7 +550,10 @@
   function renderMessages(view,changedSession,resetHistory=false) {
     $('#message-version-recovery')?.remove();
     const previousPicker=$('#message-branch-picker');
-    const stick=nearLatest(), previousTop=scroll.scrollTop;
+    // Images can expand between the cached render and the history response,
+    // before ResizeObserver runs. An unchanged scroll position still follows
+    // the tail. Keep the reading anchor when the user has actually moved.
+    const stick=nearLatest()||followingLatest(), previousTop=scroll.scrollTop;
     const anchor=!changedSession&&!resetHistory&&!stick?readingAnchor():null;
     let end=Math.min(displayEnd??view.messages.length,view.messages.length),start=Math.max(0,end-displayCount);
     if(anchor){
@@ -1368,7 +1377,7 @@
   // Late attachments and expanded history can move the bottom after opening.
   // Only follow while the reader is still where we last placed them.
   const latestResize=new ResizeObserver(()=>{
-    if(latestTop!==null && Math.abs(scroll.scrollTop-latestTop)<=1 && liveChatVisible())alignLatest();
+    if(followingLatest())alignLatest();
     updateLatestButton();
   });
   for(const el of [scroll,$('#messages'),$('#live-process'),$('#continuation-history-panel')])latestResize.observe(el);

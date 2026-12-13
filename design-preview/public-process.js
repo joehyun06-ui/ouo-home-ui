@@ -16,8 +16,10 @@
     failed:'失败', denied:'已拒绝', cancelled:'已取消', expired:'已过期', unknown:'结果未知'
   };
   const contexts = {state:'当前状态', relationship:'关系设定', time:'时间信息'};
-  const captions = {
-    calm:'慢慢来，给这段话一点时间。', bold:'先留点悬念，别急。', soft:'再等我一小会儿呀。'
+  const waitingCaption = 'i see you';
+  const traceOutcomes = {
+    skip:'本轮未触发', empty:'没有可展示的中文片段', timeout:'创作超时',
+    invalid:'创作失败或内容未通过校验', valid:'片段通过校验，但未附到这条回复'
   };
   const known = (map, key) => typeof key === 'string' && Object.hasOwn(map, key);
   const count = n => usage.count(n);
@@ -42,6 +44,13 @@
     // A legacy task can still have timing. Conflicting references cannot be combined.
     const bound = associated && (raw == null || verified);
     const f = verified ? raw : {};
+    // Waiting captions and reply text carry no evidence about a trace.
+    const trace = !live && bound && message?.from === 'ai' && message.kind === 'reply' &&
+      !message.streaming && !message.incomplete && !meta.web_deleted && meta.finish_reason === 'completed'
+      ? typeof meta.thought_id === 'string' && /^[0-9a-f]{32}$/.test(meta.thought_id)
+        ? '已附在正文下方，点开即可阅读'
+        : known(traceOutcomes,f.trace_writing) ? traceOutcomes[f.trace_writing] : '没有可核对的记录'
+      : '';
     const state = live ? (stale || !bound ? 'stale' : turn.status) : bound ? meta.finish_reason : null;
     const status = known(states,state) ? states[state] : '已保存';
     const model = bound ? modelName(live ? turn.model : provider === 'api' ? meta.api?.model : f.model) : '';
@@ -114,7 +123,8 @@
         ['当前任务',task+' · '+status], ['模型',model || unknown],
         ['耗时',time+(ms === null ? '' : provider === 'codex' ? '（含排队）' : '（请求）')],
         ['用量',tokens], ['上下文',context], ['来源',sources.join(' · ')],
-        ['工具轨迹',toolText], ['不确定性',limits.join('。') || '记录仅能核实处理过程，回答内容仍需核对。']
+        ['工具轨迹',toolText], ...(trace ? [['心迹',trace]] : []),
+        ['不确定性',limits.join('。') || '记录仅能核实处理过程，回答内容仍需核对。']
       ]
     };
   }
@@ -125,7 +135,8 @@
     let prefs = {}, lastCaption = 0, captionTurn = '', liveKey = '', revision = 0;
     try { prefs = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
     setting.value = prefs.mode === 'technical' ? 'technical' : 'light';
-    tone.value = known(captions,prefs.tone) ? prefs.tone : 'off';
+    // Keep existing opt-ins when moving from three tones to one caption.
+    tone.value = ['on','calm','bold','soft'].includes(prefs.tone) ? 'on' : 'off';
     const technical = () => setting.value === 'technical' && doc.documentElement.dataset.homeMode !== 'cozy';
     function update() { revision++; refresh(); }
     function save() {
@@ -207,14 +218,12 @@
       const stale = !noReply && (!online || !!view.generationError);
       const report = project({generation,sid,provider,stale});
       display(host,report,!noReply);
-      const eligible = !stale && known(captions,tone.value) && report.status === states.running &&
+      const eligible = !stale && tone.value === 'on' && report.status === states.running &&
         count(generation.elapsed_ms) >= 2500;
       if (eligible && Date.now()-lastCaption >= 60000) { lastCaption = Date.now(); captionTurn = turn; }
       const line = host.querySelector('.process-caption');
       if (!eligible || captionTurn !== turn) return line?.remove();
-      const label = '角色字幕 · '+captions[tone.value];
-      if (!line) host.append(el('p','process-caption',label));
-      else if (line.textContent !== label) line.textContent = label;
+      if (!line) host.append(el('p','process-caption',waitingCaption));
     }
     return {reply,live,clear,get revision(){ return revision; }};
   }

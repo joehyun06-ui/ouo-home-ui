@@ -1,12 +1,40 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {project}=require('./public-process.js');
+test('the single waiting caption preserves legacy opt-ins and stays off by default',()=>{
+  const sandbox={GuitingUsage:require('./usage-data.js'),window:{addEventListener(){}}};
+  require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('./public-process.js'),'utf8'),sandbox);
+  for(const tone of ['calm','bold','soft','on','off',undefined,'unknown']){
+    const elements={'process-mode':{},'process-tone':{},'live-process':{}};
+    sandbox.localStorage={getItem:key=>key==='guiting_public_process_v1'?JSON.stringify({tone}):null};
+    sandbox.GuitingProcess.create({getElementById:id=>elements[id]},()=>{});
+    assert.equal(elements['process-tone'].value,['calm','bold','soft','on'].includes(tone)?'on':'off');
+  }
+});
 function sample(provider, patch={}, extra={}){
   const public_process={version:1,provider,question_id:4,images:1,tools:[],...patch};
   const meta={api_session:'a',provider,source:provider+'_generation',reply_to:'4',
     generation_id:provider+'-gen-4',finish_reason:'completed',public_process,...extra};
   return project({message:{from:'ai',kind:'reply',text:'PRIVATE',meta},provider,sid:'a'});
 }
+test('trace outcome is scoped to this completed reply and never substitutes for a card',()=>{
+  for(const provider of ['api','codex']){
+    const status=(writing,extra={})=>Object.fromEntries(sample(provider,{trace_writing:writing},extra).fields).心迹;
+    for(const [writing, expected] of Object.entries({skip:/未触发/,empty:/没有可展示/,timeout:/超时/,
+      invalid:/未通过校验/,valid:/未附到/})){
+      assert.match(status(writing),expected);
+    }
+    assert.match(status('timeout',{thought_id:'a'.repeat(32)}),/已附在正文下方/);
+    for(const unknown of ['PRIVATE','toString',undefined,[]])assert.match(status(unknown),/没有可核对/);
+    for(const patch of [{version_copy:true},{branch_origin:{}},{web_deleted:true},{api_session:'b'},
+      {generation_id:provider+'-gen-5'},{finish_reason:'interrupted'},{source:'web_rewrite'}]){
+      assert.equal(status('timeout',patch),undefined);
+    }
+    const live=project({provider,sid:'a',generation:{id:provider+'-gen-4',canonical_message_id:4,
+      elapsed_ms:8800,status:'running',public_process:{version:1,provider,question_id:4,trace_writing:'valid'}}});
+    assert.equal(Object.fromEntries(live.fields).心迹,undefined);
+  }
+});
 test('only bound API history can report excerpt counts',()=>{
   const info={history_messages:24,history_excerpted:10};
   assert.match(sample('api',info).evidence.join(''),/24 条历史消息，其中 10 条较早的长消息只带了摘录/);

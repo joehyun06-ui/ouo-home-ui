@@ -1,11 +1,13 @@
 #messages .inner-trace {
-  order: -2;
+  order: -1;
   flex: 0 0 100%;
   min-width: 0;
   max-width: 100%;
   color: var(--ink);
   text-align: left;
 }
+/* Keep the browser from anchoring to the timestamp below a growing card. */
+#messages .message-body:has(> .inner-trace[open]) { overflow-anchor: none }
 .inner-trace summary {
   display: flex;
   align-items: center;
