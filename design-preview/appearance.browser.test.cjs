@@ -10,7 +10,7 @@ const {chromium,webkit} = require('playwright');
 for(const engine of [chromium,webkit])test(`appearance uploads, persistence, recovery and mobile layout in ${engine.name()}`, {timeout:120000}, async () => {
   const allowed = new Set(['memory-evidence.js','memory-confirm-review.js','mcp-chat.js','mcp-chat.css','session-context.js','session-context.css','home-data.js','home-features.js','home-features.css','login-store.js','message-markdown.js','message-markdown.css','vendor/markdown-it-15.0.2.min.js','index.html','preview.js','preview.css','appearance.js','appearance.css','live-chat.css','live-chat.js','chat-client.js','chat-store.js','workspace-settings.js','settings-data.js','usage-data.js','account-usage.js','runtime-config.js','api-client.js','provider-settings.js','pwa.js','pwa.css','manifest.webmanifest','icons/bunny-apple-20261004.png','icons/bunny-192-20261004.png','icons/bunny-512-20261004.png','icons/bunny-favicon-20261004.png']);
   allowed.add('branch-map.js');allowed.add('branch-map.css');
-  allowed.add('worldbook.js');allowed.add('worldbook.css');allowed.add('nest.js');allowed.add('nest.css');
+  allowed.add('worldbook.js');allowed.add('worldbook.css');allowed.add('nest.js');allowed.add('nest.css');allowed.add('interaction-mode.js');allowed.add('interaction-mode.css');
   allowed.add('public-process.js');allowed.add('public-process.css');
   allowed.add('inner-trace.js');allowed.add('inner-trace.css');
   allowed.add('usage-ledger-data.js');allowed.add('usage-ledger.js');allowed.add('usage-ledger.css');
