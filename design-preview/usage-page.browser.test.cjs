@@ -5,12 +5,12 @@ const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
 // A real authenticated local relay transport, with synthetic usage and no LLM.
-async function run(engine,body){
+async function run(engine,body,bookmark){
   const server=createPreview({fixture:false}),serve=server.listeners('request')[0];
   server.removeAllListeners('request');
   const streams=new Set(),requests=[];
   const sessions=[{id:'usage-api',title:'合成 API 会话',provider:'api',delete_allowed:true},{id:'usage-codex',title:'合成 Codex 会话',provider:'codex',delete_allowed:false}];
-  let fail=false,rejectAuth=false,hold=false,release=null,heldReady=null;
+  let fail=false,rejectAuth=false,revokeOnRefresh=false,hold=false,release=null,heldReady=null;
   const report=(id,q)=>{
     const metrics=Object.fromEntries(['input','output','reasoning','total','cache_read','cache_write','cache_miss'].map(k=>[k,{value:null,reported_requests:0,requests:1,complete:false}]));
     const summary={requests:1,observed_turns:1,metrics,costs:[],cache_hit_rate:null,cache_rate_complete:false,latency_ms:null,latency_requests:0,status_requests:1,error_rate:0,timeouts:0,rate_limited:0,retries:0};
@@ -22,6 +22,9 @@ async function run(engine,body){
   server.on('request',(req,res)=>{
     const url=new URL(req.url,'http://local.invalid');if(!url.pathname.startsWith('/relay/'))return serve(req,res);
     requests.push({path:url.pathname,query:url.search,method:req.method});
+    // Expire the session on the ledger request being tested. A concurrent
+    // background read must not dismiss the page before the refresh click.
+    if(revokeOnRefresh&&url.pathname.endsWith('/usage-ledger'))rejectAuth=true;
     const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'private, no-store'});res.end(JSON.stringify(value));};
     if(rejectAuth||req.headers.authorization!=='Bearer synthetic-usage-key'&&url.searchParams.get('token')!=='synthetic-usage-key')return json({error:'unauthorized'},401);
     const p=url.pathname.slice(6);
@@ -52,8 +55,13 @@ async function run(engine,body){
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
     await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(base=>GuitingLogin.remember(base,'synthetic-usage-key'),origin+'/relay');
-    await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
-    await body({page,requests,sessions,setFail:v=>fail=v,revoke:()=>rejectAuth=true,hold:()=>{hold=true;return new Promise(resolve=>heldReady=resolve);},release:()=>release?.(),origin,engine});
+    // Start the remembered login at the requested bookmark directly, without
+    // interrupting a second authenticated page as its stream is connecting.
+    if(bookmark)await page.goto(origin+'/design-preview/'+bookmark);
+    else await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('已连接归汀'));
+    await body({page,requests,sessions,setFail:v=>fail=v,revoke:()=>{revokeOnRefresh=true;},hold:()=>{hold=true;return new Promise(resolve=>heldReady=resolve);},release:()=>release?.(),origin,engine});
     assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
     assert.equal(requests.some(r=>r.method!=='GET'),false,'navigation never sends a message, creates a session or changes settings');
   }finally{await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
@@ -92,7 +100,6 @@ for(const engine of [chromium,webkit]){
   }));
 
   test(`usage route discards late responses and unavailable ownership in ${engine.name()}`,{timeout:90000},async()=>run(engine,async({page,hold,release,setFail,revoke,origin,requests})=>{
-    await page.goto(origin+'/design-preview/#usage?session=missing&mode=codex&scope=session');
     await page.getByText('此会话已删除或当前连接不可访问，请选择其他会话。',{exact:true}).waitFor();
     assert.equal(await page.locator('#ledger-body').isVisible(),false);
     await page.locator('#ledger-session-select').selectOption('usage-api');await page.waitForFunction(()=>document.querySelector('#ledger-record-status').textContent.includes('第 1 页'));
@@ -101,10 +108,13 @@ for(const engine of [chromium,webkit]){
     await page.locator('#app-shell').waitFor({state:'visible'});assert.equal(await page.locator('#ledger-cards').textContent(),'');
     setFail(true);await page.evaluate(()=>GuitingPreview.showPage('profile'));await page.locator('[data-open-usage]').click();
     await page.waitForFunction(()=>document.querySelector('#ledger-feedback').dataset.error==='true');assert.equal(await page.locator('#ledger-body').isVisible(),false);
-    revoke();await page.locator('#ledger-refresh').click();await page.locator('#connection-dialog').waitFor({state:'visible'});
+    revoke();
+    const denied=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/usage-ledger')&&r.status()===401);
+    await Promise.all([denied,page.locator('#ledger-refresh').click()]);
+    await page.locator('#connection-dialog').waitFor({state:'visible'});
     assert.equal(await page.locator('#ledger-dialog').isVisible(),false);assert.equal(await page.locator('#ledger-session-select option').count(),0);
     const reads=requests.length;await page.goto(origin+'/design-preview/#usage?session=usage-api&mode=api&scope=session');
     await page.getByText('连接归汀后可查看真实使用量。请先回到会话完成连接。',{exact:true}).waitFor();
     assert.equal(await page.locator('#ledger-body').isVisible(),false);assert.equal(requests.length,reads,'logged-out bookmark does not fetch private usage');
-  }));
+  },'#usage?session=missing&mode=codex&scope=session'));
 }

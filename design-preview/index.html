@@ -62,6 +62,7 @@
   <script src="inner-trace.js" defer></script>
   <script src="nest.js" defer></script>
   <script src="interaction-mode.js" defer></script>
+  <script src="mirror.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
@@ -69,6 +70,7 @@
   <link rel="stylesheet" href="worldbook.css">
   <link rel="stylesheet" href="nest.css">
   <link rel="stylesheet" href="interaction-mode.css">
+  <link rel="stylesheet" href="mirror.css">
   <script src="worldbook.js" defer></script>
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
@@ -302,7 +304,7 @@
           <aside id="rollover-priority-bar" aria-label="优先换窗提醒" hidden><div role="status" aria-live="polite"><strong id="rollover-priority-title"></strong><p id="rollover-priority-note"></p></div><button type="button" id="rollover-priority-open">核对续窗包</button></aside>
           <div id="auto-rollover-bar" class="continuation-return-bar" hidden><span id="auto-rollover-note" role="status"></span><button type="button" id="auto-rollover-review">核对续窗包</button></div><div id="continuous-chat-bar" class="continuation-return-bar" hidden><span id="continuous-chat-note" role="status"></span><button id="continuous-chat-current" type="button">回到当前续窗</button><button id="continuous-chat-detach" type="button">取消本机分组</button></div><div id="continuation-preparation-bar" class="continuation-return-bar" hidden><span id="continuation-preparation-note" role="status"></span><button type="button" id="continuation-preparation-open">核对续窗包</button></div><div id="continuation-reading-bar" class="continuation-return-bar" hidden><span id="continuation-reading-note"></span><button type="button" id="continuation-reading-retry">重新核对原文</button><button type="button" id="continuation-reading-stop">关闭连续阅读</button></div><section id="continuation-history-panel" class="continuation-history-panel" hidden aria-label="来源原文回看"><div class="sheet-header"><h2>来源原文 · 只读回看</h2><button type="button" id="continuation-history-close" aria-label="关闭原文回看">×</button></div><p id="continuation-history-source"></p><p class="source-history-note">显示来源版本当前可访问的原文。草稿与发送对象仍在本窗；回看不会把原文自动交给模型。</p><p id="continuation-history-status" role="status"></p><div id="continuation-history-messages" class="source-history-messages" tabindex="0" aria-label="来源版本原文"></div><div class="source-history-controls"><button type="button" id="continuation-history-search">查找来源原文</button><button type="button" id="continuation-history-nearer" hidden>较近一级来源</button><button type="button" id="continuation-history-earlier" hidden>更早一级来源</button><button type="button" id="continuation-history-previous">上一页原文</button><button type="button" id="continuation-history-next">下一页原文</button><button type="button" id="continuation-history-retry">从头核对</button><button type="button" id="continuation-history-jump">打开来源版本</button></div></section>
           <button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><div id="live-process"></div><button type="button" id="load-later" class="load-earlier" hidden>查看后续消息</button></main>
-        <div class="composer-area"><button type="button" id="mcp-chat-notice" hidden></button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div>
+        <div class="composer-area"><div id="mirror-notice" class="mirror-request" role="group" aria-label="备注请求" hidden></div><button type="button" id="mcp-chat-notice" hidden></button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div>
           <div class="composer-line">
             <button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button>
             <div class="input-shell">
@@ -752,11 +754,66 @@
   <dialog id="nest-dialog" aria-labelledby="nest-title">
     <header class="nest-head">
       <h2 tabindex="-1" id="nest-title">小窝</h2>
+      <button type="button" id="mirror-open" aria-haspopup="dialog" aria-controls="mirror-dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.5" fill="none"><ellipse cx="9" cy="12" rx="6" ry="9"/><ellipse cx="15" cy="12" rx="6" ry="9"/></svg>镜面</button>
       <button type="button" id="nest-switch" role="switch" aria-checked="false">小窝模式</button>
       <button type="button" id="nest-close" aria-label="关闭小窝"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
     </header>
     <p id="nest-status" role="status" aria-live="polite"></p>
     <div id="nest-body"></div>
+  </dialog>
+  <dialog id="mirror-dialog" aria-labelledby="mirror-title">
+    <header class="mirror-head">
+      <button id="mirror-back" type="button" aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <h2 id="mirror-title" tabindex="-1">镜面</h2>
+      <button id="mirror-close" type="button" aria-label="关闭镜面"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+    </header>
+    <div id="mirror-status" role="status" aria-live="polite"></div>
+    <div id="mirror-scroll">
+      <button id="mirror-retry" type="button" hidden>重新核对</button>
+      <section id="mirror-main" hidden>
+        <div class="mirror-pair">
+          <svg class="mirror-symbol" viewBox="0 0 136 56" aria-hidden="true">
+            <path d="M1 28h35m64 0h35M68 11c-3 12-5 14-15 17 10 2 13 5 15 17 2-12 5-15 15-17-10-3-13-5-15-17Z"/>
+            <ellipse cx="59" cy="28" rx="19" ry="25" transform="rotate(-24 59 28)"/>
+            <ellipse cx="77" cy="28" rx="19" ry="25" transform="rotate(24 77 28)"/>
+          </svg>
+          <div class="mirror-names">
+            <button id="mirror-edit" type="button" aria-label="编辑你给 AI 的备注">
+              <span>你眼里的我 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15-1 6 6-1L21 8l-5-5L4 15Zm9-9 5 5"/></svg></span>
+              <strong id="mirror-ai"></strong>
+            </button>
+            <div><span>我眼里的你</span><strong id="mirror-user"></strong></div>
+          </div>
+        </div>
+        <form id="mirror-edit-form" hidden>
+          <label for="mirror-input">你给 AI 的备注</label>
+          <input type="text" autocomplete="off" id="mirror-input" placeholder="写下一个名字" aria-describedby="mirror-count">
+          <div class="mirror-actions"><small id="mirror-count"></small><button id="mirror-clear" type="button">清除</button><button id="mirror-cancel" type="button">取消</button><button class="mirror-primary" id="mirror-save">保存</button></div>
+        </form>
+        <div class="mirror-permission">
+          <button type="button" id="mirror-allow" role="switch" aria-checked="false" aria-describedby="mirror-rule"><span></span><i aria-hidden="true"></i></button>
+          <p id="mirror-rule"></p>
+        </div>
+        <div id="mirror-request" class="mirror-request" role="group" aria-label="备注请求" hidden></div>
+        <button type="button" id="mirror-history-open">以前怎么叫过彼此 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-6-7 7 7-7 7"/></svg></button>
+        <p class="mirror-copy">备注在所有对话中沿用，会随消息提供给模型。平时怎么称呼，仍然随话题和心情。备注不写入长期记忆。</p>
+        <section id="mirror-window">
+          <div class="mirror-subhead"><h3>关系与称呼</h3><button type="button" id="mirror-prefs-open" disabled>编辑</button></div>
+          <p id="mirror-scope"></p>
+          <dl id="mirror-facts"></dl>
+          <button type="button" id="mirror-prefs-retry" hidden>重新读取本窗偏好</button>
+        </section>
+      </section>
+      <section id="mirror-history" hidden>
+        <p class="mirror-copy">只记录保存成功的备注。时间按本机时区显示。</p>
+        <ol id="mirror-log"></ol><button id="mirror-more" type="button" hidden>查看更早的记录</button>
+      </section>
+      <form id="mirror-prefs" hidden>
+        <p class="mirror-copy" id="mirror-prefs-title"></p>
+        <div id="mirror-fields"></div>
+        <div class="mirror-actions"><button type="button" id="mirror-discard">取消</button><button class="mirror-primary" id="mirror-prefs-save">保存本窗偏好</button></div>
+      </form>
+    </div>
   </dialog>
   <dialog id="mode-dialog" aria-labelledby="mode-heading" aria-describedby="mode-note">
     <div class="mode-top">

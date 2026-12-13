@@ -219,6 +219,9 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
     loseResponse=true;await page.locator('#message-input').fill('这条不要自动重发');await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);await page.locator('#send-button').click();
     await page.locator('#send-recovery').waitFor({state:'visible'});const postCount=posts.length;
     await page.locator('#recovery-check').click();await page.reload();await page.locator('#send-recovery').waitFor({state:'visible'});
+    // Local recovery is rendered before the remembered login finishes. Wait
+    // for that login's auth-change (which closes open sheets) before clicking.
+    await page.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('已连接归汀'));
     assert.equal(posts.length,postCount);assert.equal(await page.locator('#message-input').inputValue(),'这条不要自动重发');
     page.once('dialog',dialog=>dialog.accept());await page.locator('#recovery-dismiss').click();await page.locator('#send-recovery').waitFor({state:'hidden'});
     await chooseChatTool(page,'#model-button');
