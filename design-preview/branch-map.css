@@ -1,0 +1,53 @@
+#branch-dialog {overflow-wrap:anywhere;overscroll-behavior:contain;}
+#branch-body {padding-block-start:12px;}
+#branch-name {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+#branch-body .branch-mark {font-size:12px;min-height:36px;padding:5px 12px;justify-self:start;}
+#branch-dialog .sheet-header > div {min-width:0;}
+#branch-body {display:grid;gap:14px;line-height:1.5;font-size:14px;grid-template-columns:minmax(0,1fr);}
+#branch-body p,#branch-body h3 {margin:0;}
+#branch-body h3 {font-size:16px;line-height:1.4;font-weight:580;}
+#branch-body .branch-note,#branch-status,.branch-result {font-size:12px;color:var(--muted);line-height:1.6;}
+#branch-body .branch-act {min-height:40px;padding:8px 13px;line-height:1.4;font-size:13px;color:inherit;border-radius:14px;background:var(--control);}
+#branch-body .branch-act:disabled {opacity:.5;}
+#branch-body .branch-act:focus-visible,#branch-body .branch-act:hover:enabled {box-shadow:inset 0 0 0 1px var(--muted);}
+#branch-body .branch-origin {background:transparent;padding:4px 0;min-height:38px;text-align:start;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line);color:var(--muted);font-size:12px;}
+.branch-top,.branch-stats {display:grid;gap:8px;}
+.branch-strip,.branch-head {display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;}
+.branch-top .branch-act {flex:auto;}
+.branch-meter {appearance:none;display:block;background:var(--control);accent-color:var(--ink);width:100%;height:6px;border:0;border-radius:8px;overflow:hidden;}
+.branch-meter::-webkit-progress-bar {background:var(--control);}
+.branch-meter::-webkit-progress-value {background:var(--ink);border-radius:8px;}
+.branch-meter::-moz-progress-bar {background:var(--ink);}
+.branch-list {display:grid;list-style:none;padding:0;margin:0;gap:8px;grid-template-columns:minmax(0,1fr);}
+.branch-row {--step:14px;position:relative;border-radius:16px;min-width:0;margin-inline-start:calc(16px + var(--depth) * var(--step));padding:10px 12px;}
+.branch-row.branch-deeper .branch-elbow {position:absolute;inset-inline-start:calc(-12px - var(--step));inset-block-start:-9px;inline-size:var(--step);block-size:1px;background:var(--line);}
+.branch-row::before,.branch-row::after {content:"";position:absolute;inset-inline-start:-12px;inset-block-start:-9px;block-size:calc(100% + 9px);inline-size:1px;background:var(--line);}
+.branch-row:first-child::before {inset-block-start:19px;block-size:calc(100% - 19px);}
+.branch-row:last-child::before {block-size:28px;}
+.branch-row:only-child::before {block-size:0;}
+.branch-row::after {inline-size:7px;block-size:7px;border-radius:50%;inset-inline-start:-15px;inset-block-start:16px;background:var(--muted);}
+.branch-row.branch-here::after {background:var(--ink);box-shadow:0 0 0 5px var(--control);}
+.branch-row.branch-here,.branch-route,.branch-done {background:var(--control);}
+.branch-kind {font-size:12px;color:var(--muted);}
+.branch-head {justify-content:space-between;margin-block-end:4px;}
+.branch-badge {font-size:12px;letter-spacing:.03em;line-height:1.6;font-weight:600;}
+.branch-row .branch-strip {margin-block-start:5px;}
+.branch-here .branch-strip .branch-act {box-shadow:inset 0 0 0 1px var(--line);}
+.branch-route,.branch-done {padding:12px 14px;border-radius:15px;}
+#branch-body .branch-route strong + p {margin-block-start:7px;}
+.branch-field {min-width:0;border-block-start:1px solid var(--line);}
+#branch-body .branch-form {gap:0;}
+.branch-field .context-toggle {display:flex;align-items:center;gap:6px 10px;font-size:14px;min-height:50px;cursor:pointer;flex-wrap:wrap;padding-block:6px;}
+.branch-field input {width:18px;height:18px;margin:0;}
+.branch-edit:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding-block-end:16px;}
+.branch-edit select {max-width:100%;text-overflow:ellipsis;}
+.branch-quote,.branch-after {white-space:pre-wrap;max-height:10em;overflow:auto;font-size:13px;line-height:1.65;}
+.branch-quote {padding-inline-start:10px;border-inline-start:2px solid var(--line);margin:0;}
+#branch-body .branch-submit {background:var(--ink);color:var(--paper);font-size:15px;min-height:46px;}
+#branch-status:empty,#branch-body .branch-result:empty {margin:0;}
+#branch-body .branch-result:empty {display:contents;}
+@media(max-width:360px){
+  #branch-dialog {padding-inline:16px;}
+  #branch-body .branch-act {padding-inline:10px;}
+  .branch-row {padding-inline:8px;--step:9px;}
+}
