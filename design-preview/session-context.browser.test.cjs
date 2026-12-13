@@ -276,6 +276,8 @@ for(const engine of [chromium,webkit])test('time preview follows the selected ve
                 ...(f.sleep_enabled?{rest:'soon'}:{})}};
             if(f.scenario==='hold')await new Promise(r=>window.finishClock=r);
             if(f.scenario==='bad')val.time.user_gap_seconds=-1;
+            if(f.scenario==='mismatch')val.time.user_gap_seconds=900;
+            if(f.scenario==='incomplete')delete val.time.gap_seconds;
             if(f.scenario==='stale')val.revision--;
             return val;
           }
@@ -305,6 +307,10 @@ for(const engine of [chromium,webkit])test('time preview follows the selected ve
     for(const width of [320,390,1280]){
       await page.setViewportSize({width,height:800});
       assert.ok(await loc('#context-dialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+      const heights=await loc('#clock-jump,#clock-card .context-toggle,#clock-refresh').evaluateAll(
+        buttons=>buttons.map(el=>el.getBoundingClientRect().height));
+      assert.equal(heights.length,4);
+      assert.ok(heights.every(h=>h>=44));
     }
     await page.setViewportSize({width:390,height:844});
     await pref.uncheck();assert.ok(await fetchTime.isDisabled());assert.equal(await sample.textContent(),'');
@@ -315,7 +321,7 @@ for(const engine of [chromium,webkit])test('time preview follows the selected ve
     assert.equal(writes.length,1);assert.equal(writes[0].sleep_enabled,false);assert.equal(writes[0].config.time_enabled,true);
     await time.uncheck();assert.ok(await fetchTime.isDisabled());assert.ok(await pref.isDisabled());await time.check();
     await loc('[name=capsule_enabled]').uncheck();assert.ok(await fetchTime.isDisabled());await loc('[name=capsule_enabled]').check();
-    for(const scenario of ['foreign','stale','bad']){
+    for(const scenario of ['foreign','stale','bad','mismatch','incomplete']){
       await page.evaluate(s=>turnFixture.scenario=s,scenario);await fetchTime.click();
       await sample.filter({hasText:/请刷新|无法核对/}).waitFor();
       assert.doesNotMatch(await sample.textContent(),/23:55/);

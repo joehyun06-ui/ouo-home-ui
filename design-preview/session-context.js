@@ -57,8 +57,13 @@
     };
     if(typeof c.timezone!=='string'||!/^[a-zA-Z0-9_+./-]{1,80}$/.test(c.timezone)||!/^周[一二三四五六日]$/.test(c.weekday))throw Error('clock_invalid');
     const lines=[date(c.local_time)+'  '+c.weekday,c.timezone];
+    if((c.user_gap_seconds===undefined)!==(c.previous_user_time===undefined)||
+       (c.previous_role===undefined)!==(c.gap_seconds===undefined)||
+       c.previous_role!==undefined&&!['user','assistant'].includes(c.previous_role))throw Error('clock_invalid');
     if(c.user_gap_seconds!==undefined){
       lines.push('上次发言　'+date(c.previous_user_time),'距你上次发言　'+duration(c.user_gap_seconds));
+      const delta=(Date.parse(c.local_time)-Date.parse(c.previous_user_time))/1000-c.user_gap_seconds;
+      if(delta<0||delta>1||c.previous_role==='user'&&c.gap_seconds!==c.user_gap_seconds)throw Error('clock_invalid');
     }else lines.push('当前版本没有可核对的上次发言时间。');
     if(c.previous_role==='assistant')lines.push('距上条回复　'+duration(c.gap_seconds));
     if(c.rest!==undefined){
@@ -96,6 +101,7 @@
     }finally{
       if(live()){
         readingClock=false;$('#clock-refresh').textContent='重新核对时间';clockControls();
+        if(!box.hidden)box.scrollIntoView({block:'nearest'});
       }
     }
   };
