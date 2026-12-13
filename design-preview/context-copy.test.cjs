@@ -192,3 +192,63 @@ test('the independent claim copy restores an unknown receipt even if the ordinar
 
 test('unreadable automatic claim storage blocks automation without taking ordinary online chat offline',async()=>{const f=fixture('codex');f.storage.rolloverClaim=async()=>{throw Error('unreadable claim');};const c=await f.start();try{assert.equal(c.state.status,'online');assert.equal(c.view().loaded,true);assert.equal(f.factory,0);assert.match(c.rolloverStatus().note,/记录暂不可读取/);}finally{await c.close();}});
 test('a malformed restored permission is unavailable and cannot create a window',async()=>{const {f,c}=await armedFixture();await c.close();for(const v of [f.storage.value,f.storage.journalValue])v.rooms.find(([sid])=>sid==='a')[1].autoRollover.cursor='unknown';const restored=await f.start();try{assert.equal(restored.rolloverStatus().unavailable,true);await restored.runAutoRollover('a');assert.equal(f.factory,0);}finally{await restored.close();}});
+
+const capsule=()=>({...defaults(),capsule_enabled:true,identity:'阅读搭档',assistant_name:'小灯',
+  unresolved:'哪页有插图',short_term:'在路上',short_term_until:'2099-01-01T00:00:00.000Z'});
+test('legacy settings remain comparable without silently accepting an incomplete extension',()=>{
+  const legacy=copy.capture(report('a',defaults(),0),'a');
+  assert.deepEqual(legacy.config,defaults());
+  assert.ok(copy.equal(copy.expand(defaults()),defaults()));
+  assert.throws(()=>copy.expand({...defaults(),identity:'单独字段'}));
+  for(const extra of [{identity:'x'.repeat(401)},{unresolved:'x'.repeat(601)},{short_term_until:'tomorrow'},
+    {short_term_until:'2026-02-31T00:00:00.000Z'},{short_term:''},{extra:true},{capsule_enabled:1}]){
+    assert.throws(()=>copy.capture(report('a',{...capsule(),...extra}),'a'));
+  }
+  assert.throws(()=>copy.payload({...report('a',capsule()),capsule_version:2},'a'));
+  assert.throws(()=>copy.payload(report('a',capsule(),0),'a'));
+});
+test('paused capsules and disabled groups never leak text into a copy or allow it on restore',()=>{
+  const off={...capsule(),capsule_enabled:false,timezone:'Asia/Singapore',tone:'轻声'};
+  const paused=copy.capture(report('a',off),'a');
+  assert.equal(paused.config.capsule_enabled,false);
+  assert.doesNotMatch(JSON.stringify(paused),/在路上|哪页|阅读|小灯|Singapore|2099|轻声/);
+  assert.match(copy.describe(paused),/状态胶囊已关闭/);
+  assert.ok(copy.validSnapshot(paused));assert.equal(copy.validSnapshot({...paused,config:off}),false);
+  const noState=copy.capture(report('a',{...capsule(),state_enabled:false}),'a');
+  assert.equal(noState.config.short_term_until,'');assert.equal(noState.config.unresolved,'');
+  assert.equal(noState.config.identity,'阅读搭档');
+  const noPersona=copy.capture(report('a',{...capsule(),relationship_enabled:false}),'a');
+  assert.equal(noPersona.config.identity,'');assert.equal(noPersona.config.unresolved,'哪页有插图');
+  assert.match(copy.describe(noPersona),/短期状态：在路上/);
+});
+test('expiry omits short state without silently invalidating a frozen, reviewed copy',()=>{
+  const value=capsule(),end=Date.parse(value.short_term_until);
+  assert.match(copy.preview(value,end-1).join(' '),/在路上/);
+  assert.doesNotMatch(copy.preview(value,end).join(' '),/在路上/);
+  assert.match(copy.preview(value,end).join(' '),/哪页有插图/);
+  const old={...value,short_term_until:'2001-01-01T00:00:00.000Z'};
+  const clean=copy.capture(report('a',old),'a');
+  assert.equal(clean.config.short_term,'');assert.equal(clean.config.short_term_until,'');
+  assert.ok(copy.validSnapshot({...clean,config:old}));
+});
+test('persona review is restricted to matching roots and the enabled identity projection',()=>{
+  const raw={ok:true,contract_version:1,root_id:'a',revision:4,identity:{identity:'搭档',tone:'直接'}};
+  const result=copy.reviewIdentity(raw,'a');
+  assert.deepEqual(result.fields,raw.identity);assert.match(result.text,/搭档/);
+  assert.equal(copy.reviewIdentity({...raw,identity:null},'a'),null);
+  assert.throws(()=>copy.reviewIdentity(raw,'b'));
+  for(const identity of [{project:'其他内容'},{short_term:'状态'},{tone:''},{identity:false},{constructor:'pollute'}]){
+    assert.throws(()=>copy.reviewIdentity({...raw,identity},'a'));
+  }
+});
+test('reviewed legacy and extended snapshots are confirmed across compact default responses',async()=>{
+  for(const config of [{...defaults(),tone:'正常语气'},capsule()]){
+    let value=report('b',defaults(),0),writes=0;
+    const snapshot=copy.capture(report('a',config),'a');
+    await copy.ensure(snapshot,'b',{read:async()=>value,check:()=>{},beforeWrite:async()=>{},patch:async(id,body)=>{
+      ++writes;assert.equal(id,'b');assert.equal(body.revision,0);
+      value=report(id,copy.expand(body.config),1);return value;
+    }});
+    assert.equal(writes,1);assert.ok(copy.equal(value.config,config));
+  }
+});
