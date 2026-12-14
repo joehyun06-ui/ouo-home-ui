@@ -68,7 +68,7 @@
     const state={active:'',sessions:[],versions:[],versionSelections:{},removedAnswerChoices:[],legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,continuityError:'',status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
     function room(id) {
-      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,messageDeletion:null,draft:'',file:null,fileMissing:false,retainedAttachments:[],outbox:null,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,keepChat:false,autoPrepare:false,prepAttempt:null,prepBusy:false,prepNote:'',autoRollover:null,rollBusy:false,rollClaimed:false,rollNote:'',autoArrival:false,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
+      if (!rooms.has(id)) rooms.set(id,{messages:new Map(),streams:new Map(),cursor:0,messageDeletion:null,draft:'',file:null,fileMissing:false,retainedAttachments:[],outbox:null,pending:[],queueBusy:false,continuation:null,continuationDraft:null,readingMode:false,readingChosen:false,keepChat:false,autoPrepare:false,prepAttempt:null,prepBusy:false,prepNote:'',autoRollover:null,rollBusy:false,rollClaimed:false,rollNote:'',autoArrival:false,loaded:false,error:'',loading:false,generation:null,generationChecked:false,generationError:false,stopping:false});
       return rooms.get(id);
     }
     function snapshot() {
@@ -224,7 +224,10 @@
       const versions=hasVersions()?await request('/app/conversation-versions'):null;
       if(closed || generation!==epoch || revision!==sessionRevision || renaming.size)return;
       if(versions)applyVersions(versions,data.sessions,selectedRevision!==selectionRevision);
-      applySessions(data);await refreshContinuities();await restoreRolloverReceipt(conversationOf());return data;
+      applySessions(data);
+      // A stale session snapshot may predate an independently stored intent.
+      if(pendingUnmatched)try{await reloadPending();}catch{state.storageError=true;notify();}
+      await refreshContinuities();await restoreRolloverReceipt(conversationOf());return data;
     }
     const hasVersions=()=>Object.values(state.capabilities?.web_sessions?.providers || {}).some(p=>p.message_versions===true);
     function applyVersions(data,sessions=state.sessions,preserveSelections=false){
@@ -282,7 +285,7 @@
         if(!observed.key){r.prepNote=observed.reason;return;}
         if(r.prepAttempt?.key===observed.key){r.prepNote='本次观测已处理；未确认时请打开续窗包手动核对。';return;}
         if(!current()||!empty())return;
-        const sourceRoom=room(version),idle=()=>{const last=[...sourceRoom.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);return !sourceRoom.error&&sourceRoom.loaded&&!sourceRoom.loading&&!sourceRoom.outbox&&!sourceRoom.streams.size&&!generationActive(sourceRoom)&&(!hasGenerationControls(version)||sourceRoom.generationChecked&&!sourceRoom.generationError)&&(last?.from!=='human'||sourceRoom.generation?.terminal);};
+        const sourceRoom=room(version),idle=()=>{const last=[...sourceRoom.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);return !sourceRoom.error&&sourceRoom.loaded&&!sourceRoom.loading&&!sourceRoom.outbox&&!sourceRoom.pending.length&&!sourceRoom.queueBusy&&!sourceRoom.streams.size&&!generationActive(sourceRoom)&&(!hasGenerationControls(version)||sourceRoom.generationChecked&&!sourceRoom.generationError)&&(last?.from!=='human'||sourceRoom.generation?.terminal);};
         if(!idle()){r.prepNote='本窗回复或发送状态未结束，稍后再核对。';return;}
         const reserved=await storage.claimPreparation(id,observed.key);if(!current()||!empty())return;if(!reserved?.claimed){r.prepAttempt={key:observed.key,status:'unconfirmed'};r.prepNote='本次观测已处理，请打开续窗包手动核对。';return;}
         claim={key:observed.key,status:'reading'};r.prepAttempt=claim;if(!current()||!empty())throw Error('preparation_changed');
@@ -295,7 +298,7 @@
       finally{r.prepBusy=false;if(!closed)notify();}
     }
     function rolloverStatus(id=state.active){const r=rooms.get(conversationOf(id)),approved=validRollover(r?.autoRollover);return {armed:!!approved&&!r.continuation&&!r.rollClaimed,hasApproval:!!r?.autoRollover,unavailable:!!r?.autoRollover&&!approved,busy:!!r?.rollBusy,pending:r?.continuation?.auto_rollover===true,arrived:r?.autoArrival===true&&!r.messages.size&&!!r.draft,note:r?.rollNote||''};}
-    function rolloverIdle(version){const r=room(version),last=[...r.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);return r.loaded&&!r.loading&&!r.error&&!r.draft&&!r.file&&!r.fileMissing&&!r.retainedAttachments.length&&!r.outbox&&!r.streams.size&&!generationActive(r)&&(!hasGenerationControls(version)||r.generationChecked&&!r.generationError)&&(last?.from!=='human'||r.generation?.terminal);}
+    function rolloverIdle(version){const r=room(version),last=[...r.messages.values()].filter(m=>m.kind!=='thinking').sort((a,b)=>a.id-b.id).at(-1);return r.loaded&&!r.loading&&!r.error&&!r.draft&&!r.file&&!r.fileMissing&&!r.retainedAttachments.length&&!r.outbox&&!r.queueBusy&&!r.pending.length&&!r.streams.size&&!generationActive(r)&&(!hasGenerationControls(version)||r.generationChecked&&!r.generationError)&&(last?.from!=='human'||r.generation?.terminal);}
     async function approveAutoRollover(id,enabled){
       id=conversationOf(id);const r=room(id),version=selectedVersion(id);if(closed||creating||r.continuation||enabled&&(paused||state.status!=='online')||typeof enabled!=='boolean'||providerOf(state.sessions.find(s=>s.id===id))!=='codex'||typeof storage?.reserveRollover!=='function')throw Error('rollover_unavailable');
       const previous=r.autoRollover,oldKeep=r.keepChat;if(enabled){if(await storage.rolloverClaim(id))throw Error('rollover_claimed');await sync(version);if(closed||version!==selectedVersion(id)||r.continuation)throw Error('rollover_changed');const packet=r.continuationDraft,source=room(version);
@@ -703,6 +706,8 @@
       state.cacheRestored=state.sessions.some(s=>{
         const r=rooms.get(s.id);return r?.loaded||!!r?.messageDeletion;
       }) || !!rooms.get(LEGACY)?.loaded;
+      try{await reloadPending();}catch{state.storageError=true;notify();}
+      if(closed)return;
       if(offline){paused=true;setStatus('offline');if(!state.cacheRestored)throw new Error('offline_cache_missing');return;}
       try {await refreshCapabilities();await refreshSessions();state.active=selectedVersion(conversationOf());}
       catch(error){
@@ -1019,7 +1024,7 @@
     function idleForMessageAction(id){
       const r=room(id);
       return !closed&&state.status==='online'&&
-        r.loaded&&!r.error&&!creating&&!deleting.size&&!renaming.size&&!r.outbox&&!r.streams.size&&!generationActive(r)&&
+        r.loaded&&!r.error&&!creating&&!deleting.size&&!renaming.size&&!r.outbox&&!r.queueBusy&&!r.streams.size&&!generationActive(r)&&
         (!hasGenerationControls(id)||r.generationChecked&&!r.generationError);
     }
     function canDeleteMessage(id=state.active){
@@ -1106,7 +1111,7 @@
         let target=state.sessions.find(s=>s.id===id);
         if(id!==LEGACY && (!target || providerOf(target)!==provider))throw new Error('session_missing');
         const members=state.versions.filter(e=>e.root_id===id).map(e=>e.version_id),group=members.length>0;
-        if([id,...members].some(sid=>room(sid).outbox || room(sid).streams.size || generationActive(room(sid))))throw new Error('session_busy');
+        if([id,...members].some(sid=>room(sid).pending.length || room(sid).queueBusy || room(sid).outbox || room(sid).streams.size || generationActive(room(sid))))throw new Error('session_busy');
         if(provider==='codex' && !group && target.delete_allowed!==true) {
           const result=await request(`/app/sessions/${encodeURIComponent(id)}/retire`,{});
           const row=result.retired;
@@ -1144,6 +1149,7 @@
       const stopped=session.provider==='api'&&hasGenerationControls(id)&&g?.terminal&&g.status==='interrupted'&&
         g.assistant_message_id===null&&tip?.kind==='user'&&tip.from==='human'&&tip.id===g.canonical_message_id&&
         state.capabilities.web_sessions.providers.api.message_versions===true;
+      const onlineReady=!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.reconciling && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r));
       return {...r,messages:messages.concat([...r.streams.values()]),canDeleteMessage:canDeleteMessage(id),
         stoppedPrompt:stopped&&idleForMessageAction(id)?tip.id:null,
         regenerate:retry&&tip?.id===retry.prompt_id?retry:null,
@@ -1152,11 +1158,17 @@
           state.status==='online'&&!r.generationError&&!r.stopping&&r.generation?.status==='running'&&
           (session.provider==='api'?r.generation.can_steer===true&&Number.isSafeInteger(r.generation.steer_revision):r.generation.can_stop===true),
         session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
-        versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSend:!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.reconciling && !r.fileMissing && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r))};
+        versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSubmitPending:onlineReady,
+        canSend:onlineReady&&!r.fileMissing&&!r.queueBusy,
+        canQueue:!!storage?.changePending&&!closed&&!creating&&!r.queueBusy&&!r.reconciling&&r.outbox?.phase!=='posting'&&
+          !(r.outbox?.phase==='unknown'&&r.outbox.text===r.draft.trim())&&
+          ['offline','reconnecting'].includes(state.status)&&!deleting.has(conversationOf(id))&&!deletedIds.has(id)&&
+          providerOf(session)!=='invalid'&&!(session.provider==='codex'&&session.delete_allowed===true)&&
+          !r.fileMissing&&!isRecording(r.retainedAttachments)&&!!(r.draft.trim()||r.file||r.retainedAttachments.length)};
     }
     function draft(text,file=null,id=state.active,clearMissing=false){
       if(deletedIds.has(id))return;
-      const r=room(id);if(r.reconciling)return;
+      const r=room(id);if(r.reconciling||r.queueBusy)return;
       r.draft=text;r.file=file;
       if(file || clearMissing){r.fileMissing=false;r.retainedAttachments=[];}
       persist();
@@ -1165,6 +1177,165 @@
       return r.draft.trim()===item.text && r.file===item.file && (r.file || r.fileMissing || sameAttachments(r.retainedAttachments,item.attachments||[]));
     }
     function clearSentDraft(r){r.draft='';r.file=null;r.fileMissing=false;r.retainedAttachments=[];}
+    // Keep local intents separate from posted messages, including on startup.
+    // Each mutation compares the exact prior phase inside one IndexedDB transaction.
+    let pendingRead=0,pendingUnmatched=false;
+    async function reloadPending(){
+      if(!storage?.loadPending||closed)return;
+      const read=++pendingRead, items=await storage.loadPending();
+      if(closed||read!==pendingRead)return;
+      pendingUnmatched=false;
+      for(const r of rooms.values())r.pending=[];
+      for(const item of items.sort((a,b)=>Date.parse(a.ts)-Date.parse(b.ts))){
+        if(!item||!validSendId(item.request_id)||typeof item.text!=='string'||
+          !Array.isArray(item.attachments)||!nonnegativeId(item.since)||
+          !['queued','unknown'].includes(item.phase)||deletedIds.has(item.sid))continue;
+        if(state.sessions.some(s=>s.id===item.sid&&s.provider===item.provider))room(item.sid).pending.push(item);
+        else pendingUnmatched=true;
+      }
+      notify();
+    }
+    async function changePending(r,item,expected,action){
+      const changed=await storage.changePending(item,expected,action);
+      if(!changed){await reloadPending();throw Error('queue_changed');}
+      pendingRead++;
+      const index=r.pending.findIndex(p=>p.request_id===item.request_id);
+      if(action==='remove'){if(index>=0)r.pending.splice(index,1);}
+      else if(index<0)r.pending.push(item);
+      else r.pending[index]=item;
+      notify();
+    }
+    async function enqueue(){
+      const id=state.active,r=room(id);
+      if(!view(id).canQueue)throw Error('queue_unavailable');
+      const draft=r.draft, item={sid:id,provider:activeProvider(),request_id:crypto.randomUUID(),
+        phase:'queued',ts:new Date(now()).toISOString(),since:r.cursor,text:draft.trim(),file:r.file,
+        attachments:r.retainedAttachments};
+      r.queueBusy=true;notify();
+      try{
+        await changePending(r,item,null,'add');
+        if(!closed&&rooms.get(id)===r&&r.draft===draft&&r.file===item.file&&r.retainedAttachments===item.attachments){
+          clearSentDraft(r);await persist(true);
+        }
+      }finally{r.queueBusy=false;notify();}
+    }
+    async function pendingAction(id,key,action){
+      const r=rooms.get(id),item=r?.pending.find(p=>p.request_id===key);
+      if(closed||state.active!==id||!item||item.provider!==activeProvider()||r.queueBusy||r.reconciling||
+         r.outbox?.phase==='posting'||deleting.has(conversationOf(id)))throw Error('queue_changed');
+      const current=()=>!closed&&rooms.get(id)===r&&!deletedIds.has(id);
+      const remove=()=>changePending(r,item,item.phase,'remove');
+      const canSubmit=()=>current()&&id===state.active&&activeProvider()===item.provider&&
+        !paused&&view(id).canSubmitPending&&!r.loading&&!r.streams.size;
+      if(action==='send'&&(item.phase!=='queued'||!canSubmit()))throw Error('queue_unavailable');
+      r.queueBusy=true;notify();
+      try{
+        if(action==='remove')return await remove();
+        if(action==='restore'){
+          if(r.draft||r.file||r.fileMissing||r.retainedAttachments.length)throw Error('queue_draft');
+          r.draft=item.text;r.file=item.file;r.retainedAttachments=pendingAttachments(item);
+          try{
+            await persist(true);
+            if(state.storageError||!current())throw Error('queue_storage');
+            return await remove();
+          }catch(error){
+            // A sibling may have claimed the item during the draft save. Do
+            // not leave a second, sendable copy in this window on conflict.
+            if(current()&&r.draft===item.text&&r.file===item.file){
+              clearSentDraft(r);await persist(true);
+            }
+            throw error;
+          }
+        }
+        if(action==='check'){
+          if(item.phase!=='unknown'||paused||state.status!=='online')throw Error('queue_unavailable');
+          const candidate=await findReceipt(id,item,current);
+          if(!current())throw Error('queue_changed');
+          confirmReceipt(id,r,candidate);await persist(true);
+          await remove();void refreshGeneration(id).catch(()=>{});
+          return;
+        }
+        if(action!=='send')throw Error('queue_unavailable');
+        let attachments=item.attachments;
+        if(item.file||attachments.length){
+          if(!canAttachImage(id)||(!item.file&&!isImageList(attachments)))throw Error('image_input_unavailable');
+          if(item.file)attachments=[await uploadImage(item.file)];
+        }
+        if(!canSubmit())throw Error('queue_unavailable');
+        // The relay's request ID is correlation only. Claim BEFORE any message
+        // POST. A crash or lost acknowledgement must never re-enable Send.
+        const attempt={...item,phase:'unknown',attachments,since:r.cursor};
+        await changePending(r,attempt,'queued','replace');
+        if(!canSubmit()){
+          if(current())await changePending(r,item,'unknown','replace');
+          throw Error('queue_unavailable');
+        }
+        const sent={...attempt,ts:new Date(now()).toISOString()};
+        const result=await sendPost(id,sent);
+        if(!current())return;
+        acceptSend(id,r,sent,result);
+        await persist(true);
+        await changePending(r,attempt,'unknown','remove');
+        void sync(id).catch(()=>{});
+      }finally{r.queueBusy=false;notify();}
+    }
+    async function uploadImage(file){
+      const uploaded=await jsonRequest(`/app/upload?name=${encodeURIComponent(file.name || 'image')}`,{method:'POST',headers:{'Content-Type':file.type || 'application/octet-stream'},body:file});
+      if(typeof uploaded.url!=='string')throw Error('upload_failed');
+      return uploaded;
+    }
+    function sendPost(id,item){
+      return request('/app/send',{text:item.text,session_id:id,client_request_id:item.request_id,
+        timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(item.attachments.length?{attachments:item.attachments}:{})});
+    }
+    function acceptSend(id,r,item,result,edit,recording){
+      const {text,attachments}=item;
+      const canonical=Number(result.id || result.canonical_message_id);
+      if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');
+      if(edit||item.sid){
+        const actual=r.messages.get(canonical);
+        if((result.api_session&&result.api_session!==id)||canonical<=item.since||
+           (item.sid&&actual?.meta?.client_request_id&&actual.meta.client_request_id!==item.request_id)||
+           actual&&(actual.from!=='human'||actual.meta?.version_copy||transcriptOf(actual)!==text))
+          throw Error('send_receipt_conflict');
+      }
+      if(recording&&(result.ok!==true||result.api_session!==id||result.generation_id!==`codex-gen-${canonical}`))throw Error('invalid_send_ack');
+      if(hasGenerationControls(id)&&canonical>(r.messageDeletion?.through_id??0)){
+        const generationId=`${generationProvider(id)}-gen-${canonical}`;
+        if(result.queued===true&&(result.generation_id!==generationId||result.api_session!==id))throw new Error('invalid_send_ack');
+        // The relay may ACK only durable human-message acceptance, before the
+        // loop has queued a turn. Do not advertise stop until status confirms it.
+        if(!r.generation||r.generation.canonical_message_id<canonical)r.generation={id:generationId,canonical_message_id:canonical,status:result.queued?'queued':'starting',terminal:false,can_stop:result.queued===true};
+      }
+      // ACK confirms only the human message. It is never rendered as an AI reply.
+      if(!r.messages.has(canonical)&&canonical>(r.messageDeletion?.through_id??0))merge(id,{id:canonical,from:'human',kind:'user',text,ts:item.ts,meta:{api_session:id,attachments,client_request_id:item.request_id,channel:'web',source:'relay'}});
+    }
+    function confirmReceipt(id,r,candidate){
+      merge(id,candidate);
+      const canonical=Number(candidate.id);
+      if(hasGenerationControls(id)&&(!r.generation||r.generation.canonical_message_id<canonical))r.generation={id:`${generationProvider(id)}-gen-${canonical}`,canonical_message_id:canonical,status:'starting',terminal:false,can_stop:false};
+    }
+    async function findReceipt(id,item,current){
+      // Re-read authoritative history, including rows already seen over SSE.
+      // Finish all pages before confirming uniqueness. Absence never proves
+      // non-delivery and must never cause another POST.
+      let cursor=item.since,candidate=null;
+      for(;;){
+        const data=await request('/app/history?'+new URLSearchParams({session_id:id,since:String(cursor),limit:String(PAGE)}));
+        if(!current())throw new Error('send_reconcile_changed');
+        const rows=data.messages;
+        if(!Array.isArray(rows)||rows.some(m=>!validMessage(m)||sessionOf(m)!==id||Number(m.id)<=cursor)||new Set(rows.map(m=>Number(m.id))).size!==rows.length)throw new Error('invalid_history');
+        for(const m of rows)if(m.meta?.client_request_id===item.request_id){
+          if(candidate||m.from!=='human'||m.kind!=='user'||m.meta.channel!=='web'||m.meta.source!=='relay'||m.meta.branch_origin||m.meta.version_copy||m.text!==item.text||!sameAttachments(m.meta.attachments||[],item.attachments))throw new Error('send_receipt_conflict');
+          candidate=m;
+        }
+        if(rows.length<PAGE)break;
+        cursor=Math.max(...rows.map(m=>Number(m.id)));
+      }
+      if(!candidate)throw new Error('send_receipt_unavailable');
+      if(!current())throw new Error('send_reconcile_changed');
+      return candidate;
+    }
     async function send({retainedAttachments,edit}={}) {
       const id=state.active,r=room(id), text=r.draft.trim(), file=r.file;
       if(edit&&(edit.target!==id||edit.text!==text||file||r.fileMissing||
@@ -1184,11 +1355,7 @@
       try {
         await saveReceipt();
         let attachments=originalAttachments;
-        if(file) {
-          const uploaded=await jsonRequest(`/app/upload?name=${encodeURIComponent(file.name || 'image')}`,{method:'POST',headers:{'Content-Type':file.type || 'application/octet-stream'},body:file});
-          if(typeof uploaded.url!=='string')throw new Error('upload_failed');
-          attachments=[uploaded];
-        }
+        if(file)attachments=[await uploadImage(file)];
         if(closed)return;
         item.attachments=attachments;
         await saveReceipt();
@@ -1197,26 +1364,9 @@
         const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
         const result=recording
           ? await request(`/app/sessions/${encodeURIComponent(id)}/voice/reuse`,{text,request_id:item.request_id,timezone,attachment:attachments[0]})
-          : await request('/app/send',{text,session_id:id,client_request_id:item.request_id,timezone,...(attachments.length?{attachments}:{})});
+          : await sendPost(id,item);
         if(closed)return;
-        const canonical=Number(result.id || result.canonical_message_id);
-        if(!Number.isSafeInteger(canonical)||canonical<=0)throw new Error('invalid_send_ack');
-        if(edit){
-          const actual=r.messages.get(canonical);
-          if((result.api_session&&result.api_session!==id)||canonical<=item.since||
-             actual&&(actual.from!=='human'||actual.meta?.version_copy||transcriptOf(actual)!==text))
-            throw Error('send_receipt_conflict');
-        }
-        if(recording&&(result.ok!==true||result.api_session!==id||result.generation_id!==`codex-gen-${canonical}`))throw Error('invalid_send_ack');
-        if(hasGenerationControls(id)&&canonical>(r.messageDeletion?.through_id??0)){
-          const generationId=`${generationProvider(id)}-gen-${canonical}`;
-          if(result.queued===true&&(result.generation_id!==generationId||result.api_session!==id))throw new Error('invalid_send_ack');
-          // The relay may ACK only durable human-message acceptance, before the
-          // loop has queued a turn. Do not advertise stop until status confirms it.
-          if(!r.generation||r.generation.canonical_message_id<canonical)r.generation={id:generationId,canonical_message_id:canonical,status:result.queued?'queued':'starting',terminal:false,can_stop:result.queued===true};
-        }
-        // ACK confirms only the human message. It is never rendered as an AI reply.
-        if(!r.messages.has(canonical)&&canonical>(r.messageDeletion?.through_id??0))merge(id,{id:canonical,from:'human',kind:'user',text,ts:item.ts,meta:{api_session:id,attachments,client_request_id:item.request_id,channel:'web',source:'relay'}});
+        acceptSend(id,r,item,result,edit,recording);
         r.outbox=null;
         if(matchesSendDraft(r,item))clearSentDraft(r);
         persist(true);notify();void sync(id).catch(()=>{});
@@ -1234,33 +1384,15 @@
     }
     async function reconcileSend() {
       const id=state.active,r=rooms.get(id),item=r?.outbox;
-      if(closed||paused||!item||item.phase!=='unknown'||r.reconciling)throw new Error('send_reconcile_unavailable');
+      if(closed||paused||!item||item.phase!=='unknown'||r.reconciling||r.queueBusy)throw new Error('send_reconcile_unavailable');
       if(!validSendId(item.request_id)||typeof item.text!=='string'||!Array.isArray(item.attachments)||!Number.isSafeInteger(item.since)||item.since<0)throw new Error('send_receipt_unavailable');
       const current=()=>!closed&&!deletedIds.has(id)&&rooms.get(id)===r&&r.outbox===item;
       r.reconciling=true;notify();
       try {
-        // Re-read authoritative history, including rows already seen over SSE.
-        // Finish all pages before confirming uniqueness. Absence never proves
-        // non-delivery and must never cause another POST.
-        let cursor=item.since,candidate=null;
-        for(;;){
-          const data=await request('/app/history?'+new URLSearchParams({session_id:id,since:String(cursor),limit:String(PAGE)}));
-          if(!current())throw new Error('send_reconcile_changed');
-          const rows=data.messages;
-          if(!Array.isArray(rows)||rows.some(m=>!validMessage(m)||sessionOf(m)!==id||Number(m.id)<=cursor)||new Set(rows.map(m=>Number(m.id))).size!==rows.length)throw new Error('invalid_history');
-          for(const m of rows)if(m.meta?.client_request_id===item.request_id){
-            if(candidate||m.from!=='human'||m.kind!=='user'||m.meta.channel!=='web'||m.meta.source!=='relay'||m.meta.branch_origin||m.meta.version_copy||m.text!==item.text||!sameAttachments(m.meta.attachments||[],item.attachments))throw new Error('send_receipt_conflict');
-            candidate=m;
-          }
-          if(rows.length<PAGE)break;
-          cursor=Math.max(...rows.map(m=>Number(m.id)));
-        }
-        if(!candidate)throw new Error('send_receipt_unavailable');
-        if(!current())throw new Error('send_reconcile_changed');
+        const candidate=await findReceipt(id,item,current);
+        if(!current())throw Error('send_reconcile_changed');
         const before={draft:r.draft,file:r.file,fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments};
-        merge(id,candidate);r.outbox=null;
-        const canonical=Number(candidate.id);
-        if(hasGenerationControls(id)&&(!r.generation||r.generation.canonical_message_id<canonical))r.generation={id:`${generationProvider(id)}-gen-${canonical}`,canonical_message_id:canonical,status:'starting',terminal:false,can_stop:false};
+        confirmReceipt(id,r,candidate);r.outbox=null;
         if(matchesSendDraft(r,item))clearSentDraft(r);
         try{await saveReceipt();}
         catch(error){if(!closed&&rooms.get(id)===r&&!r.outbox){r.outbox=item;Object.assign(r,before);persist();}throw error;}
@@ -1283,7 +1415,7 @@
       catch(error){if(!closed){paused=true;setStatus('offline',error.message);}}
     }
     function busyForUpdate(){
-      return creating || deleting.size>0 || renaming.size>0 || [...rooms.values()].some(r=>r.outbox?.phase==='posting'||r.streams.size>0||generationActive(r)) ||
+      return creating || deleting.size>0 || renaming.size>0 || [...rooms.values()].some(r=>r.queueBusy||r.outbox?.phase==='posting'||r.streams.size>0||generationActive(r)) ||
         (state.status==='online' && view().messages.filter(m=>m.kind!=='thinking').at(-1)?.from==='human' && !room(state.active).outbox && !room(state.active).generation?.terminal);
     }
     async function prepareUpdate(){
@@ -1300,7 +1432,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,enqueue,pendingAction,reloadPending,queueSignal:storage?.queueSignal,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,steerGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf,isRecording,transcriptOf};

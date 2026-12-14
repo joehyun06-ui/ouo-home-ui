@@ -83,3 +83,129 @@ test('a pending binary cache cannot hold up an already journaled send identity',
     await assert.rejects(f.client.send(),/lost/);assert.equal(f.calls.filter(c=>c.path==='/app/send').length,1);assert.equal(f.client.view().outbox.phase,'unknown');
   }finally{release();await f.client.close();}
 });
+
+function pendingFixture(handler,entries=new Map()){
+  const f=fixture((path,options)=>reads(path)||handler(path,options),null);
+  f.storage.loadPending=async()=>structuredClone([...entries.values()]);
+  f.storage.changePending=async(item,expected,action)=>{
+    if((entries.get(item.request_id)?.phase??null)!==expected)return false;
+    if(action==='remove')entries.delete(item.request_id);
+    else entries.set(item.request_id,structuredClone(item));
+    return true;
+  };
+  f.online=async()=>{await f.client.resume();f.client.state.status='online';f.setChecking();};
+  f.posts=()=>f.calls.filter(c=>c.path==='/app/send');
+  return f;
+}
+test('a failed local queue write keeps the original input, without any requests',async()=>{
+  const f=pendingFixture();
+  try{
+    await f.client.start({offline:true});
+    f.storage.changePending=async()=>{throw Error('quota');};
+    await assert.rejects(f.client.enqueue(),/quota/);
+    assert.equal(f.client.view().draft,packet.text);
+    assert.equal(f.client.view().pending.length,0);
+    assert.equal(f.client.view().canQueue,true);
+    assert.equal(f.calls.length,0);
+  }finally{await f.client.close();}
+});
+test('two clients compete for one queued intent, leaving a later identical draft intact',async()=>{
+  const entries=new Map(),relay=path=>path==='/app/send'?{id:1,api_session:'a'}:{messages:[]};
+  const a=pendingFixture(relay,entries),b=pendingFixture(relay,entries);
+  try{
+    await a.client.start({offline:true});await a.client.enqueue();
+    a.client.draft(packet.text);
+    await b.client.start({offline:true});
+    const key=a.client.view().pending[0].request_id;
+    assert.equal(b.client.view().pending[0].request_id,key);
+    await Promise.all([a.online(),b.online()]);
+    assert.equal(a.posts().length+b.posts().length,0);
+    await assert.rejects(b.client.pendingAction('b',key,'send'),/queue_changed/);
+    const results=await Promise.allSettled([a,b].map(f=>f.client.pendingAction('a',key,'send')));
+    assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+    assert.equal(a.posts().length+b.posts().length,1);
+    assert.equal(entries.size,0);
+    for(const f of [a,b]){await f.client.reloadPending();assert.equal(f.client.view().pending.length,0);assert.equal(f.client.view().draft,packet.text);}
+  }finally{await a.client.close();await b.client.close();}
+});
+test('a lost queued receipt survives restart and requires an exact history match, with zero retries',async()=>{
+  const entries=new Map();let history=[],restored;
+  const handler=(path,options)=>{
+    if(path==='/app/send'){
+      assert.equal(entries.get(JSON.parse(options.body).client_request_id).phase,'unknown');
+      throw Error('lost');
+    }
+    return {messages:history};
+  };
+  const f=pendingFixture(handler,entries);
+  try{
+    await f.client.start({offline:true});await f.client.enqueue();
+    const key=f.client.view().pending[0].request_id;
+    await f.online();
+    await assert.rejects(f.client.pendingAction('a',key,'send'),/lost/);
+    assert.equal(f.posts().length,1);
+    await f.client.close();restored=pendingFixture(handler,entries);
+    await restored.client.start({offline:true});await restored.online();
+    assert.equal(restored.client.view().pending[0].phase,'unknown');
+    await assert.rejects(restored.client.pendingAction('a',key,'send'),/queue_unavailable/);
+    await assert.rejects(restored.client.pendingAction('a',key,'check'),/send_receipt_unavailable/);
+    history=[row(1,{client_request_id:key},'mismatch')];
+    await assert.rejects(restored.client.pendingAction('a',key,'check'),/send_receipt_conflict/);
+    assert.equal(entries.size,1);
+    history=[row(1,{client_request_id:key})];
+    restored.client.state.capabilities.web_sessions.providers.api.generation_controls=true;
+    await restored.client.pendingAction('a',key,'check');
+    assert.equal(restored.client.view().generation.status,'starting');
+    assert.equal(entries.size,0);assert.equal(restored.posts().length,0);
+  }finally{await f.client.close();await restored?.client.close();}
+});
+test('an image remains local until explicitly selected and a failed upload can return to an empty draft',async()=>{
+  const f=pendingFixture(path=>{if(path.startsWith('/app/upload'))throw Error('upload_failed');return {messages:[]};});
+  try{
+    await f.client.start({offline:true});
+    f.client.draft('image',new File(['sample'],'test.png',{type:'image/png'}));
+    await f.client.enqueue();const key=f.client.view().pending[0].request_id;
+    assert.equal(f.calls.length,0);await f.online();
+    assert.equal(f.calls.some(c=>c.options.method),false);
+    f.client.state.capabilities.web_sessions.providers.api.image_input=true;
+    await assert.rejects(f.client.pendingAction('a',key,'send'),/upload_failed/);
+    assert.equal(f.client.view().pending[0].phase,'queued');
+    f.client.draft('other');await assert.rejects(f.client.pendingAction('a',key,'restore'),/queue_draft/);
+    f.client.draft('');await f.client.pendingAction('a',key,'restore');
+    assert.equal(f.client.view().draft,'image');assert.equal(await f.client.view().file.text(),'sample');
+    assert.equal(f.client.view().pending.length,0);assert.equal(f.posts().length,0);
+  }finally{await f.client.close();}
+});
+test('the unresolved online original cannot also become a fresh offline message',async()=>{
+  const f=pendingFixture();
+  try{
+    f.storage.value.rooms[0][1].outbox=packet;
+    await f.client.start({offline:true});
+    await assert.rejects(f.client.enqueue(),/queue_unavailable/);
+    f.client.draft('a separate question');await f.client.enqueue();
+    assert.equal(f.client.view().pending.length,1);
+    assert.equal(f.client.view().outbox.request_id,rid);assert.equal(f.calls.length,0);
+  }finally{await f.client.close();}
+});
+test('a stale session index recovers independently stored messages on refresh without sending',async()=>{
+  const f=pendingFixture(path=>({messages:[]}),new Map([[rid,{...packet,phase:'queued',sid:'b',provider:'codex',ts:new Date().toISOString()}]]));
+  try{
+    f.storage.value.sessions.pop();
+    await f.client.start({offline:true});assert.equal(f.client.view('b').pending.length,0);
+    await f.online();assert.equal(f.client.view('b').pending[0].request_id,rid);
+    assert.equal(f.client.view('a').pending.length,0);assert.equal(f.posts().length,0);
+  }finally{await f.client.close();}
+});
+test('a stale tab cannot put a claimed intent back into its editable input',async()=>{
+  const entries=new Map(),f=pendingFixture(undefined,entries);
+  try{
+    await f.client.start({offline:true});await f.client.enqueue();
+    const item=f.client.view().pending[0];
+    entries.set(item.request_id,{...item,phase:'unknown'});
+    await assert.rejects(f.client.pendingAction('a',item.request_id,'restore'),/queue_changed/);
+    assert.equal(f.client.view().draft,'');
+    assert.equal(f.storage.journalValue.rooms[0][1].draft,'');
+    assert.equal(f.client.view().pending[0].phase,'unknown');
+    assert.equal(f.calls.length,0);
+  }finally{await f.client.close();}
+});

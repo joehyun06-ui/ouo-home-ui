@@ -306,7 +306,10 @@
           <aside id="rollover-priority-bar" aria-label="优先换窗提醒" hidden><div role="status" aria-live="polite"><strong id="rollover-priority-title"></strong><p id="rollover-priority-note"></p></div><button type="button" id="rollover-priority-open">核对续窗包</button></aside>
           <div id="auto-rollover-bar" class="continuation-return-bar" hidden><span id="auto-rollover-note" role="status"></span><button type="button" id="auto-rollover-review">核对续窗包</button></div><div id="continuous-chat-bar" class="continuation-return-bar" hidden><span id="continuous-chat-note" role="status"></span><button id="continuous-chat-current" type="button">回到当前续窗</button><button id="continuous-chat-detach" type="button">取消本机分组</button></div><div id="continuation-preparation-bar" class="continuation-return-bar" hidden><span id="continuation-preparation-note" role="status"></span><button type="button" id="continuation-preparation-open">核对续窗包</button></div><div id="continuation-reading-bar" class="continuation-return-bar" hidden><span id="continuation-reading-note"></span><button type="button" id="continuation-reading-retry">重新核对原文</button><button type="button" id="continuation-reading-stop">关闭连续阅读</button></div><section id="continuation-history-panel" class="continuation-history-panel" hidden aria-label="来源原文回看"><div class="sheet-header"><h2>来源原文 · 只读回看</h2><button type="button" id="continuation-history-close" aria-label="关闭原文回看">×</button></div><p id="continuation-history-source"></p><p class="source-history-note">显示来源版本当前可访问的原文。草稿与发送对象仍在本窗；回看不会把原文自动交给模型。</p><p id="continuation-history-status" role="status"></p><div id="continuation-history-messages" class="source-history-messages" tabindex="0" aria-label="来源版本原文"></div><div class="source-history-controls"><button type="button" id="continuation-history-search">查找来源原文</button><button type="button" id="continuation-history-nearer" hidden>较近一级来源</button><button type="button" id="continuation-history-earlier" hidden>更早一级来源</button><button type="button" id="continuation-history-previous">上一页原文</button><button type="button" id="continuation-history-next">下一页原文</button><button type="button" id="continuation-history-retry">从头核对</button><button type="button" id="continuation-history-jump">打开来源版本</button></div></section>
           <button type="button" id="load-earlier" class="load-earlier" hidden>查看更早的消息</button><div class="messages" id="messages" role="log" aria-label="对话内容" aria-live="polite" aria-relevant="additions"></div><div id="live-process"></div><button type="button" id="load-later" class="load-earlier" hidden>查看后续消息</button></main>
-        <div class="composer-area"><div id="mirror-notice" class="mirror-request" role="group" aria-label="备注请求" hidden></div><button type="button" id="mcp-chat-notice" hidden></button><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div>
+        <div class="composer-area"><div id="mirror-notice" class="mirror-request" role="group" aria-label="备注请求" hidden></div><button type="button" id="mcp-chat-notice" hidden></button><div id="pending-bar" hidden>
+          <button id="pending-open" type="button" aria-haspopup="dialog" aria-controls="pending-sheet"><svg aria-hidden="true"><use href="#i-letter"/></svg><span></span><b class="pq-review">查看</b></button>
+          <button id="pending-save" type="button">存入待发</button>
+        </div><div id="send-recovery" class="send-recovery" hidden><p id="send-recovery-text"></p><div><button type="button" id="recovery-check">核对最新记录</button><button type="button" id="recovery-restore">保留为草稿</button><button type="button" id="recovery-dismiss">记录已确认</button></div></div><form id="composer" class="composer"><div class="attachment-preview" id="attachment-preview" hidden></div>
           <div class="composer-line">
             <button type="button" class="icon-button glass-control" id="add-image" aria-label="添加本地图片预览"><svg><use href="#i-plus"/></svg></button>
             <div class="input-shell">
@@ -764,6 +767,12 @@
     <p id="nest-status" role="status" aria-live="polite"></p>
     <div id="nest-body"></div>
   </dialog>
+  <dialog id="pending-sheet" aria-labelledby="pending-title">
+    <header><svg aria-hidden="true"><use href="#i-letter"/></svg><h2 id="pending-title">本机待发</h2><span id="pending-count"></span><button type="button" id="pending-close" aria-label="关闭待发列表" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+    <p id="pending-note"></p>
+    <ol id="pending-list" aria-label="此会话的待发消息"></ol>
+    <p id="pending-status" role="status"></p>
+  </dialog>
   <dialog id="moment-dialog" aria-labelledby="moment-title">
     <header class="mo-head">
       <button id="moment-back" aria-label="返回" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
@@ -943,7 +952,7 @@
     <div class="pwa-actions"><button type="button" id="pwa-install" hidden class="primary-action">安装归汀</button><button type="button" id="pwa-dialog-update" hidden class="primary-action">保存草稿并更新</button><button type="button" id="pwa-check">检查更新</button></div>
     <div class="pwa-status-box"><p id="pwa-offline-status" role="status">正在准备离线界面…</p><small id="pwa-version"></small></div>
     <p class="pwa-feedback" id="pwa-feedback" role="status"></p>
-    <small>离线可查看已保存的文字和编辑草稿，发送与同步需联网。已验证的设备会自动连接；网页与安装后的应用可能使用独立存储，首次使用独立存储时需验证一次。请先在应用里联网同步一次。清除网站数据会移除本机记录和外观设置。</small>
+    <small>离线可看已保存的文字、写草稿或存入待发。联网后打开待发列表，逐条决定是否发送。未确认送达时请先核对。已验证的设备会自动连接；网页与安装后的应用可能使用独立存储，首次使用独立存储时需验证一次。请先在应用里联网同步一次。清除网站数据会移除本机记录和外观设置。</small>
   </dialog>
   <dialog id="relic-space-dialog" data-relic-theme="hannibal" aria-labelledby="rd-dialog-title">
     <div class="rd-dialog-head">

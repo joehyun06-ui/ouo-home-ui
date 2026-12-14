@@ -136,10 +136,131 @@
   scroll.addEventListener('scroll',scheduleSeen,{passive:true});
   document.addEventListener('visibilitychange',scheduleSeen);
   window.addEventListener('guiting:page-change',scheduleSeen);
+  // The queue is always tied to the currently displayed conversation version.
+  // A reconnect updates the controls only. Only an explicit tap can submit.
+  const pendingUI=(()=>{
+    const bar=$('#pending-bar'),open=$('#pending-open'),save=$('#pending-save'),panel=$('#pending-sheet'),
+      list=$('#pending-list'),note=$('#pending-note'),status=$('#pending-status');
+    let owner=null,sid='',signature='',urls=[];
+    function clear(){
+      if(panel.open)panel.close();
+      urls.forEach(url=>URL.revokeObjectURL(url));urls=[];
+      list.replaceChildren();owner=null;signature='';sid='';status.textContent='';
+    }
+    function message(error,submitted){
+      switch(error.message){
+        case 'queue_changed':return '这条待发消息已经变动，请重新查看。';
+        case 'queue_draft':return '输入框里还有草稿，请先保留或清空。';
+        case 'queue_storage':return '本机保存失败，待发消息仍在。';
+        case 'queue_unavailable':return '请等待连接和当前回复恢复后，再手动发送。';
+        case 'image_input_unavailable':return '此会话暂不支持图片，原图仍保存在本机。';
+        case 'send_receipt_unavailable':return '还没查到回执。请先查看聊天记录，避免重复发送。';
+        case 'send_receipt_conflict':return '收件记录不一致，原文已保留。';
+        default:return submitted?'未确认送达，请先核对记录。':'暂时无法完成，待发消息已保留。';
+      }
+    }
+    async function act(item,action){
+      const c=owner,id=sid;
+      if(!c||client!==c||id!==c.state.active||c.view().queueBusy||!checkDeviceLogin())return;
+      if(action==='remove'&&!confirm('移除这条本机待发记录？已经送达的消息不会被撤回。'))return;
+      if(action==='restore'&&item.phase==='unknown'&&!confirm('消息可能已经送达。请先核对聊天记录，再决定是否重新发送。仍要取回原文吗？'))return;
+      status.textContent=({check:'正在核对回执…',send:'正在发送…',restore:'正在取回…',remove:'正在移除…'})[action];
+      try{
+        await c.pendingAction(id,item.request_id,action);
+        if(c!==client||c.state.active!==id)return;
+        const feedback=({check:'已确认送达',send:'已送达',restore:'已取回到输入框',remove:'已移除'})[action];
+        if(!panel.open||action==='restore'||!c.view().pending.length){clear();ui.toast(feedback);}
+        else status.textContent=feedback;
+        render();
+      }catch(error){
+        if(c!==client||c.state.active!==id)return;
+        const text=message(error,c.view().pending.some(p=>p.request_id===item.request_id&&p.phase==='unknown'));
+        if(panel.open)status.textContent=text;else ui.toast(text);
+        render();
+      }
+    }
+    function draw(view){
+      const online=owner.state.status==='online';
+      const sendable=view.canSubmitPending&&!view.loading&&!view.streams.size;
+      const next=JSON.stringify([online,sendable,view.queueBusy,view.reconciling,view.sending,view.pending.map(i=>[i.request_id,i.phase])]);
+      if(next===signature)return;
+      signature=next;
+      const was=list.scrollTop;
+      urls.forEach(url=>URL.revokeObjectURL(url));urls=[];
+      list.replaceChildren();
+      const count=view.pending.length;
+      $('#pending-count').textContent=count+' 条';
+      const uncertain=view.pending.some(item=>item.phase==='unknown');
+      note.textContent=uncertain?(online?'有消息已尝试发送。核对只查记录，不会重发。':'当前离线。联网后可核对送达情况。'):
+        online?'已联网。选一条发送，其余继续留在本机。':'当前离线。联网后由你决定何时发送。';
+      for(const item of view.pending){
+        const card=document.createElement('li'),line=document.createElement('div'),stamp=document.createElement('time'),
+          state=document.createElement('span'),text=document.createElement('p'),actions=document.createElement('div');
+        const unknown=item.phase==='unknown';
+        line.className='pq-meta';stamp.dateTime=item.ts;
+        stamp.textContent=new Date(item.ts).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+        state.textContent=unknown?'未确认送达 · 请核对':'仅本机 · 尚未发送';
+        line.append(state,stamp);card.append(line);
+        if(item.file){
+          const img=document.createElement('img');img.alt='待发图片';img.src=URL.createObjectURL(item.file);urls.push(img.src);card.append(img);
+        }else if(item.attachments.length)card.append(document.createTextNode('附带 '+item.attachments.length+' 张图片'));
+        if(item.text){text.textContent=item.text;card.append(text);}
+        actions.className='pq-actions';
+        function button(action,title,enabled=true){
+          const b=document.createElement('button');b.type='button';b.dataset.pending=action;
+          b.disabled=!enabled||view.queueBusy||view.reconciling||view.sending;
+          if(action==='remove'){b.setAttribute('aria-label',title);b.append(ui.icon('trash'));}
+          else b.textContent=title;
+          b.onclick=()=>void act(item,action);actions.append(b);
+        }
+        button('remove','移除这条记录');
+        button('restore','取回草稿');
+        if(unknown)button('check','核对送达',online);
+        else button('send','发送这条',sendable);
+        card.append(actions);list.append(card);
+      }
+      list.scrollTop=was;
+    }
+    function paint(view){
+      if(!view||!client)return;
+      const offline=['offline','reconnecting'].includes(client.state.status);
+      const n=view.pending.length;
+      bar.hidden=!offline&&!n;
+      save.hidden=!offline;save.disabled=!view.canQueue;
+      open.disabled=!n;open.querySelector('span').textContent=n?n+' 条待发 · 未确认送达':'离线 · 仅存本机';
+      open.querySelector('.pq-review').hidden=!n;
+      if(!panel.open)return;
+      if(owner!==client||sid!==client.state.active||!n){clear();return;}
+      draw(view);
+    }
+    save.onclick=async()=>{
+      const c=client,id=c?.state.active;
+      if(!c||id!==shownSession||!checkDeviceLogin()||c.view().queueBusy)return;
+      rememberDraft();
+      try{
+        await c.enqueue();
+        if(client===c&&id===c.state.active){render();ui.toast('已存入本机，联网后不会自动发送');}
+      }catch{if(client===c)ui.toast('没有存入待发，原文仍在输入框。请检查本机存储。');}
+    };
+    open.onclick=()=>{
+      if(!client?.view().pending.length||!checkDeviceLogin())return;
+      owner=client;sid=client.state.active;signature='';status.textContent='';
+      draw(owner.view());panel.showModal();
+    };
+    $('#pending-close').onclick=clear;
+    panel.addEventListener('close',()=>{if(!panel.open)clear();});
+    window.addEventListener('guiting:auth-change',()=>{clear();bar.hidden=true;});
+    window.addEventListener('guiting:page-change',()=>{if(panel.open)clear();});
+    window.addEventListener('storage',event=>{
+      if(client&&event.key===client.queueSignal)void client.reloadPending().catch(()=>ui.toast('待发列表未同步，请重新打开归汀。'));
+    });
+    return {paint};
+  })();
   function inputChanged(){rememberDraft();resize();paintPriority();routePanel.preview();}
   function resize(){
     input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;
     const view=client?.view(),button=$('#send-button'),stop=!!view?.generationActive;
+    pendingUI.paint(view);
     button.dataset.action=stop?'stop':'send';button.type=stop?'button':'submit';
     button.setAttribute('aria-label',stop?'停止生成':'发送消息');button.title=stop?'停止本次回复':'发送消息';
     button.querySelector('use').setAttribute('href',stop?'#i-stop':'#i-arrow');
@@ -642,7 +763,7 @@
       function button(side) {
         const grouped=!!client.continuityInfo(session.id),b=document.createElement('button');b.type='button';b.dataset.sessionId=session.id;b.setAttribute('aria-current',String(session.id===(client.continuityInfo()?.anchor_id||client.conversationOf())));
         const avatar=document.createElement('span');avatar.className=side?'sidebar-avatar':'list-avatar';avatar.append(ui.icon('bunny'));window.GuitingAppearance.attachAvatar(avatar,'ai');
-        const title=document.createElement('strong');title.textContent=session.title || '新的日常';const subtitle=document.createElement('small');subtitle.textContent=detail;
+        const title=document.createElement('strong');title.textContent=session.title || '新的日常';const subtitle=document.createElement('small');subtitle.textContent=view.pending.length?'待发 '+view.pending.length+' 条 · 未确认送达':detail;
         if(side){const text=document.createElement('span');text.append(title,subtitle);b.append(avatar,text);}
         else{b.className='conversation-item';const stamp=document.createElement('time');stamp.textContent=window.GuitingHomeData.dayKey(last?.ts)===window.GuitingHomeData.dayKey(new Date().toISOString())?time(last?.ts):window.GuitingHomeData.dateLabel(last?.ts).split(' · ')[0];b.append(avatar,title,stamp,subtitle);}
         b.onclick=async()=>{rememberDraft();try{const task=grouped?client.selectDisplay(session.id):client.select(session.id);render();ui.showPage('chat');await task;}catch(error){ui.toast(errorText(error));}};
@@ -1220,12 +1341,12 @@
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
     $('#live-toolbar').dataset.idle=String(status===labels.online);
     $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
-    $('#message-input').readOnly=view.sending||!!view.reconciling;
+    $('#message-input').readOnly=view.queueBusy||view.sending||!!view.reconciling;
     input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);routePanel.paint(view);resize();renderMessages(view,changedSession,resetHistory);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
-    $('#add-image').disabled=view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
+    $('#add-image').disabled=view.queueBusy||view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
-    if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'暂时无法确认这条消息是否送达。已保留原文，可核对服务端记录；不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
-    for(const id of ['recovery-check','recovery-restore','recovery-dismiss'])$('#'+id).disabled=!!view.reconciling;
+    if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'未确认送达。请先核对收件记录，归汀不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
+    for(const id of ['recovery-check','recovery-restore','recovery-dismiss'])$('#'+id).disabled=!!view.reconciling||view.queueBusy;
     $('#chat-tools-refresh').hidden=false;
     $('#chat-tools-note').textContent=client.state.storageError?'本机保存失败，请勿关闭页面':'草稿保存在本机';
     scheduleOfflineRetry();
@@ -1274,12 +1395,12 @@
       await window.GuitingHome.bind({client,storage,request:(...args)=>relay.request(...args),openReference:openFavorite,onChange:scheduleRender});
       window.dispatchEvent(new CustomEvent('guiting:auth-change',{detail:{connected:true}}));
       $('#relay-secret').value='';$('#live-login').hidden=true;$('#live-settings').hidden=false;
-      feedback(client.state.status==='offline'?'已打开本机记录。可以继续写草稿，联网后再发送。':'已连接归汀。这里的消息会写入真实聊天记录。');
+      feedback(client.state.status==='offline'?'已打开本机记录。可以写草稿或存入待发。':'已连接归汀。这里的消息会写入真实聊天记录。');
       if(!automatic)$('#connection-dialog').close();
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
   }
-  async function send(){if(!client || shownSession!==client.state.active||client.view().generationActive)return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
+  async function send(){if(!client || shownSession!==client.state.active||client.view().generationActive||client.view().queueBusy)return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
   function attach(next){if(!next || !client)return;if(!client.view().canAttachImage){ui.toast('此连接尚未启用图片，请刷新连接后重试');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
   async function openFavorite(item,guard=()=>true){
@@ -1357,9 +1478,12 @@
       const checking=owner.reconcileSend();render();await checking;if(owner===client&&owner.state.active===id)ui.toast('已确认消息送达归汀；回复状态仍单独核对。');
     }catch(error){if(owner!==client||owner.state.active!==id)return;ui.toast(error.message==='send_storage'?'本机保存尚未确认，原文和待确认状态继续保留。':error.message==='send_receipt_conflict'?'收件记录存在不一致，原文继续保留，请手动核对。':'尚未找到可确认的收件记录，原文继续保留；不会重发。');await owner.sync(id).catch(()=>{});}
   };
-  $('#recovery-restore').onclick=()=>{if(client?.view().outbox?.phase==='unknown'&&!confirm('原消息可能已经送达。恢复草稿后，请先核对记录再决定是否发送。'))return;client?.dismissUncertain({restore:true});};
+  $('#recovery-restore').onclick=()=>{
+    const v=client?.view();if(!v||v.queueBusy)return;
+    if((v.draft&&v.draft.trim()!==v.outbox?.text||v.file&&v.file!==v.outbox?.file)&&!confirm('输入框已有另一份草稿，确定用原消息替换吗？'))return;
+    if(client?.view().outbox?.phase==='unknown'&&!confirm('原消息可能已经送达。恢复草稿后，请先核对记录再决定是否发送。'))return;client?.dismissUncertain({restore:true});};
   $('#recovery-dismiss').onclick=()=>{if(confirm('确认已经核对聊天记录？这会移除待确认提示和这条发送草稿。'))client?.dismissUncertain();};
-  $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存、草稿和本机收藏？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;processUI.clear();window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
+  $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存、草稿、待发消息和本机收藏？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;processUI.clear();window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
   $('#load-earlier').onclick=()=>{const oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop;displayCount+=100;render();scroll.scrollTop=oldTop+scroll.scrollHeight-oldHeight;updateLatestButton();};
   $('#load-later').onclick=()=>{const total=client.view().messages.length;displayEnd=Math.min(total,(displayEnd??0)+100);if(displayEnd===total)displayEnd=null;displayCount+=100;render();};
   $('#jump-latest').onclick=()=>{if(!client)return;showLatest();scroll.focus({preventScroll:true});};
