@@ -1,12 +1,12 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261214-112-offline';
+const CACHE = 'guiting-preview-shell-20261214-113-privacy';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
 const ASSETS = [
-  'index.html','manifest.webmanifest','preview.css','appearance.css','live-chat.css','public-process.css','inner-trace.css','pwa.css',
+  'index.html','manifest.webmanifest','preview.css','appearance.css','live-chat.css','public-process.css','inner-trace.css','pwa.css','privacy.css','privacy-core.js','notification-policy.js','privacy.js',
   'mcp-chat.js','mcp-chat.css','usage-ledger-data.js','usage-ledger.js','usage-ledger.css','home-data.js','home-features.js','home-features.css','continuation-editor.js','continuation-links.js','continuation-outcomes.js','continuation-history.js','continuation-search.js','context-stages.js','session-context.js','session-context.css','branch-map.js','branch-map.css','worldbook.js','worldbook.css','nest.js','nest.css','interaction-mode.js','interaction-mode.css','mirror.js','mirror.css','moment.js','moment.css','memory-evidence.js','memory-confirm-review.js',
   'message-markdown.js','message-markdown.css','message-rewrite.js','../voice-question.js','vendor/markdown-it-15.0.2.min.js',
   'preview.js','appearance.js','settings-data.js','workspace-settings.js','usage-data.js',
@@ -114,3 +114,25 @@ self.addEventListener('fetch',event=>{
 });
 
 
+
+// Notifications are display-only. Unpaired, malformed and old relay payloads
+// never supply a title, link or message text to the lock screen.
+if(typeof importScripts==='function')importScripts('./notification-policy.js');
+self.addEventListener('push',event=>event.waitUntil((async()=>{
+  let data={},body='你有一条新消息';
+  try{
+    data=event.data?.json()||{};
+    body=self.GuitingNoticePolicy.preview(await self.GuitingNoticePolicy.read(),data);
+  }catch{/* A missing policy can only produce a generic alert. */}
+  await self.registration.showNotification('归汀',{body,icon:'./icons/bunny-192-20261004.png',
+    ...(Number.isSafeInteger(data?.id)?{tag:'guiting-reply-'+data.id}:{})});
+})()));
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const windows=await self.clients.matchAll({type:'window'});
+    const target=windows.find(client=>client.url.startsWith(ROOT.href));
+    if(target)return target.focus();
+    return self.clients.openWindow(ROOT.href);
+  })());
+});

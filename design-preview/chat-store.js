@@ -92,7 +92,7 @@
     }
     return {
       claimPreparation,finishPreparation,savePreparedDraft,rolloverClaim,reserveRollover,
-      loadPending,changePending,queueSignal,
+      loadPending,changePending,queueSignal,privacyScope:scope,
       load:()=>operation('readonly',store=>store.get(scope)),
       save:value=>preparationWrite((store,done)=>{
         store.put(value,scope);

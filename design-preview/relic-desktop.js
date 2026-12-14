@@ -449,7 +449,7 @@
       }
 
       // Message-derived widgets strictly require an active authenticated session ID
-      const messagesEl = activeSessionId ? document.getElementById('messages') : null;
+      const messagesEl = activeSessionId && !window.GuitingPrivacy?.sensitive(activeSessionId) ? document.getElementById('messages') : null;
 
       // 2. Hero Photo Widget: strictly read real message image attachments (a.live-attachment img[src]),
       //    never custom avatars (.message-avatar)
@@ -702,6 +702,7 @@
     if (hasAuthenticatedLiveSession()) rememberAttachmentOwners(getActiveSessionId());
     hydrateWidgetsFromRealData(authEpoch);
     syncFocusIsolation();
+    window.addEventListener('guiting:privacy-change',()=>hydrateWidgetsFromRealData(authEpoch));
     setInterval(updateClock, 30000);
 
     return {

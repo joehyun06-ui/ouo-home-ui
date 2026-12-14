@@ -287,3 +287,48 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     throw new Error(JSON.stringify({diagnostic,errors,cause:error.message,stack:error.stack}),{cause:error});
   }finally{await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+test('offline worker applies the saved device preview after closing the page',{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try{
+    browser=await chromium.launch({headless:true,...(process.env.TEST_CHROME?{executablePath:process.env.TEST_CHROME}:{})});
+    const ctx=await browser.newContext({serviceWorkers:'allow'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    const page=await ctx.newPage();
+    await page.goto(origin+'/design-preview/');
+    await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===location.origin+'/design-preview/sw.js');
+    const worker=ctx.serviceWorkers().find(w=>w.url()===origin+'/design-preview/sw.js');
+    assert.ok(worker);
+    // Keep the real push listener and IndexedDB, intercept the OS display only.
+    await worker.evaluate(()=>{
+      self.alerts=[];
+      Object.defineProperty(self.registration,'showNotification',{value:async(title,opts)=>{
+        self.alerts.push({title,body:opts.body});
+      }});
+    });
+    const deliver=async data=>worker.evaluate(async data=>{
+      const event=new Event('push');
+      let pending;
+      Object.assign(event,{data:{json:()=>data},waitUntil:p=>{pending=p;}});
+      self.dispatchEvent(event);
+      await pending;
+      return self.alerts.pop();
+    },data);
+    const generic={title:'归汀',body:'你有一条新消息'};
+    const sample={version:1,session:'a',body:'花开了',title:'不能直接用这个标题',url:'https://example.invalid'};
+    assert.deepEqual(await deliver(sample),generic);
+    await page.evaluate(()=>GuitingNoticePolicy.write({enabled:true,mode:'full',ordinary:[]}));
+    assert.deepEqual(await deliver(sample),{title:'归汀',body:sample.body});
+    assert.deepEqual(await deliver({body:'旧格式'}),generic);
+    await page.evaluate(()=>GuitingNoticePolicy.write({enabled:true,mode:'hide',ordinary:['b']}));
+    await ctx.setOffline(true);
+    await page.close();
+    assert.deepEqual(await deliver(sample),generic);
+    assert.deepEqual(await deliver({...sample,session:'b'}),{title:'归汀',body:sample.body});
+    assert.deepEqual(await deliver({...sample,session:'unseen'}),generic);
+    await ctx.close();
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
