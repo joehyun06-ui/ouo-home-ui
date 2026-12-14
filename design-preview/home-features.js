@@ -118,11 +118,12 @@
   function renderSaved(){
     if(!context)return;
     const query=$('#saved-search').value.trim().toLocaleLowerCase();
-    const nextSignature=JSON.stringify([revision,query,data.dayKey(new Date().toISOString()),context.client.state.sessions.map(s=>[s.id,s.title]),context.client.state.legacyAvailable,context.client.state.status]);
+    const visible=items.filter(item=>!window.GuitingPrivacy?.sensitive(item.source.sessionId)&&!window.GuitingPrivacy?.sensitive(item.source.conversationId));
+    const nextSignature=JSON.stringify([revision,visible.map(item=>item.id),query,data.dayKey(new Date().toISOString()),context.client.state.sessions.map(s=>[s.id,s.title]),context.client.state.legacyAvailable,context.client.state.status]);
     if(signature===nextSignature)return;signature=nextSignature;
     const list=$('#saved-items');list.replaceChildren();const own=context;
-    const shown=items.filter(item=>`${own.client.state.sessions.find(s=>s.id===item.source.conversationId)?.title||item.title} ${favoriteLabel(item)}`.toLocaleLowerCase().includes(query));
-    $('#saved-count').textContent=ready?`${shown.length} / ${items.length} 条`:'';
+    const shown=visible.filter(item=>`${own.client.state.sessions.find(s=>s.id===item.source.conversationId)?.title||item.title} ${favoriteLabel(item)}`.toLocaleLowerCase().includes(query));
+    $('#saved-count').textContent=ready?`${shown.length} / ${visible.length} 条`:'';
     $('#saved-feedback').textContent=loadError||(!ready?'正在读取收藏…':!shown.length?(query?'没有找到这段话。':'在消息下点一下小爱心，把想再读的话放在这里。'):'');
     for(const item of shown){
       const card=document.createElement('article');card.className='saved-note real-favorite';card.dataset.favoriteId=item.id;

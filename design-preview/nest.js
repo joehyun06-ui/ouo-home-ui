@@ -116,8 +116,10 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshHome();});
   window.addEventListener('online',refreshHome);
 
+  const concealed=r=>r?.source&&(window.GuitingPrivacy?.sensitive(r.source.sessionId)||window.GuitingPrivacy?.sensitive(r.source.conversationId));
+  window.addEventListener('guiting:privacy-change',()=>{if(owner)paintHome();});
   function paintHome(){
-    const h=home,whisper=$('#nest-whisper');
+    const h=concealed(home)?null:home,whisper=$('#nest-whisper');
     paper.replaceChildren();paper.hidden=!h;
     whisper.hidden=!h;whisper.textContent=h?.text||'';$('#rd-us-widget').toggleAttribute('data-paper',!!h);
     $('#nest-whisper-label').textContent=h?'读纸条 ›':'';
@@ -194,7 +196,7 @@
     const priority=which==='note'?refreshHome():null;
     const displayed=new Set();
     function append(item,full=false){
-      if(!item||displayed.has(item.id))return;
+      if(!item||concealed(item)||displayed.has(item.id))return;
       displayed.add(item.id);list.append(card(item,full));
     }
     append(featured,true);

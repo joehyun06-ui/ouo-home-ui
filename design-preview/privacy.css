@@ -1,0 +1,52 @@
+/* Device privacy follows the active desktop palette. */
+#privacy-panel,#privacy-gate {
+  --pv-surface:color-mix(in srgb,var(--gt-link) 7%,var(--shell));
+  --pv-accent:color-mix(in srgb,var(--gt-link) 68%,var(--ink));
+  --pv-on:color-mix(in srgb,var(--shell) 92%,var(--ink));
+  margin:auto;border:0;background:var(--shell);color:var(--ink);
+  font-family:var(--gt-font-sans);box-sizing:border-box
+}
+#privacy-panel {width:min(446px,calc(100vw - 22px));padding:22px;max-height:min(90dvh,var(--visible-height,90dvh));overflow:auto;border-radius:26px;overscroll-behavior:contain}
+#privacy-panel h2,#privacy-heading {font:600 22px/1.45 var(--gt-font-serif);margin:0;letter-spacing:.04em}
+#privacy-panel h3 {font-size:15px;margin:22px 3px 7px;letter-spacing:.05em}
+#privacy-panel small,#privacy-panel p {font:13px/1.65 var(--gt-font-sans);color:var(--muted);display:block;overflow-wrap:anywhere}
+#privacy-panel p {margin:5px 3px 0}
+#privacy-panel small {font-size:12px;margin-top:4px}
+#privacy-panel #privacy-notice {margin:10px 3px 0}
+#privacy-panel #privacy-feedback {color:var(--gt-link)}
+#privacy-panel .pv-lead {display:flex;gap:14px;align-items:center;margin:15px 0 18px}
+#privacy-panel .pv-lead svg {flex:none;width:56px;height:56px;color:var(--gt-link)}
+#privacy-panel .pv-lead strong {font-size:15px}
+.pv-card {border-radius:19px;background:var(--pv-surface);overflow:hidden;padding:3px 15px}
+.pv-card button,.pv-card label {display:flex;justify-content:space-between;align-items:center;gap:10px;font:500 15px/1.4 var(--gt-font-sans);color:var(--ink);padding:12px 0;min-height:50px;width:100%;text-align:left}
+.pv-card button:disabled {opacity:.65}
+.pv-card button>svg,.pv-card .pv-example svg {width:17px;height:17px;color:var(--gt-link)}
+.pv-card button i {width:43px;height:25px;flex:none;padding:3px;box-sizing:border-box;border-radius:22px;background:color-mix(in srgb,var(--ink) 24%,var(--shell))}
+.pv-card button i::before {display:block;content:'';width:19px;height:19px;border-radius:50%;background:var(--ink)}
+.pv-card button[aria-checked=true] i {background:var(--pv-accent)}
+.pv-card button[aria-checked=true] i::before {transform:translateX(18px);background:var(--shell)}
+#privacy-mode {max-width:68%;font-size:14px;border:0;border-radius:12px;color:var(--ink);padding:8px;background:var(--control)}
+#privacy-panel .pv-example {padding:12px;margin:4px 0 13px;background:var(--control);border-radius:14px}
+#privacy-panel .pv-example div {display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
+.pv-example span {margin-left:auto;font-size:11px}
+#privacy-panel #privacy-example {color:var(--ink);font-size:14px;margin:6px 0 0}
+#privacy-gate {position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;padding:max(16px,env(safe-area-inset-top)) 15px max(16px,env(safe-area-inset-bottom));border-radius:0;overflow:auto;overscroll-behavior:contain;box-shadow:none;background:radial-gradient(ellipse at 50% 15%,var(--pv-surface),transparent 60%),var(--shell)}
+#privacy-gate::backdrop {background:var(--shell)}
+#privacy-gate[open] {display:flex}
+#privacy-gate .pv-center {text-align:center;width:min(100%,350px);margin:auto}
+.pv-seal {width:82px;height:82px;color:var(--gt-link)}
+.pv-brand {font:13px/1.4 var(--gt-font-serif);letter-spacing:.23em;color:var(--muted);margin:9px 0 22px}
+#privacy-heading {font-size:24px}
+#privacy-prompt,#privacy-error {font-size:13px;line-height:1.6;color:var(--muted);margin:6px 0 0}
+#privacy-error {color:var(--gt-link);min-height:22px;margin:1px 0 13px}
+#privacy-code {display:block;margin:14px auto 0;background:var(--control);color:var(--ink);border:0;border-radius:19px;width:216px;height:48px;box-sizing:border-box;padding:0 0 0 14px;font:24px/1 var(--gt-font-mono);letter-spacing:14px;text-align:center;caret-color:transparent}
+#privacy-code:focus:not(:focus-visible) {outline:none}
+#privacy-pad {display:grid;grid-template-columns:repeat(3,1fr);gap:9px 14px;margin:0 auto;width:min(100%,295px)}
+#privacy-pad button {border-radius:40px;background:var(--pv-surface);font:400 23px/1 var(--gt-font-sans);min-height:clamp(42px,7.2dvh,58px);color:var(--ink);touch-action:manipulation}
+#privacy-pad button:active {background:var(--control)}
+#privacy-pad button[data-erase] {background:transparent;font-size:20px}
+#privacy-panel [hidden],#privacy-gate [hidden] {display:none}
+#privacy-device,#privacy-back {font-size:14px;color:var(--gt-link);padding:10px;min-height:44px;margin:10px 4px 0}
+#privacy-back {color:var(--muted)}
+@media(max-height:670px){.pv-seal{width:52px;height:52px}.pv-brand{margin:2px 0 6px}#privacy-code{margin-top:8px}#privacy-error{margin-bottom:4px}}
+@media(max-width:355px){#privacy-panel{padding:17px}.pv-card{padding-inline:12px}.pv-card label{font-size:13px}#privacy-mode{font-size:13px}}

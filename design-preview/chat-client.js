@@ -57,7 +57,7 @@
     const record={contract_version:1,provider,text:value.text,source_version_id:version,sources:value.sources.map(r=>({message_id:r?.message_id,truncated:r?.truncated??null})),partial:value.partial,created_at:value.created_at,edited:false,auto_prepared:true};
     if(!validContinuationDraft(record)||!record.text.trim())throw Error('preparation_invalid');return record;
   }
-  function create({api,storage,onChange=()=>{},now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
+  function create({api,storage,onChange=()=>{},isSensitive=()=>false,now=()=>Date.now(),readTimeout=20000,writeTimeout=90000}) {
     let closed=false, epoch=0, source=null, retryTimer=null, watchdog=null, retryCount=0, seenAt=0, paused=false, creating=false;
     let saveQueue=Promise.resolve(), savedRevision=0, journalRevision=0, revision=0, saveTimer=null,generationTimer=null;
     let pendingAttachmentForks=[];
@@ -391,10 +391,17 @@
       selectionWrites.set(root,task);return task;
     }
     const searchText=value=>String(value||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();
+    // A shared version history and a continuous conversation must not bypass a
+    // screen lock when the browser is offline or switches answer versions.
+    function privacyFamily(id){
+      const group=savedGroup(id),roots=group?continuousChat.nodes(group):[conversationOf(id)];
+      return [...new Set([id,...roots,...state.versions.filter(v=>roots.includes(v.root_id)).map(v=>v.version_id)])];
+    }
     function searchMessages(query){
       const terms=searchText(query).split(' ').filter(Boolean);if(!terms.length)return [];
       const matches=text=>{const normalized=searchText(text);return terms.every(term=>normalized.includes(term));},results=[],matchedRoots=new Set();
       for(const session of [...state.sessions,...(state.legacyAvailable?[{id:LEGACY,title:'旧主线记录'}]:[])]){
+        if(isSensitive(session.id))continue;
         const root=conversationOf(session.id),title=state.sessions.find(s=>s.id===root)?.title||session.title||'新的日常';
         for(const message of rooms.get(session.id)?.messages.values()||[]){
           if(message.kind==='thinking'||!matches(message.text))continue;
@@ -403,6 +410,7 @@
       }
       results.sort((a,b)=>b.message.id-a.message.id);
       for(const session of [...visibleSessions(),...(state.legacyAvailable?[{id:LEGACY,title:'旧主线记录'}]:[])]){
+        if(isSensitive(session.id))continue;
         if(matches(session.title)&&!matchedRoots.has(session.id))results.unshift({conversationId:session.id,sessionId:selectedVersion(session.id),title:session.title});
       }
       return results;
@@ -412,12 +420,12 @@
       if(closed||!isCurrent()||progress.offline)return progress;
       try{await refreshSessions();}catch{progress.failed++;}
       if(closed||!isCurrent())return progress;
-      const ids=[...state.sessions.map(s=>s.id),...(state.legacyAvailable?[LEGACY]:[])];progress.total=ids.length;onProgress({...progress});
+      const ids=[...state.sessions.map(s=>s.id),...(state.legacyAvailable?[LEGACY]:[])].filter(id=>!isSensitive(id));progress.total=ids.length;onProgress({...progress});
       let next=0;
       await Promise.all([0,1].map(async()=>{
         while(!closed&&isCurrent()&&next<ids.length){
           if(paused||state.status!=='online'){progress.offline=true;break;}
-          const id=ids[next++];try{await sync(id);}catch{progress.failed++;}
+          const id=ids[next++];if(isSensitive(id))continue;try{await sync(id);}catch{progress.failed++;}
           progress.done++;if(isCurrent())onProgress({...progress});
         }
       }));return progress;
@@ -1432,7 +1440,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,enqueue,pendingAction,reloadPending,queueSignal:storage?.queueSignal,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,privacyFamily,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,enqueue,pendingAction,reloadPending,queueSignal:storage?.queueSignal,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,steerGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf,isRecording,transcriptOf};

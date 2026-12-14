@@ -1,7 +1,6 @@
 /* Compatibility for installs that still launch at the historical root scope.
    The new shell and its updates are owned by /design-preview/sw.js. */
 const ROOT = new URL('./', self.location.href);
-const AI_NAME = "欧欧";
 const LEGACY_CACHE = 'companion-v17-message-versions-20261004';
 const ALBUM_ASSETS = new Set([
   'runtime-config.js', 'api-client.js', 'chat-light.webp',
@@ -37,36 +36,12 @@ self.addEventListener('fetch', event => {
     throw error;
   }));
 });
-// ── Web Push (VAPID) ──────────────────────────────
-self.addEventListener("push", (e) => {
-  let d = {};
-  try { d = e.data ? e.data.json() : {}; }
-  catch (_) { d = { body: (e.data && e.data.text && e.data.text()) || "" }; }
-  const title = d.title || AI_NAME;
-  const body  = d.body  || "你有一条新消息";
-  const tag   = d.id ? ("companion-" + d.id) : "companion-msg";
-  e.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      tag,
-      renotify: true,
-      icon:  "./icon-192.png",
-      badge: "./icon-192.png",
-      vibrate: [80, 40, 80],
-      data: { url: d.url || "./" },
-    })
-  );
+// Old root subscriptions cannot reliably identify sensitive conversations.
+// Their alerts stay generic and always open the current protected shell.
+self.addEventListener('push',event=>{
+  event.waitUntil(self.registration.showNotification('归汀',{body:'你有一条新消息',tag:'guiting-legacy'}));
 });
-
-self.addEventListener("notificationclick", (e) => {
-  e.notification.close();
-  const target = (e.notification.data && e.notification.data.url) || "./";
-  e.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cls) => {
-      for (const c of cls) {
-        if ("focus" in c){ c.postMessage({ type: "backfill" }); return c.focus(); }
-      }
-      return self.clients.openWindow ? self.clients.openWindow(target) : null;
-    })
-  );
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow(new URL('design-preview/',ROOT).href));
 });
