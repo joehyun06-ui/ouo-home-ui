@@ -426,7 +426,26 @@
           <h1 id="saved-title">收藏</h1>
         </header>
         <div class="workspace-content">
-          <div id="saved-samples"><article class="saved-note"><span class="note-date">日常碎片 · 示例</span><p>像一封每天都能打开的信。</p><button data-open-first><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><article class="saved-note"><span class="note-date">周末清单 · 示例</span><p>散步，翻几页书。<br>剩下的时间，留给临时的小心情。</p><button data-open-weekend><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><p class="workspace-note">当前显示收藏示例。连接后可查看此账户的收藏。</p></div><div id="saved-real" hidden><button type="button" class="nest-bookmarks" data-nest-open="star"><svg aria-hidden="true"><use href="#i-letter"/></svg>收藏的小纸条 <span>跨设备查看 ›</span></button><div class="saved-toolbar"><label><span class="sr-only">搜索收藏</span><input id="saved-search" type="search" placeholder="找一段想再读的话…" autocomplete="off"></label><button type="button" id="saved-refresh">刷新</button></div><p id="saved-count"></p><p class="saved-device-note">保存在当前设备。退出登录或清除网站数据会移除收藏；删除原会话会保留收藏的文字副本。</p><p id="saved-feedback" role="status"></p><div id="saved-items"></div></div></div>
+          <div id="saved-samples"><article class="saved-note"><span class="note-date">日常碎片 · 示例</span><p>像一封每天都能打开的信。</p><button data-open-first><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><article class="saved-note"><span class="note-date">周末清单 · 示例</span><p>散步，翻几页书。<br>剩下的时间，留给临时的小心情。</p><button data-open-weekend><svg><use href="#i-letter"/></svg> 看看这段对话 <span>↗</span></button></article><p class="workspace-note">当前显示收藏示例。连接后可查看此账户的收藏。</p></div>
+          <div id="saved-real" hidden>
+            <button type="button" class="nest-bookmarks" data-nest-open="star"><svg aria-hidden="true"><use href="#i-letter"/></svg>收藏的小纸条 <span>跨设备查看 ›</span></button>
+            <div class="saved-toolbar">
+              <label><span class="sr-only">搜索收藏</span><input id="saved-search" type="search" placeholder="搜索文字、会话或篇名…" autocomplete="off"></label>
+              <button type="button" id="saved-refresh">刷新</button>
+            </div>
+            <div id="saved-filters" role="group" aria-label="按类型筛选本机收藏">
+              <button type="button" data-kind="all" aria-pressed="true">全部</button>
+              <button type="button" data-kind="message" aria-pressed="false">整条</button>
+              <button type="button" data-kind="snippet" aria-pressed="false">片段</button>
+              <button type="button" data-kind="long" aria-pressed="false">长文</button>
+              <button type="button" data-kind="images" aria-pressed="false">图片</button>
+            </div>
+            <p id="saved-count" aria-live="polite"></p>
+            <p class="saved-device-note">以下收藏仅保存在本机，退出登录或清除站点数据后移除。聊天文字保留副本，纯图片和 AU 长文仅保存原文位置。</p>
+            <p id="saved-feedback" role="status"></p>
+            <div id="saved-items"></div>
+          </div>
+        </div>
       </section>
     </div>
   </div>

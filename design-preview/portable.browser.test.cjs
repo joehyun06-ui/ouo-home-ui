@@ -33,6 +33,11 @@ async function run(engine,callback){
       if(routes.unavailable)return json({detail:'private-fixture-string'},503);
       return json({contract_version:1,next:0,through:1,items:[{scope_type:'global_user',content:'喜欢听雨',source_sessions:['b']}]});
     }
+    if(path==='/app/au'&&routes.book)return json({ok:true,contract_version:1,active:u.searchParams.get('sid')==='a'?routes.book.id:null,books:[routes.book]});
+    if(routes.book&&path==='/app/au/'+routes.book.id){
+      routes.reads.push([req.method,u.searchParams.get('n')]);
+      return json({ok:true,contract_version:1,...(u.searchParams.get('n')==='1'?routes.edition:routes.book)});
+    }
     if(path==='/app/au')return json({ok:true,books:[]});
     if(path==='/app/nest')return json({ok:true,contract_version:1,items:[],next:''});
     return json({});
@@ -109,4 +114,63 @@ for(const engine of [chromium,webkit])test('portable files, gated private conten
   await click('portable-generate');await pin();await idle();await p.locator('#portable-status').getByText(/长期记忆/).waitFor();
   await click('portable-cancel');
   assert.equal(await p.locator('#portable-save').getAttribute('href'),null);
+}));
+
+for(const engine of [chromium,webkit])test('AU favorite opens only its saved edition across reload, export and removal in '+engine.name(),{timeout:90000},()=>run(engine,async(p,routes)=>{
+  const fields=Object.fromEntries('setting first second bond powers events places timeline items rules threads'.split(' ').map(k=>[k,k==='setting'?'深夜的海港':'']));
+  const first={id:'a'.repeat(32),title:'夜航',cover:'tide',rev:1,n:1,total:1,fields,
+    versions:[{n:1,title:'潮声',size:10,kind:'new',parent:0}],text:'第一版的灯塔还没有熄灭。'};
+  routes.book=routes.edition=first;routes.reads=[];
+  const au=p.locator('#au-dialog'),press=name=>au.getByRole('button',{name,exact:true}).click();
+  await p.locator('#page-profile [data-open-worlds]').click();
+  await press('翻开书页');await press('长文');await press('收藏此版');
+  await au.locator('.au-bookmark[aria-pressed=true]').waitFor();
+  await press('关闭世界书');
+  routes.book={...first,n:2,total:2,text:'后续的正文不应替代收藏版本',versions:[...first.versions,{n:2,title:'新篇',size:20,kind:'append',parent:1}]};
+  await p.reload();
+  await p.waitForFunction(()=>window.GuitingLive.active&&document.getElementById('live-login').hidden);
+  await p.locator('#page-profile .workspace-back').click();await p.locator('[data-relic-action=saved]').click();
+  await p.locator('#saved-filters [data-kind=long]').click();
+  const card=p.locator('.real-favorite');
+  await card.getByText('潮声 · V1').waitFor();
+  assert.equal(await card.count(),1);
+  await p.locator('#saved-search').fill('潮声');
+  await p.setViewportSize({width:320,height:650});
+  assert.equal(await p.locator('#saved-real').evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);
+  const open=()=>card.getByText('打开原版',{exact:true}).click();
+  await open();await au.getByText(first.text,{exact:true}).waitFor();
+  await press('返回收藏');
+  routes.edition={...first,text:'错误的替代版本'};
+  await open();await au.getByText(/未能核对收藏的版本/).waitFor();
+  assert.equal(await au.locator('.au-manuscript').count(),0);
+  await press('返回收藏');
+  assert.deepEqual(routes.reads,[['GET',null],['GET','1'],['GET','1']]);
+  await p.evaluate(()=>GuitingPreview.showPage('profile'));
+  await p.locator('#portable-open').click();await p.locator('#portable-select').click();
+  await p.locator('#portable-choices input[value=favorites]').click();await p.locator('[data-format=json]').click();
+  await p.locator('#portable-generate').click();
+  const [download]=await Promise.all([p.waitForEvent('download'),p.locator('#portable-save').click()]);
+  const result=JSON.parse(await fs.readFile(await download.path(),'utf8'));
+  assert.equal(result.data.favorites[0].source.n,1);
+  assert.equal(result.data.favorites[0].source.sessionId,'a');
+  assert.equal(result.data.favorites[0].text,undefined);
+  await p.locator('#portable-close').click();
+  const click=id=>p.locator('#'+id).click(),pin=()=>p.locator('#privacy-code').fill('162538');
+  const idle=()=>p.waitForFunction(()=>!document.querySelector('#privacy-gate').open);
+  await click('privacy-open');await click('privacy-pin');await pin();
+  await p.getByText('再输入一次',{exact:true}).waitFor();await pin();await idle();await click('privacy-close');
+  await p.evaluate(()=>GuitingPreview.showPage('chat'));
+  await click('chat-more');await click('session-privacy');
+  const row=p.locator('#conversation-list [data-session-id="a"]');
+  await row.getByText('敏感会话',{exact:true}).waitFor();
+  await p.evaluate(()=>GuitingPreview.showPage('saved'));
+  await card.waitFor({state:'detached'});
+  await p.evaluate(()=>GuitingPreview.showPage('list'));await row.click();
+  await p.locator('#privacy-heading').getByText('敏感会话').waitFor();await pin();await idle();
+  await click('chat-more');await click('session-privacy');await p.locator('#privacy-code').waitFor();
+  await pin();await idle();
+  await p.evaluate(()=>GuitingPreview.showPage('saved'));
+  await card.getByText('取消收藏',{exact:true}).click();await p.locator('#delete-confirm').click();
+  await card.waitFor({state:'detached'});
+  assert.equal(routes.reads.length,3);
 }));

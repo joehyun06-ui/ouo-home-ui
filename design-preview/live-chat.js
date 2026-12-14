@@ -295,6 +295,7 @@
   function startReadingTrace(){latestTop=null;}
   function showLatest(){
     displayEnd=null;displayCount=100;
+    clearSavedRange();
     for(const node of $$('#messages .favorite-target')){
       node.classList.remove('favorite-target');node.removeAttribute('tabindex');
     }
@@ -1421,10 +1422,60 @@
   async function send(){if(privacy.busy||currentBlocked()||!client || shownSession!==client.state.active||client.view().generationActive||client.view().queueBusy)return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
   function attach(next){if(!next || !client)return;if(!client.view().canAttachImage){ui.toast('此连接尚未启用图片，请刷新连接后重试');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
+  function clearSavedRange(){
+    window.CSS?.highlights?.delete('guiting-saved');
+    $('#messages .saved-excerpt')?.remove();
+  }
+  // The saved offsets refer to the unformatted message. Never apply those
+  // offsets directly to Markdown output or pick the first of two identical quotes.
+  function revealSavedRange(target,source,range){
+    const {start,end}=range,quote=source.slice(start,end);
+    const content=target.querySelector('.message-content');
+    if(!quote||!content)return;
+    if(window.CSS?.highlights&&window.Highlight){
+      const walk=document.createTreeWalker(content,NodeFilter.SHOW_TEXT),leaves=[];
+      for(let node=walk.nextNode();node;node=walk.nextNode()){
+        if(!node.parentElement.closest('.md-code-header'))leaves.push(node);
+      }
+      const text=leaves.map(node=>node.data).join('');
+      const pos=text===source?start:text.indexOf(quote);
+      const certain=text===source||(pos>=0&&text.lastIndexOf(quote)===pos&&
+        source.indexOf(quote)===start&&source.lastIndexOf(quote)===start);
+      if(certain){
+        const r=document.createRange();let cursor=0;
+        for(const node of leaves){
+          const next=cursor+node.length;
+          if(pos>=cursor&&pos<next)r.setStart(node,pos-cursor);
+          if(pos+quote.length<=next){
+            r.setEnd(node,pos+quote.length-cursor);
+            const box=r.getClientRects()[0];
+            if(!box)break;
+            CSS.highlights.set('guiting-saved',new Highlight(r));
+            scroll.scrollTop+=box.top-scroll.getBoundingClientRect().top-scroll.clientHeight*.28;
+            return;
+          }
+          cursor=next;
+        }
+      }
+    }
+    // Ambiguous formatting or an older browser: show the exact selected
+    // passage with its immediate context, leaving the reply and copy controls intact.
+    const note=document.createElement('aside'),mark=document.createElement('mark');
+    note.className='saved-excerpt';note.setAttribute('aria-label','收藏的原文片段');
+    mark.textContent=quote;
+    note.append(source.slice(Math.max(0,start-36),start),mark,source.slice(end,end+36));
+    target.querySelector('.message-body').prepend(note);
+    note.scrollIntoView({block:'center',behavior:'instant'});
+  }
+  for(const event of ['guiting:auth-change','guiting:page-change','guiting:privacy-change'])window.addEventListener(event,clearSavedRange);
   async function openFavorite(item,guard=()=>true){
     const owner=client,attempt=++referenceNavigation;if(!owner||privacy.blocked(item.source.sessionId))throw new Error('reference_changed');rememberDraft();
     const isCurrent=()=>owner===client&&attempt===referenceNavigation&&guard();
-    const verify=item.source.textHash?message=>window.GuitingHomeData.matchesFavorite(item.source,message):null;
+    const verify=item.source.textHash?message=>{
+      const r=item.source.range;
+      if(r&&item.text!==undefined&&message.text.slice(r.start,r.end)!==item.text)return false;
+      return window.GuitingHomeData.matchesFavorite(item.source,message);
+    }:null;
     await owner.openReference(item.source,{isCurrent,verify});
     if(!isCurrent()||owner.state.active!==item.source.sessionId)throw new Error('reference_changed');
     ui.showPage('chat',{openLatest:false});render();
@@ -1433,6 +1484,7 @@
     $$('.favorite-target').forEach(node=>node.classList.remove('favorite-target'));
     latestTop=null;
     target.classList.add('favorite-target');target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:'instant'});
+    if(item.source.range&&item.text!==undefined&&index>=0)revealSavedRange(target,all[index].text,item.source.range);
     updateLatestButton();
   }
   function updateVoiceButton(enabled){

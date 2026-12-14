@@ -16,4 +16,12 @@ html[data-chat-mode="live"] .day-stamp{display:none}
 
 .search-navigation{padding:12px 15px 4px}.search-navigation p{margin:0 0 8px;color:var(--muted);font-size:11px;line-height:1.8}.search-navigation>div{display:flex;gap:8px;flex-wrap:wrap}.search-navigation button,.search-more{min-height:38px;border:1px solid var(--line);border-radius:10px;background:var(--control);color:var(--ink);padding:7px 12px;font-size:12px}.search-more{display:block;margin:10px auto 16px}.search-result .list-avatar svg{width:20px;height:20px;color:var(--muted)}.search-result time{font-size:9px}.search-result small{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.7}.search-result:disabled{opacity:.65}.input-shell{padding-right:10px}
 #favorite-remove{margin-right:auto}.real-favorite .favorite-actions button{width:auto;flex:1;justify-content:center}
+#saved-filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:3px;background:var(--gt-hover);border-radius:var(--gt-radius-pill)}
+#saved-filters button{color:var(--muted);min-width:0;min-height:40px;font-size:13px;line-height:1.2;padding:0 2px;border-radius:var(--gt-radius-pill)}
+#saved-filters button[aria-pressed=true]{background:var(--gt-raised);box-shadow:var(--gt-shadow-card);color:var(--gt-link);font-weight:600}
+#saved-filters button:focus-visible{outline:2px solid var(--gt-focus);outline-offset:-2px}
+#page-saved .edition-title{font:500 18px/1.65 var(--gt-font-serif);color:var(--ink);margin:10px 0;overflow-wrap:anywhere}
+::highlight(guiting-saved){color:inherit;background-color:color-mix(in srgb,var(--gt-focus) 45%,transparent)}
+.saved-excerpt{padding:10px 14px;margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto;border-radius:var(--gt-radius-md);font-size:14px;line-height:1.7;background:var(--gt-hover)}
+.saved-excerpt mark{color:inherit;background:color-mix(in srgb,var(--gt-focus) 45%,transparent)}
 @media(max-width:760px){.search-result{grid-template-columns:34px minmax(0,1fr);gap:4px 9px}.search-result .list-avatar{width:32px;height:34px;grid-row:span 3}.search-result time{grid-column:2;grid-row:2;justify-self:start}.search-result small{grid-column:2;grid-row:3}}

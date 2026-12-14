@@ -180,6 +180,10 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
     const snippet=page.locator('.real-favorite').filter({hasText:'片段'}).locator('.favorite-copy');
     assert.equal(await snippet.textContent(),'把这段话单独收藏。');
+    for(const kind of ['snippet','long','images','all']){
+      await page.locator('#saved-filters [data-kind="'+kind+'"]').click();
+      assert.equal(await page.locator('.real-favorite').count(),kind==='all'?2:kind==='images'?0:1);
+    }
     assert.equal(await page.locator('#saved-items img').count(),0);
     fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});
     await page.screenshot({path:path.join(root,`test-artifacts/home-${engine.name()}-mobile.png`)});
@@ -202,6 +206,8 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await openSaved();await page.waitForFunction(()=>document.querySelectorAll('.real-favorite').length===2);
     await page.locator('#saved-search').fill('把这段话');await page.locator('.real-favorite').getByRole('button',{name:'回到原文'}).click();
     await page.locator('[data-message-id="2"].favorite-target').waitFor();assert.equal(await page.locator('#message-input').inputValue(),'回到这里还要继续写的草稿');
+    assert.equal(await page.evaluate(()=>document.querySelector('.saved-excerpt mark')?.textContent||
+      Array.from(CSS.highlights.get('guiting-saved'))[0].toString()),'把这段话单独收藏。');
     assert.ok(await page.locator('#messages .message').count()<=100,'jump should render only the source neighborhood');assert.equal(await page.locator('#load-later').isVisible(),true);
     const scroll=await page.locator('[data-message-id="2"]').evaluate(el=>{const b=el.getBoundingClientRect(),r=document.querySelector('#message-scroll').getBoundingClientRect();return b.top<r.bottom&&b.bottom>r.top;});assert.equal(scroll,true);
     const jump=page.getByRole('button',{name:'回到会话内最新消息'});

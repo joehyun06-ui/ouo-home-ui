@@ -35,6 +35,9 @@
 #au-dialog .au-icon:first-child{font-size:32px;margin-left:-10px;background:transparent}
 #au-dialog :is(.au-link,.au-tab[aria-current],.au-selected){color:var(--gt-link)}
 #au-dialog .au-link{padding:0 6px;flex:none}
+#au-dialog .au-row .au-story{min-width:0;overflow-wrap:anywhere}
+#au-dialog .au-bookmark{padding:0 12px;min-height:40px;border-radius:var(--gt-radius-pill);background:var(--gt-hover);font-size:13px}
+#au-dialog .au-bookmark[aria-pressed=true]{color:var(--gt-link)}
 #au-dialog :is(.au-button,.au-primary){background:var(--gt-raised);border:1px solid var(--au-rule);padding:9px 15px;flex-shrink:0}
 #au-dialog .au-primary{background:#dec9d7;color:#342432;font-weight:600;border-color:transparent}
 :root[data-relic-theme="clean"] #au-dialog .au-primary{background:#5e4055;color:#fff5f8}
