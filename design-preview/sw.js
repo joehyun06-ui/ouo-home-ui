@@ -1,7 +1,7 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261214-118r1-ai-room';
+const CACHE = 'guiting-preview-shell-20261214-119-private-room';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
