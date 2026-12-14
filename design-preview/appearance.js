@@ -6,7 +6,7 @@
   const root = document.documentElement;
   const legacyKey = 'guiting_design_preview_v2';
   const syncKey = 'guiting_design_appearance_revision';
-  const defaults = {palette:'pink', material:'paper', pattern:'dots', fontSize:15, avatars:true, font:'system', wallpaperOpacity:60, wallpaperBlur:0, wallpaperFit:'cover'};
+  const defaults = {palette:'pink', material:'paper', pattern:'dots', fontSize:15, avatars:true, humanAvatar:true, aiAvatar:true, font:'system', wallpaperOpacity:60, wallpaperBlur:0, wallpaperFit:'cover'};
   const enums = {palette:['pink','milk'], material:['paper','glass'], pattern:['dots','plain'], font:['system','sans','serif','custom'], wallpaperFit:['cover','contain']};
   const fontStacks = {
     system:'"Hiragino Maru Gothic ProN",ui-rounded,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif',
@@ -28,7 +28,12 @@
     for (const [key,min,max,step] of [['fontSize',14,20,1],['wallpaperOpacity',15,100,5],['wallpaperBlur',0,12,1]]) {
       if (Number.isInteger(value[key]) && value[key] >= min && value[key] <= max && value[key] % step === 0) prefs[key] = value[key];
     }
-    if (typeof value.avatars === 'boolean') prefs.avatars = value.avatars;
+    // V115 and earlier only persisted the shared switch. It remains readable
+    // by older shells, but a role edit must not overwrite the other role.
+    for (const key of ['humanAvatar','aiAvatar']) {
+      prefs[key] = typeof value[key]==='boolean' ? value[key] : value.avatars!==false;
+    }
+    prefs.avatars = prefs.humanAvatar || prefs.aiAvatar;
     return prefs;
   }
   try { state.prefs = cleanPrefs(JSON.parse(localStorage.getItem(legacyKey) || '{}')); } catch { /* Defaults work without storage. */ }
@@ -85,6 +90,7 @@
             const next={prefs:cleanPrefs(saved?.prefs||snapshot.prefs),assets:saved?.assets?{...saved.assets}:emptyAssets()};
             for(const key of patch.assets||[])next.assets[key]=assets[key];
             for(const key of patch.prefs||[])next.prefs[key]=snapshot.prefs[key];
+            next.prefs.avatars=next.prefs.humanAvatar||next.prefs.aiAvatar;
             store.put({version:4,prefs:next.prefs,assets:next.assets},'appearance');
           };
         }
@@ -107,6 +113,7 @@
   }
   function attachAvatar(element,role) {
     element.dataset.avatarRole = role;
+    if(element.matches('.message-avatar,.sample-avatar'))element.hidden=!state.prefs[role+'Avatar'];
     const url = assetUrls[role];
     let image = element.querySelector(':scope > img.custom-avatar');
     element.classList.toggle('has-custom-avatar',Boolean(url));
@@ -121,6 +128,11 @@
       $$(`button[data-${key}]`).forEach(button => button.setAttribute('aria-pressed',String(button.dataset[key] === prefs[key])));
     }
     root.dataset.avatars = prefs.avatars ? 'on' : 'off';
+    for(const role of ['human','ai']){
+      const visible=prefs[role+'Avatar'];
+      root.dataset[role+'Avatar']=visible?'on':'off';
+      $('#'+role+'-avatar-switch').setAttribute('aria-checked',String(visible));
+    }
     root.dataset.wallpaper = assetUrls.wallpaper ? 'custom' : 'paper';
     root.style.setProperty('--font-size',`${prefs.fontSize}px`);
     root.style.setProperty('--app-font',prefs.font === 'custom' && loadedFont ? `"GuitingUploaded",${fontStacks.system}` : fontStacks[prefs.font] || fontStacks.system);
@@ -137,8 +149,10 @@
     }
     $('#wallpaper-fit').value = prefs.wallpaperFit;
     $('#avatar-switch').setAttribute('aria-checked',String(prefs.avatars));
+    $('#avatar-summary').textContent=prefs.humanAvatar===prefs.aiAvatar
+      ? (prefs.avatars?'双方头像均已显示':'双方头像均已隐藏')
+      : (prefs.humanAvatar?'只显示我的头像':'只显示欧欧的头像');
     $('#wallpaper-adjustments').hidden = !state.assets.wallpaper;
-    $('#wallpaper-preview').classList.toggle('has-wallpaper',Boolean(state.assets.wallpaper));
     for (const key of assetKeys) {
       const label = $(`#${key}-file-name`), asset = state.assets[key];
       label.textContent = asset?.name || ({font:'还没有上传字体',wallpaper:'正在使用默认背景'}[key] || '默认小兔');
@@ -194,14 +208,15 @@
       return blob;
     } finally { URL.revokeObjectURL(url); }
   }
-  async function setPreference(key,value) {
+  async function setPreferences(patch) {
     if (busy) return;
     const id = ++changeId;
-    state = {...state,prefs:{...state.prefs,[key]:value}};
+    state = {...state,prefs:cleanPrefs({...state.prefs,...patch})};
     render(); feedback('正在保存…');
-    try { await persist(state,{prefs:[key]}); notifySaved(); if (id === changeId) feedback('已保存在当前设备'); }
+    try { await persist(state,{prefs:Object.keys(patch)}); notifySaved(); if (id === changeId) feedback('已保存在当前设备'); }
     catch { if (id === changeId) feedback('当前效果尚未保存，刷新后可能丢失；请检查网站存储或设备空间',true); }
   }
+  const setPreference=(key,value)=>setPreferences({[key]:value});
   async function changeAsset(action) {
     if (busy) return;
     lock(true); ++changeId; feedback('正在处理，请稍候…');
@@ -219,7 +234,14 @@
   $('#font-family').addEventListener('change',event => setPreference('font',event.target.value));
   $('#wallpaper-fit').addEventListener('change',event => setPreference('wallpaperFit',event.target.value));
   for (const [id,key] of [['text-size','fontSize'],['wallpaper-opacity','wallpaperOpacity'],['wallpaper-blur','wallpaperBlur']]) $(`#${id}`).addEventListener('input',event => setPreference(key,Number(event.target.value)));
-  $('#avatar-switch').addEventListener('click',() => setPreference('avatars',!state.prefs.avatars));
+  $('#avatar-switch').addEventListener('click',() => {
+    const on=!state.prefs.avatars;
+    setPreferences({humanAvatar:on,aiAvatar:on});
+  });
+  for(const role of ['human','ai']){
+    const key=role+'Avatar';
+    $('#'+role+'-avatar-switch').addEventListener('click',()=>setPreference(key,!state.prefs[key]));
+  }
   $$('[data-upload]').forEach(button => button.addEventListener('click',() => $(`#${button.dataset.upload}-upload`).click()));
   $$('[data-asset-input]').forEach(input => input.addEventListener('change',event => {
     const file = event.target.files[0], key = input.dataset.assetInput; input.value = '';
@@ -232,8 +254,9 @@
       else blob = await prepareImage(file,key);
       const next = {prefs:{...state.prefs},assets:{...state.assets,[key]:{blob,name:safeName(file.name)}}};
       if (key === 'font') next.prefs.font = 'custom';
-      if (key === 'human' || key === 'ai') next.prefs.avatars = true;
-      return {next,font,patch:{assets:[key],prefs:key==='font'?['font']:['human','ai'].includes(key)?['avatars']:[]}};
+      const avatar=key==='human'||key==='ai';
+      if (avatar) next.prefs[key+'Avatar']=next.prefs.avatars=true;
+      return {next,font,patch:{assets:[key],prefs:key==='font'?['font']:avatar?[key+'Avatar']:[]}};
     });
   }));
   $$('[data-remove]').forEach(button => button.addEventListener('click',() => changeAsset(async () => {
@@ -243,12 +266,13 @@
     return {next,font:key === 'font' ? null : undefined,patch:{assets:[key],prefs:key==='font'?['font']:[]}};
   })));
   $('#reset-appearance').addEventListener('click',() => {
-    if (!confirm('恢复默认外观？当前浏览器保存的字体、双方头像和壁纸也会移除。')) return;
+    if (!confirm('恢复默认聊天外观？本机保存的字体、双方头像和壁纸也会移除。当前主题保持不变。')) return;
     changeAsset(async () => ({next:{prefs:{...defaults},assets:emptyAssets()},font:null}));
   });
   const tabs = $$('[data-appearance-tab]');
   function selectTab(button,focus=false) {
     for (const tab of tabs) { const selected = tab === button; tab.setAttribute('aria-selected',String(selected)); tab.tabIndex = selected ? 0 : -1; $(`#${tab.getAttribute('aria-controls')}`).hidden = !selected; }
+    $('#appearance-dialog').scrollTop=0;
     if (focus) button.focus();
   }
   tabs.forEach((button,index) => {
