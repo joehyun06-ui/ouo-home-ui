@@ -42,7 +42,6 @@
     try{enabled=localStorage.getItem(pref)==='1';}catch{}
     enabled=!!owner&&enabled;
     root.dataset.nest=enabled?'on':'off';
-    $('#settings-connection-title').textContent=enabled?'共同创作':'账号与连接';
     $('#nest-mode-status').textContent=enabled?'已开启':'已关闭';
     $('#nest-logout').hidden=!enabled;
     $('#nest-switch').textContent=enabled?'小窝模式 · 开':'小窝模式 · 关';

@@ -39,6 +39,13 @@ async function run(engine,body,bookmark){
       return json(value);
     }
     if(p.endsWith('/usage-ledger/records'))return json({ok:true,session_id:url.searchParams.get('scope')==='session'?p.split('/')[3]:null,mode:url.searchParams.get('mode'),scope:url.searchParams.get('scope'),model:url.searchParams.get('model'),next_cursor:null,records:[]});
+    if(p==='/app/nest')return json({ok:true,contract_version:1,items:[],next:''});
+    if(p==='/app/au')return json({ok:true,contract_version:1,books:[],active:''});
+    if(p==='/app/relationship')return json({ok:true,contract_version:1,revision:0,relationship_id:'a'.repeat(32),
+      user_remark_for_ai:'',ai_remark_for_user:'',allow_ai_change_user_remark:false,pending:null});
+    if(p==='/app/sessions/usage-api/context/relationship')return json({ok:true,contract_version:1,revision:0,
+      api_session:'usage-api',root_id:'usage-api',relationship_enabled:true,state_enabled:true,
+      fields:{user_name:'',assistant_name:'',relationship:'',tone:'轻声',avoid:'',agreements:''}});
     if(p==='/provider/status')return json({connected:false});
     if(p==='/provider/models')return json({models:[]});
     if(p==='/app/provider/api/config')return json({url:'https://synthetic.invalid/v1',model:'synthetic-model',has_key:true});
@@ -68,6 +75,69 @@ async function run(engine,body,bookmark){
 }
 
 for(const engine of [chromium,webkit]){
+  test(`My links to personal and account tools without changing the chat in ${engine.name()}`,{timeout:90000},async()=>run(engine,async({page,requests})=>{
+    page.setDefaultTimeout(8000);
+    const loc=s=>page.locator(s),mine=loc('#page-profile'),dock=loc('#rd-dock');
+    const settings=()=>dock.locator('[data-relic-action="settings"]').click();
+    const profileBack=()=>mine.locator('.workspace-back').click();
+    const open=async (trigger,dialog,ready)=>{
+      await mine.locator(trigger).click();
+      await loc(dialog).waitFor();
+      if(ready)await ready();
+      await page.keyboard.press('Escape');
+      await loc(dialog).waitFor({state:'hidden'});
+      assert.ok(await mine.isVisible());
+    };
+    await loc('#message-input').fill('未发送的聊天草稿');
+    await loc('#chat-back').click();
+    await loc('#page-list .workspace-back').click();
+    assert.deepEqual(await dock.locator('.rd-dock-item').allTextContents().then(a=>a.map(t=>t.trim())),['聊天','记忆','我们','设置']);
+    await settings();
+    assert.equal(await loc('#profile-title').innerText(),'我的');
+    for(const width of [320,390,1440]){
+      await page.setViewportSize({width,height:760});
+      assert.ok(await mine.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      assert.ok(await mine.locator('button:visible').evaluateAll(rows=>rows.every(b=>b.offsetWidth>=44&&b.offsetHeight>=44&&b.scrollWidth<=b.clientWidth+1)));
+    }
+    await page.setViewportSize({width:390,height:844});
+    const saved=mine.locator('[data-page="saved"]'),back=loc('#page-saved .workspace-back');
+    await saved.click();await loc('#saved-real').waitFor();
+    assert.equal(await back.innerText(),'我的');
+    await back.click();
+    await open('#profile-mirror','#mirror-dialog',()=>loc('#mirror-facts').getByText('轻声').waitFor());
+    await open('#profile-shared','#nest-dialog',async()=>{
+      assert.equal(await loc('#nest-body').getAttribute('data-shelf'),'timeline');
+      for(const label of ['媒体柜','素材库','日记','纸条'])await loc('.nest-tabs').getByText(label,{exact:true}).click();
+    });
+    await open('[data-open-worlds]','#au-dialog',()=>loc('#au-dialog .au-empty').waitFor());
+    for(const [trigger,dialog] of [['[data-open-appearance]','#appearance-dialog'],['[data-open-pwa]','#pwa-dialog'],
+        ['#privacy-open','#privacy-panel'],['#portable-open','#portable-panel'],['[data-open-connection]','#connection-dialog'],
+        ['[data-open-memory]','#memory-dialog'],['[data-open-mcp]','#mcp-dialog']])await open(trigger,dialog);
+    const quota=loc('#quota-toggle'),reads=()=>requests.filter(r=>r.path==='/relay/provider/status').length;
+    const before=reads();
+    assert.equal(await quota.getAttribute('aria-expanded'),'false');
+    await quota.click();
+    await loc('#quota-status').getByText('尚未登录 Codex 账户').waitFor();
+    assert.ok(reads()>before);
+    assert.equal(await loc('#home-mode').getAttribute('aria-checked'),'true');
+    await saved.click();await back.click();
+    assert.ok(await loc('#quota-card').isHidden());
+    await quota.click();await loc('#nest-mode').click();
+    for(const s of ['[data-open-connection]','[data-open-memory]','[data-open-mcp]','#quota-toggle','#quota-card','[data-open-usage]','.process-settings'])
+      assert.ok(await mine.locator(s).isHidden(),s);
+    assert.equal(await mine.locator('.profile-shortcuts button:visible').count(),4);
+    await open('#profile-shared','#nest-dialog');
+    await loc('#nest-mode').click();
+    assert.ok(await quota.isVisible());
+    assert.ok(await loc('#quota-card').isHidden());
+    await profileBack();
+    await loc('[data-relic-action="saved"]').click();
+    assert.equal(await back.innerText(),'桌面');
+    await back.click();await dock.locator('[data-relic-action="chat"]').click();
+    assert.equal(await loc('#message-input').inputValue(),'未发送的聊天草稿');
+    assert.equal(await loc('html').getAttribute('data-home-mode'),'cozy');
+  }));
+
   test(`usage is a bookmarkable independent page with browser navigation in ${engine.name()}`,{timeout:90000},async()=>run(engine,async({page,requests,engine})=>{
     await page.locator('#message-input').fill('未发送的聊天草稿');
     await page.evaluate(()=>GuitingPreview.showPage('profile'));
@@ -113,7 +183,17 @@ for(const engine of [chromium,webkit]){
     await Promise.all([denied,page.locator('#ledger-refresh').click()]);
     await page.locator('#connection-dialog').waitFor({state:'visible'});
     assert.equal(await page.locator('#ledger-dialog').isVisible(),false);assert.equal(await page.locator('#ledger-session-select option').count(),0);
-    const reads=requests.length;await page.goto(origin+'/design-preview/#usage?session=usage-api&mode=api&scope=session');
+    const reads=requests.length;await page.goto(origin+'/design-preview/?page=profile');
+    for(const trigger of ['#profile-shared','#profile-mirror']){
+      await page.locator(trigger).click();
+      await page.locator('#connection-dialog #profile-login-note').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('#connection-dialog').waitFor({state:'hidden'});
+    }
+    await page.locator('#quota-toggle').click();
+    assert.ok(await page.locator('#quota-refresh').isDisabled());
+    assert.equal(requests.length,reads,'signed-out profile does not request private data');
+    await page.goto(origin+'/design-preview/#usage?session=usage-api&mode=api&scope=session');
     await page.getByText('连接归汀后可查看真实使用量。请先回到会话完成连接。',{exact:true}).waitFor();
     assert.equal(await page.locator('#ledger-body').isVisible(),false);assert.equal(requests.length,reads,'logged-out bookmark does not fetch private usage');
   },'#usage?session=missing&mode=codex&scope=session'));

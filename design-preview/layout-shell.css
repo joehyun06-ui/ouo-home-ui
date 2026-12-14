@@ -1131,3 +1131,36 @@ dialog.chat-sheet {
   min-height: 44px;
   min-width: 44px;
 }
+
+/* Personal destinations share the desktop artwork, without a second Dock. */
+.profile-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 18px;
+  padding: 8px 2px;
+  background: var(--card);
+  border-radius: var(--gt-radius-xl);
+}
+
+.profile-shortcuts button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 7px;
+  padding: 6px 0;
+  min-height: 72px;
+  border-radius: var(--gt-radius-md);
+  font: 500 clamp(12px, 3.4vw, 14px)/1.5 var(--gt-font-sans);
+}
+
+.profile-shortcuts button:hover { background: var(--gt-hover); }
+.profile-shortcuts img { width: 42px; height: 42px; object-fit: contain; }
+#profile-mirror img { width: 54px; }
+html[data-relic-theme="clean"] #profile-mirror img { filter: invert(1) brightness(.35); }
+
+#page-profile .settings-group { border: 0; }
+#page-profile .settings-menu > button + button,
+#page-profile .home-mode-setting {
+  border-color: color-mix(in srgb, var(--line) 45%, transparent);
+}
+#quota-toggle[aria-expanded="true"] .chevron { transform: rotate(90deg); }

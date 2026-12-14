@@ -3,7 +3,16 @@
   'use strict';
   const $=s=>document.querySelector(s), usage=window.GuitingUsage;
   let timer=null,controller=null,generation=0,lastAt=0,usageAt=0,status=null,tokens=null,error='',usageError='';
-  const visible=()=>!document.hidden&&!$('#app-shell').hidden&&!$('#page-profile').hidden&&document.documentElement.dataset.homeMode!=='cozy';
+  const card=$('#quota-card'),toggle=$('#quota-toggle');
+  const profile=()=>!$('#app-shell').hidden&&!$('#page-profile').hidden;
+  const quiet=()=>document.documentElement.dataset.nest==='on';
+  const expandedByDefault=()=>!quiet()&&document.documentElement.dataset.homeMode!=='cozy';
+  const visible=()=>!document.hidden&&!window.GuitingPrivacy?.locked&&profile()&&!quiet()&&!card.hidden;
+  function expand(value){
+    card.hidden=!value;
+    toggle.setAttribute('aria-expanded',String(value));
+    visibility();
+  }
   const authenticated=()=>window.GuiTingProviderHost?.authenticated();
   const time=n=>new Date(n).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
   function clear(){generation++;controller?.abort();controller=null;clearTimeout(timer);status=tokens=null;lastAt=usageAt=0;error=usageError='';render();}
@@ -38,14 +47,17 @@
   }
   function visibility(){if(!visible()){clearTimeout(timer);generation++;controller?.abort();controller=null;}else void refresh();}
   $('#quota-refresh').onclick=()=>void refresh();
-  window.addEventListener('guiting:page-change',visibility);
-  window.addEventListener('guiting:home-mode',visibility);
-  window.addEventListener('guiting:auth-change',()=>{clear();void refresh();});
+  // Temporary disclosure never changes chat preferences or carries over to another account.
+  toggle.onclick=()=>expand(!quiet()&&card.hidden);
+  window.addEventListener('guiting:page-change',()=>expand(profile()&&expandedByDefault()));
+  window.addEventListener('guiting:home-mode',()=>expand(profile()&&expandedByDefault()));
+  window.addEventListener('guiting:privacy-change',visibility);
+  window.addEventListener('guiting:auth-change',()=>{clear();expand(profile()&&expandedByDefault());});
   window.addEventListener('guiting:profile-close',()=>{clear();void refresh();});
   window.addEventListener('guiting:reply-complete',()=>{if(visible()&&Date.now()-lastAt>5000)void refresh();});
   window.addEventListener('online',()=>void refresh());
   window.addEventListener('offline',()=>{generation++;controller?.abort();controller=null;clearTimeout(timer);error='当前离线，显示上次同步结果';render();});
   document.addEventListener('visibilitychange',visibility);
   window.addEventListener('pagehide',()=>{generation++;controller?.abort();controller=null;clearTimeout(timer);});
-  window.addEventListener('pageshow',visibility);render();void refresh();
+  window.addEventListener('pageshow',visibility);render();expand(profile()&&expandedByDefault());
 })();

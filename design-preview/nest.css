@@ -2,7 +2,7 @@
 html[data-nest="on"] :is(#model-button,#chat-route,#mcp-chat-button,#session-budget,#session-ledger,
  #session-context,#session-memory,#session-memory-review,#session-continuation,#session-continuation-links,
  #home-mode,.process-settings,.reply-process,[aria-labelledby="settings-usage-title"],
- .settings-menu [data-open-connection],.settings-menu [data-open-memory],.settings-menu [data-open-mcp]){
+ [aria-labelledby="settings-connection-title"]){
   display:none;
 }
 #nest-mode{display:flex;align-items:center;justify-content:space-between;gap:14px;text-align:start;width:100%;font:500 14px/1.5 var(--gt-font-sans);padding:10px 4px}

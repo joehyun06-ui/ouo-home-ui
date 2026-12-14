@@ -22,6 +22,8 @@ async function fixture(engine,run){
     if(path==='/app/sessions')return json({sessions:[{id:'a',title:'晚风来信',provider:'api'},{id:'b',title:'周末计划',provider:'codex'}],active_session:'a',legacy_available:false});
     if(path==='/app/history')return json({messages:messages.filter(m=>m.meta.api_session===u.searchParams.get('session_id')&&m.id>Number(u.searchParams.get('since')))});
     if(path==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
+    if(path==='/app/relationship')return json({ok:true,contract_version:1,revision:1,relationship_id:'a'.repeat(32),
+      user_remark_for_ai:'',ai_remark_for_user:'',allow_ai_change_user_remark:false,pending:null});
     if(path==='/app/vapid_public')return json({key:'AQID'});
     if(path==='/app/subscribe'){
       let input='';for await(const chunk of req)input+=chunk;
@@ -84,6 +86,19 @@ for(const engine of [chromium,webkit])test('private chat, list, search, backgrou
   for(const selector of ['#conversation-list','#sidebar-conversations','#saved-items','#page-desktop']){
     assert.doesNotMatch(await p.locator(selector).innerHTML(),/桂花信笺|晚风来信|保留这份草稿/);
   }
+  // Leaving this chat revokes its grant. My may show account remarks, never its title or preferences.
+  await p.locator('#page-list .workspace-back').click();
+  await p.locator('#rd-dock [data-relic-action="settings"]').click();
+  const reads=()=>requests.filter(x=>x.endsWith('/context/relationship')).length;
+  const before=reads();
+  await p.locator('#profile-mirror').click();
+  await p.locator('#mirror-main').waitFor();
+  assert.doesNotMatch(await p.locator('#mirror-dialog').innerHTML(),/桂花信笺|晚风来信|保留这份草稿/);
+  assert.equal(await p.locator('#mirror-prefs-open').isDisabled(),true);
+  assert.equal(reads(),before);
+  await p.locator('#mirror-close').click();
+  await p.locator('#page-profile .workspace-back').click();
+  await p.locator('.rd-brand-mark').click();
   await p.locator('#conversation-search').fill('桂花信笺');
   await p.waitForTimeout(450);assert.equal(await p.locator('.search-result').count(),0);
   await p.locator('#conversation-search').fill('晚风来信');

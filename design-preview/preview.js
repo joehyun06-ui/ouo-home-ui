@@ -153,8 +153,16 @@
   function rememberDraft() { if(window.GuitingLive?.active){window.GuitingLive.rememberDraft();return;} conversations[current].draft = input.value; conversations[current].attachment = attachment; }
   function showPage(next,{focus=true,openLatest=true}={}) {
     if (!['desktop','chat','list','profile','saved'].includes(next)) return;
-    if (page === 'chat') rememberDraft(); page = next; $('#app-shell').dataset.page = page;
+    if (page === 'chat') rememberDraft();
+    if (next === 'saved' && page !== 'saved') {
+      const back = $('#page-saved .workspace-back');
+      back.dataset.page = page === 'profile' ? 'profile' : 'desktop';
+      back.querySelector('span').textContent = page === 'profile' ? '我的' : '桌面';
+    }
+    const enteringWorkspace = (next === 'profile' || next === 'saved') && next !== page;
+    page = next; $('#app-shell').dataset.page = page;
     $$('.page').forEach(el => { el.hidden = el.id !== `page-${page}`; });
+    if (enteringWorkspace) $(`#page-${page}`).scrollTop = 0;
     $('.desktop-sidebar').hidden = page !== 'chat';
     if (page === 'chat') { $('#conversation-search').value=''; $('#search-navigation').hidden=true; $('#search-more').hidden=true; resizeInput(); }
     if (page === 'list' || page === 'chat') renderNavigation();
@@ -162,6 +170,20 @@
     if (focus) { const heading = $(`#page-${page} h1`); if (heading) { heading.tabIndex = -1; heading.focus({preventScroll:true}); } }
   }
   $$('button[data-page]').forEach(b => b.addEventListener('click',() => showPage(b.dataset.page)));
+  function connectProfile() {
+    $('#profile-login-note').hidden = false;
+    $('#connection-dialog').addEventListener('close', () => { $('#profile-login-note').hidden = true; }, {once:true});
+    $('#page-profile [data-open-connection]').click();
+  }
+  $('#profile-shared').onclick = () => {
+    if ($('#nest-home').hidden) return connectProfile();
+    if (!window.GuitingNest.open('timeline')) toast('小窝正在保存，请稍后再试。');
+  };
+  $('#profile-mirror').onclick = () => {
+    const mirror = $('#mirror-open');
+    if (mirror.hidden) return connectProfile();
+    mirror.click();
+  };
   function openConversation(index) { rememberDraft(); current = index; renderConversation(); showPage('chat'); }
   function conversationRow(button,conversation) {
     const row=document.createElement('div');row.className='session-row';row.append(button);

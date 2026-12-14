@@ -1297,11 +1297,20 @@
     return {owner,id,root,online:owner.state.status==='online',title:owner.displayTitle(id)||session.title||'当前对话',
       request:(...args)=>transport.request(...args),settings:()=>openContext(session,owner)};
   });
+  function syncMirror(owner,view){
+    // A chat PIN only unlocks the chat page. Never carry its title or preferences into My.
+    const sid=view?owner.state.active:'';
+    window.GuitingMirror?.sync({owner,sid,root:sid?owner.conversationOf(sid):'',
+      title:sid?(owner.displayTitle(sid)||view.session?.title||'当前对话'):'',
+      online:!!token&&owner.state.status==='online',active:!!view?.generationActive,
+      request:(...args)=>relay.request(...args)});
+  }
   function render({resetHistory=false}={}) {
     if(!client || !active)return;
     privacy.guard();
     if(privacy.locked)return;
     if(privacy.blocked(client.state.active)){
+      syncMirror(client,null);
       if(shownSession){rememberDraft();shownSession='';nodes.clear();input.value='';renderAttachment(null);}
       $('#messages').replaceChildren();$('#chat-name').textContent='敏感会话';
       $('#pending-bar').hidden=true;$('#send-recovery').hidden=true;
@@ -1327,10 +1336,7 @@
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'&&!privacy.blocked(s.id)),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
     window.GuitingMoment?.sync({owner,online:!!token&&owner.state.status==='online',request:(...args)=>relay.request(...args)});
-    window.GuitingMirror?.sync({owner,sid:owner.state.active,root:owner.conversationOf(owner.state.active),
-      title:owner.displayTitle(owner.state.active)||view.session?.title||'当前对话',
-      online:!!token&&owner.state.status==='online',active:!!view.generationActive,
-      request:(...args)=>relay.request(...args)});
+    syncMirror(owner,view);
     window.GuitingMcpChat?.update({sid:client.state.active,provider:view.session.provider,online:client.state.status==='online',generationActive:view.generationActive});
     const latest=view.messages.findLast(m=>m.from==='ai'&&m.kind==='reply'&&!m.streaming);if(latest&&Number(latest.id)>lastReplyId){lastReplyId=Number(latest.id);window.dispatchEvent(new Event('guiting:reply-complete'));}
     if(token && client.state.status==='online') {

@@ -126,6 +126,7 @@
     <symbol id="i-tools" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h9m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
     <symbol id="i-phone" viewBox="0 0 24 24"><path d="m7 3 3 5-2 2c1 3 3 5 6 6l2-2 5 3c0 3-2 5-5 4C9 19 5 15 3 8 2 5 4 3 7 3Z"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 0 11Z"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l4-1L20 7a2 2 0 0 0-3-3L5 16z"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v12h5"/></symbol>
@@ -376,33 +377,46 @@
         <header class="workspace-header">
           <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg>桌面</button>
           <div class="workspace-title-row">
-            <h1 id="profile-title">设置</h1>
+            <h1 id="profile-title">我的</h1>
             <div class="profile-avatar" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div>
           </div>
         </header>
         <div class="workspace-content settings-content">
-          <section class="workspace-panel settings-group" aria-labelledby="settings-connection-title">
-            <h2 id="settings-connection-title">账号与连接</h2>
-            <div class="settings-menu">
-              <button type="button" data-open-connection><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>模型与连接<small>账号登录、API 与 Codex CLI</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
-              <button type="button" data-open-memory><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>记忆库连接<small>查看记忆库连接状态</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
-              <button type="button" data-open-mcp><svg aria-hidden="true"><use href="#i-plug"/></svg><span>MCP 插件设置<small>连接方式、密钥与工具权限</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
-              <button type="button" data-open-worlds aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-au"/></svg><span>AU 世界书<small>切换对话、写长文与管理版本</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
-            </div>
-          </section>
+          <nav class="profile-shortcuts" aria-label="收藏与共同生活">
+            <button type="button" data-page="saved"><img src="relic-assets/12_oval_skull_frame.png" alt="">收藏</button>
+            <button type="button" id="profile-mirror" aria-haspopup="dialog"><img src="relic-assets/05_intertwined_antlers_s.png" alt="">关系与称呼</button>
+            <button type="button" id="profile-shared" aria-haspopup="dialog"><img src="relic-assets/44_butterflies_cluster.png" alt="">共享内容</button>
+            <button type="button" data-open-worlds aria-haspopup="dialog"><img src="relic-assets/37_bat_book_page.png" alt="">AU 世界书</button>
+          </nav>
           <section class="workspace-panel settings-group" aria-labelledby="settings-device-title">
             <h2 id="settings-device-title">外观与设备</h2>
             <div class="settings-menu">
               <button type="button" data-open-appearance><svg aria-hidden="true"><use href="#i-palette"/></svg><span>外观与壁纸<small>主题、字体、头像与壁纸</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
               <button type="button" id="privacy-open"><svg aria-hidden="true"><use href="#i-lock"/></svg><span>隐私与本机安全<small id="privacy-menu">应用锁、敏感会话、锁屏通知</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
               <button type="button" id="portable-open" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-archive"/></svg><span>导出我的数据<small>聊天、记忆、世界书与更多内容</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
-              <button type="button" data-open-pwa><svg aria-hidden="true"><use href="#i-down"/></svg><span>安装到桌面<small id="pwa-menu-status">安装与离线使用</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" data-open-pwa><svg aria-hidden="true"><use href="#i-down"/></svg><span>安装到桌面 · PWA<small id="pwa-menu-status">安装与离线使用</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
             </div>
             <div class="home-mode-setting">
               <button type="button" id="nest-mode" role="switch" aria-checked="false"><span>小窝模式<small>只想聊天时，收起模型、用量和技术设置。关闭后恢复之前的显示。</small></span><span id="nest-mode-status" aria-hidden="true">已关闭</span></button>
               <button type="button" id="nest-logout" hidden>退出此设备</button>
-              <button type="button" id="home-mode" role="switch" aria-checked="true"><span>温馨模式<small>收起聊天用量和账户额度。单条用量可在消息详情查看。</small></span><span id="home-mode-status" aria-hidden="true">已开启</span></button>
+              <button type="button" id="home-mode" role="switch" aria-checked="true"><span>温馨模式<small>收起聊天用量和额度。可单独展开下方的 Codex 额度。</small></span><span id="home-mode-status" aria-hidden="true">已开启</span></button>
             </div>
+          </section>
+          <section class="workspace-panel settings-group" aria-labelledby="settings-connection-title">
+            <h2 id="settings-connection-title">账号与连接</h2>
+            <div class="settings-menu">
+              <button type="button" data-open-connection><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>模型与连接<small>账号登录、API 与 Codex CLI</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" data-open-memory><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>记忆库连接<small>查看记忆库连接状态</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" data-open-mcp><svg aria-hidden="true"><use href="#i-plug"/></svg><span>MCP 插件设置<small>连接方式、密钥与工具权限</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+            </div>
+          </section>
+          <section class="workspace-panel settings-group" aria-labelledby="settings-usage-title">
+            <h2 id="settings-usage-title">用量</h2>
+            <div class="settings-menu">
+              <button type="button" data-open-usage><svg aria-hidden="true"><use href="#i-letter"/></svg><span>使用量<small>上下文、Token 与费用账本</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" id="quota-toggle" aria-expanded="false" aria-controls="quota-card"><svg aria-hidden="true"><use href="#i-clock"/></svg><span>Codex 额度与用量<small>账户余量、重置时间与累计用量</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+            </div>
+            <section class="quota-card" id="quota-card" aria-labelledby="quota-title" hidden><div class="quota-heading"><h3 id="quota-title">账户概览</h3><button type="button" id="quota-refresh">刷新</button></div><p id="quota-status" role="status">连接归汀后同步</p><div id="quota-windows"></div><p id="quota-weekly">每周额度 · 尚未提供</p><dl id="quota-tokens"></dl><p id="quota-updated"></p><small>展开时每 30 秒同步，回到前台立即刷新。以官方最新返回为准。</small></section>
           </section>
           <section class="workspace-panel settings-group process-settings" aria-labelledby="process-title">
             <h2 id="process-title">回复过程</h2>
@@ -410,19 +424,12 @@
             <label>等待提示<select id="process-tone"><option value="off">关闭</option><option value="on">开启</option></select></label>
             <p>开启后，等待回复时偶尔会看到「i see you」。回复有心迹时，点正文下方的「心迹 · 他刚才在想什么」展开。可在「回复过程」的技术详情里查看本轮心迹状态。温馨模式下，技术详情默认收起。</p>
           </section>
-          <section class="workspace-panel settings-group" aria-labelledby="settings-usage-title">
-            <h2 id="settings-usage-title">用量</h2>
-            <div class="settings-menu">
-              <button type="button" data-open-usage><svg aria-hidden="true"><use href="#i-letter"/></svg><span>使用量<small>上下文、Token 与费用账本</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
-            </div>
-            <section class="quota-card" aria-labelledby="quota-title"><div class="quota-heading"><h3 id="quota-title">Codex 额度与用量</h3><button type="button" id="quota-refresh">刷新</button></div><p id="quota-status" role="status">连接归汀后同步</p><div id="quota-windows"></div><p id="quota-weekly">每周额度 · 尚未提供</p><dl id="quota-tokens"></dl><p id="quota-updated"></p><small>在「设置」中每 30 秒同步，回到前台立即刷新。以官方最新返回为准。</small></section>
-          </section>
         </div>
       </section>
 
       <section class="page workspace-page" id="page-saved" aria-labelledby="saved-title" hidden>
         <header class="workspace-header">
-          <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg>桌面</button>
+          <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg><span>桌面</span></button>
           <h1 id="saved-title">收藏</h1>
         </header>
         <div class="workspace-content">
@@ -554,6 +561,7 @@
     <div class="sheet-header"><h2 id="connection-title">模型与连接</h2><button class="icon-button" data-close-dialog aria-label="关闭模型与连接"><svg><use href="#i-close"/></svg></button></div>
     <div id="sample-connection"><p class="sheet-intro">当前是外观示例。连接归汀后，可以继续真实对话。</p><div class="connection-options"><button type="button" data-provider="API" aria-pressed="true"><strong>API</strong><span>使用配置好的服务与模型</span><svg><use href="#i-check"/></svg></button><button type="button" data-provider="Codex CLI" aria-pressed="false"><strong>Codex CLI</strong><span>账户登录与模型切换</span><svg><use href="#i-check"/></svg></button></div></div>
     <form id="live-login" class="live-login" autocomplete="off">
+      <p class="field-note" id="profile-login-note" hidden>连接后，回到「我的」即可查看关系与称呼和共享内容。</p>
       <label for="relay-secret">首次连接验证</label><input id="relay-secret" type="password" required maxlength="8192" autocomplete="current-password" spellcheck="false" autocapitalize="none" placeholder="输入现有密钥，只需验证一次">
       <button type="submit" id="live-connect" class="upload-button">验证并记住此设备</button>
       <p class="field-note">验证后此设备会自动连接，关闭应用再打开也无需重复输入。换设备、主动退出或清除网站数据后需要重新验证。</p>
