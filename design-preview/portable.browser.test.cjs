@@ -33,7 +33,7 @@ async function run(engine,callback){
       if(routes.unavailable)return json({detail:'private-fixture-string'},503);
       return json({contract_version:1,next:0,through:1,items:[{scope_type:'global_user',content:'喜欢听雨',source_sessions:['b']}]});
     }
-    if(path==='/app/au'&&routes.book)return json({ok:true,contract_version:1,active:null,books:[routes.book]});
+    if(path==='/app/au'&&routes.book)return json({ok:true,contract_version:1,active:u.searchParams.get('sid')==='a'?routes.book.id:null,books:[routes.book]});
     if(routes.book&&path==='/app/au/'+routes.book.id){
       routes.reads.push([req.method,u.searchParams.get('n')]);
       return json({ok:true,contract_version:1,...(u.searchParams.get('n')==='1'?routes.edition:routes.book)});
@@ -152,8 +152,24 @@ for(const engine of [chromium,webkit])test('AU favorite opens only its saved edi
   const [download]=await Promise.all([p.waitForEvent('download'),p.locator('#portable-save').click()]);
   const result=JSON.parse(await fs.readFile(await download.path(),'utf8'));
   assert.equal(result.data.favorites[0].source.n,1);
+  assert.equal(result.data.favorites[0].source.sessionId,'a');
   assert.equal(result.data.favorites[0].text,undefined);
-  await p.locator('#portable-close').click();await p.evaluate(()=>GuitingPreview.showPage('saved'));
+  await p.locator('#portable-close').click();
+  const click=id=>p.locator('#'+id).click(),pin=()=>p.locator('#privacy-code').fill('162538');
+  const idle=()=>p.waitForFunction(()=>!document.querySelector('#privacy-gate').open);
+  await click('privacy-open');await click('privacy-pin');await pin();
+  await p.getByText('再输入一次',{exact:true}).waitFor();await pin();await idle();await click('privacy-close');
+  await p.evaluate(()=>GuitingPreview.showPage('chat'));
+  await click('chat-more');await click('session-privacy');
+  const row=p.locator('#conversation-list [data-session-id="a"]');
+  await row.getByText('敏感会话',{exact:true}).waitFor();
+  await p.evaluate(()=>GuitingPreview.showPage('saved'));
+  await card.waitFor({state:'detached'});
+  await p.evaluate(()=>GuitingPreview.showPage('list'));await row.click();
+  await p.locator('#privacy-heading').getByText('敏感会话').waitFor();await pin();await idle();
+  await click('chat-more');await click('session-privacy');await p.locator('#privacy-code').waitFor();
+  await pin();await idle();
+  await p.evaluate(()=>GuitingPreview.showPage('saved'));
   await card.getByText('取消收藏',{exact:true}).click();await p.locator('#delete-confirm').click();
   await card.waitFor({state:'detached'});
   assert.equal(routes.reads.length,3);

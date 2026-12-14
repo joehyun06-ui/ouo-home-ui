@@ -224,12 +224,11 @@
       source.check();
       for(const f of favorites){
         if(!source.validFavorite(f)){issue('favorites','已跳过损坏的收藏');continue;}
+        if(linked(f.source)){skip('favorites');continue;}
         if(f.version===3){
-          if(hidden('au-'+f.source.bookId)){skip('favorites');continue;}
-          data.favorites.push({type:'au',...pick(f,'version title chapter savedAt'),source:pick(f.source,'bookId n textHash')});
+          data.favorites.push({type:'au',...pick(f,'version title chapter savedAt'),source:pick(f.source,'bookId n textHash sessionId conversationId')});
           continue;
         }
-        if(linked(f.source)){skip('favorites');continue;}
         data.favorites.push({type:'message',...pick(f,'version text role messageAt savedAt title hasAttachments'),source:link(f.source)});
       }
     });

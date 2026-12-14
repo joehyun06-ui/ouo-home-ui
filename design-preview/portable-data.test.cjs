@@ -117,7 +117,8 @@ test('real ZIP central directory, JSON round-trip and literal Markdown',async()=
 
 test('exporting favorites alone keeps the AU edition reference without reading its body',async()=>{
   const home=require('./home-data.js'),env=fixture();
-  const ref=await home.bookmark({id:wid,n:1,title:'夜航',versions:[{n:1,title:'灯塔'}],text:'不该出现的正文'});
+  const ref=await home.bookmark({id:wid,n:1,title:'夜航',versions:[{n:1,title:'灯塔'}],text:'不该出现的正文'},
+    {sessionId:'au-room',conversationId:'au-root'});
   env.favorites=async()=>[ref];env.validFavorite=home.isFavorite;
   const result=await collect({keys:['favorites']},env);
   assert.equal(result.issues.length,0);
@@ -127,6 +128,8 @@ test('exporting favorites alone keeps the AU edition reference without reading i
   const md=await encode(result,'md').text();
   assert.match(md,/夜航.*V1.*灯塔/);
   assert.doesNotMatch(JSON.stringify(result)+md,/不该出现的正文/);
-  env.sensitive=id=>id==='au-'+wid;
-  assert.ok(!(await collect({keys:['favorites']},env)).data.favorites.some(r=>r.type==='au'));
+  for(const id of ['au-room','au-root']){
+    env.sensitive=sid=>sid===id;
+    assert.ok(!(await collect({keys:['favorites']},env)).data.favorites.some(r=>r.type==='au'));
+  }
 });

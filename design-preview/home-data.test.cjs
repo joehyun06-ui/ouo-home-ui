@@ -65,6 +65,8 @@ test('AU bookmarks pin the book and exact edition, keeping story text and settin
   const v1={id:'a'.repeat(32),n:1,versions:[{n:1,title:'初稿'},{n:2,title:'另一页'}],
     title:'灯塔',text:'正文只在回看时读取',fields:{setting:'不保存设定'}};
   const first=await data.bookmark(v1),second=await data.bookmark({...v1,n:2});
+  assert.equal(first.source.sessionId,undefined);
+  assert.equal(data.isFavorite({...first,source:{...first.source,sessionId:'au-unpaired'}}),false);
   assert.equal(data.isFavorite(first),true);
   assert.notEqual(first.id,second.id);
   assert.doesNotMatch(JSON.stringify(first),/正文只在|不保存设定/);

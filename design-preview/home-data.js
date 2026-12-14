@@ -57,13 +57,17 @@
        typeof book.text!=='string'||!book.text.trim())return null;
     return editionId(book.id,n);
   }
-  async function bookmark(book){
+  async function bookmark(book,origin=null){
     const id=editionOf(book);
     if(!id)throw Error('invalid_edition');
     const v=book.versions[book.n-1];
     const entry={id,version:3,source:{bookId:book.id,n:book.n,textHash:await hashText(book.text)},
       title:String(book.title||'世界书').slice(0,240),chapter:String(v.title||'未命名长文').slice(0,240),
       savedAt:new Date().toISOString()};
+    if(origin){
+      entry.source.sessionId=origin.sessionId;
+      entry.source.conversationId=origin.conversationId;
+    }
     if(!isFavorite(entry))throw Error('invalid_edition');
     return entry;
   }
@@ -80,6 +84,8 @@
   function isFavorite(value){
     const s=value?.source;
     if(value?.version===3)return typeof s?.bookId==='string'&&/^[a-f0-9]{32}$/.test(s.bookId)&&
+      ((s.sessionId===undefined&&s.conversationId===undefined)||
+        [s.sessionId,s.conversationId].every(x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(x)))&&
       Number.isSafeInteger(s.n)&&s.n>0&&s.n<=500&&value.id===editionId(s.bookId,s.n)&&
       typeof s.textHash==='string'&&/^[a-f0-9]{64}$/.test(s.textHash)&&
       [value.title,value.chapter].every(t=>typeof t==='string'&&t.length>0&&t.length<=240)&&

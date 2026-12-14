@@ -288,7 +288,9 @@
       const saved=window.GuitingHome.hasEdition(id);
       const pin=link(saved?'已收藏此版':'收藏此版',()=>run(async()=>{
         const ticket=epoch;
-        await window.GuitingHome.saveEdition(b);
+        // Only the shelf response establishes which book owns this session.
+        // A book opened independently does not belong to an unrelated chat.
+        await window.GuitingHome.saveEdition(b,active===b.id?from:null);
         if(ticket!==epoch||!pin.isConnected)return;
         pin.textContent='已收藏此版';
         pin.setAttribute('aria-pressed','true');
