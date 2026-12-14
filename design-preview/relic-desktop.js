@@ -38,7 +38,7 @@
     diary: {
       title: '日记',
       status: 'PLANNED · 交换日记空间',
-      body: '私人日记与交换日记册的专属入口。当前版本仅建立空间路由与界面壳层，尚未接入独立日记后端，不会伪造日记条目。'
+      body: '登录后可以查看小窝里的共享日记。AI 的私人日记在桌面第二页的「私室」。'
     },
     album: {
       title: '相册',
@@ -54,11 +54,6 @@
       title: '时间线',
       status: 'PLANNED · 共同时间印记',
       body: '按时间回望真实对话与重要节点。当前保持规划状态，待后续接入真实时间索引。'
-    },
-    airoom: {
-      title: '私室',
-      status: 'PLANNED · 半开放私密空间',
-      body: '门后半掩的私人角落。当前仅保留入口与空间层级，不伪造内容。'
     },
     listening: {
       title: '听觉',
@@ -618,6 +613,11 @@
       if (Object.hasOwn(shelves,action) && !authTransitioning && hasAuthenticatedLiveSession() &&
           window.GuitingNest?.open(shelves[action])) return;
       switch (action) {
+        case 'airoom':
+          target.focus({ preventScroll: true });
+          if (!authTransitioning && window.GuitingPrivateRoom) window.GuitingPrivateRoom.open();
+          else openSpaceDialog(action, {title:'私室',status:'AI 的私人日记',body:'私室暂时不可用，请稍后再试。'});
+          break;
         case 'chat': openRealChat(); break;
         case 'memory': target.focus({ preventScroll: true }); openMemorySpace(); break;
         case 'memory_evidence': openRealMemoryEvidence(); break;

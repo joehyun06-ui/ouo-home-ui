@@ -72,6 +72,7 @@
   <script src="interaction-mode.js" defer></script>
   <script src="mirror.js" defer></script>
   <script src="moment.js" defer></script>
+  <script src="private-room.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
@@ -81,6 +82,7 @@
   <link rel="stylesheet" href="interaction-mode.css">
   <link rel="stylesheet" href="mirror.css">
   <link rel="stylesheet" href="moment.css">
+  <link rel="stylesheet" href="private-room.css">
   <script src="worldbook.js" defer></script>
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
@@ -248,7 +250,7 @@
                   </button>
 
                   <!-- Row 3: 私室 / 听觉 / [empty] / 深层收藏 -->
-                  <button type="button" class="rd-app-cell" data-relic-action="airoom" style="grid-column:1; grid-row:3;">
+                  <button type="button" class="rd-app-cell" data-relic-action="airoom" aria-haspopup="dialog" style="grid-column:1; grid-row:3;">
                     <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/11_oval_lamb_frame.png" alt="私室" /></div>
                     <span class="rd-relic-label">私室</span>
                   </button>
@@ -1119,6 +1121,18 @@
     <p class="pwa-feedback" id="pwa-feedback" role="status"></p>
     <small>离线可看已保存的文字、写草稿或存入待发。联网后打开待发列表，逐条决定是否发送。未确认送达时请先核对。已验证的设备会自动连接；网页与安装后的应用可能使用独立存储，首次使用独立存储时需验证一次。请先在应用里联网同步一次。清除网站数据会移除本机记录和外观设置。</small>
   </dialog>
+  <dialog id="private-room" aria-labelledby="pr-title">
+    <header class="pr-cover">
+      <div class="pr-top">
+        <button type="button" id="pr-back">返回</button>
+        <button type="button" id="pr-close" aria-label="离开私室">×</button>
+      </div>
+      <div class="pr-heading"><span>AI 的私人日记</span><h2 id="pr-title">私室</h2></div>
+    </header>
+    <section id="pr-body" tabindex="-1"></section>
+    <p id="pr-status" role="status"></p>
+  </dialog>
+
   <dialog id="relic-space-dialog" data-relic-theme="hannibal" aria-labelledby="rd-dialog-title">
     <div class="rd-dialog-head">
       <h2 id="rd-dialog-title">空间</h2>
