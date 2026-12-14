@@ -121,7 +121,7 @@
   }
 
   function saveTheme(theme) {
-    try { localStorage.setItem(THEME_KEY, theme); } catch {}
+    try { localStorage.setItem(THEME_KEY, theme); return true; } catch { return false; }
   }
 
   function setElementInert(el, inert) {
@@ -158,6 +158,7 @@
     const page2El = document.getElementById('rd-page-2');
     const dots = [...rootPage.querySelectorAll('.rd-page-dot')];
     const themeToggle = document.getElementById('rd-theme-toggle');
+    const themeOptions = Array.from(document.querySelectorAll('[data-appearance-theme]'));
     const clockEl = document.getElementById('rd-whisper-time');
     const dateEl = document.getElementById('rd-whisper-date');
     const messagesSource = document.getElementById('messages');
@@ -205,14 +206,17 @@
       }
     }
 
-    function applyTheme(next) {
+    function applyTheme(next, persist = true) {
       currentTheme = next === 'clean' ? 'clean' : 'hannibal';
       applySurfaceTheme(currentTheme);
       rootPage.dataset.relicTheme = currentTheme;
       if (appShell) appShell.dataset.relicTheme = currentTheme;
       if (spaceDialog) spaceDialog.dataset.relicTheme = currentTheme;
       if (themeToggle) themeToggle.textContent = currentTheme === 'clean' ? 'Clean' : 'Hannibal';
-      saveTheme(currentTheme);
+      for(const option of themeOptions) {
+        option.setAttribute('aria-pressed', String(option.dataset.appearanceTheme === currentTheme));
+      }
+      if(persist && !saveTheme(currentTheme)) window.GuitingPreview?.toast?.('主题暂未保存，刷新后可能恢复');
     }
 
     function setDesktopPage(idx) {
@@ -589,6 +593,9 @@
     }
 
     dots.forEach((d, idx) => d.addEventListener('click', () => setDesktopPage(idx)));
+    for(const option of themeOptions) {
+      option.addEventListener('click', () => applyTheme(option.dataset.appearanceTheme));
+    }
     if (themeToggle) {
       themeToggle.addEventListener('click', () => applyTheme(currentTheme === 'hannibal' ? 'clean' : 'hannibal'));
     }
@@ -689,14 +696,19 @@
     });
 
     // Storage changes clear widgets & open dialogs ONLY; never immediately re-read stale DOM
-    window.addEventListener('storage', () => {
+    window.addEventListener('storage', event => {
+      if (event.key === THEME_KEY) {
+        applyTheme(readSavedTheme(), false);
+        return;
+      }
+      if (event.key === null) applyTheme(readSavedTheme(), false);
       authEpoch += 1;
       resetWidgetsToPlaceholder({ closeDialog: true });
     });
 
     window.addEventListener('resize', syncFocusIsolation, { passive: true });
 
-    applyTheme(currentTheme);
+    applyTheme(currentTheme, false);
     setDesktopPage(0);
     updateClock();
     if (hasAuthenticatedLiveSession()) rememberAttachmentOwners(getActiveSessionId());

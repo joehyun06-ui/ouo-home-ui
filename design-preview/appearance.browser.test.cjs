@@ -68,9 +68,32 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
       return Buffer.from(data,'base64');
     }
     const human=await png(400,800,'#ebc6d7'), ai=await png(900,450,'#d5deee'), wall=await png(2300,1600,'#eadce4');
+    const checkAvatars=async(mine,theirs)=>{
+      for(const [role,on] of [['human',mine],['ai',theirs]]){
+        assert.equal(await page.locator('#'+role+'-avatar-switch').getAttribute('aria-checked'),String(on));
+        assert.equal(await page.locator('#appearance-preview [data-avatar-role="'+role+'"]').isVisible(),on);
+        assert.equal(await page.locator('.message.'+role+' .message-avatar').first().evaluate(el=>getComputedStyle(el).display!=='none'),on);
+      }
+      assert.equal(await page.locator('#avatar-switch').getAttribute('aria-checked'),String(mine||theirs));
+    };
+    await page.locator('[data-appearance-theme=clean]').click();
+    assert.equal(await page.locator('#rd-theme-toggle').textContent(),'Clean');
+    assert.equal(await page.locator('[data-appearance-theme=clean]').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('html').getAttribute('data-relic-theme'),'clean');
+    assert.equal(await page.locator('#appearance-preview .sample-bubble').first().evaluate(el=>getComputedStyle(el).fontSize),'18px');
     await tab('头像');
+    await checkAvatars(false,false);
     await upload('human','my-avatar.png','image/png',human);
+    await checkAvatars(true,false);
     await upload('ai','ouo-avatar.png','image/png',ai);
+    await checkAvatars(true,true);
+    await page.locator('#human-avatar-switch').click();await settled();
+    await checkAvatars(false,true);
+    assert.equal(await page.locator('#avatar-summary').textContent(),'只显示欧欧的头像');
+    assert.equal(await page.locator('#appearance-preview .sample-avatar .custom-avatar').count(),2);
+    assert.equal(await page.locator('.profile-avatar').first().evaluate(el=>el.hidden),false);
+    await page.locator('#avatar-switch').click();await settled();await checkAvatars(false,false);
+    await page.locator('#avatar-switch').click();await settled();await checkAvatars(true,true);
     assert.equal(await page.locator('.message.human .custom-avatar').count(),3,await page.locator('#appearance-feedback').textContent());
     assert.equal(await page.locator('.message.ai .custom-avatar').count(),4);
     assert.equal(await page.locator('.profile-avatar .custom-avatar').count(),1);
@@ -107,6 +130,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     for (let i=0;i<5;i++) await page.locator('#wallpaper-blur').press('ArrowRight');await settled();
     assert.equal(await page.locator('html').getAttribute('data-wallpaper'),'custom');
     assert.equal(await page.locator('#wallpaper-layer').evaluate(element => getComputedStyle(element).filter),'blur(5px)');
+    assert.equal(await page.locator('#appearance-preview .wallpaper-layer').evaluate(el=>getComputedStyle(el).filter),'blur(5px)');
     await tab('字体');
     await page.getByRole('tab',{name:'字体',exact:true}).press('ArrowRight');
     assert.equal(await page.getByRole('tab',{name:'头像',exact:true}).getAttribute('aria-selected'),'true');
@@ -153,6 +177,11 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.equal(await page.locator('.message .bubble img').count(),0);
     const other=await context.newPage();await other.goto(base+'?page=profile');await other.evaluate(() => window.GuitingAppearance.ready);
     await chooseChatTool(page,'[data-open-appearance]');await tab('风格');
+    assert.equal(await other.locator('html').getAttribute('data-relic-theme'),'clean');
+    await page.locator('[data-appearance-theme=hannibal]').click();
+    await other.waitForFunction(()=>document.documentElement.dataset.relicTheme==='hannibal');
+    await other.locator('#rd-theme-toggle').evaluate(el=>el.click());
+    await page.waitForFunction(()=>document.querySelector('[data-appearance-theme=clean]').getAttribute('aria-pressed')==='true');
     await page.locator('[data-palette="pink"]').click();await settled();
     await other.waitForFunction(() => document.documentElement.dataset.palette==='pink');
     assert.equal(await other.locator('.profile-avatar .custom-avatar').count(),1);
@@ -166,6 +195,12 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     await other.locator('#wallpaper-opacity').press('ArrowRight');
     await other.waitForFunction(()=>!['正在保存…','正在处理，请稍候…'].includes(document.querySelector('#appearance-feedback').textContent));
     assert.equal((await stored()).assets.ai.name,'newer-ai-avatar.png','wallpaper preferences must not overwrite newer assets');
+    await other.getByRole('tab',{name:'头像',exact:true}).click();
+    await page.locator('#human-avatar-switch').click();await settled();
+    await other.locator('#ai-avatar-switch').click();
+    await other.waitForFunction(()=>document.querySelector('#appearance-feedback').textContent==='已保存在当前设备');
+    const {humanAvatar,aiAvatar,avatars}=(await stored()).prefs;
+    assert.deepEqual([humanAvatar,aiAvatar,avatars],[false,false,false],'concurrent role edits merge even in a stale dialog');
     await other.close();
     await page.getByRole('button',{name:'关闭外观设置'}).click();
     await page.waitForFunction(()=>!document.querySelector('#appearance-controls').disabled);
@@ -174,6 +209,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.equal((await stored()).assets.wallpaper.name,'other-wallpaper.png');
     await page.locator('.message .custom-avatar').evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
     await chooseChatTool(page,'[data-open-appearance]');
+    await checkAvatars(false,false);
     for (const width of [320,390,1440]) {
       await page.setViewportSize({width,height:width===320?568:960});
       for (const name of ['风格','字体','头像','壁纸']) {
@@ -192,6 +228,8 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     page.once('dialog',dialog => dialog.accept());await page.locator('#reset-appearance').click();await settled();
     await page.reload();await page.evaluate(() => window.GuitingAppearance.ready);
     const reset=await stored();
+    assert.equal(await page.locator('html').getAttribute('data-relic-theme'),'clean','chat reset keeps the interface theme');
+    assert.ok(reset.prefs.humanAvatar && reset.prefs.aiAvatar);
     assert.deepEqual(reset.assets,{font:null,human:null,ai:null,wallpaper:null});
     assert.equal(reset.prefs.fontSize,15);assert.equal(reset.prefs.font,'system');assert.equal(reset.prefs.palette,'pink');
     assert.ok(requests.every(url => url.startsWith(base)||url.startsWith('blob:')||url.startsWith('data:')),'appearance performs no external requests');

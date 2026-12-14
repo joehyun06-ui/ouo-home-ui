@@ -66,6 +66,14 @@ test('explicit sensitive inclusion does not reintroduce private turns or deleted
   assert.equal(a.counts.chats,4);assert.equal(a.counts.versions,2);assert.equal(a.counts.memories,2);
   assert.doesNotMatch(JSON.stringify(a),/NO-PEEK/);
 });
+test('appearance export keeps separate chat visibility without local files',async()=>{
+  const s=fixture(),prefs={theme:'clean',avatars:true,humanAvatar:false,aiAvatar:true};
+  s.settings=async()=>({...prefs,assets:{human:'NO-PEEK'},wallpaper:'NO-PEEK'});
+  const a=await collect({keys:['settings']},s);
+  assert.deepEqual(a.data.settings,[prefs]);
+  const md=await encode(a,'md').text();
+  assert.match(md,/显示我的聊天头像/);assert.match(md,/显示欧欧的聊天头像/);assert.doesNotMatch(md,/NO-PEEK/);
+});
 test('a settings-only file never queries accounts, chat or server data',async()=>{
   const s=fixture(),a=await collect({keys:['settings']},s);
   assert.deepEqual(s.paths,[]);assert.deepEqual(Object.keys(a.data),['settings']);
