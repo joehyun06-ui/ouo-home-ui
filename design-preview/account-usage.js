@@ -3,7 +3,11 @@
   'use strict';
   const $=s=>document.querySelector(s), usage=window.GuitingUsage;
   let timer=null,controller=null,generation=0,lastAt=0,usageAt=0,status=null,tokens=null,error='',usageError='';
-  const visible=()=>!document.hidden&&!$('#app-shell').hidden&&!$('#page-profile').hidden&&document.documentElement.dataset.homeMode!=='cozy';
+  const reveal=$('#quota-reveal'),card=$('#quota-card');
+  const cozy=()=>document.documentElement.dataset.homeMode==='cozy';
+  const allowed=()=>document.documentElement.dataset.nest!=='on'&&!window.GuitingPrivacy?.locked;
+  const visible=()=>!document.hidden&&!$('#app-shell').hidden&&!$('#page-profile').hidden&&allowed()&&
+    (!cozy()||card.hasAttribute('data-revealed'));
   const authenticated=()=>window.GuiTingProviderHost?.authenticated();
   const time=n=>new Date(n).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
   function clear(){generation++;controller?.abort();controller=null;clearTimeout(timer);status=tokens=null;lastAt=usageAt=0;error=usageError='';render();}
@@ -38,14 +42,29 @@
   }
   function visibility(){if(!visible()){clearTimeout(timer);generation++;controller?.abort();controller=null;}else void refresh();}
   $('#quota-refresh').onclick=()=>void refresh();
-  window.addEventListener('guiting:page-change',visibility);
-  window.addEventListener('guiting:home-mode',visibility);
-  window.addEventListener('guiting:auth-change',()=>{clear();void refresh();});
+  // A one-visit disclosure never changes the saved quiet preference.
+  function collapse(){
+    card.removeAttribute('data-revealed');
+    reveal.setAttribute('aria-expanded','false');
+    reveal.hidden=!cozy()||!allowed();
+    if(cozy())clear();
+  }
+  reveal.onclick=()=>{
+    if(reveal.hidden||!allowed()||!cozy())return;
+    if(card.hasAttribute('data-revealed')){collapse();return;}
+    card.setAttribute('data-revealed','');
+    reveal.setAttribute('aria-expanded','true');
+    void refresh();
+    reveal.scrollIntoView({block:'start'});
+  };
+  for(const event of ['guiting:page-change','guiting:home-mode','guiting:privacy-change'])
+    window.addEventListener(event,()=>{collapse();visibility();});
+  window.addEventListener('guiting:auth-change',()=>{collapse();if(!cozy())clear();void refresh();});
   window.addEventListener('guiting:profile-close',()=>{clear();void refresh();});
   window.addEventListener('guiting:reply-complete',()=>{if(visible()&&Date.now()-lastAt>5000)void refresh();});
   window.addEventListener('online',()=>void refresh());
   window.addEventListener('offline',()=>{generation++;controller?.abort();controller=null;clearTimeout(timer);error='当前离线，显示上次同步结果';render();});
-  document.addEventListener('visibilitychange',visibility);
-  window.addEventListener('pagehide',()=>{generation++;controller?.abort();controller=null;clearTimeout(timer);});
-  window.addEventListener('pageshow',visibility);render();void refresh();
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)collapse();visibility();});
+  window.addEventListener('pagehide',()=>{collapse();generation++;controller?.abort();controller=null;clearTimeout(timer);});
+  window.addEventListener('pageshow',visibility);collapse();render();void refresh();
 })();

@@ -319,7 +319,11 @@
       const stale=conflict;main();controls();if(stale)void load();
     }else clear();
   }
-  $('open').onclick=()=>{if(host&&!dialog.open){dialog.showModal();void load();}};
+  function open(){
+    if(!host||dialog.open)return false;
+    dialog.showModal();void load();return true;
+  }
+  $('open').onclick=open;
   $('back').onclick=$('cancel').onclick=back;
   dialog.addEventListener('cancel',e=>{e.preventDefault();back();});
   dialog.addEventListener('close',()=>{if(!dialog.open&&receipt)clear();});
@@ -337,5 +341,5 @@
   window.addEventListener('guiting:reply-complete',refresh);
   window.addEventListener('pagehide',clear);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
-  window.GuitingMoment=Object.freeze({sync,prepareUpdate(){if(busy||changes().length)throw Error('moment_busy');}});
+  window.GuitingMoment=Object.freeze({sync,open,prepareUpdate(){if(busy||changes().length)throw Error('moment_busy');}});
 })();

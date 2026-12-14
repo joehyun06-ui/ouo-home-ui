@@ -184,6 +184,19 @@ test('live shell: login, real SSE frames, API/Codex, drafts, offline backfill an
 
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();
     assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
+    await page.locator('#profile-memory').click();
+    await page.locator('#memory-evidence-list summary').waitFor({timeout:5000});
+    await page.locator('#memory-evidence-close').click();
+    assert.equal(await page.evaluate(()=>GuiTingProviderHost.sessionId()),'a');
+    const quotaRequests=()=>requests.filter(path=>path==='/relay/provider/usage').length;
+    const beforePeek=quotaRequests();
+    await page.locator('#quota-reveal').click();
+    await page.locator('#quota-tokens').getByText('2,048',{exact:true}).waitFor({timeout:5000});
+    assert.equal(quotaRequests(),beforePeek+1);
+    await page.locator('#quota-reveal').click();
+    assert.equal(await page.locator('#quota-card').isVisible(),false);
+    assert.doesNotMatch(await page.locator('#quota-tokens').textContent(),/2,048/);
+    assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
     await page.locator('#home-mode').click();
     assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'false');
     await page.locator('#quota-windows').getByText('每周额度 · codex',{exact:true}).waitFor();await page.locator('#quota-tokens').getByText('2,048',{exact:true}).waitFor();

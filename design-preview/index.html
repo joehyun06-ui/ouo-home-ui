@@ -376,15 +376,38 @@
         <header class="workspace-header">
           <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg>桌面</button>
           <div class="workspace-title-row">
-            <h1 id="profile-title">设置</h1>
+            <h1 id="profile-title">我的</h1>
             <div class="profile-avatar" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div>
           </div>
         </header>
         <div class="workspace-content settings-content">
+          <nav class="profile-shortcuts" aria-label="常用入口">
+            <button type="button" id="profile-saved" data-page="saved">
+              <svg aria-hidden="true" viewBox="0 0 36 36"><path d="M8 5h20v26l-10-6-10 6z"/><path d="M18 20c-1-1-5-4-5-6a2.7 2.7 0 0 1 5-1.5 2.7 2.7 0 0 1 5 1.5c0 2-4 5-5 6Z"/></svg>
+              收藏
+            </button>
+            <button type="button" id="profile-mirror" aria-haspopup="dialog" aria-controls="mirror-dialog">
+              <svg aria-hidden="true" viewBox="0 0 36 36"><ellipse cx="13" cy="18" rx="8" ry="12" transform="rotate(24 13 18)"/><ellipse cx="23" cy="18" rx="8" ry="12" transform="rotate(-24 23 18)"/><path d="m26 10 2 3m-4-1 2 3"/></svg>
+              关系与称呼
+            </button>
+            <button type="button" id="profile-moment" aria-haspopup="dialog" aria-controls="moment-dialog">
+              <svg aria-hidden="true" viewBox="0 0 36 36"><circle cx="18" cy="19" r="12"/><path d="M18 7V4m-3 0h6m-3 8v7l6 3M6 19h2m10 10v2m10-12h2"/><circle cx="18" cy="19" r="1"/></svg>
+              此刻
+            </button>
+            <button type="button" id="profile-shared" aria-haspopup="dialog" aria-controls="nest-dialog">
+              <svg aria-hidden="true" viewBox="0 0 36 36"><path d="M6 15 18 5l12 10v15H6zM4 17 18 5l14 12M6 20h24m-15 5h6"/><circle cx="18" cy="14" r="2.2"/></svg>
+              共享内容
+            </button>
+          </nav>
+          <div id="profile-help" hidden>
+            <span role="status" id="profile-tip"></span>
+            <button type="button" id="profile-connect" aria-haspopup="dialog">去连接</button>
+          </div>
           <section class="workspace-panel settings-group" aria-labelledby="settings-connection-title">
             <h2 id="settings-connection-title">账号与连接</h2>
             <div class="settings-menu">
               <button type="button" data-open-connection><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>模型与连接<small>账号登录、API 与 Codex CLI</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" id="profile-memory" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-letter"/></svg><span>记忆回看<small>按对话查看记忆与来源</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
               <button type="button" data-open-memory><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>记忆库连接<small>查看记忆库连接状态</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
               <button type="button" data-open-mcp><svg aria-hidden="true"><use href="#i-plug"/></svg><span>MCP 插件设置<small>连接方式、密钥与工具权限</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
               <button type="button" data-open-worlds aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-au"/></svg><span>AU 世界书<small>切换对话、写长文与管理版本</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
@@ -414,15 +437,16 @@
             <h2 id="settings-usage-title">用量</h2>
             <div class="settings-menu">
               <button type="button" data-open-usage><svg aria-hidden="true"><use href="#i-letter"/></svg><span>使用量<small>上下文、Token 与费用账本</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" id="quota-reveal" aria-expanded="false" aria-controls="quota-card" hidden><svg aria-hidden="true"><use href="#i-tools"/></svg><span>Codex 额度与用量<small>仅本次查看，离开后自动收起</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
             </div>
-            <section class="quota-card" aria-labelledby="quota-title"><div class="quota-heading"><h3 id="quota-title">Codex 额度与用量</h3><button type="button" id="quota-refresh">刷新</button></div><p id="quota-status" role="status">连接归汀后同步</p><div id="quota-windows"></div><p id="quota-weekly">每周额度 · 尚未提供</p><dl id="quota-tokens"></dl><p id="quota-updated"></p><small>在「设置」中每 30 秒同步，回到前台立即刷新。以官方最新返回为准。</small></section>
+            <section id="quota-card" class="quota-card" aria-labelledby="quota-title"><div class="quota-heading"><h3 id="quota-title">Codex 额度与用量</h3><button type="button" id="quota-refresh">刷新</button></div><p id="quota-status" role="status">连接归汀后同步</p><div id="quota-windows"></div><p id="quota-weekly">每周额度 · 尚未提供</p><dl id="quota-tokens"></dl><p id="quota-updated"></p><small>此处展开时每 30 秒同步，以官方最新返回为准。</small></section>
           </section>
         </div>
       </section>
 
       <section class="page workspace-page" id="page-saved" aria-labelledby="saved-title" hidden>
         <header class="workspace-header">
-          <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg>桌面</button>
+          <button type="button" class="workspace-back" data-page="desktop"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="saved-return-label">桌面</span></button>
           <h1 id="saved-title">收藏</h1>
         </header>
         <div class="workspace-content">

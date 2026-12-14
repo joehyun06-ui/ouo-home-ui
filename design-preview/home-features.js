@@ -18,11 +18,36 @@
   }
   function applyMode(){
     const quiet=document.documentElement.dataset.nest==='on';
+    $('#profile-memory').hidden=quiet;
+    $('#profile-help').hidden=true;
     const cozy=quiet||readMode();document.documentElement.dataset.homeMode=cozy?'cozy':'technical';
     $('#home-mode').setAttribute('aria-checked',String(cozy));$('#home-mode-status').textContent=cozy?'已开启':'已关闭';
     window.dispatchEvent(new Event('guiting:home-mode'));
   }
   window.addEventListener('guiting:nest-mode',applyMode);
+  // These shortcuts reuse the existing account-bound readers. Opening the
+  // profile itself must never fetch their contents or show private previews.
+  const help=$('#profile-help');
+  function shortcut(id,open){
+    $('#profile-'+id).onclick=()=>{
+      help.hidden=true;
+      if(window.GuitingPrivacy?.locked||open())return;
+      const connected=!!window.GuiTingProviderHost?.authenticated();
+      $('#profile-tip').textContent=connected
+        ? (id==='memory'?'还没有可回看的对话。':'暂时无法打开，请稍后再试。')
+        : '请先连接归汀，再查看这里的内容。';
+      $('#profile-connect').hidden=connected||document.documentElement.dataset.nest==='on';
+      help.hidden=false;
+      help.scrollIntoView({block:'nearest'});
+    };
+  }
+  shortcut('mirror',()=>window.GuitingMirror?.open());
+  shortcut('moment',()=>window.GuitingMoment?.open());
+  shortcut('shared',()=>window.GuitingNest?.open('note'));
+  shortcut('memory',()=>window.GuitingLive?.openMemorySpace());
+  $('#profile-connect').onclick=()=>$('#page-profile [data-open-connection]').click();
+  for(const event of ['guiting:page-change','guiting:auth-change','guiting:privacy-change'])
+    window.addEventListener(event,()=>{help.hidden=true;});
   $('#home-mode').onclick=()=>{
     try{const cozy=document.documentElement.dataset.homeMode!=='cozy';localStorage.setItem(MODE,JSON.stringify({version:1,cozy}));applyMode();}
     catch{ui.toast('浏览器未能保存模式，请稍后重试');}
