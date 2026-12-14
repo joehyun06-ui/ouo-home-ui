@@ -291,6 +291,6 @@
     if (!event.persisted) { for (const url of Object.values(assetUrls)) if (url) URL.revokeObjectURL(url); db?.close(); }
   });
   const ready = initialize();
-  window.GuitingAppearance = Object.freeze({attachAvatar,ready});
+  window.GuitingAppearance = Object.freeze({attachAvatar,ready,preferences:()=>cleanPrefs(state.prefs)});
 })();
 

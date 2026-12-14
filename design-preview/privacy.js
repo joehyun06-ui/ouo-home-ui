@@ -354,6 +354,13 @@
   window.addEventListener('pagehide',background,true);
   window.addEventListener('pageshow',foreground,true);
   window.GuitingPrivacy=Object.freeze({link,sensitive,blocked,guard,sessionButton,forgetPush,
+    get hasSensitive(){return !!ids().length;},
+    get notificationMode(){return ['full','hide'].includes(config.mode)?config.mode:'minimal';},
+    async authorizeExport(includeSensitive){
+      if(screen||broken||flow||document.hidden||includeSensitive&&!config.pin)return false;
+      if(!config.pin)return true;
+      return begin('verify','确认导出',includeSensitive?'本次包含敏感会话，请验证身份':'验证后在本机生成导出文件',true);
+    },
     get locked(){return screen;},get busy(){return !!flow;},
     onReady(fn){if(screen)ready.push(fn);else fn();}});
   if(broken||config.app)lock();else root.removeAttribute('data-privacy-block');
