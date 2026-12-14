@@ -1,0 +1,200 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {chromium,webkit}=require('playwright');
+const {createPreview}=require('../scripts/provider-settings-preview.cjs');
+
+for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow layout and stale response filtering in '+engine.name(),{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try {
+    browser=await engine.launch();
+    const ctx=await browser.newContext({viewport:{width:320,height:568},serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    const p=await ctx.newPage(),errors=[];
+    p.on('pageerror',e=>errors.push(e.message));
+    p.setDefaultTimeout(6000);
+    await p.goto(origin+'/design-preview/?page=desktop');
+    const room=p.locator('#private-room'), launch=p.locator('[data-relic-action=airoom]');
+    const click=name=>room.getByRole('button',{name,exact:true}).click();
+    const see=text=>room.getByText(text,{exact:true}).first().waitFor();
+    await p.locator('[aria-label=第二页]').click();
+    await launch.click();
+    await see('请先登录归汀');
+    await click('离开私室');
+    await p.evaluate(()=>{
+      const id='a'.repeat(32);
+      const f=window.testRoom={writes:[],invalid:[],data:{ok:true,contract_version:1,
+        relationship_id:'b'.repeat(32),revision:0,enabled:false,entries:[],more:false,view:'all'}};
+      window.GuiTingProviderHost={authenticated:()=>true, request:async(path,options)=>{
+        if(path!=='/app/private-room'||options.cache!=='no-store'||options.redirect!=='error')f.invalid.push(path);
+        if(options.body) {
+          const args=JSON.parse(options.body);
+          f.writes.push(args);
+          const row=f.data.entries[0];
+          if(args.relationship_id!==f.data.relationship_id)f.invalid.push(args);
+          if(args.action==='browse')return new Response(JSON.stringify({...f.data,view:args.view,
+            entries:f.data.entries.filter(r=>args.view==='all'||r.state===args.view)}));
+          if(args.revision!==f.data.revision)f.invalid.push(args);
+          f.data.revision++;
+          const ack=()=>new Response(JSON.stringify({ok:true,contract_version:1,relationship_id:f.data.relationship_id,
+            revision:f.data.revision,state:row.state,id:row.id}));
+          switch(args.action) {
+            case 'enable': f.data.enabled=true;break;
+            case 'knock': row.state='pending';return ack();
+            case 'cancel': row.state='closed';return ack();
+            case 'open': {
+              const result={ok:true,contract_version:1,relationship_id:f.data.relationship_id,owner:'ai',
+                revision:f.data.revision,id:f.wrong?'c'.repeat(32):id,access:row.access,paragraphs:['<b>ONE-USE</b>']};
+              delete row.access;
+              row.state='read';row.offered=false;
+              if(f.hold)await new Promise(r=>f.release=r);
+              return new Response(JSON.stringify(result));
+            }
+            default: f.invalid.push(args);
+          }
+        }
+        return new Response(JSON.stringify(f.data));
+      }};
+      f.feed=state=>{f.data.entries=[{owner:'ai',id,state,offered:false}];
+        if(state==='available') Object.assign(f.data.entries[0],{title:'门口的信',offered:true,access:'excerpt'});};
+    });
+    await launch.click();
+    await room.getByText(/本机的敏感会话锁只控制显示/).waitFor();
+    assert.equal(await room.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    await click('开启私室');
+    await see('还没有留下日记');
+    await p.evaluate(()=>testRoom.feed('closed'));
+    await click('刷新');
+    await click('敲门查看');
+    await click('已敲门');
+    await see('已敲门');
+    await click('撤回');
+    await see('没有等待回应的敲门');
+    await click('全部');
+    await click('敲门查看');
+    await p.evaluate(()=>testRoom.feed('declined'));
+    await click('刷新');
+    await see('这次暂不开放');
+    await p.evaluate(()=>testRoom.feed('available'));
+    await click('刷新');
+    await click('读一次');
+    await click('稍后再读');
+    assert.equal(await p.evaluate(()=>testRoom.writes.some(w=>w.action==='open')),false);
+    await click('读一次');
+    await click('打开选段');
+    await see('<b>ONE-USE</b>');
+    assert.equal(await room.locator('b').count(),0);
+    assert.equal(await room.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    await click('合上这篇');
+    await see('已合上 · 许可已用');
+    assert.doesNotMatch(await room.textContent(),/ONE-USE/);
+    await p.evaluate(()=>{testRoom.feed('available');testRoom.wrong=true;});
+    await click('刷新');
+    await click('读一次');
+    await click('打开选段');
+    await see('刷新列表');
+    assert.doesNotMatch(await room.textContent(),/ONE-USE/);
+    await p.evaluate(()=>{testRoom.feed('available');testRoom.wrong=false;testRoom.hold=true;});
+    await click('刷新列表');
+    await click('读一次');
+    await click('打开选段');
+    await p.waitForFunction(()=>testRoom.release);
+    await p.evaluate(()=>{window.dispatchEvent(new Event('guiting:auth-change'));testRoom.release();});
+    await room.waitFor({state:'hidden'});
+    assert.doesNotMatch(await room.textContent(),/ONE-USE/);
+    await p.evaluate(()=>{testRoom.feed('available');testRoom.hold=false;window.dispatchEvent(new CustomEvent('guiting:auth-change',{detail:{connected:true}}));});
+    await launch.click();
+    await click('读一次');
+    await click('打开选段');
+    await see('<b>ONE-USE</b>');
+    await p.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
+    assert.equal(await room.isVisible(),false);
+    assert.doesNotMatch(await room.textContent(),/ONE-USE/);
+    assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/ONE-USE/);
+    assert.deepEqual(await p.evaluate(()=>testRoom.invalid),[]);
+    assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
+
+for (const engine of [chromium,webkit]) test('私室 · later pages, filtered results, single-use failures and scroll position in '+engine.name(),{timeout:60000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try {
+    browser=await engine.launch();
+    const ctx=await browser.newContext({viewport:{width:375,height:740},serviceWorkers:'block',hasTouch:true,isMobile:true});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    const p=await ctx.newPage(), errors=[];
+    p.on('pageerror',e=>errors.push(e.message));
+    p.setDefaultTimeout(8000);
+    await p.goto(origin+'/design-preview/?page=desktop');
+    await p.evaluate(()=>{
+      const state=window.testRoom={revision:0,opened:0,entries:Array.from({length:21},(_,i)=>({
+        id:(i+1).toString(16).padStart(32,'0'),owner:'ai',title:'第'+(i+1)+'页',state:'closed',offered:false
+      }))};
+      const last=state.entries.at(-1);
+      state.grant=()=>{last.state='available';last.access='excerpt';state.revision++;};
+      window.GuiTingProviderHost={authenticated:()=>true,request:async(path,opt)=>{
+        if(path!=='/app/private-room')throw Error('unexpected path');
+        const args=JSON.parse(opt.body||'{}');
+        const response=data=>new Response(JSON.stringify({ok:true,contract_version:1,
+          relationship_id:'a'.repeat(32),revision:state.revision,...data}));
+        if(args.action==='knock'||args.action==='cancel'||args.action==='open'){
+          if(args.id!==last.id||args.revision!==state.revision)return new Response('',{status:409});
+          state.revision++;
+          if(args.action==='open'){
+            state.opened++;
+            last.state='read';delete last.access;
+            if(state.opened===1)throw Error('dropped response');
+            return response({id:last.id,owner:'ai',access:'excerpt',paragraphs:['LAST-PAGE-ONLY']});
+          }
+          last.state=args.action==='knock'?'pending':'closed';
+          return response({id:last.id,state:last.state});
+        }
+        const view=args.view||'all', start=args.before?state.entries.findIndex(e=>e.id===args.before)+1:0;
+        const rows=state.entries.slice(start).filter(e=>view==='all'||e.state===view);
+        return response({enabled:true,view,entries:rows.slice(0,20),more:rows.length>20});
+      }};
+    });
+    const room=p.locator('#private-room'),last=room.locator('article').filter({hasText:'第21页'});
+    const tap=name=>room.getByRole('button',{name,exact:true}).tap();
+    const old=()=>tap('更早的日记');
+    const open=async()=>{await last.getByText('读一次').tap();await tap('打开选段');};
+    await p.locator('[aria-label=第二页]').tap();
+    await p.locator('[data-relic-action=airoom]').tap();
+    await room.getByText('第1页',{exact:true}).waitFor();
+    await p.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok()))));
+    assert.equal(await room.evaluate(el=>el.scrollTop),0);
+    await old();
+    await last.getByText('敲门查看').tap();
+    await last.getByText('撤回').waitFor();
+    assert.ok(await room.evaluate(el=>el.scrollTop>500));
+    await last.getByText('撤回').tap();
+    await last.getByText('敲门查看').tap();
+    await tap('已敲门');
+    await room.locator('.pr-filters [aria-pressed=true]').filter({hasText:'已敲门'}).waitFor();
+    await last.waitFor();
+    assert.equal(await room.locator('article').count(),1);
+    await p.evaluate(()=>testRoom.grant());
+    await tap('可读');
+    await open();
+    await tap('刷新列表');
+    assert.equal(await p.evaluate(()=>testRoom.opened),1);
+    await p.evaluate(()=>testRoom.grant());
+    await tap('刷新');
+    await old();
+    await open();
+    await room.getByText('LAST-PAGE-ONLY').waitFor();
+    await tap('合上这篇');
+    await last.getByText('已合上 · 许可已用').waitFor();
+    assert.ok(await room.evaluate(el=>el.scrollTop>500));
+    assert.doesNotMatch(await room.textContent(),/LAST-PAGE-ONLY/);
+    await tap('可读');
+    await room.getByText('暂时没有可读的日记').waitFor();
+    assert.equal(await p.evaluate(()=>testRoom.opened),2);
+    assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
+});

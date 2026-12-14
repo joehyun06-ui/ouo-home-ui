@@ -12,6 +12,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
   allowed.add('branch-map.js');allowed.add('branch-map.css');
   allowed.add('worldbook.js');allowed.add('worldbook.css');allowed.add('nest.js');allowed.add('nest.css');allowed.add('interaction-mode.js');allowed.add('interaction-mode.css');allowed.add('mirror.js');allowed.add('mirror.css');
   allowed.add('moment.js');allowed.add('moment.css');
+  allowed.add('private-room.js');allowed.add('private-room.css');
   allowed.add('portable.css');allowed.add('portable-data.js');allowed.add('portable.js');
   allowed.add('privacy.js');allowed.add('privacy-core.js');allowed.add('privacy.css');allowed.add('notification-policy.js');
   allowed.add('public-process.js');allowed.add('public-process.css');
