@@ -105,6 +105,15 @@ for(const engine of [chromium,webkit])test('Mirror: receipt, conflict, consent, 
     await p.waitForFunction(()=>document.getElementById('mirror-facts').textContent.includes('other'));
     assert.equal(await el('user').textContent(),'春分');
     assert.match(await el('scope').textContent(),/第二窗.*临时约定已暂停/);
+    await el('close').click();
+    await p.locator('#nest-dialog').evaluate(d=>d.close());
+    await p.evaluate(()=>GuitingPreview.showPage('profile'));
+    assert.doesNotMatch(await p.locator('#page-profile').textContent(),/春分|微光|第二窗/);
+    await p.locator('#profile-mirror').click();
+    await el('facts').getByText('other',{exact:false}).first().waitFor();
+    assert.equal(await el('user').textContent(),'春分');
+    assert.match(await el('scope').textContent(),/第二窗/);
+    assert.deepEqual(await p.evaluate(()=>fixture.writes),writes);
     await p.evaluate(()=>{fixture.hold=true;window.dispatchEvent(new Event('guiting:reply-complete'));});
     await p.waitForFunction(()=>typeof fixture.release==='function');
     await p.evaluate(()=>{window.dispatchEvent(new Event('guiting:auth-change'));fixture.release();});

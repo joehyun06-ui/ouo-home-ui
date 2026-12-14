@@ -75,7 +75,16 @@ for(const engine of [chromium,webkit])test('此刻 · two cards, privacy, curves
     assert.equal(await el('body').locator('.mo-plot circle').count(),5);
     await el('body').locator('select').selectOption('arousal');
     assert.equal(await el('body').locator('.mo-plot circle').count(),0);
-    await el('back').click();await el('edit').click();
+    await el('back').click();await el('back').click();
+    await p.locator('#nest-dialog').evaluate(d=>d.close());
+    await p.evaluate(()=>GuitingPreview.showPage('profile'));
+    assert.doesNotMatch(await p.locator('#page-profile').textContent(),/只给自己|纯文本/);
+    const beforePeek=await p.evaluate(()=>fixture.writes.length);
+    await p.locator('#profile-moment').click();
+    await el('edit').waitFor();
+    assert.match(await el('body').innerText(),/只给自己/);
+    assert.equal(await p.evaluate(()=>fixture.writes.length),beforePeek);
+    await el('edit').click();
     await el('repeat').check();assert.ok(await el('save').isEnabled());
     await el('repeat').uncheck();assert.ok(await el('save').isDisabled());
     await p.evaluate(()=>fixture.conflict=true);

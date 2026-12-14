@@ -74,6 +74,20 @@ for (const engine of [chromium,webkit]) test('Nest paper, archive, exact sources
     await loc('#nest-switch').click();
     assert.equal(await loc('html').getAttribute('data-nest'),'on');
     await close();
+    await page.evaluate(()=>GuitingPreview.showPage('profile'));
+    for(const sel of ['#profile-memory','#quota-reveal','#quota-card','[data-open-usage]','[data-open-mcp]','[data-open-connection]']){
+      assert.equal(await loc('#page-profile '+sel).isVisible(),false,sel);
+    }
+    for(const sel of ['#profile-shared','#profile-saved','[data-open-worlds]','[data-open-appearance]']){
+      assert.equal(await loc('#page-profile '+sel).isVisible(),true,sel);
+    }
+    await loc('#profile-shared').click();
+    await dlg.locator('.nest-card').waitFor();
+    for(const [label,key] of [['时间线','timeline'],['媒体柜','media'],['素材库','material'],['日记','diary']]){
+      await press(label);assert.equal(await loc('#nest-body').getAttribute('data-shelf'),key);
+    }
+    await close();
+    assert.equal(await loc('#page-profile').isVisible(),true);
     await page.evaluate(()=>GuitingPreview.showPage('list'));
     const paper=loc('#nest-paper');
     await paper.getByText('收藏',{exact:true}).click();
@@ -153,5 +167,54 @@ for (const engine of [chromium,webkit]) test('Nest paper, archive, exact sources
     assert.equal(await loc('#nest-body').textContent(),'');
     assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('下次读到')),false);
     assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();server.close();}
+});
+
+for(const engine of [chromium,webkit])test('Profile navigation, disconnected guidance and quiet reset in '+engine.name(),async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try{
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({viewport:{width:320,height:568},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+    const errors=[],privateCalls=[];
+    await ctx.route('**/*',r=>{
+      const url=new URL(r.request().url());
+      if(url.origin!==origin||url.pathname.includes('/relay/')){privateCalls.push(url.pathname);return r.abort();}
+      return r.continue();
+    });
+    const p=await ctx.newPage(),loc=s=>p.locator(s),tap=s=>loc(s).tap();
+    p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));
+    await p.goto(origin+'/design-preview/');
+    assert.deepEqual(await loc('#rd-dock button').evaluateAll(bs=>bs.map(b=>b.textContent.trim())),['聊天','记忆','我们','设置']);
+    const settings='#rd-dock [data-relic-action="settings"]';
+    await tap(settings);
+    assert.equal(await loc('#profile-title').innerText(),'我的');
+    for(const width of [320,390,1024]){
+      await p.setViewportSize({width,height:650});
+      assert.ok(await loc('#page-profile,.profile-shortcuts button').evaluateAll(els=>els.every(e=>e.scrollWidth<=e.clientWidth+1)));
+    }
+    await p.setViewportSize({width:320,height:568});
+    for(const id of ['mirror','moment','shared','memory']){
+      await tap('#profile-'+id);
+      assert.ok(await loc('#profile-help').isVisible());
+      assert.equal(await loc('dialog[open]').count(),0);
+    }
+    await tap('#profile-connect');await loc('#connection-dialog').waitFor();
+    await loc('#connection-dialog').evaluate(d=>d.close());
+    await tap('#profile-saved');
+    assert.equal(await loc('#saved-return-label').textContent(),'我的');
+    await tap('#page-saved .workspace-back');
+    assert.ok(await loc('#profile-saved').evaluate(e=>e===document.activeElement));
+    await tap('#quota-reveal');assert.ok(await loc('#quota-card').isVisible());
+    assert.equal(await loc('html').getAttribute('data-home-mode'),'cozy');
+    await tap('#page-profile .workspace-back');await tap(settings);
+    assert.equal(await loc('#quota-card').isVisible(),false);
+    assert.equal(await loc('#quota-reveal').getAttribute('aria-expanded'),'false');
+    await tap('#page-profile .workspace-back');await tap('[data-relic-action=saved]');
+    assert.equal(await loc('#saved-return-label').textContent(),'桌面');
+    await tap('#page-saved .workspace-back');assert.ok(await loc('#page-desktop').isVisible());
+    assert.deepEqual(errors,[]);assert.deepEqual(privateCalls,[]);
   }finally{await browser?.close();server.closeAllConnections();server.close();}
 });

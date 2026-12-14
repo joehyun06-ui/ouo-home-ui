@@ -81,7 +81,14 @@ for(const engine of [chromium,webkit])test('private chat, list, search, backgrou
   await p.locator('#chat-more').click();await p.locator('#session-privacy').click();
   const row=p.locator('#conversation-list [data-session-id="a"]');
   await row.getByText('敏感会话',{exact:true}).waitFor();
-  for(const selector of ['#conversation-list','#sidebar-conversations','#saved-items','#page-desktop']){
+  const reads=()=>requests.filter(path=>path==='/app/sessions/a/context/relationship').length;
+  const before=reads();
+  await p.evaluate(()=>GuitingPreview.showPage('profile'));
+  await p.locator('#profile-mirror').click();
+  assert.equal(await p.locator('#mirror-dialog').isVisible(),false);
+  assert.equal(reads(),before);
+  await p.evaluate(()=>GuitingPreview.showPage('list'));
+  for(const selector of ['#conversation-list','#sidebar-conversations','#saved-items','#page-desktop','#page-profile']){
     assert.doesNotMatch(await p.locator(selector).innerHTML(),/桂花信笺|晚风来信|保留这份草稿/);
   }
   await p.locator('#conversation-search').fill('桂花信笺');

@@ -287,12 +287,21 @@
     $('scope').textContent=$('prefs-title').textContent='';say('');$('retry').hidden=true;
     schedule();
   }
-  $('open').onclick=()=>{
-    if(!host||dialog.open)return;
+  function open(){
+    if(!host||dialog.open)return false;
+    // A chat grant expires when leaving chat. Don't reuse a previous host
+    // when a locked conversation prevented the next live render.
+    if(host.sid&&(window.GuitingPrivacy?.blocked(host.sid)||
+       (host.owner?.state&&host.owner.state.active!==host.sid))){
+      window.GuitingPreview.toast('请先打开可查看的对话，再从聊天里的小窝进入「镜面」。');
+      return true;
+    }
     dialog.showModal();show('main');paint();
     if(!state)say('正在读取…');
     void refresh();void readPrefs();
-  };
+    return true;
+  }
+  $('open').onclick=open;
   $('discard').onclick=$('back').onclick=()=>exit();
   $('close').onclick=()=>exit(true);
   dialog.addEventListener('cancel',e=>{e.preventDefault();exit();});
@@ -318,5 +327,5 @@
   window.addEventListener('pagehide',()=>{clearTimeout(timer);if(!busy)for(const c of jobs)c.abort();});
   window.addEventListener('pageshow',()=>schedule(220));
   if(channel)channel.onmessage=()=>schedule(120);
-  window.GuitingMirror=Object.freeze({sync,prepareUpdate(){if(busy||dirty())throw Error('mirror_busy');}});
+  window.GuitingMirror=Object.freeze({sync,open,prepareUpdate(){if(busy||dirty())throw Error('mirror_busy');}});
 })();
