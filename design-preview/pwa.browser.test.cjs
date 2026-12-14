@@ -181,12 +181,23 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     await context.setOffline(true);await page.reload();await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
     assert.equal(await page.locator('[data-message-id="2"] strong').textContent(),'离线保存的回答');assert.equal(await page.locator('[data-message-id="2"] pre code').textContent(),'const offline = true;\n');
     assert.equal(await page.locator('#message-input').inputValue(),'离线冷启动前的草稿');assert.equal(await page.locator('#send-button').isDisabled(),true);
+    // A queued item remains independent from the editable draft, even if
+    // the page closes while offline or a later update replaces the worker.
+    await page.locator('#message-input').fill('只在本机待发的文字');
+    await page.locator('#pending-save').click();
+    await page.waitForFunction(()=>document.querySelector('#message-input').value==='');
+    await page.locator('#message-input').fill('离线冷启动前的草稿');
+    await page.evaluate(()=>window.GuitingLive.prepareUpdate());
     // Closing every window loses sessionStorage. The trusted device still opens
     // its own offline account and draft automatically, without a login form.
     await page.close();page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     await page.goto(origin+'/design-preview/?source=homescreen&page=chat');await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'离线冷启动前的草稿');assert.equal(await page.locator('#live-login').isHidden(),true);
     assert.equal(await page.locator('#connection-dialog').evaluate(el=>el.open),false);
+    await page.locator('#pending-open').click();
+    assert.equal(await page.locator('#pending-list li p').textContent(),'只在本机待发的文字');
+    assert.equal(await page.locator('[data-pending=send]').isDisabled(),true);
+    await page.locator('#pending-close').click();
     // Retain the account-isolation check: a different supplied credential may
     // never select this account's IDB, even when this device once remembered it.
     await page.evaluate(()=>{const saved=JSON.parse(localStorage.getItem('guiting_preview_device_login_v1'));window.GuitingLogin.forget(saved.base,saved.token);});await page.reload();
@@ -212,6 +223,10 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     const final=message(4,'新回答已经完成','ai',{stream_id:'pwa-stream'});messages.push(final);emit(final);await page.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();
     await Promise.all([page.waitForEvent('load'),page.locator('#pwa-apply').click()]);
     await page.waitForFunction(()=>navigator.serviceWorker.controller&&document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#message-input').inputValue(),'离线写下的新草稿');
+    await page.locator('#pending-open').click();
+    assert.equal(await page.locator('#pending-list li p').textContent(),'只在本机待发的文字');
+    await page.locator('#pending-close').click();
+    assert.equal(posts.length,0);
     const afterUpdate=await page.evaluate(()=>caches.keys());assert.ok(afterUpdate.includes('guiting-preview-shell-test-two'));assert.ok(!afterUpdate.includes('guiting-preview-shell-test-one'));assert.ok(afterUpdate.includes('companion-v-existing-home'));assert.ok(afterUpdate.includes('unrelated-app-cache'));
 
     version='bad';assetLoginWall=true;
@@ -226,11 +241,28 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     // Logging out clears both login stores and stops another open window from
     // restoring a pre-upgrade session or repopulating the cleared chat cache.
     const sibling=await context.newPage();sibling.on('pageerror',error=>errors.push(error.message));await sibling.goto(origin+'/design-preview/?page=chat');await sibling.locator('#messages').getByText('新回答已经完成',{exact:true}).waitFor();
+    // Two real tabs can see the same snapshot. Only one may claim a POST.
+    const auth={base:origin+'/relay',token:secret};
+    const [pending]=await page.evaluate(async({base,token})=>(await GuitingChatStore(base,token)).loadPending(),auth);
+    assert.equal(pending.phase,'queued');
+    const competing=await Promise.all([page,sibling].map(tab=>tab.evaluate(async({base,token,pending})=>{
+      const store=await GuitingChatStore(base,token);
+      return store.changePending({...pending,phase:'unknown'},'queued','replace');
+    },{...auth,pending})));
+    assert.equal(competing.filter(Boolean).length,1);
+    assert.equal(await sibling.evaluate(async({base})=>(await (await GuitingChatStore(base,'different-key')).loadPending()).length,auth),0);
     await sibling.locator('#messages [data-message-id="4"] .message-more').click();
     await sibling.locator('#message-details summary').click();
     assert.equal(await sibling.locator('#message-excerpt').textContent(),'新回答已经完成');
+    const pendingCount=async p=>p.evaluate(async ({base,token})=>{
+      const store=await GuitingChatStore(base,token);
+      return (await store.loadPending()).length;
+    },{base:origin+'/relay',token:secret});
+    assert.equal(await pendingCount(page),1);
     await chooseChatTool(page,'#model-button');page.once('dialog',dialog=>dialog.accept());
     await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);
+    assert.equal(await pendingCount(page),0);
+    assert.equal(posts.length,0);
     await sibling.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('此设备的登录已退出'));
     assert.equal(await sibling.locator('#messages .message').count(),0);
     assert.equal(await sibling.locator('#message-options-dialog').isVisible(),false);

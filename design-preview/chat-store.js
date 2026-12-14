@@ -36,6 +36,30 @@
       if(cached){cached.continuationDraft=structuredClone(record);cached.prepAttempt={key,status:'ready'};localStorage.setItem(journalKey,JSON.stringify(journal));}done(true);
     });});});}
     const rolloverKey=id=>'rollover:'+scope+':'+id;
+    // Independent records keep stale tabs and delayed chat snapshots from
+    // replaying, replacing or removing another tab's pending messages.
+    const queuePrefix='pending:'+scope+':', queueSignal='guiting_pending:'+scope;
+    const queueRange=prefix=>IDBKeyRange.bound(prefix,prefix+'\uffff');
+    const sessionPrefix=id=>queuePrefix+encodeURIComponent(id)+':';
+    function loadPending(){
+      return operation('readonly',store=>store.getAll(queueRange(queuePrefix)));
+    }
+    async function changePending(item,expected,action){
+      if(clearing)throw Error('queue_closed');
+      const key=sessionPrefix(item.sid)+item.request_id;
+      const changed=await preparationWrite((store,done,safe)=>{
+        if(clearing)throw Error('queue_closed');
+        const read=store.get(key);
+        read.onsuccess=safe(()=>{
+          if((read.result?.phase??null)!==expected){done(false);return;}
+          if(action==='remove')store.delete(key);
+          else store.put(item,key);
+          done(true);
+        });
+      });
+      if(changed)try{localStorage.setItem(queueSignal,crypto.randomUUID());}catch{}
+      return changed;
+    }
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     function rolloverClaim(id){return operation('readonly',store=>store.get(rolloverKey(id)));}
     function reserveRollover(id,approval,attempt){return preparationWrite((store,done,safe)=>{const claim=store.get(rolloverKey(id));claim.onsuccess=safe(()=>{if(claim.result){done(false);return;}const req=store.get(scope);req.onsuccess=safe(()=>{
@@ -68,8 +92,16 @@
     }
     return {
       claimPreparation,finishPreparation,savePreparedDraft,rolloverClaim,reserveRollover,
+      loadPending,changePending,queueSignal,
       load:()=>operation('readonly',store=>store.get(scope)),
-      save:value=>preparationWrite((store,done)=>{store.put(value,scope);for(const id of value.deletedIds||[])store.delete(rolloverKey(id));done(true);}),
+      save:value=>preparationWrite((store,done)=>{
+        store.put(value,scope);
+        for(const id of value.deletedIds||[]){
+          store.delete(rolloverKey(id));
+          store.delete(queueRange(sessionPrefix(id)));
+        }
+        done(true);
+      }),
       readJournal:()=>JSON.parse(localStorage.getItem(journalKey) || 'null'),
       journal:value=>localStorage.setItem(journalKey,JSON.stringify(value)),
       favoritesSignal:'guiting_favorites_revision:'+scope,
@@ -79,6 +111,7 @@
       removeFavorites:ids=>favoriteWrite(store=>{for(const id of new Set(ids))store.delete([scope,id]);}),
       clear:async()=>{
         clearing=true;localStorage.removeItem(journalKey);await favoriteQueue.catch(()=>{});
+        await operation('readwrite',store=>store.delete(queueRange(queuePrefix)));
         await favoriteOperation('readwrite',store=>{const request=store.index('scope').openKeyCursor(IDBKeyRange.only(scope));request.onsuccess=()=>{const cursor=request.result;if(cursor){store.delete(cursor.primaryKey);cursor.continue();}};});
         await preparationWrite((store,done)=>{store.delete(scope);for(const prefix of ['preparation:'+scope+':','rollover:'+scope+':']){const cursor=store.openKeyCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'));cursor.onsuccess=()=>{if(cursor.result){store.delete(cursor.result.primaryKey);cursor.result.continue();}};}done(true);});
       },

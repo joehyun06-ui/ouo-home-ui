@@ -94,3 +94,52 @@ html[data-chat-mode="live"] .sample-label{display:none}html[data-chat-mode="live
 #route-dialog .dialog-actions button{font-size:13px;flex:1;min-width:0;padding:8px 4px}
 #messages .message-model-cost{color:var(--muted);font-size:12px;line-height:1.55;flex-basis:100%;min-width:0;overflow-wrap:anywhere;order:2}
 html[data-home-mode=cozy] #messages .message-model-cost{display:none}
+
+/* Pending mail sits above the composer, outside the conversation log. */
+#pending-bar:not([hidden]){
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  max-width:760px;margin:0 auto 6px;font-size:12px;color:var(--muted);
+}
+#pending-bar button,#pending-sheet button{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:38px;border-radius:24px;white-space:nowrap;font-size:inherit;
+}
+#pending-bar button[hidden],#pending-bar b[hidden]{display:none}
+#pending-open{padding:0 4px;color:var(--ink)}
+#pending-open:disabled{color:var(--muted);opacity:1}
+#pending-open .pq-review{font-weight:500;color:var(--gt-link)}
+#pending-bar svg,#pending-sheet svg{width:17px;height:17px;flex:none}
+#pending-save{padding:0 14px;background:var(--control);color:var(--gt-link);font-weight:600}
+#pending-sheet{
+  width:460px;padding:20px 0 14px;border:0;border-radius:24px;
+  max-height:min(78dvh,var(--visible-height,100dvh));overflow:hidden;
+  text-align:left;--pq-pad:clamp(14px,5vw,24px);
+  --pq-tint:color-mix(in srgb,var(--gt-link) 8%,var(--shell));
+}
+#pending-sheet[open]{display:flex;flex-direction:column}
+#pending-sheet header{display:flex;align-items:center;gap:10px;padding:0 var(--pq-pad)}
+#pending-sheet header>svg{width:23px;height:23px;color:var(--gt-link);transform:rotate(-9deg)}
+#pending-sheet h2{font:600 22px/1.4 var(--gt-font-serif);margin:0;letter-spacing:.04em}
+#pending-count{color:var(--muted);font-size:13px}
+#pending-close{width:38px;height:38px;margin-left:auto;background:var(--control)}
+#pending-note,#pending-status{padding:0 var(--pq-pad);font:13px/1.6 var(--gt-font-sans);color:var(--muted);margin:8px 0 4px}
+#pending-status{color:var(--gt-link)}
+#pending-status:empty{margin:0}
+#pending-list{
+  overflow:auto;overscroll-behavior:contain;min-height:0;
+  margin:0;list-style:none;padding:0 var(--pq-pad) 5px;
+}
+#pending-list li{margin-top:12px;padding:15px;border-radius:17px;background:var(--pq-tint);font-size:13px}
+#pending-list .pq-meta{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+#pending-list p{margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.65;max-height:26dvh;overflow:auto}
+#pending-list img{max-width:100%;max-height:120px;object-fit:contain;border-radius:10px;margin-top:9px}
+#pending-list .pq-actions{display:flex;align-items:center;gap:4px;margin-top:12px}
+#pending-list button{padding:0 13px;color:var(--ink);background:var(--control)}
+#pending-list button:first-child{margin-right:auto;padding:0;width:38px;color:var(--muted);background:transparent}
+#pending-list button:last-child{background:var(--ink);color:var(--shell)}
+#pending-sheet button:disabled,#pending-save:disabled{opacity:.5}
+@media(max-width:360px){
+  #pending-bar button{font-size:11px;gap:4px}
+  #pending-save,#pending-list button{padding-inline:10px}
+  #pending-list li{padding:12px}
+}
