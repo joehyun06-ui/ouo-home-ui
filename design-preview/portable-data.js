@@ -224,6 +224,11 @@
       source.check();
       for(const f of favorites){
         if(!source.validFavorite(f)){issue('favorites','已跳过损坏的收藏');continue;}
+        if(f.version===3){
+          if(hidden('au-'+f.source.bookId)){skip('favorites');continue;}
+          data.favorites.push({type:'au',...pick(f,'version title chapter savedAt'),source:pick(f.source,'bookId n textHash')});
+          continue;
+        }
         if(linked(f.source)){skip('favorites');continue;}
         data.favorites.push({type:'message',...pick(f,'version text role messageAt savedAt title hasAttachments'),source:link(f.source)});
       }
@@ -310,6 +315,11 @@
           out.push('### '+f(row.name||row.kind||'附件'),row.sessionId?'会话 '+f(row.sessionId)+' · 消息 '+row.messageId+' · 第 '+row.index+' 件':'小窝 '+f(row.nestId),
             body([row.path,row.mime,row.size!=null?row.size+' B':''].filter(Boolean).join('　')));break;
         default:
+          if(row.type==='au'){
+            out.push('### '+f(row.title)+' · V'+row.source.n+' '+f(row.chapter),f(row.savedAt),
+              '世界书 '+f(row.source.bookId)+' · 仅保存版本位置，正文见「世界书与长文」。');
+            break;
+          }
           out.push('### '+f(row.title||row.tag||'未命名'),f(row.day||row.savedAt||row.created),body(row.text||row.attachmentName||'图片收藏'));
           if(row.source)out.push('来源会话 '+f(row.source.sessionId)+' · 消息 '+f(row.source.messageId));
       }

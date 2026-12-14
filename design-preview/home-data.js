@@ -47,8 +47,43 @@
     const entry={version:images.length?2:1,id:referenceId(source),source,text:images.length?'':range?text.slice(range.start,range.end):text,role:message.from,messageAt:validDate(message.ts)?message.ts:'',title:String(title||'新的日常').slice(0,240),savedAt:new Date(now).toISOString(),hasAttachments:!!message.meta?.attachments?.length};
     if(!isFavorite(entry))throw new Error('favorite_reference_invalid');return entry;
   }
+  // AU text stays on the server. An immutable edition has its own bookmark,
+  // even if a later branch starts with exactly the same manuscript.
+  function editionId(bookId,n){return 'au:'+bookId+':'+n;}
+  function editionOf(book){
+    const n=book?.n;
+    if(typeof book?.id!=='string'||!/^[a-f0-9]{32}$/.test(book.id)||
+       !Number.isSafeInteger(n)||n<1||n>500||book.versions?.[n-1]?.n!==n||
+       typeof book.text!=='string'||!book.text.trim())return null;
+    return editionId(book.id,n);
+  }
+  async function bookmark(book){
+    const id=editionOf(book);
+    if(!id)throw Error('invalid_edition');
+    const v=book.versions[book.n-1];
+    const entry={id,version:3,source:{bookId:book.id,n:book.n,textHash:await hashText(book.text)},
+      title:String(book.title||'世界书').slice(0,240),chapter:String(v.title||'未命名长文').slice(0,240),
+      savedAt:new Date().toISOString()};
+    if(!isFavorite(entry))throw Error('invalid_edition');
+    return entry;
+  }
+  async function sameEdition(item,book){
+    return item?.version===3&&isFavorite(item)&&item.id===editionOf(book)&&
+      item.source.textHash===await hashText(book.text);
+  }
+  function category(item){
+    if(item.version===3)return 'long';
+    if(item.version===2)return 'images';
+    if(item.source.range)return 'snippet';
+    return item.text.length>320?'long':'message';
+  }
   function isFavorite(value){
     const s=value?.source;
+    if(value?.version===3)return typeof s?.bookId==='string'&&/^[a-f0-9]{32}$/.test(s.bookId)&&
+      Number.isSafeInteger(s.n)&&s.n>0&&s.n<=500&&value.id===editionId(s.bookId,s.n)&&
+      typeof s.textHash==='string'&&/^[a-f0-9]{64}$/.test(s.textHash)&&
+      [value.title,value.chapter].every(t=>typeof t==='string'&&t.length>0&&t.length<=240)&&
+      validDate(value.savedAt)&&value.text===undefined;
     if(!s||typeof value.text!=='string'||value.text.length>1048576)return false;
     if(value.version===2){
       if(value.text!==''||s.range!==null||value.role!=='human'||value.hasAttachments!==true||
@@ -58,5 +93,6 @@
       (s.range===null||(Number.isSafeInteger(s.range?.start)&&Number.isSafeInteger(s.range?.end)&&s.range.start>=0&&s.range.end>s.range.start&&s.range.end<=1048576&&s.range.end-s.range.start===value.text?.length))&&
       value.id===referenceId(s)&&['human','ai'].includes(value.role)&&typeof value.title==='string'&&value.title.length<=240&&validDate(value.savedAt)&&typeof value.messageAt==='string';
   }
-  return Object.freeze({dateLabel,messageTime,dayKey,hashText,favorite,isFavorite,referenceId,questionImages,imageHash,matchesFavorite});
+  return Object.freeze({dateLabel,messageTime,dayKey,hashText,favorite,isFavorite,referenceId,questionImages,imageHash,matchesFavorite,
+    editionOf,bookmark,sameEdition,category});
 });

@@ -1,4 +1,4 @@
-/* AU library. No book, passage, or access credential lives in browser storage. */
+/* AU library. A local bookmark records edition metadata, never manuscript text. */
 (() => {
   'use strict';
   const labels = {
@@ -284,8 +284,22 @@
     else if (tab==='tree') tree(b);
     else {
       const v=current(b);
+      const id=window.GuitingHomeData.editionOf(b);
+      const saved=window.GuitingHome.hasEdition(id);
+      const pin=link(saved?'已收藏此版':'收藏此版',()=>run(async()=>{
+        const ticket=epoch;
+        await window.GuitingHome.saveEdition(b);
+        if(ticket!==epoch||!pin.isConnected)return;
+        pin.textContent='已收藏此版';
+        pin.setAttribute('aria-pressed','true');
+        status.textContent='已存入本机收藏，可从桌面「收藏 → 长文」回看此版。';
+      },'未能保存这版书签，请在收藏页刷新后重试。'));
+      pin.classList.add('au-bookmark');
+      pin.hidden=!id;
+      pin.setAttribute('aria-pressed',String(saved));
+      pin.title='在本机保存书名、篇名和版本位置，回看需联网';
       main.append(group('row',note(tag(v)+' · '+v.size.toLocaleString('en-US')+' 字'),link('＋ 新篇',()=>compose(b,'new'))),
-        node('h3','story',v.title),node('div','manuscript',b.text));
+        group('row',node('h3','story',v.title),pin),node('div','manuscript',b.text));
       if (v.parent) main.append(link('回看原稿 V'+v.parent,()=>readBook(b,v.parent,'read')));
       foot.append(button('开分支',()=>compose(b,'branch')),button('局部改写',()=>rewrite(b)),primary('续写',()=>compose(b,'append')));
     }
@@ -440,6 +454,27 @@
       }
     }
   }
+  // Read only the saved edition. Opening a bookmark must not open an AU
+  // conversation, change its active branch, or fall back to the current tip.
+  async function openEdition(item,isCurrent){
+    const data=window.GuitingHomeData;
+    if(dialog.open||busy||!isCurrent()||item.version!==3||!data.isFavorite(item))throw Error('reference_changed');
+    const {bookId,n}=item.source,ticket=epoch;
+    screen(item.title,dispose);
+    main.append(note('收藏的长文 · V'+n));
+    foot.append(primary('返回收藏',dispose));
+    dialog.showModal();
+    await run(async()=>{
+      const b=await request('/'+bookId+'?n='+n);
+      if(!await data.sameEdition(item,b))throw Error('edition_changed');
+      if(ticket!==epoch||!dialog.open)return;
+      if(!isCurrent()){dispose();return;}
+      screen(item.title,dispose);
+      main.append(note('收藏的长文 · V'+n),node('h3','story',item.chapter),node('div','manuscript',b.text));
+      foot.append(primary('返回收藏',dispose));
+    },'未能核对收藏的版本。请确认网络或原文是否仍可用。');
+  }
+  window.GuitingWorldReader=Object.freeze({open:openEdition});
   document.querySelectorAll('[data-open-worlds]').forEach(e=>e.addEventListener('click',()=>{
     if (dialog.open) return;
     screen('世界书');

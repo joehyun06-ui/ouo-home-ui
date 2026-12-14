@@ -60,3 +60,26 @@ test('message timestamps show local month, day and minute, including DST and pri
   assert.equal(data.messageTime('2026-11-01T09:30:00Z',now),'11月1日 01:30');
   assert.equal(data.messageTime('invalid',now),'');
 });
+
+test('AU bookmarks pin the book and exact edition, keeping story text and settings off device',async()=>{
+  const v1={id:'a'.repeat(32),n:1,versions:[{n:1,title:'初稿'},{n:2,title:'另一页'}],
+    title:'灯塔',text:'正文只在回看时读取',fields:{setting:'不保存设定'}};
+  const first=await data.bookmark(v1),second=await data.bookmark({...v1,n:2});
+  assert.equal(data.isFavorite(first),true);
+  assert.notEqual(first.id,second.id);
+  assert.doesNotMatch(JSON.stringify(first),/正文只在|不保存设定/);
+  assert.ok(await data.sameEdition(first,{...v1,title:'改名'}));
+  assert.equal(await data.sameEdition(first,{...v1,text:'错误正文'}),false);
+  assert.equal(await data.sameEdition(first,{...v1,n:2}),false);
+  assert.equal(await data.sameEdition(first,{...v1,id:'b'.repeat(32)}),false);
+  for(const source of [{bookId:'../invalid'},{n:0},{n:1.5},{n:501},{textHash:'bad'}]){
+    assert.equal(data.isFavorite({...first,source:{...first.source,...source}}),false);
+  }
+  await assert.rejects(data.bookmark({...v1,n:3}));
+});
+test('saved filters retain the existing message, excerpt, long reply and image formats',async()=>{
+  const reply=await data.favorite(params);
+  const excerpt=await data.favorite({...params,range:{start:0,end:2}});
+  const long=await data.favorite({...params,message:{...message,text:'雪'.repeat(321)}});
+  assert.deepEqual([reply,excerpt,long,{version:2},{version:3}].map(data.category),['message','snippet','long','images','long']);
+});
