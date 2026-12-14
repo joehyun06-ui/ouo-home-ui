@@ -22,7 +22,7 @@ for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow 
     await p.locator('[aria-label=第二页]').click();
     await launch.click();
     await see('请先登录归汀');
-    await click('离开私室');
+    await click('离开私室，回到桌面');
     await p.evaluate(()=>{
       const id='a'.repeat(32);
       const f=window.testRoom={writes:[],invalid:[],data:{ok:true,contract_version:1,
@@ -67,8 +67,10 @@ for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow 
     await see('还没有留下日记');
     await p.evaluate(()=>testRoom.feed('closed'));
     await click('刷新');
+    await see('有些门，要等下一次聊天才会回应。打开以后，这一次只读一遍。');
+    assert.deepEqual(await room.locator('.pr-filters button').allTextContents(),['全部','门开着','敲过的门']);
     await click('敲门查看');
-    await click('已敲门');
+    await click('敲过的门');
     await see('已敲门');
     await click('撤回');
     await see('没有等待回应的敲门');
@@ -79,16 +81,32 @@ for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow 
     await see('这次暂不开放');
     await p.evaluate(()=>testRoom.feed('available'));
     await click('刷新');
+    await see('主动留给你 · 一小段');
     await click('读一次');
+    await see('这扇门只开这一次。');
+    const help=room.getByRole('button',{name:'阅读说明'}),rules=room.locator('#pr-rules');
+    assert.equal(await help.getAttribute('aria-expanded'),'false');
+    assert.equal(await rules.isVisible(),false);
+    await help.click();
+    assert.equal(await help.getAttribute('aria-expanded'),'true');
+    assert.match(await rules.innerText(),/选段.*切到后台.*重新敲门/);
+    await help.click();
+    assert.equal(await rules.isVisible(),false);
     await click('稍后再读');
     assert.equal(await p.evaluate(()=>testRoom.writes.some(w=>w.action==='open')),false);
     await click('读一次');
+    await help.click();
+    await click('← 门前');
+    await see('门前');
+    await click('读一次');
+    assert.equal(await help.getAttribute('aria-expanded'),'false');
+    assert.equal(await p.evaluate(()=>testRoom.writes.some(w=>w.action==='open')),false);
     await click('打开选段');
     await see('<b>ONE-USE</b>');
     assert.equal(await room.locator('b').count(),0);
     assert.equal(await room.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
-    await click('合上这篇');
-    await see('已合上 · 许可已用');
+    await click('← 门前');
+    await see('门已经合上了');
     assert.doesNotMatch(await room.textContent(),/ONE-USE/);
     await p.evaluate(()=>{testRoom.feed('available');testRoom.wrong=true;});
     await click('刷新');
@@ -113,6 +131,47 @@ for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow 
     assert.equal(await room.isVisible(),false);
     assert.doesNotMatch(await room.textContent(),/ONE-USE/);
     assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/ONE-USE/);
+    await p.evaluate(()=>{
+      testRoom.feed('available');
+      testRoom.data.entries[0].access='full';
+      testRoom.enter=samples=>{
+        const random=Math.random;
+        try{Math.random=()=>samples.shift()??0.99;window.GuitingPrivateRoom.open();}
+        finally{Math.random=random;}
+      };
+    });
+    // Allow for either previous random outcome and then exercise all entry cases.
+    const enter=async (...samples)=>{
+      await p.evaluate(n=>testRoom.enter(n),samples);
+      await see('主动留给你 · 全文');
+      return room.locator('.pr-heading span').textContent();
+    };
+    const exit=async()=>{
+      await click('离开私室，回到桌面');
+      assert.equal(await room.isVisible(),false);
+      assert.equal(await launch.isVisible(),true);
+    };
+    assert.equal(await enter(0.99),'AI 的私人日记');
+    await exit();
+    assert.equal(await enter(0,0),'门没有锁，只是还没为你打开。');
+    await click('刷新');
+    await see('主动留给你 · 全文');
+    assert.equal(await room.locator('.pr-heading span').textContent(),'AI 的私人日记');
+    await exit();
+    assert.equal(await enter(0),'AI 的私人日记');
+    await exit();
+    assert.equal(await enter(0,0.99),'有些东西，我想亲手决定什么时候让你看见。');
+    await click('读一次');
+    await click('阅读说明');
+    assert.match(await rules.innerText(),/全文/);
+    await exit();
+    assert.doesNotMatch(await room.textContent(),/重新敲门|ONE-USE/);
+    await enter(0.99);
+    await click('读一次');
+    await click('打开全文');
+    await see('<b>ONE-USE</b>');
+    await exit();
+    assert.doesNotMatch(await room.textContent(),/ONE-USE/);
     assert.deepEqual(await p.evaluate(()=>testRoom.invalid),[]);
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
@@ -174,12 +233,13 @@ for (const engine of [chromium,webkit]) test('私室 · later pages, filtered re
     assert.ok(await room.evaluate(el=>el.scrollTop>500));
     await last.getByText('撤回').tap();
     await last.getByText('敲门查看').tap();
-    await tap('已敲门');
-    await room.locator('.pr-filters [aria-pressed=true]').filter({hasText:'已敲门'}).waitFor();
+    await tap('敲过的门');
+    await room.locator('.pr-filters [aria-pressed=true]').filter({hasText:'敲过的门'}).waitFor();
     await last.waitFor();
     assert.equal(await room.locator('article').count(),1);
     await p.evaluate(()=>testRoom.grant());
-    await tap('可读');
+    await tap('门开着');
+    await last.getByText('你敲过门 · 留给你一小段').waitFor();
     await open();
     await tap('刷新列表');
     assert.equal(await p.evaluate(()=>testRoom.opened),1);
@@ -189,11 +249,11 @@ for (const engine of [chromium,webkit]) test('私室 · later pages, filtered re
     await open();
     await room.getByText('LAST-PAGE-ONLY').waitFor();
     await tap('合上这篇');
-    await last.getByText('已合上 · 许可已用').waitFor();
+    await last.getByText('门已经合上了').waitFor();
     assert.ok(await room.evaluate(el=>el.scrollTop>500));
     assert.doesNotMatch(await room.textContent(),/LAST-PAGE-ONLY/);
-    await tap('可读');
-    await room.getByText('暂时没有可读的日记').waitFor();
+    await tap('门开着');
+    await room.getByText('暂时没有开着的门').waitFor();
     assert.equal(await p.evaluate(()=>testRoom.opened),2);
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

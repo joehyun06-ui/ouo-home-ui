@@ -5,8 +5,11 @@
   const dialog = $('private-room'), body = $('pr-body'), back = $('pr-back'), status = $('pr-status');
   const idOK = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
   const access = {full:'全文', excerpt:'选段'};
-  const states = {closed:'未开放', pending:'已敲门', declined:'这次暂不开放', available:'已回应', read:'已合上 · 许可已用'};
-  const filters = {all:'全部', available:'可读', pending:'已敲门'};
+  const states = {closed:'未开放', pending:'已敲门', declined:'这次暂不开放', available:'已回应', read:'门已经合上了'};
+  const filters = {all:'全部', available:'门开着', pending:'敲过的门'};
+  const eyebrow = dialog.querySelector('.pr-heading span'), defaultHeading = eyebrow.textContent;
+  const greetings = ['门没有锁，只是还没为你打开。', '有些东西，我想亲手决定什么时候让你看见。'];
+  let greetedLastTime = false;
   const privacyNote = '服务端标为私密或悄悄话的消息、带附件的消息都会跳过。本机的敏感会话锁只控制显示，如需排除，请先暂停私室。';
   const fields = (value, allowed) => Object.keys(value).every(k => allowed.includes(k));
   const common = ['ok','contract_version','relationship_id','revision'];
@@ -24,10 +27,20 @@
     return el;
   }
   const label = item => item.title || '未题名';
+  function sharing(item) {
+    if (item.offered) return item.access === 'full' ? '主动留给你 · 全文' : '主动留给你 · 一小段';
+    return item.access === 'full' ? '你敲过门 · 全文' : '你敲过门 · 留给你一小段';
+  }
+  function clearGreeting() {
+    if (!eyebrow.classList.contains('pr-greeting')) return;
+    eyebrow.textContent = defaultHeading;
+    eyebrow.classList.remove('pr-greeting');
+  }
   const canUse = () => !document.hidden && !window.GuitingPrivacy?.locked && !window.GuitingPrivacy?.busy;
   const signedIn = () => host && host === window.GuiTingProviderHost && host.authenticated() && canUse();
   function reset() {
     active?.abort();
+    clearGreeting();
     active = snapshot = host = cursor = null;
     position = 0;
     body.replaceChildren();
@@ -74,7 +87,7 @@
   function read(item, result) {
     screen('reader', list);
     const page = node('article', null, 'pr-page');
-    page.append(node('small', [item.day, item.offered ? '主动交给你' : '敲门回应', access[item.access]].filter(Boolean).join('  ·  ')),
+    page.append(node('small', [item.day, sharing(item)].filter(Boolean).join('  ·  ')),
       node('h3', label(item)));
     for (const text of result.paragraphs) page.append(node('p', text));
     page.append(node('small', item.access === 'excerpt' ? '这次只公开了这些段落。' : '这一篇到这里。'),
@@ -84,13 +97,29 @@
   function confirm(item) {
     position = dialog.scrollTop;
     screen('confirm', list);
-    notice(label(item), '这次可以读' + access[item.access] + '，仅限一次。打开后，合上、离开页面或切到后台都会收起正文。若传输中断，可能需要重新敲门。',
+    const section = node('div', null, 'pr-notice pr-confirm');
+    const line = node('div', null, 'pr-invitation');
+    const rules = node('div');
+    rules.id = 'pr-rules';
+    rules.hidden = true;
+    rules.append(node('p', '这次可以读' + access[item.access] + '，仅限一次。打开后，合上、离开页面或切到后台都会收起正文。若传输中断，可能需要重新敲门。'));
+    const help = button(null, () => {
+      rules.hidden = !rules.hidden;
+      help.setAttribute('aria-expanded', String(!rules.hidden));
+    }, 'pr-help');
+    help.append(node('span', '?'));
+    help.setAttribute('aria-label', '阅读说明');
+    help.setAttribute('aria-controls', rules.id);
+    help.setAttribute('aria-expanded', 'false');
+    line.append(node('p', '这扇门只开这一次。'), help);
+    section.append(node('h3', label(item)), line, rules,
       button('打开' + access[item.access], () => send('open', item), 'pr-main'), button('稍后再读', list));
+    body.append(section);
   }
   function entry(item) {
     const row = node('article', null, 'pr-row');
     const available = item.state === 'available', waiting = item.state === 'pending';
-    const tag = available ? (item.offered ? '主动交给你' : '敲门回应') + ' · ' + access[item.access] : states[item.state];
+    const tag = available ? sharing(item) : states[item.state];
     const meta = node('div');
     meta.append(node('small', [item.day, tag].filter(Boolean).join('  ·  ')), node('h3', label(item)));
     if (item.preview) meta.append(node('p', item.preview));
@@ -116,7 +145,7 @@
     nav.append(node('h3','门前'), button('刷新', () => send(view === 'all' ? null : 'browse')), button('管理', preferences));
     const tabs = node('div', null, 'pr-filters');
     tabs.setAttribute('role', 'group');
-    tabs.setAttribute('aria-label', '按许可筛选');
+    tabs.setAttribute('aria-label', '筛选日记');
     for (const [key, text] of Object.entries(filters)) {
       const tab = button(text, () => { if (key !== view) send('browse', null, key); });
       tab.setAttribute('aria-pressed', String(view === key));
@@ -125,13 +154,15 @@
     body.append(nav, tabs);
     if (!snapshot.entries.length && !snapshot.more) {
       if (view === 'pending') notice('没有等待回应的敲门', '在「全部」里选一篇日记，就可以敲门。');
-      else if (view === 'available') notice('暂时没有可读的日记', 'AI 主动交给你的日记和已获许可的篇目都会出现在这里。');
+      else if (view === 'available') notice('暂时没有开着的门', '主动留给你的日记和敲门后为你打开的篇章，都会在这里。');
       else notice('还没有留下日记', '偶尔写一点，也可以一直空着。这里和小窝的共享日记分开。');
     } else {
-      const hint = {all:'AI 可在下次文字聊天时回应。每份许可限读一次。',
-        available:'确认打开才使用许可，稍后再读会为你保留。',
+      const hint = {all:'有些门，要等下一次聊天才会回应。打开以后，这一次只读一遍。',
+        available:'选「稍后再读」，门会为你留着。',
         pending:'敲门不会发消息。可以在回应前撤回。'};
-      body.append(node('p',hint[view],'pr-hint'));
+      const note = node('p', null, 'pr-hint');
+      for (const sentence of hint[view].match(/[^。]+。?/g)) note.append(node('span', sentence));
+      body.append(note);
       for (const item of snapshot.entries) body.append(entry(item));
       if (snapshot.more) body.append(button('更早的日记', () => send('older'), 'pr-more'));
     }
@@ -241,11 +272,20 @@
     reset();
     host = window.GuiTingProviderHost;
     dialog.showModal();
-    if (signedIn()) return send();
+    if (signedIn()) {
+      // Only on entry. A greeting is followed by at least one quiet visit.
+      greetedLastTime = !greetedLastTime && Math.random() < 0.25;
+      if (greetedLastTime) {
+        eyebrow.textContent = greetings[Math.floor(Math.random() * greetings.length)];
+        eyebrow.classList.add('pr-greeting');
+      }
+      return send();
+    }
     screen('signed-out');
     notice('请先登录归汀', '连接后再来这里敲门。');
   }
   $('pr-close').onclick = leave;
+  dialog.addEventListener('click', clearGreeting);
   dialog.addEventListener('close', () => { if (!dialog.open) reset(); });
   dialog.addEventListener('cancel', leave);
   for (const name of ['pagehide','guiting:auth-change','guiting:privacy-change','guiting:page-change'])
