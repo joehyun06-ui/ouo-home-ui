@@ -265,7 +265,7 @@
     if(selected('settings'))await attempt(['settings'],async()=>{
       step('正在整理本机偏好');
       const s=await source.settings();
-      data.settings.push(pick(s,'theme palette material pattern fontSize font avatars humanAvatar aiAvatar wallpaperOpacity wallpaperBlur wallpaperFit cozy nest processMode processTone notificationMode'));
+      data.settings.push(pick(s,'theme palette material pattern fontSize font avatars humanAvatar aiAvatar wallpaperOpacity wallpaperBlur wallpaperFit cozy nest processMode notificationMode'));
     });
     source.check();
     const counts=Object.fromEntries(keys.map(k=>[k,data[k].length]));
@@ -280,7 +280,7 @@
   const names={theme:'界面主题',palette:'配色',material:'材质',pattern:'纹理',fontSize:'字号',font:'字体',avatars:'显示头像',
     humanAvatar:'显示我的聊天头像',aiAvatar:'显示欧欧的聊天头像',
     wallpaperOpacity:'壁纸浓度',wallpaperBlur:'模糊',wallpaperFit:'壁纸适配',cozy:'温馨模式',nest:'小窝模式',
-    processMode:'回复过程',processTone:'等待提示',notificationMode:'通知内容'};
+    processMode:'回复过程',notificationMode:'通知内容'};
   function summary(a){
     const rows=['# 归汀 · 我的数据',a.createdAt,'导出文件未加密，请妥善保管。附件只提供索引，本机设置只包含可迁移的偏好。'];
     if(!a.sensitiveIncluded)rows.push('未选择敏感会话。');

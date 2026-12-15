@@ -7,7 +7,7 @@
   'use strict';
   const unknown = '未提供';
   const states = {
-    queued:'排队中', starting:'正在准备', running:'正在生成', stopping:'正在停止',
+    queued:'排队中', starting:'正在准备', running:'生成中', stopping:'正在停止',
     stop_uncertain:'停止待确认', dispatch_uncertain:'送达待确认', callback_pending:'正在保存',
     completed:'已完成', failed:'未完成', interrupted:'已中断', stale:'等待同步'
   };
@@ -16,7 +16,6 @@
     failed:'失败', denied:'已拒绝', cancelled:'已取消', expired:'已过期', unknown:'结果未知'
   };
   const contexts = {state:'当前状态', relationship:'关系设定', time:'时间信息'};
-  const waitingCaption = 'i see you';
   const cadences = {natural:'自然',companion:'常伴'};
   const sensing = {ok:'已结合语境',rules:'按本地规则判断',combined:'随心声一起判断',
     error:'语境补判不可用，沿用本地规则',timeout:'语境补判超时，沿用本地规则',excluded:'本轮跳过语境判断'};
@@ -49,11 +48,11 @@
     // A legacy task can still have timing. Conflicting references cannot be combined.
     const bound = associated && (raw == null || verified);
     const f = verified ? raw : {};
-    // Waiting captions and reply text carry no evidence about a trace.
+    // Only a bound completion can supply trace evidence.
     const trace = !live && bound && message?.from === 'ai' && message.kind === 'reply' &&
       !message.streaming && !message.incomplete && !meta.web_deleted && meta.finish_reason === 'completed'
       ? typeof meta.thought_id === 'string' && /^[0-9a-f]{32}$/.test(meta.thought_id)
-        ? '已附在正文下方，点开即可阅读'
+        ? '已附在正文上方，点开即可阅读'
         : known(traceOutcomes,f.trace_writing) ? traceOutcomes[f.trace_writing] : '没有可核对的记录'
       : '';
     const info=trace && f.trace_info;
@@ -132,7 +131,7 @@
       !(windowSize > 0) && '上下文窗口', tools === null && '工具记录'].filter(Boolean);
     if (missing.length) limits.push(missing.join('、')+'未提供');
     return {
-      status, model, time, evidence,
+      status: live && state === 'running' ? 'i see you' : status, model, time, evidence,
       fields:[
         ['当前任务',task+' · '+status], ['模型',model || unknown],
         ['耗时',time+(ms === null ? '' : provider === 'codex' ? '（含排队）' : '（请求）')],
@@ -208,21 +207,19 @@
 
   function create(doc, refresh, resolve) {
     cadenceControl(doc,resolve);
-    const setting = doc.getElementById('process-mode'), tone = doc.getElementById('process-tone');
+    const setting = doc.getElementById('process-mode');
     const host = doc.getElementById('live-process'), key = 'guiting_public_process_v1';
-    let prefs = {}, lastCaption = 0, captionTurn = '', liveKey = '', revision = 0;
+    let prefs = {}, liveKey = '', revision = 0;
     try { prefs = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
     setting.value = prefs.mode === 'technical' ? 'technical' : 'light';
-    // Keep existing opt-ins when moving from three tones to one caption.
-    tone.value = ['on','calm','bold','soft'].includes(prefs.tone) ? 'on' : 'off';
     const technical = () => setting.value === 'technical' && doc.documentElement.dataset.homeMode !== 'cozy';
     function update() { revision++; refresh(); }
     function save() {
-      try { localStorage.setItem(key, JSON.stringify({mode:setting.value,tone:tone.value})); }
+      try { localStorage.setItem(key, JSON.stringify({mode:setting.value})); }
       catch { window.GuitingPreview.toast('本次设置仅在当前页面生效。'); }
       update();
     }
-    setting.onchange = tone.onchange = save;
+    setting.onchange = save;
     window.addEventListener('guiting:home-mode', update);
     function el(tag, name, text) {
       const node = doc.createElement(tag);
@@ -282,7 +279,7 @@
       display(article.querySelector('.message-body'),report,false);
       return [report.model,report.time !== unknown && report.time].filter(Boolean).join(' · ');
     }
-    function clear() { host.replaceChildren(); liveKey = ''; captionTurn = ''; }
+    function clear() { host.replaceChildren(); liveKey = ''; }
     function live(view, sid, online, atEnd) {
       const generation = view.generation, provider = view.session.provider;
       const tip = generation?.terminal && view.messages.findLast(m => !m.streaming && m.kind !== 'thinking');
@@ -296,12 +293,6 @@
       const stale = !noReply && (!online || !!view.generationError);
       const report = project({generation,sid,provider,stale});
       display(host,report,!noReply);
-      const eligible = !stale && tone.value === 'on' && report.status === states.running &&
-        count(generation.elapsed_ms) >= 2500;
-      if (eligible && Date.now()-lastCaption >= 60000) { lastCaption = Date.now(); captionTurn = turn; }
-      const line = host.querySelector('.process-caption');
-      if (!eligible || captionTurn !== turn) return line?.remove();
-      if (!line) host.append(el('p','process-caption',waitingCaption));
     }
     return {reply,live,clear,get revision(){ return revision; }};
   }
