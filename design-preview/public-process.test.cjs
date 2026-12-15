@@ -1,14 +1,29 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {project}=require('./public-process.js');
-test('the single waiting caption preserves legacy opt-ins and stays off by default',()=>{
+test('old caption preferences are ignored and technical mode survives',()=>{
   const sandbox={GuitingUsage:require('./usage-data.js'),window:{addEventListener(){}}};
   require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('./public-process.js'),'utf8'),sandbox);
-  for(const tone of ['calm','bold','soft','on','off',undefined,'unknown']){
-    const elements={'process-mode':{},'process-tone':{},'live-process':{}};
-    sandbox.localStorage={getItem:key=>key==='guiting_public_process_v1'?JSON.stringify({tone}):null};
+  for(const tone of ['calm','bold','soft','on','off',undefined]){
+    const elements={'process-mode':{},'live-process':{}};
+    sandbox.localStorage={getItem:()=>JSON.stringify({mode:'technical',tone})};
     sandbox.GuitingProcess.create({getElementById:id=>elements[id]},()=>{});
-    assert.equal(elements['process-tone'].value,['calm','bold','soft','on'].includes(tone)?'on':'off');
+    assert.equal(elements['process-mode'].value,'technical');
+  }
+});
+test('only active running turns show the single waiting title, including the first instant',()=>{
+  for(const provider of ['codex','api']){
+    const turn={id:provider+'-gen-7',canonical_message_id:7,api_session:'s',provider};
+    const result=(status,elapsed_ms,stale=false)=>project({provider,sid:'s',generation:{...turn,status,elapsed_ms},stale});
+    for(const ms of [0,250,6500,70000]){
+      const report=result('running',ms);
+      assert.equal(report.status,'i see you');
+      assert.equal(JSON.stringify(report).match(/i see you/g).length,1);
+    }
+    assert.equal(result('running',6500).time,'6.5 秒');
+    assert.equal(result('running',6500,true).status,'等待同步');
+    for(const status of ['queued','starting','stopping','completed','failed','interrupted'])
+      assert.notEqual(result(status,6500).status,'i see you');
   }
 });
 function sample(provider, patch={}, extra={}){
@@ -24,7 +39,7 @@ test('trace outcome is scoped to this completed reply and never substitutes for 
       invalid:/未通过校验/,valid:/未附到/})){
       assert.match(status(writing),expected);
     }
-    assert.match(status('timeout',{thought_id:'a'.repeat(32)}),/已附在正文下方/);
+    assert.match(status('timeout',{thought_id:'a'.repeat(32)}),/已附在正文上方/);
     for(const unknown of ['PRIVATE','toString',undefined,[]])assert.match(status(unknown),/没有可核对/);
     for(const patch of [{version_copy:true},{branch_origin:{}},{web_deleted:true},{api_session:'b'},
       {generation_id:provider+'-gen-5'},{finish_reason:'interrupted'},{source:'web_rewrite'}]){

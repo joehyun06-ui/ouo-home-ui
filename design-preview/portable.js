@@ -81,8 +81,7 @@
     const root=document.documentElement.dataset;
     return {...window.GuitingAppearance.preferences(),theme:root.relicTheme==='clean'?'clean':'hannibal',
       cozy:root.homeMode==='cozy',nest:root.nest==='on',notificationMode:privacy.notificationMode,
-      processMode:document.getElementById('process-mode').value==='technical'?'technical':'light',
-      processTone:document.getElementById('process-tone').value==='on'?'on':'off'};
+      processMode:document.getElementById('process-mode').value==='technical'?'technical':'light'};
   }
   function ready(archive,blob,account){
     const partial=archive.issues.length>0;

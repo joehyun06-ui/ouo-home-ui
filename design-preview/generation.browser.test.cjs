@@ -107,7 +107,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
     await page.locator('#home-mode').click();
     assert.equal(await page.locator('#process-mode').inputValue(),'light');
-    assert.equal(await page.locator('#process-tone').inputValue(),'off');
+    assert.equal(await page.locator('#process-tone').count(),0);
     const select=page.locator('#trace-cadence');
     const waitMode=value=>page.waitForFunction(v=>{
       const field=document.getElementById('trace-cadence');return !field.disabled&&field.value===v;
@@ -123,7 +123,6 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal(cadenceWrites.length,2); // Lost or conflicting writes are never replayed.
     await select.selectOption('companion');await waitMode('companion');
     await page.locator('#process-mode').selectOption('technical');
-    await page.locator('#process-tone').selectOption('on');
     await page.setViewportSize({width:320,height:844});
     const settings=page.locator('#page-profile .process-settings');
     await settings.scrollIntoViewIfNeeded();
@@ -136,16 +135,18 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await page.locator('#message-input').fill('好');await page.getByRole('button',{name:'发送消息',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop'&&!document.querySelector('#send-button').disabled);
     const report=page.locator('#live-process .reply-process');
-    const waiting=page.locator('#live-process .process-caption');
+    const waiting=report.locator(':scope > summary');
     await waiting.waitFor({state:'visible'});
-    assert.equal(await waiting.innerText(),'i see you');
+    assert.match(await waiting.innerText(),/^i see you · turn-fixture · 3\.1 秒$/);
+    assert.equal(await page.locator('#live-process .process-caption').count(),0);
     assert.equal(await page.locator('.inner-trace').count(),0);
     assert.deepEqual(reads,[]);
     await report.locator(':scope > summary').click();
     await report.locator('dl').waitFor();
     assert.match(await report.innerText(),/turn-fixture/);
     assert.match(await report.innerText(),/1 · 已完成 → 2 · 等待确认/);
-    assert.doesNotMatch(await report.innerText(),/角色字幕|i see you/);
+    assert.equal((await report.innerText()).match(/i see you/g).length,1);
+    assert.doesNotMatch(await report.innerText(),/角色字幕|正在生成/);
     await report.locator(':scope > summary').click();
     snapshot('哈哈',2);snapshot('哈哈，慢慢说给你听。',7);emit({...progress,revision:3,text:'旧片段'});
     await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
@@ -171,7 +172,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');
     fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});
     assert.equal(await page.locator('#process-mode').inputValue(),'technical');
-    assert.equal(await page.locator('#process-tone').inputValue(),'on');
+    assert.match(await waiting.innerText(),/^i see you · /);
     await report.locator(':scope > summary').click();
     await report.locator('dl').waitFor();
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-active-${provider}-${engine.name()}.png`)});
