@@ -101,3 +101,19 @@ test('empty terminal turns distinguish unknown dispatch from a confirmed stop in
   const foreign=fields({status:'running',api_session:'b',model:'foreign'});
   assert.equal(foreign.模型,'未提供');assert.match(foreign.当前任务,/等待同步/);
 });
+test('cadence details are public categories scoped to the original, completed reply',()=>{
+  for(const provider of ['api','codex']){
+    const info={mode:'companion',prepared:true,sensing:'combined',scores:'private-raw-data'};
+    const fields=(trace_info,patch={})=>Object.fromEntries(sample(provider,{trace_info},patch).fields);
+    const full=fields(info,{thought_id:'a'.repeat(32)});
+    assert.match(full.心迹,/已附/);
+    assert.match(full.本轮心迹,/常伴.*随心声一起判断.*准备语气提示/);
+    assert.equal(JSON.stringify(full).includes('private-raw-data'),false);
+    const skip=sample(provider,{trace_writing:'skip',trace_info:{mode:'natural',prepared:false,sensing:'timeout',reason:'none'}});
+    assert.match(Object.fromEntries(skip.fields).本轮心迹,/自然.*补判超时.*未添加/);
+    assert.equal(fields(info,{version_copy:true}).本轮心迹,undefined);
+    assert.equal(fields(info,{finish_reason:'failed'}).本轮心迹,undefined);
+    assert.equal(fields({...info,mode:'not-a-setting'}).本轮心迹,undefined);
+    assert.equal(fields({...info,prepared:1}).本轮心迹,undefined);
+  }
+});

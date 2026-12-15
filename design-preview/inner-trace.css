@@ -1,5 +1,5 @@
 #messages .inner-trace {
-  order: -1;
+  order: -2;
   flex: 0 0 100%;
   min-width: 0;
   max-width: 100%;
@@ -9,12 +9,15 @@
 /* Keep the browser from anchoring to the timestamp below a growing card. */
 #messages .message-body:has(> .inner-trace[open]) { overflow-anchor: none }
 .inner-trace summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  min-height: 36px;
-  padding: 2px 5px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 13px;
+  align-items: start;
+  gap: 2px 8px;
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 2px 4px 7px;
   color: var(--muted);
   font-size: 13px;
   letter-spacing: .035em;
@@ -22,9 +25,14 @@
   list-style: none;
 }
 .inner-trace summary::-webkit-details-marker { display: none }
-.inner-trace summary::before { content: '✧'; font-size: 17px }
+.trace-heading { grid-area: 1 / 1; color: var(--muted); font-size: 13px; font-weight: 550 }
+.trace-preview { grid-area: 2 / 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55 }
+.inner-trace[open] .trace-preview { display: none }
+#messages .favorite-target .inner-trace { order: -1 }
 .inner-trace summary::after {
   content: '';
+  grid-area: 1 / 2;
+  align-self: center;
   width: 6px;
   height: 6px;
   border-inline-end: 1.25px solid;
@@ -34,7 +42,7 @@
 .inner-trace[open] summary { color: var(--ink) }
 .inner-trace[open] summary::after { transform: translateY(2px) rotate(225deg) }
 .trace-sheet {
-  margin: 1px 0 10px;
+  margin: 0 0 8px;
   max-width: 35em;
   padding: 13px 16px 4px;
   border-radius: 17px;
