@@ -17,6 +17,11 @@
   };
   const contexts = {state:'当前状态', relationship:'关系设定', time:'时间信息'};
   const waitingCaption = 'i see you';
+  const cadences = {natural:'自然',companion:'常伴'};
+  const sensing = {ok:'已结合语境',rules:'按本地规则判断',combined:'随心声一起判断',
+    error:'语境补判不可用，沿用本地规则',timeout:'语境补判超时，沿用本地规则',excluded:'本轮跳过语境判断'};
+  const skipped = {repeat:'刚刚说过相同的话',pause:'这一轮留白',excluded:'本轮内容不参与创作',
+    rest:'道过晚安了',closed:'话题已结束',stop:'尊重你说的停下',none:'未达到自然模式的触发条件'};
   const traceOutcomes = {
     skip:'本轮未触发', empty:'没有可展示的中文片段', timeout:'创作超时',
     invalid:'创作失败或内容未通过校验', valid:'片段通过校验，但未附到这条回复'
@@ -51,6 +56,15 @@
         ? '已附在正文下方，点开即可阅读'
         : known(traceOutcomes,f.trace_writing) ? traceOutcomes[f.trace_writing] : '没有可核对的记录'
       : '';
+    const info=trace && f.trace_info;
+    const detail=[];
+    if (known(cadences,info?.mode)&&typeof info.prepared==='boolean') {
+      const notes=[cadences[info.mode]];
+      if (f.trace_writing==='skip'&&known(skipped,info.reason)) notes.push(skipped[info.reason]);
+      if (known(sensing,info.sensing)) notes.push(sensing[info.sensing]);
+      notes.push(info.prepared?'已为正文准备语气提示':'未添加额外语气提示');
+      detail.push(['本轮心迹',notes.join(' · ')]);
+    }
     const state = live ? (stale || !bound ? 'stale' : turn.status) : bound ? meta.finish_reason : null;
     const status = known(states,state) ? states[state] : '已保存';
     const model = bound ? modelName(live ? turn.model : provider === 'api' ? meta.api?.model : f.model) : '';
@@ -123,13 +137,77 @@
         ['当前任务',task+' · '+status], ['模型',model || unknown],
         ['耗时',time+(ms === null ? '' : provider === 'codex' ? '（含排队）' : '（请求）')],
         ['用量',tokens], ['上下文',context], ['来源',sources.join(' · ')],
-        ['工具轨迹',toolText], ...(trace ? [['心迹',trace]] : []),
+        ['工具轨迹',toolText], ...(trace ? [['心迹',trace]] : []), ...detail,
         ['不确定性',limits.join('。') || '记录仅能核实处理过程，回答内容仍需核对。']
       ]
     };
   }
 
-  function create(doc, refresh) {
+  function cadenceControl(doc, resolve) {
+    const select=doc.getElementById('trace-cadence');
+    if (!select || !resolve) return;
+    const status=doc.getElementById('trace-cadence-status'), retry=doc.getElementById('trace-cadence-retry');
+    const visible=()=>doc.getElementById('app-shell').dataset.page==='profile' && !doc.hidden;
+    let saved=null, owner=null, pending=null;
+    function clear(label='待连接') {
+      saved=owner=null;
+      select.disabled=true;
+      select.options[0].textContent=label;
+      select.value='';
+      retry.hidden=true;
+      status.textContent='';
+    }
+    async function sync(mode) {
+      const link=resolve(), before=saved;
+      if (pending || !visible()) return;
+      if (!link) { clear(); return; }
+      if (mode && (!before || owner!==link || !known(cadences,mode))) return sync();
+      const controller=new AbortController();
+      pending=controller;
+      const timeout=setTimeout(()=>controller.abort(),12000);
+      clear(mode?'保存中':'读取中');
+      try {
+        const response=await link.request('/api/thoughts/settings/mode',{
+          cache:'no-store',signal:controller.signal,redirect:'error',
+          ...(mode?{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({mode,revision:before.revision})}:{})
+        });
+        if (!response.ok) throw Error(String(response.status));
+        const value=await response.json();
+        if (!known(cadences,value?.mode)||!Number.isSafeInteger(value.revision)||value.revision<0||
+            (mode&&(mode!==value.mode||value.revision!==before.revision+1))) throw Error('unconfirmed');
+        if (controller!==pending||link!==resolve()||!visible()) return;
+        saved=value;owner=link;
+        select.value=value.mode;
+        select.disabled=false;
+        status.textContent=mode?'已保存，下一轮生效。':'';
+      } catch (err) {
+        if (controller!==pending||link!==resolve()||!visible()) return;
+        clear('待核对');
+        status.textContent=err.message==='409'?'其他设备刚改过，请重新读取。':
+          err.message==='404'?'当前服务尚未开放心迹切换。':
+          mode?'还不能确认是否保存，请重新读取。':'暂时读不到心迹设置。';
+        retry.hidden=false;
+      } finally {
+        clearTimeout(timeout);
+        if (controller===pending) pending=null;
+      }
+    }
+    function refresh() {
+      pending?.abort(); pending=null;
+      clear();
+      if (visible()) void sync();
+    }
+    select.onchange=()=>{if (select.value!==saved?.mode) void sync(select.value);};
+    retry.onclick=refresh;
+    for (const event of ['guiting:auth-change','guiting:page-change','guiting:privacy-change','pageshow','online'])
+      window.addEventListener(event,refresh);
+    doc.addEventListener('visibilitychange',refresh);
+    refresh();
+  }
+
+  function create(doc, refresh, resolve) {
+    cadenceControl(doc,resolve);
     const setting = doc.getElementById('process-mode'), tone = doc.getElementById('process-tone');
     const host = doc.getElementById('live-process'), key = 'guiting_public_process_v1';
     let prefs = {}, lastCaption = 0, captionTurn = '', liveKey = '', revision = 0;

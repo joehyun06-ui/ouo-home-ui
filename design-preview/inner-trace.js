@@ -8,6 +8,31 @@
     return node;
   }
 
+  // Read short public summaries only for cards entering the viewport, not for
+  // every history row. Full prose remains an explicit disclosure read.
+  const pending = new Map();
+  const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries=>{
+    for(const entry of entries) if(entry.isIntersecting){
+      observer.unobserve(entry.target);
+      const run=pending.get(entry.target);pending.delete(entry.target);run?.();
+    }
+  }) : null;
+  const cleanup = new MutationObserver(()=>{
+    for(const card of pending.keys()) if(!card.isConnected){
+      observer?.unobserve(card);pending.delete(card);
+    }
+  });
+  function queuePreview(card, run){
+    if(!observer){queueMicrotask(run);return;}
+    pending.set(card,run);observer.observe(card);
+    if(pending.size===1)cleanup.observe(document.querySelector('#messages')||document.body,{childList:true,subtree:true});
+  }
+  function excerpt(value) {
+    if(typeof value!=='string')return '';
+    const chars=Array.from(value.trim().replace(/\s+/gu,' '));
+    return chars.length>32?chars.slice(0,32).join('')+'…':chars.join('');
+  }
+
   function render(article, message, sid, transport, current, startReading) {
     const meta=message.meta||{}, id=meta.thought_id;
     const old=article.querySelector('.inner-trace');
@@ -16,13 +41,16 @@
       ['api','codex'].includes(meta.provider) && meta.source===meta.provider+'_generation' &&
       typeof id==='string' && /^[0-9a-f]{32}$/.test(id);
     if(eligible && old?.dataset.trace===id && old.dataset.session===sid)return;
-    old?.remove();
+    if(old){observer?.unobserve(old);pending.delete(old);old.remove();}
     if(!eligible)return;
 
     const card=element('details','inner-trace');
     card.dataset.trace=id;
     card.dataset.session=sid;
-    const summary=element('summary','trace-title','心迹 · 他刚才在想什么');
+    const summary=element('summary','trace-title');
+    const label=element('span','trace-heading','❥心迹：');
+    const synopsis=element('span','trace-preview','展开查看心迹');
+    summary.append(label,synopsis);
     const pane=element('div','trace-sheet');
     const original=element('div','trace-original');
     const translated=element('section','trace-translation');
@@ -38,12 +66,29 @@
     controls.append(status,button);
     pane.append(original,translated,controls);
     card.append(summary,pane);
-    // The transcript follows the end of a streaming reply. Keep the disclosure
-    // in that reading position, even when the bubble spans several screens.
-    article.querySelector('.bubble').after(card);
+    // DOM and visual order both precede the AI bubble. No change to its content.
+    article.querySelector('.bubble').before(card);
 
     let loaded=false, busy=false;
     const valid=()=>current() && card.isConnected && article.contains(card);
+    function setPreview(data){
+      const value=typeof data.summary==='string' && Array.from(data.summary).length<=41
+        ? data.summary.trim() : excerpt(data.content);
+      if(value)synopsis.textContent=value;
+    }
+    async function preview(){
+      if(!valid()||loaded||busy)return;
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),8000);
+      try{
+        const query=new URLSearchParams({session_id:sid,preview:'1'});
+        const res=await transport.request('/api/thoughts/'+id+'?'+query,{cache:'no-store',signal:controller.signal});
+        if(!res.ok)return;
+        const data=await res.json();
+        if(valid() && !loaded && data.thought_id===id && data.message_id===message.id)setPreview(data);
+      }catch{}finally{clearTimeout(timer);}
+    }
+    queuePreview(card,preview);
     const reveal=()=>{
       if(!valid()||!card.open)return;
       const area=document.querySelector('#message-scroll').getBoundingClientRect();
@@ -80,6 +125,7 @@
           translated.hidden=false;
           button.textContent='收起译文';
         } else {
+          setPreview(data);
           original.textContent=content;
           if(data.source_language==='zh-CN'){
             pane.lang='zh-CN';

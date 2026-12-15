@@ -32,3 +32,6 @@
   .process-tech dl{gap:6px 10px}
   .process-box{padding:10px 11px 5px}
 }
+.process-settings .trace-cadence-feedback{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--muted);font-size:12px;line-height:1.65}
+#trace-cadence-status:not(:empty){margin-top:6px}
+#trace-cadence-retry{flex:none;border:0;background:transparent;font:inherit;min-height:40px;color:var(--ink);cursor:pointer}

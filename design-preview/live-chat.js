@@ -9,7 +9,8 @@
   const rewrite=window.GuitingRewrite?.create(document);
   const chatApiBase=()=>window.GUITING_CONFIG.previewApiBase || window.GUITING_CONFIG.apiBase;
   let client=null, relay=null, token='', active=false, connecting=false, loginSaved=false, file=null, fileMissing=false, fileUrl='', retainedAttachments=null, shownSession='', displayCount=100, frame=0,offlineRetry=null,loginOnDevice=false;
-  const processUI=window.GuitingProcess.create(document,()=>render());
+  const processUI=window.GuitingProcess.create(document,()=>render(),
+    ()=>client&&token&&!privacy.locked?relay:null);
   const nodes=new Map();let lastReplyId=0,displayEnd=null,referenceNavigation=0,searchJob=null,searchQuery='',searchLimit=50;
   let continuationReturn=null;
   function updateContinuationReturn(){
@@ -388,7 +389,7 @@
       cost.title='本次回复的模型。API 费用按可核对的回复请求和当时的价格估算，仅含 Token，不含后台任务。';
     }else cost?.remove();
     const owner=client,sid=owner.state.active;
-    window.GuitingInnerTrace.render(article,m,sid,relay,()=>owner===client && !!token &&
+    window.GuitingInnerTrace.render(article,m,sid,relay,()=>owner===client && !!token && !currentBlocked() &&
       owner.state.active===sid && nodes.get(String(m.id))===article,startReadingTrace);
     const runLabel=processUI.reply(article,m,client.state.active,view.session.provider);
     const detailLabel=runLabel&&details.startsWith(runLabel.split(' · ')[0]+' · ')

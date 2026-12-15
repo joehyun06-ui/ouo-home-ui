@@ -9,7 +9,7 @@ const readline=require('node:readline');
 const {chromium}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
-test('V97 full emotion engine with sparse cards, isolated API and real SQLite',{timeout:90000},async()=>{
+test('Natural and companion cards with an isolated API and real SQLite',{timeout:90000},async()=>{
   const backendRoot=process.env.GUITING_BACKEND_ROOT;assert.ok(backendRoot,'set GUITING_BACKEND_ROOT');
   const calls=[],frames=[],errors=[];
   const upstream=http.createServer(async(req,res)=>{
@@ -17,7 +17,7 @@ test('V97 full emotion engine with sparse cards, isolated API and real SQLite',{
     if(req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
     const chunks=[];for await(const chunk of req)chunks.push(chunk);calls.push(JSON.parse(Buffer.concat(chunks).toString()));
     if(!calls.at(-1).stream) {
-      const content=calls.at(-1).messages[0].content.includes('标注最后一句')?JSON.stringify({extra:[],why:{}}):JSON.stringify({voice:'灯下的纸月亮。',response_mode:'listen'});
+      const content=calls.at(-1).messages[0].content.includes('标注最后一句')?JSON.stringify({extra:[],why:{}}):JSON.stringify({voice:'灯下的纸月亮。',summary:'想留下灯下的片刻。',response_mode:'listen'});
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({choices:[{message:{role:'assistant',content},finish_reason:'stop'}]}));return;
     }
     res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -62,7 +62,12 @@ test('V97 full emotion engine with sparse cards, isolated API and real SQLite',{
     await send('再次意识到孤独');
     await page.locator('#messages').getByText('第 3 次回答。',{exact:true}).waitFor();
     const title=page.locator('.inner-trace summary');
-    await title.click();await page.getByText('灯下的纸月亮。').waitFor();
+    await title.scrollIntoViewIfNeeded();
+    await page.locator('.trace-preview').getByText('想留下灯下的片刻。').waitFor();
+    assert.equal(await title.evaluate(el=>el.closest('details').open),false);
+    assert.equal(await page.locator('.trace-original').textContent(),'');
+    assert.equal(await title.evaluate(el=>el.getBoundingClientRect().bottom<=el.closest('article').querySelector('.bubble').getBoundingClientRect().top+1),true);
+    await title.click();await page.locator('.trace-original').getByText('灯下的纸月亮。').waitFor();
     assert.equal(await page.locator('.inner-trace button').count(),0);
     assert.ok(calls[1].messages[0].content.includes('直接用自然的简体中文'));
     assert.ok(!JSON.stringify(calls[2]).includes('心迹写作规则'));
@@ -71,10 +76,54 @@ test('V97 full emotion engine with sparse cards, isolated API and real SQLite',{
     assert.equal(calls.length,5);
     assert.ok(!JSON.stringify(calls).includes('灯下的纸月亮。'));
     assert.ok(!JSON.stringify(frames).includes('灯下的纸月亮。'));
-    await page.reload();await title.click();await page.getByText('灯下的纸月亮。').waitFor();
+    await page.reload();await title.click();await page.locator('.trace-original').getByText('灯下的纸月亮。').waitFor();
     assert.equal(await title.count(),1);
     assert.equal(await page.locator('.inner-trace button').count(),0);
     assert.equal(proxyRequests.filter(r=>r.path.endsWith('/translate')).length,0);assert.deepEqual(errors,[]);
+    const switchMode=async (from,to)=>{
+      await page.locator('#chat-back').click();
+      await page.locator('#page-list .workspace-back').click();
+      await page.locator('[data-relic-action="settings"]').click();
+      const waitMode=value=>page.waitForFunction(v=>{
+        const field=document.getElementById('trace-cadence');return !field.disabled&&field.value===v;
+      },value);
+      await waitMode(from);
+      await page.locator('#trace-cadence').selectOption(to);
+      await waitMode(to);
+      await page.locator('#page-profile .workspace-back').click();
+      await page.locator('[data-relic-action="chat"]').click();
+    };
+    await switchMode('natural','companion');
+    await send('嗯');
+    await page.locator('#messages').getByText('第 7 次回答。',{exact:true}).waitFor();
+    assert.ok(calls[5].messages[0].content.includes('心迹写作规则'));
+    assert.ok(calls[6].stream);
+    await title.nth(1).click();
+    await page.locator('.inner-trace').nth(1).getByText('灯下的纸月亮。').waitFor();
+    await page.reload();
+    await title.nth(1).waitFor();
+    const readMode=async (mode,turn)=>{
+      // Text may appear before the stream has committed this reply. Only the
+      // completed message for this turn owns the corresponding process panel.
+      const report=page.locator('#messages article.ai').filter({hasText:turn}).locator('.reply-process');
+      await report.locator(':scope > summary').click();
+      const tech=report.locator('.process-tech');
+      await tech.waitFor();
+      if(!await tech.evaluate(el=>el.open)) await tech.locator('summary').click();
+      await tech.locator('dl').waitFor();
+      assert.ok((await tech.innerText()).includes(mode+' · '));
+      await report.locator(':scope > summary').click();
+    };
+    await readMode('常伴','第 7 次回答。');
+    await switchMode('companion','natural');
+    await send('嗯');
+    await page.locator('#messages').getByText('第 8 次回答。',{exact:true}).waitFor();
+    assert.equal(await title.count(),2);
+    assert.ok(calls[7].stream);
+    await readMode('自然','第 8 次回答。');
+    assert.ok(!JSON.stringify([calls,frames]).includes('灯下的纸月亮。'));
+    assert.ok(!JSON.stringify([calls,frames]).includes('想留下灯下的片刻。'));
+    assert.deepEqual(errors,[]);
     await context.close();
   } catch(err){console.log(calls.map(c=>[c.stream,c.messages.length]),proxyRequests.slice(-8),errors);throw err;}
   finally {await browser?.close();if(python&&python.exitCode===null){python.kill('SIGTERM');await once(python,'exit');}lines?.close();await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>upstream.close(resolve));}

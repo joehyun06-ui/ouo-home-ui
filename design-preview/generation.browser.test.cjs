@@ -11,7 +11,8 @@ const fixtureImage=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAMAAAACACAIAAADS5vE8AAAB
 for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test(`${provider} streaming, reload and exact stop in ${engine.name()}`,{timeout:90000},async()=>{
   const staticServer=createPreview({fixture:false}),streams=new Set(),messages=[],posts=[],stops=[],steers=[],errors=[],uploads=[];
   let generation=null,progress=null,next=0;
-  const signals=[];
+  const signals=[],cadenceWrites=[];
+  let cadence={mode:'natural',revision:0};
   const tid='a'.repeat(32), chineseId='b'.repeat(32), translations=[], reads=[];
   const deepId='c'.repeat(32), deepText='我想留住这一瞬。'.repeat(124)+'窗外一片月光。🌙';
   const emit=value=>{for(const stream of streams)stream.write(`data: ${JSON.stringify(value)}\n\n`);};
@@ -23,17 +24,29 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     const json=(value,status=200)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(value));
     if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!=='Bearer generation-fixture'){json({error:'unauthorized'},401);return;}
     const endpoint=url.pathname.slice(6);
+    if(endpoint==='/api/thoughts/settings/mode'){
+      if(req.method==='POST'){
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);
+        const value=JSON.parse(Buffer.concat(chunks));cadenceWrites.push(value);
+        if(value.revision!==cadence.revision){json({},409);return;}
+        cadence={mode:value.mode,revision:value.revision+1};
+      }
+      json(cadence);return;
+    }
     if(endpoint==='/api/thoughts/'+deepId){
+      if(url.searchParams.get('preview')==='1'){json({thought_id:deepId,message_id:9,summary:'想留住这一刻。'});return;}
       reads.push([req.method,url.searchParams.get('session_id')]);
-      json({thought_id:deepId,message_id:9,source_language:'zh-CN',content:deepText});return;
+      json({thought_id:deepId,message_id:9,summary:'想留住这一刻。',source_language:'zh-CN',content:deepText});return;
     }
     if(endpoint==='/api/thoughts/'+chineseId){
+      if(url.searchParams.get('preview')==='1'){json({thought_id:chineseId,message_id:4,summary:'我记得短暂的停顿。'});return;}
       reads.push([req.method,url.searchParams.get('session_id')]);
-      json({thought_id:chineseId,message_id:4,source_language:'zh-CN',content:'那一小段停顿，我还记得。'});return;
+      json({thought_id:chineseId,message_id:4,summary:'我记得短暂的停顿。',source_language:'zh-CN',content:'那一小段停顿，我还记得。'});return;
     }
     if(endpoint==='/api/thoughts/'+tid){
+      if(url.searchParams.get('preview')==='1'){json({thought_id:tid,message_id:6,summary:'A small pause.'});return;}
       reads.push([req.method,url.searchParams.get('session_id')]);
-      json({thought_id:tid,message_id:6,content:'A <b>pause</b>.'});return;
+      json({thought_id:tid,message_id:6,summary:'A small pause.',content:'A <b>pause</b>.'});return;
     }
     if(endpoint==='/api/thoughts/'+tid+'/translate'){
       const body=[];for await(const chunk of req)body.push(chunk);
@@ -95,6 +108,20 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await page.locator('#home-mode').click();
     assert.equal(await page.locator('#process-mode').inputValue(),'light');
     assert.equal(await page.locator('#process-tone').inputValue(),'off');
+    const select=page.locator('#trace-cadence');
+    const waitMode=value=>page.waitForFunction(v=>{
+      const field=document.getElementById('trace-cadence');return !field.disabled&&field.value===v;
+    },value);
+    await waitMode('natural');
+    await select.selectOption('companion');await waitMode('companion');
+    assert.deepEqual(cadenceWrites,[{mode:'companion',revision:0}]);
+    cadence={mode:'natural',revision:2}; // Another device wrote first.
+    await select.selectOption('natural');
+    await page.locator('#trace-cadence-retry').waitFor({state:'visible'});
+    assert.equal(await select.isDisabled(),true);
+    await page.locator('#trace-cadence-retry').click();await waitMode('natural');
+    assert.equal(cadenceWrites.length,2); // Lost or conflicting writes are never replayed.
+    await select.selectOption('companion');await waitMode('companion');
     await page.locator('#process-mode').selectOption('technical');
     await page.locator('#process-tone').selectOption('on');
     await page.setViewportSize({width:320,height:844});
@@ -233,8 +260,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
       const last=document.querySelector('[data-message-id="6"]');
       const title=last?.querySelector('.trace-title')?.getBoundingClientRect();
       const bubble=last?.querySelector('.bubble')?.getBoundingClientRect();
-      return title && bubble.height>area.height && title.top>=bubble.bottom-1 &&
-        title.top>=area.top && title.bottom<=area.bottom+1;
+      return title && bubble.height>area.height && title.bottom<=bubble.top+1;
     });
     await visibleAtEnd();
     await page.reload();await page.waitForFunction(()=>[...document.querySelectorAll('#messages .human .live-attachment img')].filter(img=>img.complete&&img.naturalWidth===192).length===2);
@@ -244,14 +270,19 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await card.waitFor();assert.equal(await page.locator('.inner-trace').count(),2);
     assert.equal(await card.evaluate(el=>el.open),false);
     assert.deepEqual(reads,[]);assert.deepEqual(translations,[]);
+    await chinese.locator('summary').scrollIntoViewIfNeeded();
+    await chinese.locator('.trace-preview').getByText('我记得短暂的停顿。').waitFor();
+    assert.deepEqual(reads,[]);
     await chinese.locator('summary').click();
-    await chinese.getByText('那一小段停顿，我还记得。').waitFor();
+    await chinese.locator('.trace-original').getByText('那一小段停顿，我还记得。').waitFor();
     assert.equal(await chinese.locator('button').count(),0);
     assert.equal(await chinese.locator('.trace-translation').isVisible(),false);
     await chinese.locator('summary').click();
     await chinese.locator('summary').click();
     assert.deepEqual(reads,[['GET','codex-chat']]);assert.deepEqual(translations,[]);
-    await card.getByText('他刚才在想什么').click();
+    await card.locator('summary').scrollIntoViewIfNeeded();
+    await card.locator('.trace-preview').getByText('A small pause.').waitFor();
+    await card.getByText('❥心迹：',{exact:true}).click();
     await card.getByText('A <b>pause</b>.',{exact:true}).waitFor();
     assert.deepEqual(reads,Array(2).fill(['GET','codex-chat']));assert.deepEqual(translations,[]);
     assert.equal(await card.locator('b').count(),0);
