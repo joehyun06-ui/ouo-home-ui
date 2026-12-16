@@ -128,3 +128,35 @@ html[data-nest="on"] :is(#model-button,#chat-route,#mcp-chat-button,#session-bud
   content:"";position:absolute;top:21px;left:-16px;width:7px;height:7px;transform:rotate(45deg);
   background:var(--gt-focus);box-shadow:0 0 0 4px var(--shell);border-radius:2px;
 }
+
+/* The invitation shares the existing card. Preserve the owner's pinned words. */
+#rd-us-widget[data-left] #nest-whisper-label{color:var(--rd-gold);font-family:var(--rd-font-serif);letter-spacing:.06em}
+#page-desktop[data-pointer-focus] #rd-us-widget:focus-visible{outline:none}
+#nest-home .nest-invitation{color:var(--gt-link);font:500 15px/1.6 var(--nest-serif);min-height:46px;gap:9px}
+#nest-dialog .nest-giving{
+  width:100%;justify-content:space-between;text-align:start;gap:16px;margin:0 0 18px;
+  padding:0 2px;color:var(--ink);font-weight:600
+}
+#nest-dialog :is(.nest-giving,.nest-seal) small,.nest-from{
+  display:block;margin-top:5px;color:var(--muted);font:400 12px/1.55 var(--gt-font-sans)
+}
+#nest-dialog .nest-track{flex:none;border-radius:22px;padding:3px;width:40px;background:color-mix(in srgb,var(--muted) 42%,transparent)}
+.nest-track::before{content:"";display:block;border-radius:50%;height:18px;width:18px;background:var(--shell)}
+#nest-dialog [aria-checked="true"] .nest-track{background:var(--gt-link)}
+[aria-checked="true"] .nest-track::before{transform:translateX(16px)}
+.nest-letter{
+  background:linear-gradient(115deg,var(--nest-wash),color-mix(in srgb,var(--gt-link) 3%,var(--shell)));
+  box-shadow:0 6px 20px #170e2009
+}
+#nest-dialog .nest-seal{
+  width:100%;gap:10px;justify-content:flex-start;text-align:start;min-height:83px;
+  padding:10px 0 14px;border-top:1px dashed var(--nest-rule);border-radius:0;font:600 17px/1.55 var(--nest-serif)
+}
+#nest-dialog .nest-stamp{flex:none;width:clamp(40px,12vw,56px);height:auto;transform:rotate(-8deg);object-fit:contain}
+#nest-dialog .nest-unfold{margin-inline-start:auto;flex:none;color:var(--gt-link);font:500 14px/1.5 var(--gt-font-sans)}
+#nest-dialog .nest-from{margin:0 0 8px}
+@media(prefers-reduced-motion:no-preference){
+  .nest-track::before{transition:transform .18s ease}
+  .nest-stamp{transition:transform .2s ease}
+  .nest-seal:active .nest-stamp{transform:rotate(-4deg) scale(.92)}
+}

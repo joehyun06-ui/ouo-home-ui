@@ -218,3 +218,129 @@ for(const engine of [chromium,webkit])test('Profile navigation, disconnected gui
     assert.deepEqual(errors,[]);assert.deepEqual(privateCalls,[]);
   }finally{await browser?.close();server.closeAllConnections();server.close();}
 });
+
+for(const engine of [chromium,webkit]) test('A quiet envelope is opened only on request in '+engine.name(),{timeout:45000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  let browser;
+  try{
+    const origin='http://127.0.0.1:'+server.address().port;
+    browser=await engine.launch({headless:true});
+    const page=await browser.newPage({viewport:{width:390,height:844},timezoneId:'Asia/Singapore',
+      hasTouch:true,isMobile:true,serviceWorkers:'block'});
+    const errors=[],external=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.setDefaultTimeout(7000);
+    const loc=s=>page.locator(s);
+    await page.route('**/*',r=>{
+      const u=new URL(r.request().url());
+      if(u.hostname==='example.org')external.push(u.href);
+      return u.origin===origin?r.continue():r.abort();
+    });
+    await page.goto(origin+'/design-preview/?page=desktop');
+    await page.evaluate(async()=>{
+      const f=window.mail={posts:[],hits:0,enabled:false,rev:0,arrived:false};
+      const msg={id:23,text:'晚一点再听吧',from:'human'};
+      f.item={id:'b'.repeat(32),kind:'note',created:'2026-12-16T16:41:00Z',day:'2026-12-17',tag:'音乐',
+        creator:'ai',proactive:true,origin:'wake',viewed:false,rev:1,title:'等雨停的时候',
+        text:'你说过喜欢大提琴低下去的那一小段。我把它留在这儿了。',url:'https://example.org/song',
+        source:{conversationId:'main',sessionId:'main-2',messageId:23,role:'human',title:'上次对话',
+          textHash:await GuitingHomeData.hashText(msg.text),imageHash:'',imageCount:0}};
+      f.pin={id:'c'.repeat(32),day:'2026-12-15',tag:'小记录',kind:'note',text:'记得去取洗好的照片。',pinned:true,rev:1};
+      const response=(v,status=200)=>new Response(JSON.stringify({ok:status===200,contract_version:1,...v}),{status});
+      const pref=()=>({enabled:f.enabled,rev:f.rev});
+      GuitingNest.bind({openReference:async({source},guard)=>{
+        if(guard()&&source.sessionId==='main-2'&&source.role==='human'&&source.messageId===23&&
+           await GuitingHomeData.matchesFavorite(source,msg))f.hits++;
+        else throw Error('reference_changed');
+      },request:async(path,opt)=>{
+        if(!path.startsWith('/app/nest')||opt.cache!=='no-store')throw Error('unexpected request');
+        if(opt.method==='POST'){
+          const b=JSON.parse(opt.body);f.posts.push(b);
+          if(b.op==='giving'){
+            if(b.rev!==f.rev)throw Error('conflict');
+            f.enabled=b.value;f.rev++;return response({giving:pref()});
+          }
+          if(f.fail)throw Error('offline');
+          if(b.rev!==f.item.rev||b.id!==f.item.id)throw Error('wrong item');
+          if(b.op==='view')f.item.viewed=true;
+          else{f.item[b.op==='star'?'starred':'on_line']=b.value;f.item.rev++;}
+          return response({item:f.item});
+        }
+        const tab=new URL(path,location.href).searchParams.get('tab');
+        const item=f.item.viewed?f.item:{...f.item,text:'',title:'',url:''};
+        const left=f.enabled&&f.arrived&&!item.viewed?item:null;
+        const items=tab==='home'?(f.pinned?[f.pin]:[]):tab==='note'?(f.arrived?[item]:[]):[];
+        return response({items,left,giving:pref(),next:''});
+      }});
+      window.GuitingLive={...window.GuitingLive,active:true};
+      window.GuiTingProviderHost={...window.GuiTingProviderHost,authenticated:()=>true};
+      GuitingPreview.showPage('desktop');
+      window.dispatchEvent(new CustomEvent('guiting:auth-change',{detail:{connected:true}}));
+    });
+    const widget=loc('#rd-us-widget'),close=loc('#nest-close');
+    const toggle=loc('.nest-giving'),seal=loc('.nest-seal'),card=loc('.nest-letter');
+    const posts=()=>page.evaluate(()=>mail.posts.map(p=>p.op));
+    const refresh=changes=>page.evaluate(fields=>{Object.assign(mail,fields);window.dispatchEvent(new Event('online'));},changes);
+    await widget.tap();
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute('aria-checked'),'false');
+    await toggle.tap();
+    await loc('.nest-giving[aria-checked=true]').waitFor();
+    await close.tap();
+    await refresh({arrived:true});
+    await loc('#rd-us-widget[data-left]').waitFor();
+    assert.match(await widget.innerText(),/给你留了一首歌/);
+    await refresh({pinned:true});
+    await loc('#nest-whisper').getByText('记得去取洗好的照片。').waitFor();
+    await widget.tap();
+    await seal.waitFor();
+    assert.equal(await loc('.nest-letter').count(),1);
+    assert.equal(await loc('.nest-letter a').count(),0);
+    assert.doesNotMatch(await card.textContent(),/等雨停|大提琴/);
+    assert.deepEqual(await posts(),['giving']);
+    await close.tap();
+    await page.evaluate(()=>GuitingPreview.showPage('list'));
+    await loc('.nest-invitation').tap();
+    await seal.waitFor();
+    await refresh({fail:true});
+    await seal.tap();
+    await loc('#nest-status').getByText(/暂时拆不开/).waitFor();
+    assert.equal(await seal.isVisible(),true);
+    await refresh({fail:false});
+    await seal.tap();
+    await card.getByText(/大提琴/).waitFor();
+    assert.deepEqual(await posts(),['giving','view','view']);
+    assert.equal(await card.getByText('编辑',{exact:true}).count(),0);
+    assert.equal(await card.locator('a').getAttribute('rel'),'noopener noreferrer');
+    assert.equal(await card.locator('a').getAttribute('href'),'https://example.org/song');
+    await loc('#rd-us-widget[data-left]').waitFor({state:'detached'});
+    assert.equal(await loc('#nest-whisper').textContent(),'记得去取洗好的照片。');
+    await page.setViewportSize({width:320,height:630});
+    assert.ok(await loc('#nest-body').evaluate(x=>x.scrollWidth<=x.clientWidth+1));
+    await card.getByText('收藏',{exact:true}).tap();
+    await card.getByText('已收藏',{exact:true}).waitFor();
+    await card.getByText('存入时间线',{exact:true}).tap();
+    await card.getByText('已在时间线',{exact:true}).waitFor();
+    await card.getByText(/回到原文/).tap();
+    await loc('#nest-dialog').waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>mail.hits),1);
+    await page.evaluate(()=>GuitingNest.open('note'));
+    await toggle.tap();
+    await loc('.nest-giving[aria-checked=false]').waitFor();
+    await card.getByText(/大提琴/).waitFor();
+    await page.evaluate(()=>{
+      window.GuitingPrivacy={...window.GuitingPrivacy,sensitive:s=>s==='main'};
+      window.dispatchEvent(new Event('guiting:privacy-change'));
+    });
+    await card.waitFor({state:'detached'});
+    assert.deepEqual(await posts(),['giving','view','view','star','timeline','giving']);
+    await page.evaluate(()=>GuitingNest.clear());
+    assert.equal(await loc('#nest-body').textContent(),'');
+    assert.deepEqual(external,[]);
+    assert.deepEqual(errors,[]);
+  }finally{
+    await browser?.close();
+    server.close();
+  }
+});

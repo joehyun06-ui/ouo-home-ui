@@ -13,13 +13,13 @@
     diary:['日记']
   };
   const invite={note:'写张纸条',timeline:'记一件事',media:'收进媒体柜',material:'添加素材',diary:'写日记'};
-  const intro={note:'留在首页的话',timeline:'我们一起走过的日子',media:'一起看，一起读',material:'以后还会用到的东西',diary:'写下今天',star:'收藏的纸条'};
+  const intro={note:'信箱',timeline:'我们一起走过的日子',media:'一起看，一起读',material:'以后还会用到的东西',diary:'写下今天',star:'收藏的纸条'};
   const hints={note:'在这里写下想说的话，或从对话里选一句。',timeline:'记下一个决定、一次共读，或今天解决的小问题。',
     media:'从聊天里收下电影、书和链接，也可以直接添加。',material:'存一份文件、图片或常用的文字。',diary:'从一件很小的事开始写吧。',star:'点一下纸条上的收藏，就能在这里找到它。'};
   const errors={changed:'另一台设备已更新。请先保留编辑内容，再重新打开核对。',missing:'这条记录已移除，请重新打开。',invalid:'请核对日期、网址或文字长度。',
     too_large:'单个文件最多 2 MiB。',full:'小窝的文件空间已满（128 MiB）。',login:'请先连接归汀。',link:'请填写有效的 http 或 https 网址。',
     reference_missing:'原消息已不可用，保存在小窝的内容仍在。',reference_busy:'请等当前回复结束后再打开原文。',reference_changed:'原文或会话版本已变化，未跳转。',reference_offline:'原文未缓存，联网后再试。'};
-  let owner=null,home=null,homeTicket=0,page=0,tab='note',writing=false,editing=false,dirty=false;
+  let owner=null,home=null,left=null,homeTicket=0,page=0,tab='note',writing=false,editing=false,dirty=false;
   const active=new Set(), urls=new Set();
   const current=own=>own&&own===owner;
   const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
@@ -93,7 +93,7 @@
   dialog.addEventListener('cancel',e=>{e.preventDefault();leave();});
   dialog.addEventListener('close',()=>{if(!dialog.open)release();});
   function clear(){
-    owner=null;home=null;homeTicket++;
+    owner=null;home=null;left=null;homeTicket++;
     for(const c of active)c.abort();
     release();busy(false);dialog.close();paintHome();mode();
     $('#nest-home').hidden=true;$('#chat-tools-dialog [data-nest-open]').hidden=true;
@@ -109,7 +109,7 @@
     try{
       const result=await request(own,'?tab=home');
       if(!current(own)||n!==homeTicket||!Array.isArray(result.items))return;
-      home=result.items[0]||null;paintHome();
+      home=result.items[0]||null;left=result.giving?.enabled?result.left:null;paintHome();
     }catch{/* Leave the last known paper on screen during a reconnect. */}
   }
   window.addEventListener('guiting:page-change',e=>{if(['desktop','list'].includes(e.detail?.page))void refreshHome();});
@@ -117,12 +117,22 @@
   window.addEventListener('online',refreshHome);
 
   const concealed=r=>r?.source&&(window.GuitingPrivacy?.sensitive(r.source.sessionId)||window.GuitingPrivacy?.sensitive(r.source.conversationId));
-  window.addEventListener('guiting:privacy-change',()=>{if(owner)paintHome();});
+  window.addEventListener('guiting:privacy-change',()=>{
+    if(!owner)return;
+    paintHome();
+    if(dialog.open&&!editing&&!writing)showList(tab);
+  });
+  const giftName=r=>({短信:'一封短信',一句话:'一句话',帖子:'一个帖子',链接:'一个链接',
+    图片:'一张图片',音乐:'一首歌',以后聊:'一个想聊的话题',约定:'一件答应过的事'})[r.tag]||'一张纸条';
   function paintHome(){
     const h=concealed(home)?null:home,whisper=$('#nest-whisper');
-    paper.replaceChildren();paper.hidden=!h;
-    whisper.hidden=!h;whisper.textContent=h?.text||'';$('#rd-us-widget').toggleAttribute('data-paper',!!h);
-    $('#nest-whisper-label').textContent=h?'读纸条 ›':'';
+    const gift=concealed(left)?null:left,widget=$('#rd-us-widget');
+    paper.replaceChildren();paper.hidden=whisper.hidden=!(h||gift);
+    whisper.textContent=h?.text||(gift?'给你留了'+giftName(gift)+'。':'');
+    widget.toggleAttribute('data-paper',!!(h||gift));
+    widget.toggleAttribute('data-left',!!gift);
+    $('#nest-whisper-label').textContent=gift?'留给你 ›':h?'读纸条 ›':'';
+    if(gift)paper.append(btn('留给你的'+giftName(gift)+' ›',()=>open('note'),'invitation','letter'));
     if(!h)return;
     const close=btn('',()=>flag(h,'pin',false),'dismiss','close');
     const label=el('span','caption',h.tag+'　·　'+h.day.replaceAll('-','.'));
@@ -139,6 +149,39 @@
     if(op==='pin'&&value&&home&&!confirm('换掉首页上的纸条？原来那张会留在信箱里。'))return;
     return change({id:r.id,rev:r.rev,op,value,pin:op==='pin'&&value?home?.id||'':''});
   }
+  function preference(pref){
+    const sw=btn('',()=>change({op:'giving',rev:pref.rev,value:!pref.enabled},'note'),'giving');
+    sw.setAttribute('role','switch');sw.setAttribute('aria-checked',String(pref.enabled));
+    sw.setAttribute('aria-label','允许 AI 主动留东西');
+    const hint=el('small','','聊天或后台唤醒时，悄悄留在信箱。不推送，不用回。随当轮生成，计入当轮用量。');
+    hint.id='nest-giving-help';sw.setAttribute('aria-describedby',hint.id);
+    const title=el('span','','允许 AI 主动留东西');
+    title.append(hint);
+    const track=el('span','track');track.setAttribute('aria-hidden','true');
+    sw.append(title,track);
+    return sw;
+  }
+  async function unfold(r,x){
+    const own=owner,n=page;
+    if(!own||writing||concealed(r))return;
+    ++homeTicket;busy(true);status('正在拆开…');
+    try{
+      const {item}=await request(own,'',{op:'view',id:r.id,rev:r.rev});
+      if(!current(own)||n!==page)return;
+      if(item?.id!==r.id||item.viewed!==true)throw Error('load');
+      if(left?.id===r.id)left=null;
+      paintHome();busy(false);status('');
+      if(concealed(item))showList(tab);
+      else{
+        const opened=card(item,true);
+        opened.tabIndex=-1;x.replaceWith(opened);opened.focus({preventScroll:true});
+      }
+    }catch(e){
+      if(!current(own)||n!==page)return;
+      busy(false);status(errors[e.message]||'暂时拆不开，请联网后再试。');
+    }
+    void refreshHome();
+  }
   async function change(payload,after=tab){
     const own=owner;
     if(!own||writing)return;
@@ -146,9 +189,15 @@
     try{
       const res=await request(own,'',payload);
       if(!current(own))return;
-      if(!res.item&&res.deleted!==payload.id)throw Error('save');
-      if(res.item?.pinned)home=res.item;
-      else if(home?.id===payload.id)home=null;
+      if(payload.op==='giving'){
+        if(res.giving?.enabled!==payload.value)throw Error('save');
+        if(!payload.value)left=null;
+      }else{
+        if(!res.item&&res.deleted!==payload.id)throw Error('save');
+        if(res.item?.pinned)home=res.item;
+        else if(home?.id===payload.id)home=null;
+        if(left?.id===res.deleted)left=null;
+      }
       paintHome();busy(false);
       if(dialog.open)showList(after);
       else if(payload.op==='pin'&&!payload.value)ui.toast('已收回信箱');
@@ -210,7 +259,11 @@
         if(n!==page||!current(own))return;
         if(!Array.isArray(v.items)||typeof v.next!=='string')throw Error('load');
         status('');
-        if(!cursor&&which==='note')append(v.items.find(r=>r.pinned)||home,true);
+        if(!cursor&&which==='note'){
+          if(v.giving)list.before(preference(v.giving));
+          if(v.giving?.enabled)append(v.left);
+          append(v.items.find(r=>r.pinned)||home,true);
+        }
         for(const r of v.items)append(r);
         if(!list.childElementCount){
           const img=el('img','art');img.alt='';img.src='relic-assets/26_satin_bow_heart.png';
@@ -226,14 +279,31 @@
   }
   function card(r,full=false){
     const x=el('article','card');x.dataset.entry=r.id;
-    const meta=el('span','date',r.day.replaceAll('-','.')+'　·　'+r.tag+(r.pinned?'　·　首页':''));
+    const gift=r.creator==='ai'&&r.proactive;
+    const stamp=gift?new Date(r.created).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).replaceAll('/','.'):r.day.replaceAll('-','.');
+    const meta=el('span','date',stamp+' · '+r.tag+(r.pinned?' · 首页':''));
     const options=el('details','options'),summary=el('summary','','管理');
     const remove=btn('删除',()=>{
       if(confirm('从小窝删除这条记录及其附件？收藏和时间线中的同一条记录也会移除。聊天原文不受影响。'))
         void change({op:'delete',id:r.id,rev:r.rev});
     },'danger');
-    options.append(summary,btn('编辑',()=>edit(r.kind,r)),remove);
+    options.append(summary);
+    if(!gift)options.append(btn('编辑',()=>edit(r.kind,r)));
+    options.append(remove);
     x.append(row('meta',meta,options));
+    if(gift){
+      x.classList.add('nest-letter');
+      const from=r.origin==='wake'?'聊天之外':'对话中';
+      if(!r.viewed){
+        const seal=btn('',()=>unfold(r,x),'seal');
+        const art=el('img','stamp');art.src='relic-assets/26_satin_bow_heart.png';art.alt='';
+        const label=el('span','','留给你的'+giftName(r));
+        label.append(el('small','','AI 留下 · '+from));
+        seal.append(art,label,el('span','unfold','拆开 ›'));x.append(seal);
+        return x;
+      }
+      x.append(el('span','from','AI 留下 · '+from+' · 已拆开'));
+    }
     if(r.title)x.append(el('h4','',r.title));
     if(r.text){
       const text=el('p','copy',r.text);
@@ -245,7 +315,8 @@
       }
     }
     if(safeUrl(r.url)){
-      const a=el('a','source','打开 '+new URL(r.url).hostname+' ↗');
+      const action=gift&&({图片:'看图片',音乐:'听歌',帖子:'看帖子'})[r.tag]||'打开';
+      const a=el('a','source',action+' '+new URL(r.url).hostname+' ↗');
       a.href=safeUrl(r.url);a.rel='noopener noreferrer';a.target='_blank';x.append(a);
     }
     if(r.size){
