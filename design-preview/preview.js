@@ -15,12 +15,14 @@
 
   // WebKit can match :focus-visible when a tap closes a dialog. Keep the
   // native return target, but only paint the keyboard cue after key input.
-  const chatPage = $('#page-chat');
-  function setChatFocusMode(event) {
-    if (!chatPage.hidden) chatPage.toggleAttribute('data-pointer-focus', event.type === 'pointerdown');
+  const focusPages = $$('#page-chat, #page-desktop');
+  function setPageFocusMode(event) {
+    for (const page of focusPages) {
+      if (!page.hidden) page.toggleAttribute('data-pointer-focus', event.type === 'pointerdown');
+    }
   }
-  document.addEventListener('pointerdown', setChatFocusMode, true);
-  document.addEventListener('keydown', setChatFocusMode, true);
+  document.addEventListener('pointerdown', setPageFocusMode, true);
+  document.addEventListener('keydown', setPageFocusMode, true);
 
   function openSheet(dialog, trigger) {
     // Touching a button in Safari need not focus it. Give the native dialog

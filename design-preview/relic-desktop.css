@@ -32,6 +32,7 @@
   --rd-font-serif: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
   --rd-font-sans: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --rd-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --rd-icon-spring: 320ms cubic-bezier(0.2, 1.55, 0.35, 1);
 
   position: fixed;
   inset: 0;
@@ -238,13 +239,49 @@
   padding: 0;
   min-width: 54px;
   min-height: 58px;
-  transition: transform 0.18s var(--rd-ease), opacity 0.18s;
   z-index: 10;
 }
-.rd-app-cell:hover { transform: translateY(-1px); opacity: 0.94; }
-.rd-app-cell:active { transform: scale(0.97); }
-.rd-app-cell:focus-visible,
-.rd-dock-item:focus-visible,
+
+/* Keep the native button and label still, including when a dialog returns focus. */
+#page-desktop :is(.rd-app-cell, .rd-dock-item):active {
+  transform: none;
+}
+#page-desktop :is(.rd-app-cell, .rd-dock-item):focus-visible {
+  outline: none;
+}
+#page-desktop:not([data-pointer-focus]) :is(.rd-app-cell, .rd-dock-item):focus-visible > :is(.rd-icon-well, .rd-dock-relic) {
+  outline: 2px solid var(--rd-gold);
+  outline-offset: 2px;
+}
+#page-desktop:not([data-pointer-focus]) .rd-dock-item:focus-visible > .rd-dock-relic {
+  border-radius: 12px;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.rd-app-cell, .rd-dock-item):hover > :is(.rd-icon-well, .rd-dock-relic) {
+    opacity: 0.94;
+  }
+}
+:is(.rd-app-cell, .rd-dock-item):active > :is(.rd-icon-well, .rd-dock-relic) {
+  opacity: 0.78;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rd-icon-well, .rd-dock-relic {
+    transition: transform var(--rd-icon-spring), opacity 160ms ease-out;
+  }
+  :is(.rd-app-cell, .rd-dock-item):active > :is(.rd-icon-well, .rd-dock-relic) {
+    transform: scale(0.92);
+    transition: transform 80ms ease-out, opacity 80ms ease-out;
+  }
+  /* A quick tap can open the dialog before the first pressed frame paints. */
+  #page-desktop[data-pointer-focus] :is(.rd-app-cell, .rd-dock-item):focus:not(:active) > :is(.rd-icon-well, .rd-dock-relic) {
+    animation: rd-icon-return var(--rd-icon-spring);
+  }
+  @keyframes rd-icon-return {
+    from { transform: scale(0.94); }
+    to { transform: scale(1); }
+  }
+}
+
 .rd-hero-photo:focus-visible,
 .rd-us-widget:focus-visible,
 .rd-music-widget:focus-visible,
@@ -592,10 +629,7 @@
   height: 58px;
   border-radius: 14px;
   cursor: pointer;
-  transition: transform 0.18s var(--rd-ease), opacity 0.18s;
 }
-.rd-dock-item:hover { transform: translateY(-1px); opacity: 0.92; }
-.rd-dock-item:active { transform: scale(0.97); }
 .rd-dock-relic {
   width: 42px;
   height: 42px;

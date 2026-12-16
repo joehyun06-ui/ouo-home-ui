@@ -137,6 +137,58 @@ for (const [name, engine] of Object.entries({chromium, webkit})) {
 }
 
 for (const [name,engine] of Object.entries({chromium,webkit})) {
+  test(`${name}: desktop icons keep their labels still and distinguish touch from keyboard return`, {timeout:30000}, async () => {
+    const server = createPreview({fixture:false});
+    await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    let browser;
+    try {
+      browser = await engine.launch(engine === chromium && process.env.TEST_CHROME ? {executablePath:process.env.TEST_CHROME} : {});
+      const page = await browser.newPage({viewport:{width:390,height:844}, isMobile:true, hasTouch:true, serviceWorkers:'block'});
+      await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await page.goto(origin + '/design-preview/');
+      await page.locator('#rd-theme-toggle').tap();
+      await page.locator('[aria-label=第二页]').tap();
+      const room = page.locator('#private-room');
+      const launch = page.locator('[data-relic-action=airoom]');
+      const icon = launch.locator('.rd-icon-well');
+      const label = launch.locator('.rd-relic-label');
+      await launch.tap();
+      await page.locator('#pr-close').tap();
+      await room.waitFor({state:'hidden'});
+      assert.ok(await launch.evaluate(el => el === document.activeElement && getComputedStyle(el).outlineStyle === 'none'));
+      assert.ok(await icon.evaluate(el => {
+        const style = getComputedStyle(el);
+        return style.outlineStyle === 'none' && style.animationName === 'rd-icon-return';
+      }), 'touch return plays an icon-only spring without leaving a focus ring');
+      const position = await label.boundingBox();
+      await icon.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+      assert.deepEqual(await label.boundingBox(), position);
+      await launch.press('Enter');
+      await room.waitFor();
+      await page.keyboard.press('Escape');
+      await room.waitFor({state:'hidden'});
+      assert.ok(await launch.evaluate(el => el === document.activeElement && getComputedStyle(el).outlineStyle === 'none'));
+      assert.ok(await icon.evaluate(el => getComputedStyle(el).outlineStyle === 'solid' && parseFloat(getComputedStyle(el).borderRadius) > 0));
+      await launch.hover();
+      await page.mouse.down();
+      await page.waitForFunction(() => {
+        const well = document.querySelector('[data-relic-action=airoom] .rd-icon-well');
+        return well.getBoundingClientRect().width < well.offsetWidth * 0.97;
+      });
+      assert.deepEqual(await label.boundingBox(), position);
+      await page.mouse.up();
+      await room.waitFor();
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await page.locator('#pr-close').tap();
+      await room.waitFor({state:'hidden'});
+      assert.ok(await icon.evaluate(el => getComputedStyle(el).animationName === 'none' && getComputedStyle(el).transform === 'none'));
+    } finally {
+      await browser?.close();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+
   test(`${name}: compact chat actions, keyboard focus and existing mode preference`, {timeout:60000}, async () => {
     const server = createPreview({fixture:false});
     await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
