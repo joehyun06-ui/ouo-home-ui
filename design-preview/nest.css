@@ -161,7 +161,14 @@ html[data-nest="on"] :is(#model-button,#chat-route,#mcp-chat-button,#session-bud
   .nest-seal:active .nest-stamp{transform:rotate(-4deg) scale(.92)}
 }
 
-#nest-dialog:has([data-shelf="wake"]) :is(#moment-open,#mirror-open){visibility:hidden}
+#nest-dialog:has(:is([data-shelf="wake"],[data-shelf="later"])) :is(#moment-open,#mirror-open){visibility:hidden}
+#nest-dialog .nest-later-link::before{content:"";width:3px;height:3px;margin:0 6px;border-radius:50%;background:currentColor;box-shadow:-5px 0,5px 0}
+#nest-body[data-shelf="later"] .nest-tabs{margin-bottom:16px}
+#nest-body[data-shelf="later"] .nest-card{padding-top:14px}
+#nest-body[data-shelf="later"] .nest-copy{margin-top:10px}
+#nest-body[data-shelf="later"] .nest-card .nest-giving{padding:0;margin:0;font-size:13px;font-weight:500}
+#nest-body[data-shelf="later"] .nest-paper-actions+.nest-paper-actions{border-top:1px solid var(--nest-rule)}
+#nest-body[data-shelf="later"] .nest-empty p::before{content:"·  ·  ·";display:block;font-size:21px;letter-spacing:.14em;margin-bottom:8px}
 #nest-body[data-shelf="wake"]{padding-top:12px;overflow-wrap:anywhere}
 .nest-wake-current{background:var(--nest-wash);border-radius:18px;padding:17px 18px}
 #nest-dialog .nest-wake-current h3{margin:6px 0 9px}

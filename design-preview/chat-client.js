@@ -1293,7 +1293,11 @@
       return uploaded;
     }
     function sendPost(id,item){
+      // Limit this turn to ordinary windows without sending any locked window IDs.
+      const ordinary=isSensitive(id)?[]:state.sessions.some(s=>isSensitive(s.id))?
+        state.sessions.filter(s=>!isSensitive(s.id)).map(s=>s.id):null;
       return request('/app/send',{text:item.text,session_id:id,client_request_id:item.request_id,
+        ...(ordinary?{pending_windows:ordinary}:{}),
         timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(item.attachments.length?{attachments:item.attachments}:{})});
     }
     function acceptSend(id,r,item,result,edit,recording){

@@ -79,7 +79,7 @@
     for(const url of urls)URL.revokeObjectURL(url);
     urls.clear();page++;editing=dirty=false;
     body.replaceChildren();body.scrollTop=0;status('');
-    if(body.dataset.shelf==='wake'){
+    if(['wake','later'].includes(body.dataset.shelf)){
       delete body.dataset.shelf;
       $('#nest-close').setAttribute('aria-label','关闭小窝');
     }
@@ -126,7 +126,7 @@
   window.addEventListener('guiting:privacy-change',()=>{
     if(!owner)return;
     paintHome();
-    if(dialog.open&&body.dataset.shelf==='wake'){dialog.close();release();busy(false);return;}
+    if(dialog.open&&['wake','later'].includes(body.dataset.shelf)){dialog.close();release();busy(false);return;}
     if(dialog.open&&!editing&&!writing)showList(tab);
   });
   const giftName=r=>({短信:'一封短信',一句话:'一句话',帖子:'一个帖子',链接:'一个链接',
@@ -157,13 +157,18 @@
     return change({id:r.id,rev:r.rev,op,value,pin:op==='pin'&&value?home?.id||'':''});
   }
   function preference(pref){
-    const sw=btn('',()=>change({op:'giving',rev:pref.rev,value:!pref.enabled},'note'),'giving');
-    sw.setAttribute('role','switch');sw.setAttribute('aria-checked',String(pref.enabled));
-    sw.setAttribute('aria-label','允许 AI 主动留东西');
-    const hint=el('small','','聊天或后台唤醒时，悄悄留在信箱。不推送，不用回。随当轮生成，计入当轮用量。');
-    hint.id='nest-giving-help';sw.setAttribute('aria-describedby',hint.id);
-    const title=el('span','','允许 AI 主动留东西');
-    title.append(hint);
+    return toggleRow('允许 AI 主动留东西',pref.enabled,()=>change({op:'giving',rev:pref.rev,value:!pref.enabled},'note'),
+      '聊天或后台唤醒时，悄悄留在信箱。不推送，不用回。随当轮生成，计入当轮用量。','nest-giving-help');
+  }
+  function toggleRow(label,checked,action,description='',id=''){
+    const sw=btn('',action,'giving');
+    sw.setAttribute('role','switch');sw.setAttribute('aria-checked',String(checked));
+    sw.setAttribute('aria-label',label);
+    const title=el('span','',label);
+    if(description){
+      const hint=el('small','',description);
+      hint.id=id;sw.setAttribute('aria-describedby',id);title.append(hint);
+    }
     const track=el('span','track');track.setAttribute('aria-hidden','true');
     sw.append(title,track);
     return sw;
@@ -243,6 +248,7 @@
     body.append(heading);
     if(tab==='note'||tab==='star'){
       const links=row('links',btn(tab==='star'?'所有纸条':'收藏的纸条',()=>showList(tab==='star'?'note':'star'),'','heart'),
+        btn('未说完',()=>showLater(),'later-link'),
         btn('聊天收藏 ›',()=>{dialog.close();release();ui.showPage('saved');}));
       body.append(links);
     }
@@ -281,6 +287,104 @@
         if(n!==page||!current(own))return;
         status('暂时无法读取，请联网后重试。');more.textContent='重试';more.hidden=false;
       }
+    }
+    void load('');
+  }
+  function reference(s,label){
+    const own=owner,n=page;
+    const b=btn(label+' ›',async()=>{
+      b.disabled=true;
+      try{
+        await own.openReference({source:s},()=>current(own)&&n===page&&dialog.open);
+        if(current(own)&&n===page){dialog.close();release();document.querySelector('.favorite-target')?.focus({preventScroll:true});}
+      }catch(e){if(n===page)status(errors[e.message]||'暂时没有找到原消息。');}
+      finally{b.disabled=false;}
+    },'source');
+    return b;
+  }
+  function showLater(view='open',feedback=''){
+    head('未说完');body.dataset.shelf='later';
+    $('#nest-switch').hidden=true;$('#nest-close').setAttribute('aria-label','关闭未说完');
+    const n=page,own=owner,valid=()=>current(own)&&n===page&&dialog.open;
+    const back=btn('‹ 信箱',()=>showList('note')),pref=row('later-pref'),tabs=row('tabs'),list=el('div','entries');
+    const more=btn('查看更多',()=>load(next),'more');
+    let next='',loading=false;
+    more.hidden=true;
+    for(const [key,label] of [['open','待聊'],['archive','已提过与已关闭']]){
+      const b=btn(label,()=>showLater(key));
+      b.setAttribute('aria-pressed',String(key===view));tabs.append(b);
+    }
+    body.append(row('links',back),pref,tabs,list,more);
+    async function save(data){
+      if(!valid()||writing||loading)return;
+      const top=body.scrollTop;
+      busy(true);
+      try{
+        const v=await request(own,'/later',data);
+        if(!valid())return;
+        busy(false);status('');
+        if(data.op==='enabled'){
+          renderSetting(v.setting);
+          status(v.setting.enabled?'已开启，从下一轮聊天开始。':'已关闭，已有的话仍保留在这里。');
+        }else{
+          const old=Array.from(list.children).find(x=>x.dataset.later===data.id);
+          if(v.item.state==='pending'||view==='archive')old.replaceWith(thought(v.item));
+          else old.remove();
+          if(data.op!=='allow')status(data.op==='dismiss'?'已设为不再提。':'这件事已聊完。');
+          empty();
+        }
+        body.scrollTop=top;
+      }catch(e){
+        if(!valid())return;
+        busy(false);
+        showLater(view,e.message==='changed'?'另一处刚更新过，已重新读取。':'未能确认保存结果，请核对当前状态。');
+      }
+    }
+    function renderSetting(setting){
+      const sw=toggleRow('允许 AI 留下未说完的话',setting.enabled,
+        ()=>save({op:'enabled',rev:setting.rev,value:!setting.enabled}),
+        '最多留 6 件，换窗口或模型也能接着聊。只随普通文字回复生成，计入当轮用量，不单独发消息。关闭后保留已有内容，停止记录和提起。','nest-later-help');
+      pref.replaceChildren(sw);
+    }
+    function thought(r){
+      const x=el('article','card');x.dataset.later=r.id;
+      const stamp=new Date(r.created).toLocaleString('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+      const state={pending:'待聊',mentioned:'已提过',resolved:'已聊完',dismissed:'不再提'}[r.state];
+      const copy=el('p','copy',r.text);
+      x.append(row('meta',el('span','date',stamp+' · '+(r.provider==='codex'?'Codex':'API')),el('span','date',state)),copy);
+      if(r.state==='pending'){
+        x.append(el('small','from',r.trigger?'聊到「'+r.trigger+'」时':'等合适的时候'));
+        const allow=toggleRow('允许再提',r.allowed,()=>save({op:'allow',id:r.id,rev:r.rev,value:!r.allowed}));
+        copy.id='nest-later-'+r.id;allow.setAttribute('aria-describedby',copy.id);x.append(allow);
+      }
+      const links=row('paper-actions',reference(r.source,'当时的对话'));
+      if(r.mentioned)links.append(reference(r.mentioned,'提起的那一刻'));
+      x.append(links);
+      if(['pending','mentioned'].includes(r.state)){
+        const finish=(op,prompt)=>{if(confirm(prompt))void save({op,id:r.id,rev:r.rev});};
+        x.append(row('paper-actions',
+          btn('聊完了',()=>finish('resolve','将这件事标为已聊完？关闭后不能重新开启。')),
+          btn('不再提',()=>finish('dismiss','以后不再主动提起这件事？记录仍可查看，这个操作不能撤销。'))));
+      }
+      return x;
+    }
+    function empty(){
+      if(!next&&!list.childElementCount)list.append(row('empty',el('p','',view==='open'?'还没有留下的话。':'提过或关闭的话会留在这里。')));
+    }
+    async function load(cursor){
+      if(loading||writing||!valid())return;
+      loading=true;more.disabled=true;status('正在读取…');
+      try{
+        const v=await request(own,'/later?view='+view+'&before='+encodeURIComponent(cursor));
+        if(!valid())return;
+        if(!Array.isArray(v.items)||typeof v.next!=='string'||typeof v.setting?.enabled!=='boolean')throw Error('load');
+        const cards=v.items.filter(r=>!concealed(r)&&!concealed({source:r.mentioned})).map(thought);
+        renderSetting(v.setting);list.append(...cards);next=v.next;empty();
+        status(feedback);feedback='';more.hidden=!next;more.textContent='查看更多';
+      }catch{
+        if(!valid())return;
+        status('暂时无法读取，请联网后重试。');more.textContent='重试';more.hidden=false;
+      }finally{more.disabled=false;loading=false;}
     }
     void load('');
   }
@@ -332,15 +436,7 @@
     }
     if(r.source){
       const s=r.source;
-      const b=btn('回到原文 · '+s.title+(s.imageCount?' · '+s.imageCount+' 张图':'')+' ›',async()=>{
-        const own=owner,n=page;b.disabled=true;
-        try{
-          await own.openReference({source:s},()=>current(own)&&n===page&&dialog.open);
-          if(current(own)&&n===page){dialog.close();release();document.querySelector('.favorite-target')?.focus({preventScroll:true});}
-        }catch(e){if(n===page)status(errors[e.message]||'暂时没有找到原消息。');}
-        finally{b.disabled=false;}
-      },'source');
-      x.append(b);
+      x.append(reference(s,'回到原文 · '+s.title+(s.imageCount?' · '+s.imageCount+' 张图':'')));
     }
     if(r.kind==='note'){
       x.append(row('paper-actions',star(r),line(r),btn(r.pinned?'撤下首页':'放到首页',()=>flag(r,'pin',!r.pinned))));

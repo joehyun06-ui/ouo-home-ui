@@ -934,3 +934,17 @@ for(const provider of ['api','codex']){
     }finally{await f.client.close();}
   });
 }
+
+test('Pending topics exclude locked windows from ordinary and sensitive sends',async()=>{
+  for(const [locked,eligible] of [['a',['b']],['b',[]]]){
+    const f=fixture(path=>path==='/app/send'?{ok:true,queued:true,canonical_message_id:9,provider:'codex',status:'queued'}:undefined,
+      undefined,{isSensitive:id=>id===locked});
+    try{
+      await f.client.start();await f.client.select('b');f.streams.at(-1).onopen();
+      f.client.draft('今天怎样');await f.client.send();
+      const body=JSON.parse(f.calls.find(c=>c.path==='/app/send').options.body);
+      assert.deepEqual(body.pending_windows,eligible);
+      await f.client.flush();assert.equal(JSON.stringify(f.storage.value).includes('pending_windows'),false);
+    }finally{await f.client.close();}
+  }
+});

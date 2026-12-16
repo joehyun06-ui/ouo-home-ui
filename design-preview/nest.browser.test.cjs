@@ -422,3 +422,91 @@ for(const engine of [chromium,webkit])test('Select exactly one wake target from 
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.closeAllConnections();server.close();}
 });
+
+for(const engine of [chromium,webkit])test('Unfinished thoughts are optional, private and individually managed in '+engine.name(),{timeout:50000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  let browser;
+  try{
+    const origin='http://127.0.0.1:'+server.address().port;
+    browser=await engine.launch();
+    const page=await browser.newPage({viewport:{width:320,height:660},timezoneId:'Asia/Singapore',hasTouch:true,isMobile:true,serviceWorkers:'block'});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(6500);
+    await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await page.goto(origin+'/design-preview/?page=desktop');
+    await page.evaluate(()=>{
+      const f=window.laterFixture={posts:[],refs:[],setting:{enabled:false,rev:0}};
+      const item={id:'a'.repeat(32),state:'pending',text:'想问问，那段小提琴的尾声听起来像什么。',trigger:'小提琴',
+        rev:1,allowed:false,source:{sessionId:'s1',conversationId:'s',messageId:21,role:'human'},provider:'api',created:'2026-12-17T00:10:00Z'};
+      const past={...item,id:'b'.repeat(32),state:'mentioned',provider:'codex',text:'这件事我想当面讲给你。',mentioned:{sessionId:'s2',messageId:27,role:'ai'}};
+      const locked={...item.source,sessionId:'hidden'};
+      f.items=[item,{...item,id:'c'.repeat(32),text:'想分享一张雨后的小照片。',allowed:true},past,
+        {...item,text:'不显示来源上锁的内容',source:locked},{...past,text:'不显示提起时上锁的内容',mentioned:locked}];
+      window.GuitingPrivacy={...window.GuitingPrivacy,sensitive:id=>id==='hidden'};
+      const reply=(v,status=200)=>new Response(JSON.stringify({ok:status===200,contract_version:1,...v}),{status});
+      GuitingNest.bind({request:async(path,opt)=>{
+        if(opt.cache!=='no-store')throw Error('cache');
+        if(!path.startsWith('/app/nest/later'))return reply({giving:{enabled:true,rev:3},items:[],next:''});
+        if(opt.method==='POST'){
+          const b=JSON.parse(opt.body);f.posts.push(b);
+          const r=b.id?f.items.find(x=>x.id===b.id):f.setting;
+          if(r.rev!==b.rev)return reply({error:'changed'},409);
+          r.rev++;
+          if(b.op==='enabled'){r.enabled=b.value;return reply({setting:r});}
+          if(b.op==='allow')r.allowed=b.value;
+          else{r.state=b.op==='resolve'?'resolved':'dismissed';r.allowed=false;}
+          return reply({item:r});
+        }
+        const q=new URL(path,location.href).searchParams;
+        const archive=q.get('view')==='archive';
+        const items=f.items.filter(x=>(x.state==='pending')!==archive);
+        if(f.hold)await new Promise(done=>{f.release=done;});
+        if(archive&&!q.get('before'))return reply({setting:f.setting,items:items.slice(0,1),next:'2'});
+        return reply({setting:f.setting,items:archive?items.slice(1):items,next:''});
+      },openReference:async({source},guard)=>{if(guard())f.refs.push(source.messageId);}});
+      GuitingNest.open('note');
+    });
+    const dialog=page.locator('#nest-dialog'),cards=dialog.locator('article'),body=page.locator('#nest-body');
+    const tap=label=>dialog.getByRole('button',{name:label,exact:true}).tap();
+    const fit=async()=>assert.equal(await body.evaluate(x=>x.scrollWidth<=x.clientWidth&&[...x.querySelectorAll('button:not([hidden])')].every(b=>b.scrollWidth<=b.clientWidth+1)),true);
+    const master=dialog.getByRole('switch',{name:'允许 AI 留下未说完的话',exact:true});
+    const first=cards.first(),allow=first.getByRole('switch');
+    await dialog.locator('#nest-giving-help').waitFor();await fit();await tap('未说完');
+    await master.waitFor();assert.equal(await master.getAttribute('aria-checked'),'false');
+    assert.equal(await cards.count(),2);assert.doesNotMatch(await body.innerText(),/不显示/);
+    assert.deepEqual(await page.evaluate(()=>laterFixture.posts),[]);
+    await fit();await master.tap();await master.and(dialog.locator('[aria-checked=true]')).waitFor();
+    await allow.tap();await allow.and(dialog.locator('[aria-checked=true]')).waitFor();
+    await page.evaluate(()=>laterFixture.items[0].rev++);await allow.tap();
+    await dialog.getByText(/另一处刚更新/).waitFor();
+    assert.equal(await allow.getAttribute('aria-checked'),'true');
+    await first.getByText('当时的对话 ›').tap();await dialog.waitFor({state:'hidden'});
+    await page.evaluate(()=>GuitingNest.open('note'));await tap('未说完');
+    await master.tap();await master.and(dialog.locator('[aria-checked=false]')).waitFor();
+    assert.equal(await cards.count(),2);
+    const cancel=page.waitForEvent('dialog').then(d=>d.dismiss());
+    await Promise.all([cancel,first.getByText('不再提').tap()]);assert.equal(await cards.count(),2);
+    page.on('dialog',d=>d.accept());await first.getByText('不再提').tap();
+    await dialog.getByText('已设为不再提。').waitFor();assert.equal(await cards.count(),1);
+    await first.getByText('聊完了').tap();await dialog.getByText('这件事已聊完。').waitFor();
+    assert.equal(await cards.count(),0);await tap('已提过与已关闭');await tap('查看更多');
+    await dialog.getByText('提起的那一刻 ›').waitFor();
+    assert.equal(await cards.count(),3);assert.doesNotMatch(await body.innerText(),/不显示/);await fit();
+    await dialog.getByText('提起的那一刻 ›').tap();await dialog.waitFor({state:'hidden'});
+    assert.deepEqual(await page.evaluate(()=>laterFixture.refs),[21,27]);
+    assert.deepEqual(await page.evaluate(()=>laterFixture.posts.map(b=>b.op)),['enabled','allow','allow','enabled','dismiss','resolve']);
+    await page.evaluate(()=>GuitingNest.open('note'));
+    await dialog.locator('[aria-label="允许 AI 主动留东西"][aria-checked=true]').waitFor();
+    await tap('未说完');await tap('已提过与已关闭');await cards.first().waitFor();
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
+    assert.equal(await body.textContent(),'');await dialog.waitFor({state:'hidden'});
+    await page.evaluate(()=>{laterFixture.hold=true;GuitingNest.open('note');});await tap('未说完');
+    await page.waitForFunction(()=>!!laterFixture.release);
+    await page.evaluate(()=>{GuitingNest.clear();laterFixture.release();});
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    assert.equal(await body.textContent(),'');
+    assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('小提琴')),false);
+    assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();server.close();}
+});
