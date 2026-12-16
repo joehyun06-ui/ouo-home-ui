@@ -14,6 +14,12 @@
   const privacyNote = '服务端标为私密或悄悄话的消息、带附件的消息都会跳过。本机的敏感会话锁只控制显示，如需排除，请先暂停私室。';
   const fields = (value, allowed) => Object.keys(value).every(k => allowed.includes(k));
   const common = ['ok','contract_version','relationship_id','revision'];
+  const covers = {desk:'书桌', vinyl:'唱片', chapel:'教堂', roses:'干花'};
+  const ornaments = {
+    moth:['飞蛾','10_moth.png'], raven:['渡鸦','09_raven.png'],
+    antler:['鹿角','15_single_antler.png'], bow:['缎带','26_satin_bow_heart.png']
+  };
+  const choiceActions = ['choices_on','choices_off','choices_clear'];
   let snapshot, host, active, cursor, position = 0;
   const node = (tag, text, cls) => {
     const el = document.createElement(tag);
@@ -42,6 +48,7 @@
   function reset() {
     active?.abort();
     clearGreeting();
+    clearDecor();
     active = snapshot = host = cursor = null;
     position = 0;
     body.replaceChildren();
@@ -68,9 +75,94 @@
     section.append(node('h3', title), node('p', text), ...actions);
     body.append(section);
   }
+  function validChoices(c) {
+    if (!c || !fields(c,['enabled','rev','saved','items']) || typeof c.enabled !== 'boolean' ||
+        typeof c.saved !== 'boolean' || !Number.isSafeInteger(c.rev) || c.rev < 0 ||
+        !c.items || typeof c.items !== 'object' || Array.isArray(c.items) ||
+        !fields(c.items,['status','paper','cover','ornament'])) return false;
+    const id = s => typeof s === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(s);
+    return Object.entries(c.items).every(([k,v])=>{
+      const keys=['session','root','provider','at','value'];
+      if (!c.enabled || !c.saved || !v || !fields(v,k==='paper'?[...keys,'day','tag']:keys) ||
+          !id(v.session) || !id(v.root) || !['api','codex'].includes(v.provider) ||
+          !Number.isSafeInteger(v.at) || v.at<=0 || v.at>8640000000000 ||
+          typeof v.value !== 'string' || !v.value.trim()) return false;
+      if (k==='cover') return Object.hasOwn(covers,v.value);
+      if (k==='ornament') return Object.hasOwn(ornaments,v.value);
+      if (k==='status') return [...v.value].length<=48 && !/[<>\r\n\t]/.test(v.value);
+      return typeof v.day==='string' && /^\d{4}-\d\d-\d\d$/.test(v.day) && [...v.value].length<=96 &&
+        ['纸条','短信','一句话','帖子','链接','图片','音乐','以后聊','约定'].includes(v.tag);
+    });
+  }
+  function clearDecor() {
+    delete dialog.dataset.cover;
+    dialog.querySelector('.pr-ornament')?.remove();
+    $('pr-title').removeAttribute('aria-label');
+  }
+  function visibleChoices() {
+    if (!snapshot?.choices?.enabled) return {};
+    return Object.fromEntries(Object.entries(snapshot.choices.items).filter(([,v])=>
+      !window.GuitingPrivacy?.sensitive(v.session) && !window.GuitingPrivacy?.sensitive(v.root)));
+  }
+  function decorate() {
+    clearDecor();
+    const {cover,ornament,status:line}=visibleChoices();
+    const label=['私室'];
+    if (line) clearGreeting();
+    if (cover) {
+      dialog.dataset.cover=cover.value;
+      label.push(covers[cover.value]+'封面');
+    }
+    if (ornament) {
+      const [name,file]=ornaments[ornament.value];
+      const art=node('img',null,'pr-ornament');
+      art.alt=name+'摆件';art.src='relic-assets/'+file;
+      art.dataset.kind=ornament.value;
+      label.push(art.alt);
+      $('pr-title').append(art);
+    }
+    if (label.length>1) $('pr-title').setAttribute('aria-label',label.join('，'));
+  }
+  function displayCard() {
+    const {status:line,paper}=visibleChoices();
+    if (!line && !paper) return;
+    const section=node('section',null,'pr-display');
+    section.setAttribute('aria-label','AI 留在门前的布置');
+    if (line) {
+      const date=new Date(line.at*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+      section.append(node('small','近况 · '+date+' · '+(line.provider==='api'?'API':'Codex')),node('p',line.value));
+    }
+    if (paper) {
+      const note=node('details');
+      note.append(node('summary','我选的收藏 · '+paper.tag+' · '+paper.day.replaceAll('-','.')),node('p',paper.value));
+      section.append(note);
+    }
+    body.append(section);
+  }
+  function choicePreferences() {
+    const c=snapshot.choices;
+    if (!c) return;
+    const section=node('section',null,'pr-notice pr-choices');
+    const sw=button('允许 AI 布置私室',()=>send(c.enabled?'choices_off':'choices_on'),'pr-choice-switch');
+    sw.setAttribute('role','switch');sw.setAttribute('aria-checked',String(c.enabled));
+    sw.setAttribute('aria-describedby','pr-choice-help');
+    const help=node('p','随普通文字回复，AI 可以自己选封面、摆件，写一句你能看见的近况。也可以什么都不改。');
+    help.id='pr-choice-help';
+    section.append(sw,help,node('p','它还可以按日期和类别，从当前窗口已拆开、已收藏的 AI 纸条里选一张放在门前。取消收藏后就会撤下。'));
+    if (c.enabled || c.saved) {
+      section.append(node('small','关闭后保留并隐藏布置。暂停私室也会关闭此开关。'));
+    }
+    if (c.saved) section.append(button('清除布置…',()=>{
+      screen('settings',list);
+      notice('清除布置并关闭权限？','移除 AI 选择的封面、摆件、近况和纸条引用。日记、阅读许可和信箱原件都保留。此操作无法撤销。',
+        button('取消',preferences),button('确认清除布置',()=>send('choices_clear'),'pr-danger'));
+    },'pr-danger'));
+    body.append(section);
+  }
   function preferences() {
     position = dialog.scrollTop;
     screen('settings', list);
+    choicePreferences();
     notice('私室与共享日记分开保存', 'AI 自己决定写什么、给哪一篇、给哪一段。正文加密保存在归汀服务端，不进入聊天、记忆、搜索、摘要、导出或换窗。');
     notice('暂停私室', '保留日记，撤回待处理的敲门和未读许可。暂停期间不会写新日记或处理敲门。',
       button('暂停并合上', () => send('pause')));
@@ -81,7 +173,7 @@
   function erase() {
     body.append(button('清空私室…', () => {
       screen('settings', list);
-      notice('清空所有私人日记？', '将删除当前关系里的全部私人日记、请求和许可记录，并关闭私室。无法撤销。共享日记不受影响。',
+      notice('清空所有私人日记？', '将删除当前关系里的全部私人日记、布置、请求和许可记录，并关闭私室。无法撤销。共享日记和信箱原件不受影响。',
         button('取消', list), button('确认清空并关闭', () => send('clear'), 'pr-danger'));
     }, 'pr-danger'));
   }
@@ -134,6 +226,7 @@
   }
   function list() {
     screen('list');
+    decorate();
     if (!snapshot.enabled) {
       notice('给 AI 一间自己的房间', '日记由 AI 自己写。你可以逐篇敲门，等它决定是否分享。只有它公开的日期、标题和预告会出现在门外。');
       notice('开启前', '日记正文加密保存在归汀服务端。' + generationNote);
@@ -152,7 +245,9 @@
       tab.setAttribute('aria-pressed', String(view === key));
       tabs.append(tab);
     }
-    body.append(nav, tabs);
+    body.append(nav);
+    if (view==='all') displayCard();
+    body.append(tabs);
     if (!snapshot.entries.length && !snapshot.more) {
       if (view === 'pending') notice('没有等待回应的敲门', '在「全部」里选一篇日记，就可以敲门。');
       else if (view === 'available') notice('暂时没有开着的门', '主动留给你的日记和敲门后为你打开的篇章，都会在这里。');
@@ -196,6 +291,7 @@
     if (action) {
       const payload = {action, relationship_id:snapshot.relationship_id};
       if (action !== 'browse') payload.revision = snapshot.revision;
+      if (choiceActions.includes(action)) payload.choices_revision=snapshot.choices.rev;
       if (item) payload.id = item.id;
       if (action === 'older' || action === 'browse') payload.view = view;
       if (action === 'older') payload.before = cursor;
@@ -208,7 +304,7 @@
     screen('loading');
     status.textContent = '请稍候…';
     try {
-      const response = await host.request('/app/private-room', args);
+      const response = await host.request('/app/private-room?choices=1', args);
       if (!response.ok) throw Error(String(response.status));
       const data = await response.json();
       if (active !== request) return;
@@ -235,13 +331,17 @@
         return;
       }
       const expectedView = action === 'browse' || action === 'older' ? view : 'all';
-      if (!fields(data,[...common,'entries','enabled','more','view']) || data.view !== expectedView ||
+      if (!fields(data,[...common,'entries','enabled','more','view','choices']) || data.view !== expectedView ||
+          data.choices!==undefined && (!data.enabled || !validChoices(data.choices)) ||
           typeof data.enabled !== 'boolean' || typeof data.more !== 'boolean' ||
           !Array.isArray(data.entries) || data.entries.length > 20 || data.more && data.entries.length !== 20 ||
           !data.entries.every(e => validEntry(e) && (expectedView === 'all' || e.state === expectedView)) ||
           !data.enabled && data.entries.length) throw Error();
       if (['enable','clear','pause'].includes(action) &&
           (data.revision !== snapshot.revision + 1 || data.enabled !== (action === 'enable'))) throw Error();
+      if (choiceActions.includes(action) && (data.revision!==snapshot.revision+1 ||
+          data.choices?.rev!==snapshot.choices.rev+1 || data.choices.enabled!==(action==='choices_on') ||
+          action==='choices_clear' && data.choices.saved)) throw Error();
       if (action === 'older') {
         if (data.revision !== snapshot.revision || !data.entries.length) throw Error();
         data.entries = snapshot.entries.concat(data.entries);
@@ -249,12 +349,18 @@
       if (new Set(data.entries.map(e => e.id)).size !== data.entries.length) throw Error();
       cursor = data.entries.at(-1)?.id;
       snapshot = data;
+      if (choiceActions.includes(action)) {
+        decorate();preferences();position=0;
+        status.textContent=({choices_on:'已开启，AI 可以在之后的聊天中自行选择。',choices_off:'已关闭布置权限。',choices_clear:'已清除布置并关闭权限。'})[action];
+        return;
+      }
       list();
       status.textContent = ({pause:'私室已暂停。',clear:'已清空并关闭私室。'})[action] || '';
     } catch (error) {
       if (active !== request) return;
       if (!dialog.open || !signedIn()) return leave();
       snapshot = cursor = null;
+      clearDecor();
       screen('error');
       const stale = error.message === '409';
       notice(stale ? '许可或日记有变化' : '暂时联系不上私室',

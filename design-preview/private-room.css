@@ -106,3 +106,70 @@
   #private-room .pr-top { gap:10px; }
   #private-room .pr-heading h2 { font-size:22px; }
 }
+
+/* Only built-in artwork, local to the diary cover. */
+#private-room[data-cover=roses] .pr-cover {
+  background:linear-gradient(95deg,#28141deb,transparent 85%),
+    url('relic-assets/hero_dried_roses.png') right -9px top 35% / auto 128% no-repeat,
+    radial-gradient(ellipse at 72% 42%,#955e53,#45212b 74%);
+}
+#private-room[data-cover=chapel] .pr-cover {
+  background:linear-gradient(90deg,#1e1014e6,transparent 68%),
+    url('relic-assets/hero_chapel_medallion_hd.png') right -28px center / auto 126% no-repeat,
+    linear-gradient(125deg,#251b1c,#5b3b2f);
+}
+#private-room[data-cover=vinyl] .pr-cover {
+  background:linear-gradient(105deg,#211a16,#503726 60%,#8e644b);
+  overflow:hidden;
+}
+#private-room[data-cover=vinyl] .pr-cover::before,
+#private-room[data-cover=vinyl] .pr-cover::after {
+  content:"";position:absolute;pointer-events:none;z-index:-1;right:-15%;top:-30%;height:160%;aspect-ratio:1;border-radius:50%;
+}
+#private-room[data-cover=vinyl] .pr-cover::before {
+  box-shadow:0 6px 18px #100c0c9e;
+  background:conic-gradient(from 215deg,#0002,#ddd3 20deg,#0000 45deg,#0004 165deg,#f9e7c327 200deg,#0000 236deg,#0002),
+    repeating-radial-gradient(circle,#211c1a 0 1px,#151313 1px 3px);
+}
+#private-room[data-cover=vinyl] .pr-cover::after {
+  transform:scale(.4);
+  background:radial-gradient(circle,#251e1b 0 3%,transparent 3.6%),
+    url('relic-assets/widget_music_plate.jpg') center / cover;
+}
+#private-room .pr-ornament {
+  width:46px;height:41px;object-fit:contain;vertical-align:middle;margin:-8px 0 0 9px;
+  filter:drop-shadow(0 0 1px #ffe4b6) drop-shadow(1px 3px 3px #170c09a3);
+  transform:rotate(-12deg);
+}
+#private-room .pr-ornament[data-kind=raven] {height:55px;transform:rotate(6deg)}
+#private-room .pr-ornament[data-kind=moth] {width:54px}
+#private-room .pr-display {
+  padding:13px 16px;margin:6px 0 10px;background:linear-gradient(115deg,var(--pr-wash),transparent);
+  border-radius:14px;
+}
+#private-room .pr-display p {font:16px/1.75 var(--pr-serif);color:var(--pr-ink);white-space:pre-wrap}
+#private-room .pr-display small {letter-spacing:.055em;color:var(--pr-accent)}
+#private-room .pr-display p+details {margin-top:12px;padding-top:4px;border-top:1px solid var(--pr-rule)}
+#private-room .pr-display summary {cursor:pointer;padding:10px 0;color:var(--pr-muted);font-size:13px}
+#private-room .pr-display summary:focus-visible {outline:2px solid var(--pr-accent);outline-offset:1px}
+#private-room .pr-choices {padding-top:13px}
+#private-room .pr-choices p+p {margin-top:9px}
+#private-room .pr-choices small {margin:10px 0 0}
+#private-room .pr-choices .pr-danger {margin:6px 0 -6px;padding-inline:0}
+#private-room .pr-choice-switch {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:7px 0;
+  margin:0 0 8px;border-radius:0;background:transparent;color:var(--pr-ink);text-align:start;
+  font:600 19px/1.45 var(--pr-serif);letter-spacing:0;
+}
+#private-room .pr-choice-switch::after {
+  content:"";flex:none;width:42px;height:24px;border-radius:20px;
+  background:radial-gradient(circle at 12px center,var(--pr-bg) 8.5px,transparent 9.5px),
+    color-mix(in srgb,var(--pr-muted) 55%,transparent);
+}
+#private-room .pr-choice-switch[aria-checked=true]::after {
+  background:radial-gradient(circle at 30px center,var(--pr-bg) 8.5px,transparent 9.5px),var(--pr-accent);
+}
+@media(max-height:520px) {
+  #private-room .pr-ornament {width:28px;height:28px}
+  #private-room .pr-ornament[data-kind=raven] {height:34px}
+}
