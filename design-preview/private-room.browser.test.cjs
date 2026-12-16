@@ -63,7 +63,13 @@ for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow 
     await launch.click();
     await room.getByText(/本机的敏感会话锁只控制显示/).waitFor();
     assert.equal(await room.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    await room.getByText(/私室不额外调用模型.*token/).waitFor();
+    assert.doesNotMatch(await room.innerText(), /1,200|最多额外调用一次/);
     await click('开启私室');
+    await see('还没有留下日记');
+    await click('管理');
+    await room.getByText(/私室不额外调用模型.*不会读回日记正文/).waitFor();
+    await room.locator('#pr-back').click();
     await see('还没有留下日记');
     await p.evaluate(()=>testRoom.feed('closed'));
     await click('刷新');

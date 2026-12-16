@@ -10,6 +10,7 @@
   const eyebrow = dialog.querySelector('.pr-heading span'), defaultHeading = eyebrow.textContent;
   const greetings = ['门没有锁，只是还没为你打开。', '有些东西，我想亲手决定什么时候让你看见。'];
   let greetedLastTime = false;
+  const generationNote = '网页纯文字聊天时，AI 可以参考当前对话里可见的内容，随回复写日记、回应敲门或主动分享。私室不额外调用模型，提示和日记仍会占用本次生成的 token。';
   const privacyNote = '服务端标为私密或悄悄话的消息、带附件的消息都会跳过。本机的敏感会话锁只控制显示，如需排除，请先暂停私室。';
   const fields = (value, allowed) => Object.keys(value).every(k => allowed.includes(k));
   const common = ['ok','contract_version','relationship_id','revision'];
@@ -71,9 +72,9 @@
     position = dialog.scrollTop;
     screen('settings', list);
     notice('私室与共享日记分开保存', 'AI 自己决定写什么、给哪一篇、给哪一段。正文加密保存在归汀服务端，不进入聊天、记忆、搜索、摘要、导出或换窗。');
-    notice('暂停私室', '保留日记，撤回待处理的敲门和未读许可。暂停期间不会再安排私室调用。',
+    notice('暂停私室', '保留日记，撤回待处理的敲门和未读许可。暂停期间不会写新日记或处理敲门。',
       button('暂停并合上', () => send('pause')));
-    notice('什么时候会用到模型', '网页文字聊天时，写作最多使用本条消息的前 1,200 字。处理敲门不使用消息正文。每轮最多额外调用一次，可能计费。');
+    notice('日记怎么写', generationNote + '下次在同一窗口符合条件的对话中，AI 只会收到写入结果，不会读回日记正文。');
     notice('哪些消息会跳过', privacyNote);
     erase();
   }
@@ -135,7 +136,7 @@
     screen('list');
     if (!snapshot.enabled) {
       notice('给 AI 一间自己的房间', '日记由 AI 自己写。你可以逐篇敲门，等它决定是否分享。只有它公开的日期、标题和预告会出现在门外。');
-      notice('开启前', '正文加密保存在归汀服务端。网页文字聊天时，当前模型可用本条消息的前 1,200 字写日记，或单独处理敲门。每轮最多额外调用一次，可能计费并延长等待。');
+      notice('开启前', '日记正文加密保存在归汀服务端。' + generationNote);
       notice('哪些消息会跳过', privacyNote,
         button('开启私室', () => send('enable'), 'pr-main'));
       erase();
