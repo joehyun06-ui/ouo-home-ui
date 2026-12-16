@@ -79,6 +79,11 @@
     for(const url of urls)URL.revokeObjectURL(url);
     urls.clear();page++;editing=dirty=false;
     body.replaceChildren();body.scrollTop=0;status('');
+    if(body.dataset.shelf==='wake'){
+      delete body.dataset.shelf;
+      $('#nest-close').setAttribute('aria-label','关闭小窝');
+    }
+    $('#nest-switch').hidden=false;
   }
   function busy(v){
     writing=v;dialog.dataset.busy=String(v||editing);
@@ -94,6 +99,7 @@
   dialog.addEventListener('close',()=>{if(!dialog.open)release();});
   function clear(){
     owner=null;home=null;left=null;homeTicket++;
+    $('#session-wake')?.remove();
     for(const c of active)c.abort();
     release();busy(false);dialog.close();paintHome();mode();
     $('#nest-home').hidden=true;$('#chat-tools-dialog [data-nest-open]').hidden=true;
@@ -120,6 +126,7 @@
   window.addEventListener('guiting:privacy-change',()=>{
     if(!owner)return;
     paintHome();
+    if(dialog.open&&body.dataset.shelf==='wake'){dialog.close();release();busy(false);return;}
     if(dialog.open&&!editing&&!writing)showList(tab);
   });
   const giftName=r=>({短信:'一封短信',一句话:'一句话',帖子:'一个帖子',链接:'一个链接',
@@ -465,7 +472,62 @@
       edit(images.length||url?'media':text.length<=500?'note':'timeline',null,{source,text,url});
     }catch{if(current(own))ui.toast('暂时无法保存原文位置，请稍后再试。');}
   }
-  window.GuitingNest=Object.freeze({bind,clear,open,collect,prepareUpdate(){
+  function wakeMenu(client,session){
+    $('#session-wake')?.remove();
+    const own=owner;
+    if(!own||own.client!==client||!session?.id)return;
+    const trigger=btn('自唤醒',()=>{
+      if(!current(own)||writing||dialog.open)return;
+      $('#session-actions-dialog').close();
+      dialog.showModal();head('自唤醒');
+      body.dataset.shelf='wake';$('#nest-switch').hidden=true;
+      $('#nest-close').setAttribute('aria-label','关闭自唤醒设置');
+      const n=page;
+      const valid=()=>current(own)&&dialog.open&&page===n;
+      const accessible=s=>s&&!window.GuitingPrivacy?.sensitive(s.id);
+      const lookup=id=>client.state.sessions.find(s=>s.id===id&&s.provider==='codex'&&accessible(s));
+      async function load(payload=null){
+        if(!valid()||writing)return;
+        if(payload?.mode==='codex'&&!lookup(session.id))return status('请重新打开可用的 Codex 会话。');
+        if(payload)busy(true);else status('正在读取…');
+        try{
+          const {target,enabled}=await request(own,'/wake',payload);
+          if(!valid())return;
+          if(!target||!['codex','paused','api'].includes(target.mode)||typeof enabled!=='boolean')throw Error('load');
+          busy(false);status('');
+          const selected=lookup(target.sid),here=lookup(session.id);
+          const label=target.mode==='paused'?'已暂停':target.mode==='api'?'原有 API 会话':
+            selected?'Codex · '+(selected.title||'未命名会话'):'Codex · 会话不可用或已隐藏';
+          const currentChoice=row('wake-current',el('small','',enabled?'服务器总开关已开启':'服务器总开关未开启'),
+            el('h3','',label),el('p','',enabled?'一次只唤醒一个会话。切换聊天窗口不会改变选择。':
+              '现在只保存选择。开启 Render 的 AUTONOMOUS_WAKE_ENABLED 后才会运行。'));
+          const actions=row('wake-actions');
+          function choice(mode,sid,title,description){
+            const active=target.mode===mode&&target.sid===sid;
+            const b=btn('',()=>load({mode,sid,rev:target.rev}),'wake-option');
+            b.setAttribute('aria-pressed',String(active));b.disabled=active;
+            const text=el('span','',title);text.append(el('small','',description));
+            b.append(text,el('span','',active?'已选':'选择'));actions.append(b);
+          }
+          if(here)choice('codex',here.id,'当前 Codex 会话','沿用「'+(here.title||'未命名会话')+'」的模型，消耗 Codex 额度。不可用时跳过，不切换到 API。');
+          else actions.append(el('p','','要使用 Codex，请在想唤醒的普通 Codex 会话中打开这里。'));
+          choice('api','','原有 API 会话','沿用原来的会话，消耗 API 额度。');
+          choice('paused','','暂停自唤醒','停止后续唤醒，保留正常聊天和信箱。');
+          body.replaceChildren(currentChoice,actions,el('p','wake-help','主动消息沿用原有通知渠道。想让 AI 安静地留纸条，可以在「信箱」开启「允许 AI 主动留东西」。'));
+          if(payload)status(enabled?'选择已保存。':'选择已保存，服务器总开关仍未开启。');
+        }catch(e){
+          if(!valid())return;
+          busy(false);
+          status(e.message==='wake_unavailable'?'请先完成一次普通 Codex 对话，等当前回复结束后再试。':
+            e.message==='changed'?'另一台设备已修改选择，请重新打开核对。':'暂时无法确认设置，请联网后重新打开。');
+        }
+      }
+      void load();
+    });
+    trigger.id='session-wake';trigger.setAttribute('aria-haspopup','dialog');
+    $('#session-context').after(trigger);
+  }
+  window.GuitingNest=Object.freeze({bind,clear,open,collect,wakeMenu,prepareUpdate(){
     if(writing||dirty)throw Error('nest_busy');
   }});
 })();

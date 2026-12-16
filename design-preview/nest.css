@@ -160,3 +160,15 @@ html[data-nest="on"] :is(#model-button,#chat-route,#mcp-chat-button,#session-bud
   .nest-stamp{transition:transform .2s ease}
   .nest-seal:active .nest-stamp{transform:rotate(-4deg) scale(.92)}
 }
+
+#nest-dialog:has([data-shelf="wake"]) :is(#moment-open,#mirror-open){visibility:hidden}
+#nest-body[data-shelf="wake"]{padding-top:12px;overflow-wrap:anywhere}
+.nest-wake-current{background:var(--nest-wash);border-radius:18px;padding:17px 18px}
+#nest-dialog .nest-wake-current h3{margin:6px 0 9px}
+#nest-dialog [data-shelf="wake"] :is(small,p){display:block;color:var(--muted);font:400 13px/1.6 var(--gt-font-sans)}
+.nest-wake-actions{margin:12px 0 20px}
+#nest-dialog .nest-wake-option{gap:16px;justify-content:space-between;text-align:start;padding:16px 4px;width:100%;border-radius:0;border-bottom:1px solid var(--nest-rule);font-size:16px}
+#nest-dialog .nest-wake-option small{margin-top:4px}
+#nest-dialog .nest-wake-option span+span{flex:none;font-size:13px;color:var(--gt-link)}
+#nest-dialog .nest-wake-option[aria-pressed=true]{opacity:1;color:var(--gt-link)}
+#nest-dialog .nest-wake-option[aria-pressed=true] span+span{padding:5px 10px;background:var(--nest-wash);border-radius:22px}

@@ -344,3 +344,81 @@ for(const engine of [chromium,webkit]) test('A quiet envelope is opened only on 
     server.close();
   }
 });
+
+for(const engine of [chromium,webkit])test('Select exactly one wake target from the signed-in chat in '+engine.name(),{timeout:45000},async()=>{
+  const server=createPreview({fixture:false}),serve=server.listeners('request')[0],errors=[],writes=[];
+  const sessions=[{id:'native',provider:'codex',title:'夜读'},{id:'ordinary',provider:'api',title:'日常'}];
+  let target={mode:'api',sid:'',rev:0},enabled=false,problem='',browser;
+  server.removeAllListeners('request');server.on('request',async(req,res)=>{
+    const u=new URL(req.url,'http://localhost');
+    if(!u.pathname.startsWith('/relay/'))return serve(req,res);
+    const p=u.pathname.slice(6),json=(v,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(v));
+    if(req.headers.authorization!=='Bearer wake-fixture'&&u.searchParams.get('token')!=='wake-fixture')return json({},401);
+    if(p==='/app/provider/capabilities')return json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{},codex:{}}}});
+    if(p==='/app/sessions')return json({sessions,active_session:'native',legacy_available:false});
+    if(p==='/app/conversation-versions')return json({ok:true,versions:[],selections:[]});
+    if(p==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.write(': ready\n\n');return;}
+    if(p==='/app/history')return json({messages:[]});
+    if(p==='/app/nest')return json({ok:true,contract_version:1,items:[],next:''});
+    if(p==='/app/nest/wake'){
+      if(req.method==='POST'){
+        const bytes=[];for await(const chunk of req)bytes.push(chunk);
+        const data=JSON.parse(Buffer.concat(bytes));writes.push(data);
+        if(problem)return json({ok:false,error:problem},409);
+        target={...data,rev:data.rev+1};
+      }
+      return json({ok:true,contract_version:1,target,enabled});
+    }
+    if(p==='/app/brain')return json({target:'loop'});
+    if(p==='/provider/status')return json({connected:false});
+    if(p==='/provider/models')return json({models:[]});
+    return json({error:'unsupported'},404);
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  try{
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({viewport:{width:320,height:640},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await ctx.addInitScript(apiBase=>window.GUITING_CONFIG={apiBase},origin+'/relay');
+    const page=await ctx.newPage(),loc=s=>page.locator(s),dlg=loc('#nest-dialog'),status=loc('#nest-status');
+    page.setDefaultTimeout(6500);page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(origin+'/design-preview/?page=chat');
+    await page.evaluate(base=>GuitingLogin.remember(base,'wake-fixture'),origin+'/relay');await page.reload();
+    await loc('#live-toolbar[data-status=online]').waitFor({state:'attached'});
+    const open=async()=>{
+      await loc('#chat-more').tap();await loc('#session-wake').tap();await loc('.nest-wake-current').waitFor();
+      assert.equal(await loc('#nest-switch').isVisible(),false);
+      assert.equal(await loc('.nest-wake-option[aria-pressed=true]').count(),1);
+      assert.equal(await page.evaluate(()=>['#nest-body','#nest-dialog','.nest-wake-current','.nest-wake-option'].every(q=>{
+        const el=document.querySelector(q);return el.scrollWidth<=el.clientWidth+1;
+      })),true);
+    };
+    const choice=text=>loc('.nest-wake-option').filter({hasText:text});
+    await open();
+    assert.match(await dlg.textContent(),/服务器总开关未开启/);
+    assert.equal(await choice('原有 API 会话').isDisabled(),true);
+    assert.equal(writes.length,0);
+    problem='wake_unavailable';await choice('当前 Codex 会话').tap();
+    await status.getByText(/请先完成/).waitFor();
+    assert.equal(await choice('原有 API 会话').isDisabled(),true);
+    problem='';await choice('当前 Codex 会话').tap();await status.getByText(/选择已保存，服务器总开关仍未开启/).waitFor();
+    assert.deepEqual(writes.at(-1),{mode:'codex',sid:'native',rev:0});
+    assert.equal(await choice('当前 Codex 会话').isDisabled(),true);
+    await loc('#nest-close').tap();
+    enabled=true;await open();
+    assert.match(await dlg.innerText(),/Codex · 夜读/);
+    assert.match(await dlg.innerText(),/服务器总开关已开启/);
+    assert.equal(writes.length,2);
+    problem='changed';await choice('暂停自唤醒').tap();await status.getByText(/另一台设备/).waitFor();
+    problem='';await choice('暂停自唤醒').tap();await status.getByText(/选择已保存/).waitFor();
+    assert.deepEqual(writes.at(-1),{mode:'paused',sid:'',rev:1});
+    await choice('原有 API 会话').tap();await loc('.nest-wake-current h3').getByText('原有 API 会话').waitFor();
+    assert.deepEqual(writes.at(-1),{mode:'api',sid:'',rev:2});
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
+    await dlg.waitFor({state:'hidden'});
+    assert.equal(await loc('.nest-wake-option').count(),0);
+    assert.equal(await loc('#nest-switch').evaluate(b=>b.hidden),false);
+    assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();server.close();}
+});

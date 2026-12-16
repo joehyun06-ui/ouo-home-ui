@@ -251,7 +251,11 @@ test('new shell uses real P3 sessions, SQLite, authenticated SSE and resume',{ti
     await page.locator('#message-input').fill('看看这张图');await page.locator('#image-input').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:imageBytes});
     await page.getByRole('button',{name:'发送消息',exact:true}).click();await waitForSavedReply(page, '第 6 次回答。');
     assert.equal(JSON.stringify(calls.at(-1)).includes('不可发送的停用称呼'),false);
-    assert.ok(calls.at(-1).messages.some(m=>typeof m.content==='string'&&m.content.includes('"time":null')));
+    // CI still pairs this UI with the v1 backend. The live compact snapshot
+    // revokes the clock in its turn-local tail instead of serializing null.
+    const offPrompt=calls.at(-1).messages.filter(m=>typeof m.content==='string').map(m=>m.content).join('\n');
+    assert.match(offPrompt,/"time":null|时间关闭。/);
+    assert.doesNotMatch(offPrompt,/"(?:local_time|gap_seconds|timezone)"\s*:/);
     const imageParts=calls.at(-1).messages.at(-1).content;
     assert.equal(imageParts[0].text,'看看这张图');assert.equal(imageParts[1].type,'image_url');
     assert.deepEqual(Buffer.from(imageParts[1].image_url.url.split(',')[1],'base64'),imageBytes);
