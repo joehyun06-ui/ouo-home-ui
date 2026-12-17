@@ -97,7 +97,10 @@
     const p=config(), text=$('sample').value;
     const dirty=Object.keys(p).some(k=>state.profile[k]!==p[k]);
     $('count').textContent=[...text].length+' / 120';
-    $('brief').textContent=(p.speed/100).toFixed(2)+'× · '+p.stability+'% · '+p.similarity+'%';
+    const v4=p.model_id==='eleven_v4';
+    $('speed-row').hidden=v4;
+    $('v4-hint').hidden=!v4;
+    $('brief').textContent=(v4?'':(p.speed/100).toFixed(2)+'× · ')+p.stability+'% · '+p.similarity+'%';
     $('play').textContent=!media?'生成试听':!audio.paused?'暂停播放':audio.currentTime&&!audio.ended?'继续播放':'再听一次';
     const valid=goodId(p.voice_id);
     $('save').disabled=!valid||!dirty;
@@ -115,6 +118,12 @@
     $('connect').hidden=value.connected;
     $('account').hidden=!value.connected;
     if(value.connected){
+      const chatV4=value.chat_model_id==='eleven_v4';
+      $('model-label').textContent=chatV4?'试听模型':'语音模型';
+      $('model').querySelector('[value="eleven_v4"]').hidden=!chatV4;
+      $('chat-model').textContent=chatV4?
+        '聊天使用 Eleven v4。归汀会把加了语气和停顿的朗读稿发给 ElevenLabs，按用量扣费。转文字只显示原文。':
+        '生成时会把这条回复的正文发给 ElevenLabs 并消耗额度。';
       $('verified').textContent='已连接 · '+new Date(value.verified*1000).toLocaleDateString('zh-CN')+' 验证';
       if(reload){
         $('sample').value=initial;
@@ -243,7 +252,7 @@
   $('sample').oninput=edit;
   $('model').onchange=edit;
   for(const k of sliders)$(k).oninput=edit;
-  $('defaults').onclick=()=>{for(const k of sliders)$(k).value=defaults[k];edit();};
+  $('defaults').onclick=()=>{for(const k of sliders)if(k!=='speed'||!$('speed-row').hidden)$(k).value=defaults[k];edit();};
   $('save').onclick=()=>request('save',{profile:config()});
   $('play').onclick=()=>{
     if(media)return play();

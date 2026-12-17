@@ -1065,9 +1065,10 @@
         <button type="button" id="el-switch" role="switch" aria-checked="false">启用试听</button>
       </section>
       <section>
-        <button type="button" id="el-chat" role="switch" aria-checked="false" aria-describedby="el-chat-hint el-chat-info">按需语音回复</button>
+        <button type="button" id="el-chat" role="switch" aria-checked="false" aria-describedby="el-chat-hint el-chat-info el-chat-model">按需语音回复</button>
         <p id="el-chat-hint"></p>
-        <p id="el-chat-info">说「我想听语音」或「用语音回我」，只有下一条回复会变成语音条。生成时会把这条回复的正文发给 ElevenLabs 并消耗额度，点开才播放。支持 API 和 Codex。</p>
+        <p id="el-chat-info">说「我想听语音」或「用语音回我」，只有下一条回复会变成语音条，点开才播放。支持 API 和 Codex。</p>
+        <p id="el-chat-model">生成时会把这条回复的正文发给 ElevenLabs 并消耗额度。</p>
       </section>
       <section id="el-config">
         <div class="el-line">
@@ -1079,15 +1080,19 @@
           <button type="button" id="el-more" class="el-link" hidden>加载更多声音</button>
         </div>
         <input type="text" id="el-id" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" placeholder="也可以直接粘贴 Voice ID">
-        <label for="el-model">语音模型</label>
+        <label for="el-model" id="el-model-label">试听模型</label>
         <select id="el-model">
           <option value="eleven_multilingual_v2">Multilingual v2 · 自然</option>
           <option value="eleven_flash_v2_5">Flash v2.5 · 快速</option>
+          <option value="eleven_v4">Eleven v4 · 与聊天相同</option>
         </select>
+        <p id="el-v4-hint" hidden>试听也会加上语气和停顿。v4 根据朗读稿控制语速。</p>
         <details id="el-tune">
-          <summary>语速与音色 <span id="el-brief"></span></summary>
-          <label for="el-speed">语速 <output for="el-speed"></output></label>
-          <input type="range" id="el-speed" min="70" max="120" step="1" value="100">
+          <summary>声音参数 <span id="el-brief"></span></summary>
+          <div id="el-speed-row">
+            <label for="el-speed">试听语速 <output for="el-speed"></output></label>
+            <input type="range" id="el-speed" min="70" max="120" step="1" value="100">
+          </div>
           <label for="el-stability">稳定度 <output for="el-stability"></output></label>
           <input type="range" id="el-stability" min="0" max="100" value="50">
           <label for="el-similarity">相似度 <output for="el-similarity"></output></label>

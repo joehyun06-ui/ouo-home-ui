@@ -253,7 +253,7 @@ for(const engine of [chromium,webkit])test('ElevenLabs · explicit opt-in, voice
     await p.evaluate(({sound,id,key})=>{
       const blank=()=>({voice_id:'',model_id:'eleven_multilingual_v2',speed:100,stability:50,similarity:75});
       const s=window.elFixture={calls:[],views:0,plays:0,revoked:[],status:{ok:true,contract_version:1,
-        revision:0,connected:false,enabled:false,chat_enabled:false,verified:0,profile:blank()}};
+        revision:0,connected:false,enabled:false,chat_enabled:false,chat_model_id:'eleven_v4',verified:0,profile:blank()}};
       const json=(data,status=200)=>new Response(JSON.stringify(data),{status});
       const revoke=URL.revokeObjectURL.bind(URL);
       URL.revokeObjectURL=url=>{s.revoked.push(url);revoke(url);};
@@ -299,6 +299,14 @@ for(const engine of [chromium,webkit])test('ElevenLabs · explicit opt-in, voice
     await at('model').selectOption('eleven_flash_v2_5');
     await at('tune').locator('summary').tap();
     await at('speed').evaluate(el=>{el.value='92';el.dispatchEvent(new Event('input'));});
+    assert.match(await at('chat-model').textContent(),/Eleven v4.*转文字只显示原文/);
+    assert.equal(await at('model-label').textContent(),'试听模型');
+    await at('model').selectOption('eleven_v4');await fits();
+    assert.equal(await at('speed').isVisible(),false);assert.equal(await at('v4-hint').isVisible(),true);
+    assert.doesNotMatch(await at('brief').textContent(),/×/);
+    await tap('defaults');await at('model').selectOption('eleven_flash_v2_5');
+    assert.equal(await at('speed').isVisible(),true);assert.equal(await at('speed').inputValue(),'92');
+    assert.equal(await at('v4-hint').isVisible(),false);
     await fits();await tap('save');await wait(/声音已保存/);await tap('close');
     await tap('open');await checked(false);
     assert.equal(await at('speed').inputValue(),'92');assert.equal(await at('model').inputValue(),'eleven_flash_v2_5');
@@ -320,8 +328,15 @@ for(const engine of [chromium,webkit])test('ElevenLabs · explicit opt-in, voice
     await tap('switch');await checked(false);
     assert.equal(await at('audio').getAttribute('src'),null);
     assert.equal(await p.evaluate(url=>elFixture.revoked.includes(url),blob),true);
-    await tap('switch');await checked(true);await p.evaluate(()=>{elFixture.wait=true;});
+    await tap('switch');await checked(true);
+    await at('model').selectOption('eleven_v4');await tap('save');await wait(/声音已保存/);
+    await tap('close');await tap('open');await checked(true);await chatCheck(false);
+    assert.equal(await at('model').inputValue(),'eleven_v4');assert.equal(await at('speed').inputValue(),'92');
+    await at('sample').fill('Really? You’re still awake?');
+    await p.evaluate(()=>{elFixture.wait=true;});
     await tap('play');await p.waitForFunction(()=>!!elFixture.done);
+    assert.equal(await p.evaluate(()=>elFixture.preview.profile.model_id),'eleven_v4');
+    assert.equal(await p.evaluate(()=>elFixture.preview.text),'Really? You’re still awake?');
     await p.evaluate(()=>{window.dispatchEvent(new Event('guiting:privacy-change'));elFixture.done();});
     await at('panel').waitFor({state:'hidden'});
     assert.equal(await at('audio').getAttribute('src'),null);
