@@ -39,7 +39,12 @@ for(const engine of [chromium,webkit])test(`confirmed continuation navigation pr
       assert.equal(await page.locator('#continuation-links-list img').count(),0);fs.mkdirSync(path.join(__dirname,'../test-artifacts'),{recursive:true});await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-links-in-${mode.toLowerCase()}-${engine.name()}.png`)});
       await page.getByRole('button',{name:'回到来源对话',exact:true}).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});await page.locator('#messages').getByText('合成原文 '+version,{exact:true}).waitFor();
       await page.locator('#message-input').fill(mode+' 来源版本草稿');await open();await page.getByRole('button',{name:'打开后续对话',exact:true}).waitFor();await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-continuation-links-out-${mode.toLowerCase()}-${engine.name()}.png`)});
+      // WebKit can report a page error if a forced reload interrupts the
+      // new chat header's GET. Finish that request before checking persistence.
+      const headerReady=page.waitForResponse(response=>
+        new URL(response.url()).pathname==='/relay/app/sessions/'+target+'/context/mode');
       await page.getByRole('button',{name:'打开后续对话',exact:true}).click();await page.locator('#continuation-links-dialog').waitFor({state:'hidden'});await page.locator('#messages').getByText('合成原文 '+target,{exact:true}).waitFor();assert.equal(await page.locator('#message-input').inputValue(),mode+' 续窗草稿');
+      await headerReady;
       await page.reload();await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');assert.equal(await page.locator('#message-input').inputValue(),mode+' 续窗草稿');
     }
     fail=true;await open();await page.getByText('续窗关系暂不可用，请联网后重试。',{exact:true}).waitFor();assert.equal(await page.locator('#continuation-links-list button').count(),0);

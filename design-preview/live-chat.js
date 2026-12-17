@@ -1590,9 +1590,17 @@
   },{passive:true});
   // Late attachments and expanded history can move the bottom after opening.
   // Only follow while the reader is still where we last placed them.
+  // Expanding a trace or its translation changes the message height. Updating
+  // the header button can resize the scrollport in turn. Coalesce those writes
+  // outside ResizeObserver delivery, and recheck the reader's position then.
+  let latestResizeFrame=0;
   const latestResize=new ResizeObserver(()=>{
-    if(followingLatest())alignLatest();
-    updateLatestButton();
+    if(latestResizeFrame)return;
+    latestResizeFrame=requestAnimationFrame(()=>{
+      latestResizeFrame=0;
+      if(followingLatest())alignLatest();
+      updateLatestButton();
+    });
   });
   for(const el of [scroll,$('#messages'),$('#live-process'),$('#continuation-history-panel')])latestResize.observe(el);
   window.addEventListener('offline',()=>{cancelOfflineRetry();client?.pause();});window.addEventListener('online',()=>{if(checkDeviceLogin())void client?.resume();});
