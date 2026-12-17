@@ -54,16 +54,16 @@
 #el-panel .el-link {background:transparent;color:var(--el-accent);font-size:14px;padding-inline:0}
 #el-panel #el-disconnect,#el-panel #el-remove {color:var(--gt-danger)}
 #el-panel #el-retry {margin:12px var(--el-pad)}
-#el-panel #el-switch {
+#el-panel :is(#el-switch,#el-chat) {
   display:flex;align-items:center;gap:10px;justify-content:space-between;width:100%;
   text-align:left;background:transparent;padding:0;color:inherit;font-size:17px;
 }
-#el-panel #el-switch::after {
+#el-panel :is(#el-switch,#el-chat)::after {
   content:"";flex:none;width:45px;height:26px;border-radius:16px;
   background:radial-gradient(circle at 13px center,var(--gt-card) 9px,transparent 10px),
     color-mix(in srgb,var(--gt-secondary) 55%,transparent);
 }
-#el-panel #el-switch[aria-checked=true]::after {
+#el-panel :is(#el-switch,#el-chat)[aria-checked=true]::after {
   background:radial-gradient(circle at 32px center,var(--gt-card) 9px,transparent 10px),var(--el-accent);
 }
 #el-panel input:not([type=range]),#el-panel select,#el-panel textarea {
@@ -82,3 +82,47 @@
   #el-panel header {position:relative;padding-block:10px}
   #el-panel #el-notice:not(:empty){top:0}
 }
+
+/* A single voice note stays inside its own message bubble. */
+#el-panel #el-chat-hint {color:var(--gt-link)}
+#messages .vr-note {
+  --vr-accent:color-mix(in srgb,var(--gt-link) 76%,var(--gt-warning));
+  display:flex;align-items:center;gap:7px;width:min(64vw,244px);max-width:100%;
+  white-space:normal;font:500 13px/1.4 var(--gt-font-sans);margin:-3px 0;
+}
+#messages .vr-note button {
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  min-height:44px;min-width:44px;border:0;border-radius:14px;
+  font:inherit;padding:0;background:transparent;color:var(--vr-accent);
+  cursor:pointer;touch-action:manipulation;
+}
+#messages .vr-note .vr-play {flex:1;justify-content:flex-start}
+#messages .vr-note .vr-text {flex:none;padding-inline:3px;font-size:12px;color:var(--gt-secondary)}
+#messages .vr-note .vr-length {flex:none;font-variant-numeric:tabular-nums}
+#messages .vr-note button:disabled {cursor:default}
+#messages .vr-note button:active:enabled {opacity:.72}
+#messages .vr-note button:focus-visible {outline:2px solid var(--gt-focus);outline-offset:1px}
+.vr-glyph {
+  width:32px;height:32px;flex:none;display:grid;place-items:center;
+  border-radius:50%;background:var(--vr-accent);color:var(--gt-card);
+}
+.vr-glyph::before {content:"";width:11px;height:13px;background:currentColor;clip-path:polygon(10% 0,100% 50%,10% 100%);transform:translateX(1px)}
+.vr-note[data-state=playing] .vr-glyph::before {clip-path:none;background:linear-gradient(90deg,currentColor 32%,transparent 32% 68%,currentColor 68%);transform:none}
+.vr-note:is([data-state=pending],[data-state=loading]) .vr-glyph::before {
+  border:2px solid currentColor;border-top-color:transparent;border-radius:50%;
+  width:12px;height:12px;clip-path:none;background:transparent;animation:vr-load 1s linear infinite;
+}
+@keyframes vr-load {to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){
+  .vr-note:is([data-state=pending],[data-state=loading]) .vr-glyph::before {animation:none}
+}
+.vr-wave {
+  --vr-progress:0%;position:relative;display:flex;align-items:center;
+  flex:1;min-width:0;gap:2px;overflow:hidden;height:28px;color:var(--vr-accent);
+}
+.vr-wave i {height:12px;min-width:1px;flex:1;border-radius:3px;background:currentColor}
+.vr-note:is([data-state=playing],[data-state=paused]) .vr-wave {
+  mask-image:linear-gradient(90deg,#000 var(--vr-progress),rgba(0,0,0,.33) var(--vr-progress));
+}
+#messages .vr-note+.message-content:not([hidden]) {margin-top:9px;border-top:1px solid var(--gt-hairline);padding-top:9px}
+#messages .vr-fallback {font:500 12px/1.5 var(--gt-font-sans);color:var(--gt-secondary)}

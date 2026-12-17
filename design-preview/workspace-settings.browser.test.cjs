@@ -141,7 +141,7 @@ test('MCP drafts persist and edit safely; call information is in chat tools; sam
       await page.getByRole('button',{name:'关闭聊天工具'}).click();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     }
-    await page.locator('#message-input').fill('保留通话前的草稿');await chooseChatTool(page,'#call-button');await page.getByText('实时通话尚未开放。要试听 ElevenLabs 的声音，请前往「设置 → 声音与试听」。').waitFor();
+    await page.locator('#message-input').fill('保留通话前的草稿');await chooseChatTool(page,'#call-button');await page.getByText('实时通话尚未开放。可在「设置 → 声音与试听」开启按需语音回复，然后在聊天里说「我想听语音」。').waitFor();
     await page.getByRole('button',{name:'知道了',exact:true}).click();assert.equal(await page.locator('#message-input').inputValue(),'保留通话前的草稿');assert.equal(await page.evaluate(()=>window.micRequests),0);
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-mcp]').click();
     await page.locator('#mcp-name').fill('阅读小窝');await page.locator('#mcp-url').fill('https://reading.example/mcp?token=do-not-save');await page.locator('#mcp-save').click();
@@ -253,7 +253,7 @@ for(const engine of [chromium,webkit])test('ElevenLabs · explicit opt-in, voice
     await p.evaluate(({sound,id,key})=>{
       const blank=()=>({voice_id:'',model_id:'eleven_multilingual_v2',speed:100,stability:50,similarity:75});
       const s=window.elFixture={calls:[],views:0,plays:0,revoked:[],status:{ok:true,contract_version:1,
-        revision:0,connected:false,enabled:false,verified:0,profile:blank()}};
+        revision:0,connected:false,enabled:false,chat_enabled:false,verified:0,profile:blank()}};
       const json=(data,status=200)=>new Response(JSON.stringify(data),{status});
       const revoke=URL.revokeObjectURL.bind(URL);
       URL.revokeObjectURL=url=>{s.revoked.push(url);revoke(url);};
@@ -271,8 +271,9 @@ for(const engine of [chromium,webkit])test('ElevenLabs · explicit opt-in, voice
         }
         s.calls.push(v.action);
         if(v.action==='enable')value.enabled=v.enabled;
+        if(v.action==='enable_chat')value.chat_enabled=v.enabled;
         if(v.action==='save')value.profile=v.profile;
-        if(v.action==='disconnect')Object.assign(value,{connected:false,enabled:false,verified:0,profile:blank()});
+        if(v.action==='disconnect')Object.assign(value,{connected:false,enabled:false,chat_enabled:false,verified:0,profile:blank()});
         if(v.action==='voices')return json({ok:true,voices:[{name:'归汀 · 夜',id}],cursor:''});
         if(v.action==='preview'){
           s.preview=v;
@@ -292,6 +293,7 @@ for(const engine of [chromium,webkit])test('ElevenLabs · explicit opt-in, voice
     await at('key').fill(key);await tap('link');await checked(false);await fits();
     assert.equal(await at('play').isDisabled(),true);
     assert.equal(await at('key').inputValue(),'');
+    assert.equal(await at('chat').isDisabled(),true);
     await tap('list');await at('voices').selectOption(id);
     assert.equal(await at('id').inputValue(),id);
     await at('model').selectOption('eleven_flash_v2_5');
@@ -301,14 +303,17 @@ for(const engine of [chromium,webkit])test('ElevenLabs · explicit opt-in, voice
     await tap('open');await checked(false);
     assert.equal(await at('speed').inputValue(),'92');assert.equal(await at('model').inputValue(),'eleven_flash_v2_5');
     assert.equal(await at('id').inputValue(),id);assert.equal(await at('play').isDisabled(),true);
-    await tap('switch');await checked(true);
-    assert.deepEqual(await p.evaluate(()=>elFixture.calls),['connect','voices','save','enable']);
+    const chatCheck=v=>p.locator('#el-chat[aria-checked="'+v+'"]').waitFor();
+    await chatCheck(false);await tap('chat');await chatCheck(true);await checked(false);
+    await tap('close');await tap('open');await chatCheck(true);await checked(false);
+    await tap('chat');await chatCheck(false);await tap('switch');await checked(true);await chatCheck(false);
+    assert.deepEqual(await p.evaluate(()=>elFixture.calls),['connect','voices','save','enable_chat','enable_chat','enable']);
     await at('sample').fill('试听时才会用到的句子。');
     await tap('play');await wait(/不会重复生成/);
     const blob=await at('audio').getAttribute('src');assert.match(blob,/^blob:/);
     await tap('play');assert.equal(await p.evaluate(()=>elFixture.plays),2);
     const f=await p.evaluate(()=>({preview:elFixture.preview,calls:elFixture.calls}));
-    assert.deepEqual(f.calls,['connect','voices','save','enable','preview']);
+    assert.deepEqual(f.calls,['connect','voices','save','enable_chat','enable_chat','enable','preview']);
     assert.deepEqual(Object.keys(f.preview).sort(),['action','attempt','profile','revision','text']);
     assert.equal(f.preview.text,'试听时才会用到的句子。');assert.equal(f.preview.profile.speed,92);
     assert.match(f.preview.attempt,/^[a-f0-9]{32}$/);

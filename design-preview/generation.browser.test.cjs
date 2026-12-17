@@ -339,3 +339,99 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();for(const stream of streams)stream.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+for(const engine of [chromium,webkit])test('one requested voice note, transcript and teardown in '+engine.name(),{timeout:60000},async()=>{
+  const provider=engine===chromium?'api':'codex',sid=provider+'-voice';
+  const server=createPreview({fixture:false}),serve=server.listeners('request')[0],streams=new Set(),calls=[],errors=[];
+  let browser,held=null,late=false,polls=0;
+  const emit=value=>{for(const stream of streams)stream.write('data: '+JSON.stringify(value)+'\n\n');};
+  const item=(id,from,text,meta)=>({id,from,text,kind:from==='human'?'user':'reply',ts:new Date().toISOString(),meta:{api_session:sid,channel:'web',provider,...meta}});
+  const human=item(1,'human','我想听语音',{source:'relay',web_context_v1:{voice_request:3}});
+  const answer=item(2,'ai','等你靠近一点，再和你说晚安。',{source:provider+'_generation',generation_id:provider+'-gen-1',finish_reason:'completed',reply_to:'1',voice_reply:Math.floor(Date.now()/1000)});
+  const regular=item(4,'ai','这一条只用文字。',{finish_reason:'completed',reply_to:'3'});
+  const messages=[human];
+  server.removeAllListeners('request');
+  server.on('request',async(req,res)=>{
+    const url=new URL(req.url,'http://local');
+    if(!url.pathname.startsWith('/relay/'))return serve(req,res);
+    const json=(v,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(v));
+    if((req.headers.authorization||'Bearer '+url.searchParams.get('token'))!=='Bearer voice-fixture')return json({},401);
+    const endpoint=url.pathname.slice(6);
+    if(endpoint==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;}
+    if(endpoint==='/app/provider/capabilities')return json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true,generation_controls:true},codex:{create:true,generation_controls:true}}}});
+    if(endpoint==='/app/sessions')return json({sessions:[{id:sid,title:'归汀',provider}],active_session:sid,legacy_available:false});
+    if(endpoint==='/app/history')return json({messages:messages.filter(m=>m.id>Number(url.searchParams.get('since')))});
+    if(endpoint.endsWith('/generation'))return json({ok:true,contract_version:1,api_session:sid,generation:null,snapshot:null});
+    if(endpoint==='/app/elevenlabs/voice'){
+      const chunks=[];for await(const x of req)chunks.push(x);
+      const input=JSON.parse(Buffer.concat(chunks));calls.push(input);
+      if(input.action==='status'){
+        if(input.message_id===6)return json({ok:true,status:'failed',seconds:null});
+        return ++polls===1?json({ok:true,status:'pending',seconds:null}):json({ok:true,status:'ready',seconds:3});
+      }
+      const sound=()=>res.writeHead(200,{'Content-Type':'audio/mpeg','Cache-Control':'no-store'}).end(fs.readFileSync(path.join(__dirname,'../send.mp3')));
+      if(late){held=sound;return;}return sound();
+    }
+    json({},404);
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  try{
+    browser=await engine.launch();
+    const page=await browser.newPage({viewport:{width:engine===webkit?375:320,height:812},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+    page.setDefaultTimeout(12000);
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await page.addInitScript(apiBase=>{
+      window.GUITING_CONFIG={apiBase};
+      window.playCount=0;window.stopCount=0;
+      window.Audio=class{
+        paused=true;ended=false;
+        async play(){this.paused=false;playCount++;this.onplaying?.();}
+        pause(){this.paused=true;stopCount++;this.onpause?.();}
+        removeAttribute(){this.src='';}
+        load(){}
+      };
+    },origin+'/relay');
+    await page.goto(origin+'/design-preview/?page=chat');
+    await chooseChatTool(page,'#model-button');await page.locator('#relay-secret').fill('voice-fixture');
+    await page.locator('#live-connect').click();
+    await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.locator('#messages .human').getByText(human.text,{exact:true}).waitFor();
+    const gid=provider+'-gen-1';
+    emit({type:'reply_snapshot',provider,api_session:sid,generation_id:gid,stream_id:gid,canonical_message_id:1,epoch:'web-voice',revision:1,text:'内容还没有完成'});
+    await page.getByText('正在准备语音…',{exact:true}).waitFor();
+    assert.equal(await page.getByText('内容还没有完成').first().isVisible(),false);
+    messages.push(answer);emit(answer);
+    const note=page.locator('[data-message-id="2"] .vr-note'),player=note.locator('.vr-play'),toggle=note.locator('.vr-text');
+    await note.locator('.vr-length').getByText('3″',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>playCount),0);
+    assert.equal(calls.some(c=>c.action==='play'),false);
+    const body=page.locator('[data-message-id="2"] .message-content');
+    assert.equal(await body.isVisible(),false);
+    await toggle.tap();assert.equal(await body.innerText(),answer.text);
+    await toggle.tap();assert.equal(await body.isVisible(),false);
+    assert.ok(await note.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1));
+    await player.tap();await note.locator('[aria-label^="暂停语音"]').waitFor();
+    await player.tap();await note.locator('[aria-label^="继续播放"]').waitFor();
+    await player.tap();await note.locator('[aria-label^="暂停语音"]').waitFor();
+    assert.equal(calls.filter(c=>c.action==='play').length,1);
+    emit(item(3,'human','好呀',{}));emit(regular);
+    await page.locator('#messages').getByText(regular.text,{exact:true}).waitFor();
+    assert.equal(await page.locator('.vr-note').count(),1);
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
+    await page.waitForFunction(()=>stopCount>=2);
+    await note.locator('[aria-label^="播放语音"]').waitFor();
+    emit({...answer,id:6,text:'语音没有生成时仍能看到文字',meta:{...answer.meta,reply_to:'5',generation_id:provider+'-gen-5'}});
+    await page.locator('#messages').getByText('语音没有生成时仍能看到文字',{exact:true}).waitFor();
+    late=true;await player.tap();
+    await page.waitForFunction(()=>document.querySelector('[data-message-id="2"] .vr-note').dataset.state==='loading');
+    for(let i=0;!held&&i<60;i++)await new Promise(r=>setTimeout(r,25));
+    assert.ok(held);
+    await page.locator('#chat-back').tap();held();held=null;
+    await page.locator('#page-list').waitFor();
+    assert.equal(await page.evaluate(()=>playCount),2);
+    assert.deepEqual(errors,[]);
+    assert.ok(calls.every(c=>Object.keys(c).sort().join(',')==='action,message_id,session_id'&&c.session_id===sid&&[2,6].includes(c.message_id)));
+  }finally{held?.();await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();server.close();}
+});

@@ -340,7 +340,14 @@
     article.readingKey=readingKey(m);
     const retryId=view.stoppedPrompt===m.id?m.id:view.regenerate?.prompt_id===m.id?view.regenerate.reply_id:null;
     const stoppedVersions=client.stoppedVersions(m);
-    const signature=JSON.stringify([m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.model_route,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.thought_id,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
+    const voice=window.GuitingVoiceReply;
+    const note=voice&&m.from==='ai'&&m.kind==='reply'&&!m.incomplete&&!m.streaming&&
+      m.meta?.finish_reason==='completed'&&Number.isSafeInteger(m.id)&&Number.isSafeInteger(m.meta.voice_reply)&&
+      !m.meta.version_copy&&!m.meta.branch_origin&&m.meta.api_session===client.state.active;
+    const voicing=voice&&m.streaming&&!m.incomplete&&m.from==='ai'&&m.kind==='reply'&&view.messages.some(q=>
+      q.from==='human'&&q.meta?.web_context_v1?.voice_request>0&&
+      m.meta?.generation_id===view.session.provider+'-gen-'+q.id);
+    const signature=JSON.stringify([note,voicing,m.meta?.voice_reply,m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.model_route,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.thought_id,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -364,8 +371,12 @@
       let details=bubble.querySelector('.live-thinking');
       if(!details){details=document.createElement('details');details.className='live-thinking';const summary=document.createElement('summary');summary.textContent='公开摘要';details.append(summary,text);}
       parts.push(details);
-    }else parts.push(text);
-    if(m.streaming){const label=bubble.querySelector('.live-message-state') || document.createElement('small');label.className='live-message-state';label.textContent=m.incomplete?'连接曾中断，等待完整回复…':'正在回复…';parts.push(label);}
+    }else {
+      if(note)parts.push(voice.mount(article,m,text,client.state.active));
+      else text.hidden=!!voicing;
+      parts.push(text);
+    }
+    if(m.streaming){const label=bubble.querySelector('.live-message-state') || document.createElement('small');label.className='live-message-state';label.textContent=m.incomplete?'连接曾中断，等待完整回复…':voicing?'正在准备语音…':'正在回复…';parts.push(label);}
     else if(['interrupted','failed'].includes(m.meta?.finish_reason)){const label=document.createElement('small');label.className='live-message-state';label.textContent=m.meta.finish_reason==='failed'?'回复未完成，已保留收到的内容':m.meta.provider==='api'?'已停止接收':'已停止生成';parts.push(label);}
     const stamp=article.querySelector('.message-timestamp') || document.createElement('time');stamp.className='message-timestamp';stamp.textContent=window.GuitingHomeData.messageTime(m.ts);stamp.hidden=!stamp.textContent;if(stamp.textContent){stamp.dateTime=m.ts;stamp.title=new Date(m.ts).toLocaleString('zh-CN');}article.querySelector('.message-body').prepend(stamp);
     // Leave the content subtree attached during streaming so focused controls
@@ -697,6 +708,7 @@
       previous=message;
     }
     sequence.forEach((node,index)=>{const expected=$('#messages').childNodes[index];if(node!==expected)$('#messages').insertBefore(node,expected||null);});
+    window.GuitingVoiceReply?.update();
     ui.checkMessageOptions();
     const pending=client.pendingVersion();if(pending){const recovery=document.createElement('div');recovery.id='message-version-recovery';recovery.className='message-version-recovery';recovery.append(document.createTextNode('新版本尚未完成 '),versionNav(pending));$('#messages').append(recovery);}
     const branches=client.conversationBranches();

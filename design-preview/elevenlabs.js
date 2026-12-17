@@ -1,4 +1,4 @@
-/* Manual ElevenLabs sound checks only. Keep credentials and preview media out of chat and browser storage. */
+/* Separate consent for sound checks and one-turn voice replies. No local credential storage. */
 (() => {
   'use strict';
   const $=id=>document.getElementById('el-'+id);
@@ -10,6 +10,7 @@
   const errors={
     access:'请核对密钥和「用户」读取权限。',
     key:'请粘贴完整的 ElevenLabs API Key。',
+    voice_required:'先选一个声音并保存，再打开按需语音回复。',
     voice:'请核对 Voice ID、声音权限和语音模型。',
     text:'试听文本限 1–120 字，请用一行普通文字。',
     disabled:'请先启用试听。',
@@ -35,6 +36,8 @@
     const p=data?.profile;
     if(data?.ok!==true||data.contract_version!==1||!Number.isSafeInteger(data.revision)||data.revision<0||
         typeof data.connected!=='boolean'||typeof data.enabled!=='boolean'||data.enabled&&!data.connected||
+        (data.chat_enabled!==undefined&&typeof data.chat_enabled!=='boolean')||
+        (data.chat_enabled&&(!data.connected||!goodId(p?.voice_id)))||
         !Number.isSafeInteger(data.verified)||data.verified<0||data.verified>8640000000000||
         data.connected!==(data.verified>0)||!p||!models.includes(p.model_id)||
         !(p.voice_id===''||goodId(p.voice_id))||
@@ -66,6 +69,8 @@
     for(const k of ['verified','count','brief','hint'])$(k).textContent='';
     $('tune').open=false;
     $('switch').setAttribute('aria-checked','false');
+    $('chat').setAttribute('aria-checked','false');
+    $('chat-hint').textContent='';
     $('disconnect').hidden=false;
     for(const k of ['connect','account','confirm','picker','more','retry'])$(k).hidden=true;
     say();busy(false);
@@ -96,6 +101,11 @@
     $('play').textContent=!media?'生成试听':!audio.paused?'暂停播放':audio.currentTime&&!audio.ended?'继续播放':'再听一次';
     const valid=goodId(p.voice_id);
     $('save').disabled=!valid||!dirty;
+    $('chat').setAttribute('aria-checked',String(state.chat_enabled===true));
+    $('chat').disabled=state.chat_enabled===undefined||(!state.chat_enabled&&(!state.profile.voice_id||dirty));
+    $('chat-hint').textContent=state.chat_enabled===undefined?'请先更新归汀服务端。':
+      state.chat_enabled?(dirty?'正在使用之前保存的声音。':'已开启，普通消息仍然用文字回复。'):
+      $('chat').disabled?errors.voice_required:'默认关闭。此开关与试听相互独立。';
     $('play').disabled=!state.enabled||!valid||!text.trim()||/[\r\n<>]/.test(text);
     $('hint').textContent=!valid?'请先选择声音或填写 Voice ID。':!state.enabled?'打开上方「启用试听」即可试音。':
       !text.trim()||/[\r\n<>]/.test(text)?errors.text:dirty?'试听使用当前参数，保存后下次继续使用。':'当前声音已保存。';
@@ -176,13 +186,15 @@
       }else{
         const value=checked(result);
         if(action&&(value.revision!==previous.revision+1||value.connected!==(action!=='disconnect')||
-           action==='enable'&&value.enabled!==fields.enabled||action==='connect'&&value.enabled||
+           action==='enable'&&value.enabled!==fields.enabled||action==='enable_chat'&&value.chat_enabled!==fields.enabled||
+           action==='connect'&&(value.enabled||value.chat_enabled)||
            action==='save'&&Object.keys(fields.profile).some(k=>value.profile[k]!==fields.profile[k])))throw Error('response');
         if(action==='disconnect'){
           const old=owner;forget();owner=old;panel.scrollTop=0;
         }
         render(value,!action||action==='connect');
-        say(({connect:'账号已连接，试听默认关闭。',verify:'账号验证成功。',disconnect:'已断开并移除密钥。',save:'声音已保存。'})[action]);
+        if(action==='enable_chat'||action==='disconnect')window.dispatchEvent(new Event('guiting:voice-change'));
+        say(({enable_chat:value.chat_enabled?'已开启。试着说「我想听语音」。':'已关闭按需语音回复。',connect:'账号已连接，试听和语音回复默认关闭。',verify:'账号验证成功。',disconnect:'已断开并移除密钥。',save:'声音已保存。'})[action]);
       }
     }catch(e){
       if(job!==active||!panel.open)return;
@@ -222,6 +234,7 @@
     if(state.enabled)dropAudio();
     void request('enable',{enabled:!state.enabled});
   };
+  $('chat').onclick=()=>request('enable_chat',{enabled:!state.chat_enabled});
   $('list').onclick=()=>request('voices',{cursor:''});
   $('more').onclick=()=>request('voices',{cursor});
   function edit(){dropAudio();say();sync();}
