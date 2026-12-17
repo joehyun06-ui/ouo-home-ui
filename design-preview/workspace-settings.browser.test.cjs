@@ -141,7 +141,7 @@ test('MCP drafts persist and edit safely; call information is in chat tools; sam
       await page.getByRole('button',{name:'关闭聊天工具'}).click();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     }
-    await page.locator('#message-input').fill('保留通话前的草稿');await chooseChatTool(page,'#call-button');await page.getByText('ElevenLabs 尚未接入。接好之后，就可以从这里开始通话。').waitFor();
+    await page.locator('#message-input').fill('保留通话前的草稿');await chooseChatTool(page,'#call-button');await page.getByText('实时通话尚未开放。要试听 ElevenLabs 的声音，请前往「设置 → 声音与试听」。').waitFor();
     await page.getByRole('button',{name:'知道了',exact:true}).click();assert.equal(await page.locator('#message-input').inputValue(),'保留通话前的草稿');assert.equal(await page.evaluate(()=>window.micRequests),0);
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-mcp]').click();
     await page.locator('#mcp-name').fill('阅读小窝');await page.locator('#mcp-url').fill('https://reading.example/mcp?token=do-not-save');await page.locator('#mcp-save').click();
@@ -224,4 +224,111 @@ for(const engine of [chromium,webkit])test('Reviewed plugin permissions and chan
     await page.evaluate(()=>{window.authenticated=false;window.dispatchEvent(new Event('guiting:auth-change'));});
     assert.equal(await el('#mcp-policy').isVisible(),false);assert.equal(await el('#mcp-rule-list').textContent(),'');assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+for(const engine of [chromium,webkit])test('ElevenLabs · explicit opt-in, voice settings, preview and cleanup in '+engine.name(),{timeout:85000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try{
+    browser=await engine.launch();
+    const p=await browser.newPage({viewport:{width:320,height:645},hasTouch:true,isMobile:true,serviceWorkers:'block'});
+    const errors=[],outside=[];
+    p.on('pageerror',e=>errors.push(e.message));
+    await p.route('**/*',r=>{
+      if(new URL(r.request().url()).origin===origin)return r.continue();
+      outside.push(r.request().url());return r.abort();
+    });
+    p.setDefaultTimeout(8000);
+    await p.goto(origin+'/design-preview/?page=desktop');
+    await p.locator('#rd-dock [data-relic-action="settings"]').tap();
+    const at=id=>p.locator('#el-'+id), tap=id=>at(id).tap();
+    const wait=s=>at('notice').getByText(s).waitFor();
+    const checked=v=>p.locator('#el-switch[aria-checked="'+v+'"]').waitFor();
+    const fits=async()=>assert.equal(await at('panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    const key='offline-key-for-voice-connection',id='ExampleVoice00000001';
+    await tap('open');await wait(/请先在/);await tap('close');
+    const sound=require('node:fs').readFileSync(require.resolve('../send.mp3')).toString('base64');
+    await p.evaluate(({sound,id,key})=>{
+      const blank=()=>({voice_id:'',model_id:'eleven_multilingual_v2',speed:100,stability:50,similarity:75});
+      const s=window.elFixture={calls:[],views:0,plays:0,revoked:[],status:{ok:true,contract_version:1,
+        revision:0,connected:false,enabled:false,verified:0,profile:blank()}};
+      const json=(data,status=200)=>new Response(JSON.stringify(data),{status});
+      const revoke=URL.revokeObjectURL.bind(URL);
+      URL.revokeObjectURL=url=>{s.revoked.push(url);revoke(url);};
+      const audio=document.querySelector('#el-audio');
+      audio.play=async()=>{s.plays++;throw new DOMException('gesture needed','NotAllowedError');};
+      window.GuiTingProviderHost={authenticated:()=>true,request:async(path,opt)=>{
+        if(path!=='/app/elevenlabs'||opt.cache!=='no-store'||opt.redirect!=='error')throw Error('unexpected route');
+        const value=s.status;
+        if(!opt.body){s.views++;return json(value);}
+        const v=JSON.parse(opt.body);
+        if(v.revision!==value.revision)return json({error:'changed'},409);
+        if(v.action==='connect'){
+          if(v.key!==key)return json({error:'access',detail:v.key},403);
+          value.connected=true;value.verified=1797490000;
+        }
+        s.calls.push(v.action);
+        if(v.action==='enable')value.enabled=v.enabled;
+        if(v.action==='save')value.profile=v.profile;
+        if(v.action==='disconnect')Object.assign(value,{connected:false,enabled:false,verified:0,profile:blank()});
+        if(v.action==='voices')return json({ok:true,voices:[{name:'归汀 · 夜',id}],cursor:''});
+        if(v.action==='preview'){
+          s.preview=v;
+          if(s.wait)await new Promise(done=>{s.done=done;});
+          return new Response(Uint8Array.from(atob(sound),a=>a.charCodeAt(0)),{headers:{'content-type':'audio/mpeg'}});
+        }
+        value.revision++;
+        return json(value);
+      }};
+    },{sound,id,key});
+    await tap('open');await at('key').waitFor();await fits();
+    const dashboard=at('connect').locator('a');
+    assert.equal(await dashboard.getAttribute('href'),'https://elevenlabs.io/app/api/api-keys');
+    assert.match(await dashboard.getAttribute('rel'),/noreferrer/);
+    await at('key').fill('invalid-key-not-for-display');await tap('link');await wait(/密钥和/);
+    assert.equal(await at('key').inputValue(),'');assert.doesNotMatch(await at('panel').textContent(),/invalid-key/);
+    await at('key').fill(key);await tap('link');await checked(false);await fits();
+    assert.equal(await at('play').isDisabled(),true);
+    assert.equal(await at('key').inputValue(),'');
+    await tap('list');await at('voices').selectOption(id);
+    assert.equal(await at('id').inputValue(),id);
+    await at('model').selectOption('eleven_flash_v2_5');
+    await at('tune').locator('summary').tap();
+    await at('speed').evaluate(el=>{el.value='92';el.dispatchEvent(new Event('input'));});
+    await fits();await tap('save');await wait(/声音已保存/);await tap('close');
+    await tap('open');await checked(false);
+    assert.equal(await at('speed').inputValue(),'92');assert.equal(await at('model').inputValue(),'eleven_flash_v2_5');
+    assert.equal(await at('id').inputValue(),id);assert.equal(await at('play').isDisabled(),true);
+    await tap('switch');await checked(true);
+    assert.deepEqual(await p.evaluate(()=>elFixture.calls),['connect','voices','save','enable']);
+    await at('sample').fill('试听时才会用到的句子。');
+    await tap('play');await wait(/不会重复生成/);
+    const blob=await at('audio').getAttribute('src');assert.match(blob,/^blob:/);
+    await tap('play');assert.equal(await p.evaluate(()=>elFixture.plays),2);
+    const f=await p.evaluate(()=>({preview:elFixture.preview,calls:elFixture.calls}));
+    assert.deepEqual(f.calls,['connect','voices','save','enable','preview']);
+    assert.deepEqual(Object.keys(f.preview).sort(),['action','attempt','profile','revision','text']);
+    assert.equal(f.preview.text,'试听时才会用到的句子。');assert.equal(f.preview.profile.speed,92);
+    assert.match(f.preview.attempt,/^[a-f0-9]{32}$/);
+    await tap('switch');await checked(false);
+    assert.equal(await at('audio').getAttribute('src'),null);
+    assert.equal(await p.evaluate(url=>elFixture.revoked.includes(url),blob),true);
+    await tap('switch');await checked(true);await p.evaluate(()=>{elFixture.wait=true;});
+    await tap('play');await p.waitForFunction(()=>!!elFixture.done);
+    await p.evaluate(()=>{window.dispatchEvent(new Event('guiting:privacy-change'));elFixture.done();});
+    await at('panel').waitFor({state:'hidden'});
+    assert.equal(await at('audio').getAttribute('src'),null);
+    assert.equal(await at('sample').inputValue(),'');assert.equal(await at('id').inputValue(),'');
+    assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/offline-key-for|试听时才会/);
+    await tap('open');await checked(true);await p.evaluate(()=>elFixture.status.revision++);
+    await tap('switch');await wait(/有变化/);await tap('retry');await checked(true);
+    await tap('disconnect');await tap('cancel');await checked(true);
+    await tap('disconnect');await tap('remove');await at('key').waitFor();
+    assert.equal(await p.evaluate(()=>elFixture.status.connected),false);
+    await at('key').fill(key);await p.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
+    await at('panel').waitFor({state:'hidden'});assert.equal(await at('key').inputValue(),'');
+    assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
+  }finally{await browser?.close();server.closeAllConnections();server.close();}
 });

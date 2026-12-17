@@ -1,0 +1,84 @@
+/* Self-contained sound check. Both desktop themes use the same controls. */
+#el-panel {
+  --el-pad:clamp(17px,5.5vw,26px);
+  --el-tint:color-mix(in srgb,var(--gt-link) 9%,var(--gt-card));
+  --el-accent:color-mix(in srgb,var(--gt-link) 70%,var(--gt-warning));
+  position:fixed;inset:var(--viewport-top,0px) 0 var(--viewport-bottom,0px);
+  box-sizing:border-box;width:min(calc(100% - 22px),438px);max-width:100%;margin:auto;
+  max-height:calc(var(--visible-height,100dvh) - 24px);
+  overflow:auto;overscroll-behavior:contain;padding:0 0 max(14px,env(safe-area-inset-bottom));
+  border:0;border-radius:25px;box-shadow:var(--gt-shadow-shell);background:var(--gt-card);
+  color:var(--gt-text);font:14px/1.6 var(--gt-font-sans);text-align:left;scroll-padding-top:126px;
+}
+#el-panel::backdrop {background:var(--gt-backdrop);backdrop-filter:blur(12px)}
+#el-panel * {min-width:0;box-sizing:border-box}
+#el-panel header {
+  display:flex;align-items:center;gap:13px;background:linear-gradient(105deg,var(--el-tint),var(--gt-card));
+  padding:18px var(--el-pad);position:sticky;top:0;z-index:2;border-radius:24px 24px 0 0;
+}
+#el-panel .el-emblem {flex:none;width:50px;height:50px;fill:none;stroke:var(--el-accent);stroke-width:.65}
+#el-panel .el-emblem circle:nth-child(2){stroke-dasharray:1 2}
+#el-panel .el-emblem path {stroke-linecap:round;stroke-width:2.1;transform-origin:center}
+#el-panel[data-playing=true] .el-emblem path {animation:el-wave .8s ease-in-out infinite alternate}
+@keyframes el-wave {from{transform:scaleY(.45)}to{transform:scaleY(1)}}
+@media(prefers-reduced-motion:reduce){#el-panel[data-playing=true] .el-emblem path {animation:none}}
+#el-panel header small {letter-spacing:.14em;color:var(--el-accent);line-height:1.3}
+#el-panel h2 {margin:0;font:600 22px/1.4 var(--gt-font-serif);color:inherit;letter-spacing:.04em}
+#el-panel section {padding:14px 0;margin:0 var(--el-pad)}
+#el-panel section+section {border-top:1px solid color-mix(in srgb,var(--gt-text) 13%,transparent)}
+#el-panel p,#el-panel small,#el-verified,#el-brief {
+  font:400 13px/1.6 var(--gt-font-sans);color:var(--gt-secondary);margin:0;
+}
+#el-panel p {margin:8px 0;overflow-wrap:anywhere}
+#el-panel .el-line,#el-panel .el-actions,#el-panel label,#el-panel summary {
+  display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;
+}
+#el-panel .el-line {min-height:34px}
+#el-panel label,#el-panel summary {font-size:15px;font-weight:550}
+#el-panel summary {cursor:pointer;min-height:43px;list-style:none;justify-content:flex-start}
+#el-panel summary::-webkit-details-marker {display:none}
+#el-panel summary::after {content:"›";margin-inline-start:auto;font-size:21px;color:var(--el-accent);transform:rotate(90deg)}
+#el-panel details[open] summary::after {transform:rotate(-90deg)}
+#el-panel output,#el-panel a {color:var(--el-accent);font-size:14px}
+#el-panel button {
+  display:block;cursor:pointer;border:0;box-shadow:none;border-radius:14px;
+  min-height:44px;padding:7px 13px;background:var(--el-tint);color:var(--gt-link);
+  font:550 15px/1.4 var(--gt-font-sans);letter-spacing:0;
+}
+#el-panel button:disabled {opacity:.5;cursor:default}
+#el-panel button:active:not(:disabled) {opacity:.75}
+#el-panel :is(button,input,select,textarea,summary,a):focus-visible {outline:2px solid var(--gt-focus);outline-offset:1px}
+#el-panel #el-close {font:24px/1 var(--gt-font-sans);width:42px;height:42px;min-height:42px;padding:0;border-radius:50%;margin-left:auto;flex:none}
+#el-panel .el-primary {background:var(--el-accent);color:var(--gt-card)}
+#el-panel #el-link {margin:18px 0 12px;width:100%}
+#el-panel .el-link {background:transparent;color:var(--el-accent);font-size:14px;padding-inline:0}
+#el-panel #el-disconnect,#el-panel #el-remove {color:var(--gt-danger)}
+#el-panel #el-retry {margin:12px var(--el-pad)}
+#el-panel #el-switch {
+  display:flex;align-items:center;gap:10px;justify-content:space-between;width:100%;
+  text-align:left;background:transparent;padding:0;color:inherit;font-size:17px;
+}
+#el-panel #el-switch::after {
+  content:"";flex:none;width:45px;height:26px;border-radius:16px;
+  background:radial-gradient(circle at 13px center,var(--gt-card) 9px,transparent 10px),
+    color-mix(in srgb,var(--gt-secondary) 55%,transparent);
+}
+#el-panel #el-switch[aria-checked=true]::after {
+  background:radial-gradient(circle at 32px center,var(--gt-card) 9px,transparent 10px),var(--el-accent);
+}
+#el-panel input:not([type=range]),#el-panel select,#el-panel textarea {
+  display:block;width:100%;min-height:45px;border:0;border-radius:13px;padding:10px 12px;
+  background:var(--gt-field);color:var(--gt-text);font:16px/1.5 var(--gt-font-sans);
+  margin:4px 0 12px;box-shadow:none;resize:vertical;
+}
+#el-panel :is(input,textarea)::placeholder {color:var(--gt-secondary);opacity:.85;font-size:14px}
+#el-panel input[type=range] {width:100%;height:32px;margin:1px 0 7px;accent-color:var(--el-accent)}
+#el-panel .el-actions {margin:12px 0 6px}
+#el-panel .el-actions button {flex:1 1 104px}
+#el-panel #el-notice:not(:empty) {position:sticky;top:86px;z-index:1;padding:10px var(--el-pad);background:var(--gt-raised);color:var(--gt-link)}
+#el-panel #el-notice[data-error=true] {color:var(--gt-danger)}
+#el-panel[data-busy=true] #el-account,#el-panel[data-busy=true] #el-connect {opacity:.7}
+@media(max-height:480px){
+  #el-panel header {position:relative;padding-block:10px}
+  #el-panel #el-notice:not(:empty){top:0}
+}

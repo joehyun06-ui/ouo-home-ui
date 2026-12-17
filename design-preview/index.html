@@ -72,6 +72,7 @@
   <script src="interaction-mode.js" defer></script>
   <script src="mirror.js" defer></script>
   <script src="moment.js" defer></script>
+  <script src="elevenlabs.js" defer></script>
   <script src="private-room.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
@@ -82,6 +83,7 @@
   <link rel="stylesheet" href="interaction-mode.css">
   <link rel="stylesheet" href="mirror.css">
   <link rel="stylesheet" href="moment.css">
+  <link rel="stylesheet" href="elevenlabs.css">
   <link rel="stylesheet" href="private-room.css">
   <script src="worldbook.js" defer></script>
   <script src="../provider-settings.js" defer></script>
@@ -409,6 +411,7 @@
             <h2 id="settings-connection-title">账号与连接</h2>
             <div class="settings-menu">
               <button type="button" data-open-connection><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>模型与连接<small>账号登录、API 与 Codex CLI</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <button type="button" id="el-open" aria-haspopup="dialog" aria-controls="el-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10v4m4-9v14m5-17v20m5-16v12m4-8v4"/></svg><span>声音与试听<small>ElevenLabs · 连接账号、选择声音</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
               <button type="button" id="profile-memory" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-letter"/></svg><span>记忆回看<small>按对话查看记忆与来源</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
               <button type="button" data-open-memory><svg aria-hidden="true"><use href="#i-cloud"/></svg><span>记忆库连接<small>查看记忆库连接状态</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
               <button type="button" data-open-mcp><svg aria-hidden="true"><use href="#i-plug"/></svg><span>MCP 插件设置<small>连接方式、密钥与工具权限</small></span><svg class="chevron" aria-hidden="true"><use href="#i-next"/></svg></button>
@@ -1034,9 +1037,85 @@
     </section>
     <p id="message-rewrite-feedback" class="dialog-feedback" role="status"></p>
   </dialog>
+  <dialog id="el-panel" aria-labelledby="el-title">
+    <header>
+      <svg class="el-emblem" viewBox="0 0 52 52" aria-hidden="true">
+        <circle cx="26" cy="26" r="24"/><circle cx="26" cy="26" r="21"/>
+        <path d="M12 24v4m4-8v12m5-18v24m5-20v16m5-22v28m5-19v10m4-7v4"/>
+      </svg>
+      <div><small>ElevenLabs</small><h2 id="el-title">声音与试听</h2></div>
+      <button type="button" id="el-close" aria-label="关闭声音与试听" autofocus>×</button>
+    </header>
+    <div id="el-notice" role="status" aria-live="polite"></div>
+    <button type="button" id="el-retry" hidden>重新读取设置</button>
+    <section id="el-connect" hidden>
+      <div class="el-line"><label for="el-key">API Key</label><a href="https://elevenlabs.io/app/api/api-keys" rel="noreferrer noopener" target="_blank">获取密钥 ↗</a></div>
+      <input id="el-key" type="password" placeholder="粘贴 ElevenLabs 密钥" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off">
+      <p>连接需要「用户」读取权限。选择账号里的声音需要「声音」读取权限，试听需要「文字转语音」权限。</p>
+      <button type="button" id="el-link" class="el-primary">验证并连接</button>
+      <p>密钥加密保存在归汀服务端。连接后试听默认关闭，不会自动朗读聊天或开启通话。</p>
+    </section>
+    <div id="el-account" hidden>
+      <section>
+        <div class="el-line">
+          <span id="el-verified"></span>
+          <button type="button" class="el-link" id="el-verify">重新验证</button>
+        </div>
+        <button type="button" id="el-switch" role="switch" aria-checked="false">启用试听</button>
+      </section>
+      <section id="el-config">
+        <div class="el-line">
+          <label for="el-id">声音 · Voice ID</label>
+          <button type="button" class="el-link" id="el-list">从账号选择</button>
+        </div>
+        <div id="el-picker" hidden>
+          <select id="el-voices" aria-label="账号里的声音"></select>
+          <button type="button" id="el-more" class="el-link" hidden>加载更多声音</button>
+        </div>
+        <input type="text" id="el-id" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" placeholder="也可以直接粘贴 Voice ID">
+        <label for="el-model">语音模型</label>
+        <select id="el-model">
+          <option value="eleven_multilingual_v2">Multilingual v2 · 自然</option>
+          <option value="eleven_flash_v2_5">Flash v2.5 · 快速</option>
+        </select>
+        <details id="el-tune">
+          <summary>语速与音色 <span id="el-brief"></span></summary>
+          <label for="el-speed">语速 <output for="el-speed"></output></label>
+          <input type="range" id="el-speed" min="70" max="120" step="1" value="100">
+          <label for="el-stability">稳定度 <output for="el-stability"></output></label>
+          <input type="range" id="el-stability" min="0" max="100" value="50">
+          <label for="el-similarity">相似度 <output for="el-similarity"></output></label>
+          <input type="range" id="el-similarity" min="0" max="100" value="75">
+          <button type="button" id="el-defaults" class="el-link">恢复默认参数</button>
+        </details>
+      </section>
+      <section>
+        <div class="el-line"><label for="el-sample">试听文本</label><small id="el-count"></small></div>
+        <textarea id="el-sample" rows="2" maxlength="120" spellcheck="false"></textarea>
+        <p id="el-explain">生成时会把这段文字和声音参数发给 ElevenLabs，会消耗额度。重播不再扣费。请勿输入隐私内容。</p>
+        <audio id="el-audio" preload="none" hidden></audio>
+        <div class="el-actions">
+          <button type="button" id="el-play" aria-describedby="el-explain">生成试听</button>
+          <button type="button" id="el-save" class="el-primary">保存声音</button>
+        </div>
+        <small id="el-hint"></small>
+      </section>
+      <section>
+        <p>声音设置由当前归汀账号共用，仅用于这里的试听。归汀不保存试听文本和音频。</p>
+        <button type="button" id="el-disconnect" class="el-link">断开连接…</button>
+        <div id="el-confirm" hidden>
+          <p>断开后会删除归汀保存的密钥和声音设置，不影响 ElevenLabs 账号里的声音。</p>
+          <div class="el-actions">
+            <button type="button" id="el-cancel">取消</button>
+            <button type="button" id="el-remove">确认断开</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </dialog>
   <dialog id="call-dialog" class="call-panel" aria-labelledby="call-title" aria-describedby="call-description">
     <div class="call-emblem" aria-hidden="true"><svg><use href="#i-phone"/></svg></div><h2 id="call-title">语音通话</h2>
-    <p id="call-description">ElevenLabs 尚未接入。接好之后，就可以从这里开始通话。</p>
+    <p id="call-description">实时通话尚未开放。要试听 ElevenLabs 的声音，请前往「设置 → 声音与试听」。</p>
     <button type="button" class="upload-button" data-close-dialog>知道了</button>
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>

@@ -1,13 +1,13 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261217-129-room-choices';
+const CACHE = 'guiting-preview-shell-20261218-130-elevenlabs';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
 const ASSETS = [
   'index.html','manifest.webmanifest','preview.css','appearance.css','live-chat.css','public-process.css','inner-trace.css','pwa.css','privacy.css','privacy-core.js','notification-policy.js','privacy.js','portable-data.js','portable.js','portable.css',
-  'mcp-chat.js','mcp-chat.css','usage-ledger-data.js','usage-ledger.js','usage-ledger.css','home-data.js','home-features.js','home-features.css','continuation-editor.js','continuation-links.js','continuation-outcomes.js','continuation-history.js','continuation-search.js','context-stages.js','session-context.js','session-context.css','branch-map.js','branch-map.css','worldbook.js','worldbook.css','nest.js','nest.css','interaction-mode.js','interaction-mode.css','mirror.js','mirror.css','moment.js','moment.css','private-room.js','private-room.css','memory-evidence.js','memory-confirm-review.js',
+  'mcp-chat.js','mcp-chat.css','usage-ledger-data.js','usage-ledger.js','usage-ledger.css','home-data.js','home-features.js','home-features.css','continuation-editor.js','continuation-links.js','continuation-outcomes.js','continuation-history.js','continuation-search.js','context-stages.js','session-context.js','session-context.css','branch-map.js','branch-map.css','worldbook.js','worldbook.css','nest.js','nest.css','interaction-mode.js','interaction-mode.css','mirror.js','mirror.css','moment.js','moment.css','private-room.js','private-room.css','elevenlabs.js','elevenlabs.css','memory-evidence.js','memory-confirm-review.js',
   'message-markdown.js','message-markdown.css','message-rewrite.js','../voice-question.js','vendor/markdown-it-15.0.2.min.js',
   'preview.js','appearance.js','settings-data.js','workspace-settings.js','usage-data.js',
   'login-store.js','chat-store.js','context-copy.js','continuous-chat.js','chat-client.js','public-process.js','inner-trace.js','live-chat.js','account-usage.js','pwa.js',
