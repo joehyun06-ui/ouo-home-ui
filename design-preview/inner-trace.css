@@ -1,66 +1,80 @@
+/* One transcript item, two rows. Only the reply row owns an avatar and a bubble. */
+#messages .message.ai:has(> .inner-trace) {
+  width: 100%;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+#messages .inner-trace ~ .message-body {
+  flex: 1 1 0%;
+}
+/* With the avatar off only the bubble keeps the narrower message measure. */
+html[data-ai-avatar="off"] #messages .message.ai:has(> .inner-trace) { max-width: 100% }
+html[data-ai-avatar="off"] #messages .inner-trace ~ .message-body { max-width: 84% }
 #messages .inner-trace {
-  order: -2;
   flex: 0 0 100%;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
-  color: var(--ink);
-  text-align: left;
-}
-/* Keep the browser from anchoring to the timestamp below a growing card. */
-#messages .message-body:has(> .inner-trace[open]) { overflow-anchor: none }
-.inner-trace summary {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 13px;
-  align-items: start;
-  gap: 2px 8px;
-  width: 100%;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 2px 4px 7px;
-  color: var(--muted);
-  font-size: 13px;
-  letter-spacing: .035em;
-  cursor: pointer;
-  list-style: none;
-}
-.inner-trace summary::-webkit-details-marker { display: none }
-.trace-heading { grid-area: 1 / 1; color: var(--muted); font-size: 13px; font-weight: 550 }
-.trace-preview { grid-area: 2 / 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55 }
-.inner-trace[open] .trace-preview { display: none }
-#messages .favorite-target .inner-trace { order: -1 }
-.inner-trace summary::after {
-  content: '';
-  grid-area: 1 / 2;
-  align-self: center;
-  width: 6px;
-  height: 6px;
-  border-inline-end: 1.25px solid;
-  border-bottom: 1.25px solid;
-  transform: translateY(-2px) rotate(45deg);
-}
-.inner-trace[open] summary { color: var(--ink) }
-.inner-trace[open] summary::after { transform: translateY(2px) rotate(225deg) }
-.trace-sheet {
-  margin: 0 0 8px;
-  max-width: 35em;
-  padding: 13px 16px 4px;
-  border-radius: 17px;
-  background: var(--control);
-  background: color-mix(in srgb, var(--shell) 76%, transparent);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  font-size: 15px;
-  line-height: 1.7;
+  color: var(--ink);
+  font-size: var(--font-size);
+  font-weight: 400;
+  line-height: 1.48;
+  text-align: start;
   overflow-wrap: anywhere;
 }
-.trace-original, .trace-value { white-space: pre-wrap; user-select: text; -webkit-user-select: text }
-.trace-original { font-family: Georgia, "Songti SC", serif; font-size: 1.06em }
-.trace-sheet[lang="zh-CN"] { padding-bottom: 13px }
-.trace-sheet[lang="zh-CN"] .trace-original { font: inherit }
-.trace-translation { margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--gt-hairline) }
+/* Same origin and rhythm for the preview and the full prose. The open
+   disclosure only occupies the chevron, leaving the prose selectable. */
+#messages .message.ai:has(> .inner-trace[open]) { overflow-anchor: none }
+.inner-trace summary, .trace-sheet {
+  min-height: 44px;
+  padding: .45em 0 1.05em .48em;
+}
+.inner-trace summary {
+  display: block;
+  padding-inline-end: 2em;
+  list-style: none;
+  cursor: pointer;
+}
+.inner-trace summary::-webkit-details-marker { display: none }
+.inner-trace summary::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 1.14em;
+  inset-inline-end: .7em;
+  width: .43em;
+  height: .43em;
+  border-inline-end: 1.4px solid var(--muted);
+  border-bottom: 1.4px solid var(--muted);
+  transform: translateY(-65%) rotate(45deg);
+}
+.inner-trace[open] summary {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: 44px;
+  padding: 0;
+}
+.inner-trace[open] summary::after { transform: translateY(-15%) rotate(225deg) }
+/* Reserve just the touch target, not a blank column down the whole text. */
+.trace-sheet::before {
+  content: '';
+  float: right;
+  width: 44px;
+  height: calc(44px - .45em);
+}
+.trace-preview { white-space: pre-wrap }
+.trace-original, .trace-value {
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+html[data-wallpaper="custom"] .inner-trace {
+  text-shadow: 0 0 3px var(--page), 0 1px 4px var(--page);
+}
+.trace-translation { margin-top: .8em }
 .trace-label { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: .15em }
-.trace-controls { display: flex; justify-content: space-between; align-items: center; min-height: 38px; font-size: 13px }
-.trace-action { color: var(--ink); background: transparent; border: 0; min-height: 38px; min-width: 44px; padding: 0 2px; font-size: inherit; cursor: pointer }
-.trace-action:disabled, .trace-status { color: var(--muted) }
+.trace-controls { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted) }
+.trace-action { color: var(--ink); background: transparent; border: 0; min-height: 40px; min-width: 44px; padding: 0; font-size: inherit; cursor: pointer }
+.trace-action:disabled { color: var(--muted) }
 .inner-trace :is(summary, button):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 8px }

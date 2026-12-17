@@ -21,7 +21,11 @@ test('Natural and companion cards with an isolated API and real SQLite',{timeout
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({choices:[{message:{role:'assistant',content},finish_reason:'stop'}]}));return;
     }
     res.writeHead(200,{'Content-Type':'text/event-stream'});
-    for(const content of [`第 ${calls.length} 次回答。`]){res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\n');await new Promise(resolve=>setTimeout(resolve,40));}
+    // Companion mode delivers this public character prose in the same
+    // stream as the reply. Neither the header nor its fragments reach chat.
+    const inline=calls.at(-1).messages.some(message=>String(message.content).includes('<gt-heart>'));
+    const parts=inline?['<gt-he','art>{"voice":"我听见了那声嗯。","summary":"一声回应"}</gt-heart>\n']:[];
+    for(const content of [...parts,`第 ${calls.length} 次回答。`]){res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\n');await new Promise(resolve=>setTimeout(resolve,40));}
     res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\ndata: [DONE]\n\n');
   });
   const staticServer=createPreview({fixture:false});let backendUrl='',loseSendResponse=false;const proxyRequests=[];
@@ -95,11 +99,15 @@ test('Natural and companion cards with an isolated API and real SQLite',{timeout
     };
     await switchMode('natural','companion');
     await send('嗯');
-    await page.locator('#messages').getByText('第 7 次回答。',{exact:true}).waitFor();
-    assert.ok(calls[5].messages[0].content.includes('心迹写作规则'));
-    assert.ok(calls[6].stream);
+    await page.locator('#messages').getByText('第 6 次回答。',{exact:true}).waitFor();
+    assert.equal(calls.length,6);
+    assert.ok(calls[5].stream&&calls[5].messages.some(m=>String(m.content).includes('<gt-heart>')));
+    const second=page.locator('.inner-trace').nth(1);
+    await second.locator('.trace-preview').getByText('一声回应').waitFor();
+    assert.equal(await second.locator('.trace-original').textContent(),'');
     await title.nth(1).click();
-    await page.locator('.inner-trace').nth(1).getByText('灯下的纸月亮。').waitFor();
+    await second.locator('.trace-original').getByText('我听见了那声嗯。').waitFor();
+    assert.equal(await second.locator('..').locator('.bubble').innerText(),'第 6 次回答。');
     await page.reload();
     await title.nth(1).waitFor();
     const readMode=async (mode,turn)=>{
@@ -114,15 +122,18 @@ test('Natural and companion cards with an isolated API and real SQLite',{timeout
       assert.ok((await tech.innerText()).includes(mode+' · '));
       await report.locator(':scope > summary').click();
     };
-    await readMode('常伴','第 7 次回答。');
+    await readMode('常伴','第 6 次回答。');
     await switchMode('companion','natural');
     await send('嗯');
-    await page.locator('#messages').getByText('第 8 次回答。',{exact:true}).waitFor();
+    await page.locator('#messages').getByText('第 7 次回答。',{exact:true}).waitFor();
     assert.equal(await title.count(),2);
-    assert.ok(calls[7].stream);
-    await readMode('自然','第 8 次回答。');
+    assert.equal(calls.length,7);
+    assert.ok(calls[6].stream);
+    await readMode('自然','第 7 次回答。');
     assert.ok(!JSON.stringify([calls,frames]).includes('灯下的纸月亮。'));
     assert.ok(!JSON.stringify([calls,frames]).includes('想留下灯下的片刻。'));
+    assert.doesNotMatch(JSON.stringify([calls,frames]),/我听见了那声嗯。|一声回应/);
+    assert.doesNotMatch(JSON.stringify(frames),/<gt-heart>/);
     assert.deepEqual(errors,[]);
     await context.close();
   } catch(err){console.log(calls.map(c=>[c.stream,c.messages.length]),proxyRequests.slice(-8),errors);throw err;}

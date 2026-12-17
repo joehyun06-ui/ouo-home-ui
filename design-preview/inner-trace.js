@@ -48,9 +48,17 @@
     card.dataset.trace=id;
     card.dataset.session=sid;
     const summary=element('summary','trace-title');
-    const label=element('span','trace-heading','❥心迹：');
-    const synopsis=element('span','trace-preview','展开查看心迹');
-    summary.append(label,synopsis);
+    const synopsis=element('span','trace-preview');
+    summary.append(synopsis);
+    let previewText='';
+    function syncTitle(){
+      // A short trace can have an identical summary and body. Keep only
+      // the active text in the disclosure title, even for text finders.
+      synopsis.textContent=card.open?'':previewText||'展开查看心迹';
+      summary.setAttribute('aria-label',card.open?'收起心迹':
+        previewText?'展开心迹，'+previewText:'展开查看心迹');
+    }
+    syncTitle();
     const pane=element('div','trace-sheet');
     const original=element('div','trace-original');
     const translated=element('section','trace-translation');
@@ -66,15 +74,18 @@
     controls.append(status,button);
     pane.append(original,translated,controls);
     card.append(summary,pane);
-    // DOM and visual order both precede the AI bubble. No change to its content.
-    article.querySelector('.bubble').before(card);
+    // A separate row before the avatar, outside the copyable reply and its controls.
+    article.prepend(card);
 
     let loaded=false, busy=false;
     const valid=()=>current() && card.isConnected && article.contains(card);
     function setPreview(data){
       const value=typeof data.summary==='string' && Array.from(data.summary).length<=41
         ? data.summary.trim() : excerpt(data.content);
-      if(value)synopsis.textContent=value;
+      if(value){
+        previewText=value;
+        syncTitle();
+      }
     }
     async function preview(){
       if(!valid()||loaded||busy)return;
@@ -146,6 +157,7 @@
     }
     summary.onclick=()=>{if(valid()&&!card.open)startReading();};
     card.ontoggle=()=>{
+      syncTitle();
       if(!card.open||!valid())return;
       if(!loaded)load(false);
       else requestAnimationFrame(reveal);

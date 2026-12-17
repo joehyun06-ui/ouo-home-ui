@@ -274,8 +274,32 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await chinese.locator('summary').scrollIntoViewIfNeeded();
     await chinese.locator('.trace-preview').getByText('我记得短暂的停顿。').waitFor();
     assert.deepEqual(reads,[]);
-    await chinese.locator('summary').click();
+    const separateRow=async(open)=>{
+      const geometry=await chinese.evaluate((card,open)=>{
+        const article=card.closest('article'),body=article.querySelector('.message-body');
+        const prose=card.querySelector(open?'.trace-original':'.trace-preview');
+        const text=prose.getBoundingClientRect(),reply=body.querySelector('.bubble').getBoundingClientRect();
+        const avatar=article.querySelector('.message-avatar').getBoundingClientRect();
+        const summary=card.querySelector('summary').getBoundingClientRect();
+        return {
+          separate:card.parentElement===article&&!body.contains(card)&&text.bottom+10<=reply.top,
+          aligned:avatar.top>text.bottom&&Math.abs(avatar.top-reply.top)<2,
+          clear:[card,prose,card.querySelector(open?'.trace-sheet':'summary')].every(node=>{
+            const style=getComputedStyle(node);
+            return style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.boxShadow==='none'&&style.borderTopWidth==='0px';
+          }),
+          readable:text.left<reply.left&&text.right<=innerWidth&&summary.width>=44&&summary.height>=44,
+          plain:!card.innerText.includes('❥心迹')&&!body.innerText.includes('停顿')
+        };
+      },open);
+      assert.deepEqual(geometry,{separate:true,aligned:true,clear:true,readable:true,plain:true});
+    };
+    await separateRow(false);
+    await chinese.locator('.trace-preview').click();
     await chinese.locator('.trace-original').getByText('那一小段停顿，我还记得。').waitFor();
+    await separateRow(true);
+    assert.equal(await chinese.locator('.trace-preview').isVisible(),false);
+    assert.equal(await chinese.locator('summary').getAttribute('aria-label'),'收起心迹');
     assert.equal(await chinese.locator('button').count(),0);
     assert.equal(await chinese.locator('.trace-translation').isVisible(),false);
     await chinese.locator('summary').click();
@@ -283,7 +307,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.deepEqual(reads,[['GET','codex-chat']]);assert.deepEqual(translations,[]);
     await card.locator('summary').scrollIntoViewIfNeeded();
     await card.locator('.trace-preview').getByText('A small pause.').waitFor();
-    await card.getByText('❥心迹：',{exact:true}).click();
+    await card.locator('.trace-preview').click();
     await card.getByText('A <b>pause</b>.',{exact:true}).waitFor();
     assert.deepEqual(reads,Array(2).fill(['GET','codex-chat']));assert.deepEqual(translations,[]);
     assert.equal(await card.locator('b').count(),0);
