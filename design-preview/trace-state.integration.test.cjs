@@ -17,14 +17,14 @@ test('Natural and companion cards with an isolated API and real SQLite',{timeout
     if(req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
     const chunks=[];for await(const chunk of req)chunks.push(chunk);calls.push(JSON.parse(Buffer.concat(chunks).toString()));
     if(!calls.at(-1).stream) {
-      const content=calls.at(-1).messages[0].content.includes('标注最后一句')?JSON.stringify({extra:[],why:{}}):JSON.stringify({voice:'灯下的纸月亮。',summary:'想留下灯下的片刻。',response_mode:'listen'});
+      const content=calls.at(-1).messages[0].content.includes('标注最后一句')?JSON.stringify({extra:[],why:{}}):JSON.stringify({voice:'灯下的纸月亮。那一刻，忽然想多留一会儿。',summary:'想留下灯下的片刻。',response_mode:'listen'});
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({choices:[{message:{role:'assistant',content},finish_reason:'stop'}]}));return;
     }
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     // Companion mode delivers this public character prose in the same
     // stream as the reply. Neither the header nor its fragments reach chat.
     const inline=calls.at(-1).messages.some(message=>String(message.content).includes('<gt-heart>'));
-    const parts=inline?['<gt-he','art>{"voice":"我听见了那声嗯。","summary":"一声回应"}</gt-heart>\n']:[];
+    const parts=inline?['<gt-he','art>{"voice":"我听见了那声嗯。喉咙跟着松了松。","summary":"听见那声嗯，喉咙松了松。"}</gt-heart>\n']:[];
     for(const content of [...parts,`第 ${calls.length} 次回答。`]){res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\n');await new Promise(resolve=>setTimeout(resolve,40));}
     res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}}\n\ndata: [DONE]\n\n');
   });
@@ -103,7 +103,7 @@ test('Natural and companion cards with an isolated API and real SQLite',{timeout
     assert.equal(calls.length,6);
     assert.ok(calls[5].stream&&calls[5].messages.some(m=>String(m.content).includes('<gt-heart>')));
     const second=page.locator('.inner-trace').nth(1);
-    await second.locator('.trace-preview').getByText('一声回应').waitFor();
+    await second.locator('.trace-preview').getByText('听见那声嗯，喉咙松了松。').waitFor();
     assert.equal(await second.locator('.trace-original').textContent(),'');
     await title.nth(1).click();
     await second.locator('.trace-original').getByText('我听见了那声嗯。').waitFor();
@@ -132,7 +132,7 @@ test('Natural and companion cards with an isolated API and real SQLite',{timeout
     await readMode('自然','第 7 次回答。');
     assert.ok(!JSON.stringify([calls,frames]).includes('灯下的纸月亮。'));
     assert.ok(!JSON.stringify([calls,frames]).includes('想留下灯下的片刻。'));
-    assert.doesNotMatch(JSON.stringify([calls,frames]),/我听见了那声嗯。|一声回应/);
+    assert.doesNotMatch(JSON.stringify([calls,frames]),/我听见了那声嗯。|听见那声嗯，喉咙松了松。/);
     assert.doesNotMatch(JSON.stringify(frames),/<gt-heart>/);
     assert.deepEqual(errors,[]);
     await context.close();

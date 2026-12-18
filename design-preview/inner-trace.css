@@ -1,74 +1,93 @@
-/* One transcript item, two rows. Only the reply row owns an avatar and a bubble. */
+/* Only replies with a trace use two rows. The first track takes the
+   existing avatar width. The second is shared by the trace and reply. */
 #messages .message.ai:has(> .inner-trace) {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
   width: 100%;
-  flex-wrap: wrap;
   row-gap: 0;
 }
 #messages .inner-trace ~ .message-body {
-  flex: 1 1 0%;
+  grid-area: 2 / 2;
 }
-/* With the avatar off only the bubble keeps the narrower message measure. */
+#messages .message.ai:has(> .inner-trace + .message-avatar[hidden]) {
+  column-gap: 0;
+}
 html[data-ai-avatar="off"] #messages .message.ai:has(> .inner-trace) { max-width: 100% }
 html[data-ai-avatar="off"] #messages .inner-trace ~ .message-body { max-width: 84% }
+html[data-ai-avatar="off"] #messages .inner-trace { max-width: 86% }
+/* Match the text inset of the existing bubble at each preview.css breakpoint.
+   The glass border consumes one extra pixel. No change to the bubble. */
 #messages .inner-trace {
-  flex: 0 0 100%;
-  width: 100%;
+  --trace-inset: 14px;
+  grid-column: 2;
   min-width: 0;
-  max-width: 100%;
+  padding-inline-start: calc(var(--trace-inset) + var(--trace-edge, 0px));
+  padding-bottom: 1.4em;
   color: var(--ink);
   font-size: var(--font-size);
   font-weight: 400;
-  line-height: 1.48;
+  line-height: 1.83;
   text-align: start;
   overflow-wrap: anywhere;
 }
-/* The heading stays in the disclosure. Both versions of the prose start
-   on the next line, with the full text outside the tap target. */
+@media (max-width: 760px) { #messages .inner-trace { --trace-inset: 12px } }
+@media (max-width: 350px) { #messages .inner-trace { --trace-inset: 10px } }
+html[data-material="glass"] #messages .inner-trace { --trace-edge: 1px }
 #messages .message.ai:has(> .inner-trace[open]) { overflow-anchor: none }
-.inner-trace summary, .trace-sheet {
-  padding: 0 0 1.05em .48em;
+/* A bookmarked reply still owns its timestamp below the spoken words. */
+#messages .favorite-target > .inner-trace ~ .message-body .message-timestamp {
+  order: 0;
+  flex-basis: auto;
+  margin-bottom: 0;
 }
+#messages .inner-trace ~ .message-body::before { height: .35em }
 .inner-trace summary {
   display: block;
+  min-height: 44px;
   list-style: none;
   cursor: pointer;
 }
 .inner-trace summary::-webkit-details-marker { display: none }
-.inner-trace[open] summary { padding-bottom: 0 }
-.trace-heading {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding-inline-end: .9em;
+.inner-trace .trace-heading {
+  display: block;
   color: var(--muted);
   font-size: 13px;
   font-weight: 550;
   letter-spacing: .035em;
+  margin-block: .35em .22em;
 }
-.trace-heading::after {
+.inner-trace .trace-preview {
+  display: block;
+  position: relative;
+  white-space: pre-wrap;
+  padding-inline-end: 1.65em;
+  min-height: 1.83em;
+}
+.inner-trace .trace-preview::after {
   content: '';
-  margin-inline-start: auto;
-  width: .5em;
-  height: .5em;
-  border-inline-end: 1.4px solid;
-  border-bottom: 1.4px solid;
-  transform: translateY(-2px) rotate(45deg);
+  position: absolute;
+  inset-inline-end: .55em;
+  top: .62em;
+  width: .48em;
+  height: .48em;
+  border-inline-end: 1.4px solid var(--muted);
+  border-bottom: 1.4px solid var(--muted);
+  transform: rotate(45deg);
 }
-.inner-trace[open] .trace-heading::after { transform: translateY(2px) rotate(225deg) }
-.trace-preview { display: block; white-space: pre-wrap }
-/* A cached body appears before the asynchronous toggle event clears its preview. */
-.inner-trace[open] .trace-preview { display: none }
-.trace-original, .trace-value {
+.inner-trace[open] .trace-preview::after { transform: translateY(.2em) rotate(225deg) }
+.inner-trace .trace-original,
+.inner-trace .trace-value {
   white-space: pre-wrap;
   -webkit-user-select: text;
   user-select: text;
 }
+.inner-trace .trace-original:not(:empty) { margin-top: .55em }
 html[data-wallpaper="custom"] .inner-trace {
   text-shadow: 0 0 3px var(--page), 0 1px 4px var(--page);
 }
-.trace-translation { margin-top: .8em }
-.trace-label { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: .15em }
-.trace-controls { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted) }
-.trace-action { color: var(--ink); background: transparent; border: 0; min-height: 40px; min-width: 44px; padding: 0; font-size: inherit; cursor: pointer }
-.trace-action:disabled { color: var(--muted) }
+.inner-trace .trace-translation { margin-top: .8em }
+.inner-trace .trace-label { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: .15em }
+.inner-trace .trace-controls { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted) }
+.inner-trace .trace-action { color: var(--ink); background: transparent; border: 0; min-height: 40px; min-width: 44px; padding: 0; font-size: inherit; cursor: pointer }
+.inner-trace .trace-action:disabled { color: var(--muted) }
 .inner-trace :is(summary, button):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 8px }

@@ -53,9 +53,8 @@
     summary.append(heading,synopsis);
     let previewText='';
     function syncTitle(){
-      // A short trace can have an identical summary and body. Keep only
-      // the active text in the disclosure title, even for text finders.
-      synopsis.textContent=card.open?'':previewText||'展开查看心迹';
+      // The synopsis stays in place while the first read is in flight.
+      synopsis.textContent=previewText||(card.open?'':'展开查看心迹');
       summary.setAttribute('aria-label',card.open?'收起心迹':
         previewText?'展开心迹，'+previewText:'展开查看心迹');
     }
@@ -83,7 +82,7 @@
     function setPreview(data){
       const value=typeof data.summary==='string' && Array.from(data.summary).length<=41
         ? data.summary.trim() : excerpt(data.content);
-      if(value){
+      if(value&&!previewText){
         previewText=value;
         syncTitle();
       }
@@ -138,7 +137,9 @@
           button.textContent='收起译文';
         } else {
           setPreview(data);
-          original.textContent=content;
+          // A very short reaction can be its own summary. Render it once.
+          const compact=s=>s.replace(/\s+/gu,'').replace(/[。.!！?？]+$/u,'');
+          original.textContent=compact(content)===compact(previewText)?'':content;
           if(data.source_language==='zh-CN'){
             pane.lang='zh-CN';
             controls.remove();

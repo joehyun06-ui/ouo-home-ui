@@ -283,17 +283,24 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
         const summary=card.querySelector('summary').getBoundingClientRect();
         const heading=card.querySelector('summary > .trace-heading');
         const title=heading.getBoundingClientRect();
+        const preview=card.querySelector('.trace-preview').getBoundingClientRect();
+        const spoken=body.querySelector('.message-content').getBoundingClientRect();
         return {
           titled:heading.textContent==='❥心迹：'&&card.querySelectorAll('.trace-heading').length===1&&
-            title.height>=44&&title.bottom<=text.top+1&&Math.abs(title.left-text.left)<1,
-          separate:card.parentElement===article&&!body.contains(card)&&text.bottom+10<=reply.top,
-          aligned:avatar.top>text.bottom&&Math.abs(avatar.top-reply.top)<2,
-          clear:[card,heading,prose,card.querySelector(open?'.trace-sheet':'summary')].every(node=>{
+            title.height>0&&title.bottom<=preview.top+1&&preview.height>0&&(!open||preview.bottom<text.top),
+          separate:card.parentElement===article&&!body.contains(card)&&text.bottom+16<=reply.top&&
+            !card.querySelector('.bubble,.message-avatar,.message-body,.reply-process,.message-timestamp'),
+          aligned:avatar.top>text.bottom&&Math.abs(avatar.top-reply.top)<2&&
+            [title,preview,text].every(r=>Math.abs(r.left-spoken.left)<1),
+          clear:[card,heading,prose,card.querySelector('.trace-sheet'),card.querySelector('summary')].every(node=>{
             const style=getComputedStyle(node);
-            return style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.boxShadow==='none'&&style.borderTopWidth==='0px';
+            return style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.boxShadow==='none'&&style.borderTopWidth==='0px'&&
+              style.borderTopLeftRadius==='0px'&&(style.backdropFilter||style.webkitBackdropFilter||'none')==='none';
           }),
-          readable:text.left<reply.left&&text.right<=innerWidth&&summary.width>=44&&summary.height>=44,
-          plain:!body.innerText.includes('❥心迹')&&!body.innerText.includes('停顿')
+          readable:text.right<=innerWidth&&summary.width>=44&&summary.height>=44&&
+            parseFloat(getComputedStyle(prose).lineHeight)>parseFloat(getComputedStyle(body.querySelector('.bubble')).lineHeight),
+          plain:!body.innerText.includes('❥心迹')&&!body.innerText.includes('停顿')&&
+            body.querySelector('.message-timestamp').getBoundingClientRect().top>=reply.bottom
         };
       },open);
       assert.deepEqual(geometry,{titled:true,separate:true,aligned:true,clear:true,readable:true,plain:true});
@@ -302,17 +309,18 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await chinese.locator('.trace-preview').click();
     await chinese.locator('.trace-original').getByText('那一小段停顿，我还记得。').waitFor();
     await separateRow(true);
-    assert.equal(await chinese.locator('.trace-preview').isVisible(),false);
+    assert.equal(await chinese.locator('.trace-preview').innerText(),'我记得短暂的停顿。');
     assert.equal(await chinese.locator('summary').getAttribute('aria-label'),'收起心迹');
     assert.equal(await chinese.locator('button').count(),0);
     assert.equal(await chinese.locator('.trace-translation').isVisible(),false);
     await chinese.locator('.trace-heading').click();
     await chinese.locator('.trace-preview').getByText('我记得短暂的停顿。').waitFor();
     await separateRow(false);
-    // A cached full trace must replace the preview within the same frame.
+    // Reading a cached trace adds prose while the synopsis stays in place.
     assert.equal(await chinese.evaluate(card=>{
+      const y=card.querySelector('.trace-preview').getBoundingClientRect().top;
       card.querySelector('.trace-heading').click();
-      return card.open && !card.querySelector('.trace-preview').getClientRects().length;
+      return card.open && card.querySelector('.trace-preview').getBoundingClientRect().top===y;
     }),true);
     await chinese.locator('.trace-original').waitFor();
     assert.deepEqual(reads,[['GET','codex-chat']]);assert.deepEqual(translations,[]);

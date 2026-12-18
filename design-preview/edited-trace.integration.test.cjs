@@ -105,11 +105,21 @@ for (const engine of [webkit,chromium])test(engine.name()+' edit a real branch, 
     await submit(edit);
     const trace=main.locator('.inner-trace summary');
     assert.equal(await trace.count(),1);
-    await trace.tap();await main.getByText('灯下的纸月亮。').waitFor();
+    // This short thought is its own preview. Waiting for the text alone
+    // can reload the page before the explicit full read has even returned.
+    const short=main.locator('.inner-trace');
+    await short.locator('.trace-preview').getByText('灯下的纸月亮。').waitFor();
+    assert.equal(await short.locator('.trace-sheet').getAttribute('lang'),null);
+    await trace.tap();
+    await short.locator('.trace-sheet[lang="zh-CN"]').waitFor({state:'attached'});
+    assert.equal(await short.evaluate(el=>el.open),true);
+    assert.equal(await short.locator('.trace-preview').innerText(),'灯下的纸月亮。');
+    assert.equal(await short.locator('.trace-original').textContent(),'');
     await page.reload();
     await main.getByText('新回答 · '+edit,{exact:true}).waitFor();
     await submit(second);
     assert.equal(await trace.count(),1);
+    await short.locator('.trace-preview').getByText('灯下的纸月亮。').waitFor();
     await page.reload();
     await main.getByText('新回答 · '+second,{exact:true}).waitFor();
     const switchVersion=async (dir,value)=>{
