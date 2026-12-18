@@ -101,7 +101,11 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await context.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},origin+'/relay');
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     await page.goto(origin+'/design-preview/?page=chat');await chooseChatTool(page,'#model-button');await page.locator('#relay-secret').fill('generation-fixture');await page.locator('#live-connect').click();
-    await page.waitForFunction(()=>!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online');
+    await page.waitForFunction(()=>document.querySelector('#connection-feedback').dataset.error==='true'||
+      (!document.querySelector('#connection-dialog').open&&document.querySelector('#live-toolbar').dataset.status==='online'));
+    assert.equal(await page.locator('#connection-feedback').getAttribute('data-error'),'false',await page.locator('#connection-feedback').textContent());
+    assert.equal(await page.locator('#live-toolbar #live-steer, #messages .message-steer-actions').count(),0);
+    assert.equal(await page.locator('#live-steer').isHidden(),true);
     await page.locator('#chat-back').click();await page.locator('#page-list .workspace-back').click();
     await page.locator('[data-relic-action="settings"]').click();
     assert.equal(await page.locator('#home-mode').getAttribute('aria-checked'),'true');
@@ -148,12 +152,16 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     assert.equal((await report.innerText()).match(/i see you/g).length,1);
     assert.doesNotMatch(await report.innerText(),/角色字幕|正在生成/);
     await report.locator(':scope > summary').click();
-    snapshot('哈哈',2);snapshot('哈哈，慢慢说给你听。',7);emit({...progress,revision:3,text:'旧片段'});
+    assert.equal(await page.locator('#live-steer').isHidden(),true);
+    snapshot('哈哈',2);
+    const steer=page.getByRole('button',{name:'纠偏',exact:true});
+    await steer.focus();
+    snapshot('哈哈，慢慢说给你听。',7);emit({...progress,revision:3,text:'旧片段'});
     await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#messages .ai').count(),1);
     assert.equal(await page.locator('#messages .ai .message-more').count(),0,'streaming replies have no premature actions');
-    const steer=page.getByRole('button',{name:'纠偏',exact:true});
-    await steer.waitFor();
+    assert.equal(await steer.evaluate(button=>document.activeElement===button),true);
+    assert.equal(await page.locator('#messages .message-steer-actions').count(),1);
     assert.equal(await steer.evaluate(button=>!!button.closest('#messages [data-message-id^="stream:"] .message-steer-actions')),true);
     assert.equal(await page.locator('#live-toolbar #live-steer').count(),0);
     await page.locator('#message-input').fill('下一条草稿');await page.locator('#message-input').press('Enter');
@@ -189,6 +197,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     generation={...generation,status:'interrupted',terminal:true,can_stop:false,assistant_message_id:stopped.id};progress=null;save(stopped);
     await page.locator('#messages').getByText(provider==='api'?'已停止接收':'已停止生成',{exact:true}).waitFor();
     await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='send'&&document.querySelector('#live-steer').hidden);
+    assert.equal(await page.locator('#messages .message-steer-actions').count(),0);
     assert.equal(await page.locator('#messages .ai').count(),1);assert.equal(await page.locator('#messages [data-message-id^="stream:"]').count(),0);
     assert.equal(await page.locator('#messages .ai .message-more').count(),1);
     assert.equal(await page.locator('#message-input').inputValue(),'下一条草稿');assert.equal(posts.length,1);
