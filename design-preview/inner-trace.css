@@ -15,7 +15,6 @@ html[data-ai-avatar="off"] #messages .inner-trace ~ .message-body { max-width: 8
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  position: relative;
   color: var(--ink);
   font-size: var(--font-size);
   font-weight: 400;
@@ -23,47 +22,42 @@ html[data-ai-avatar="off"] #messages .inner-trace ~ .message-body { max-width: 8
   text-align: start;
   overflow-wrap: anywhere;
 }
-/* Same origin and rhythm for the preview and the full prose. The open
-   disclosure only occupies the chevron, leaving the prose selectable. */
+/* The heading stays in the disclosure. Both versions of the prose start
+   on the next line, with the full text outside the tap target. */
 #messages .message.ai:has(> .inner-trace[open]) { overflow-anchor: none }
 .inner-trace summary, .trace-sheet {
-  min-height: 44px;
-  padding: .45em 0 1.05em .48em;
+  padding: 0 0 1.05em .48em;
 }
 .inner-trace summary {
   display: block;
-  padding-inline-end: 2em;
   list-style: none;
   cursor: pointer;
 }
 .inner-trace summary::-webkit-details-marker { display: none }
-.inner-trace summary::after {
+.inner-trace[open] summary { padding-bottom: 0 }
+.trace-heading {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline-end: .9em;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: .035em;
+}
+.trace-heading::after {
   content: '';
-  position: absolute;
-  inset-block-start: 1.14em;
-  inset-inline-end: .7em;
-  width: .43em;
-  height: .43em;
-  border-inline-end: 1.4px solid var(--muted);
-  border-bottom: 1.4px solid var(--muted);
-  transform: translateY(-65%) rotate(45deg);
+  margin-inline-start: auto;
+  width: .5em;
+  height: .5em;
+  border-inline-end: 1.4px solid;
+  border-bottom: 1.4px solid;
+  transform: translateY(-2px) rotate(45deg);
 }
-.inner-trace[open] summary {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  width: 44px;
-  padding: 0;
-}
-.inner-trace[open] summary::after { transform: translateY(-15%) rotate(225deg) }
-/* Reserve just the touch target, not a blank column down the whole text. */
-.trace-sheet::before {
-  content: '';
-  float: right;
-  width: 44px;
-  height: calc(44px - .45em);
-}
-.trace-preview { white-space: pre-wrap }
+.inner-trace[open] .trace-heading::after { transform: translateY(2px) rotate(225deg) }
+.trace-preview { display: block; white-space: pre-wrap }
+/* A cached body appears before the asynchronous toggle event clears its preview. */
+.inner-trace[open] .trace-preview { display: none }
 .trace-original, .trace-value {
   white-space: pre-wrap;
   -webkit-user-select: text;

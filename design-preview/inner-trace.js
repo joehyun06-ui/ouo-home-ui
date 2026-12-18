@@ -48,8 +48,9 @@
     card.dataset.trace=id;
     card.dataset.session=sid;
     const summary=element('summary','trace-title');
+    const heading=element('span','trace-heading','❥心迹：');
     const synopsis=element('span','trace-preview');
-    summary.append(synopsis);
+    summary.append(heading,synopsis);
     let previewText='';
     function syncTitle(){
       // A short trace can have an identical summary and body. Keep only
