@@ -21,7 +21,7 @@
   $('#continuation-return-close').onclick=()=>{continuationReturn=null;updateContinuationReturn();};
   window.addEventListener('guiting:auth-change',event=>{if(!event.detail?.connected){continuationReturn=null;updateContinuationReturn();}});
   if(rewrite)for(const event of ['guiting:auth-change','guiting:page-change','pagehide'])window.addEventListener(event,rewrite.close);
-  const steerButton=$('#live-steer'),steerDialog=$('#live-steer-dialog'),steerInput=$('#live-steer-text');
+  const steerButton=$('#live-steer'),steerHome=$('#live-toolbar'),steerDialog=$('#live-steer-dialog'),steerInput=$('#live-steer-text');
   const steerFeedback=$('#live-steer-feedback'),steerSubmit=$('#live-steer-submit');
   let steering=null;
   function closeSteer(){
@@ -30,8 +30,18 @@
   }
   for(const event of ['guiting:auth-change','guiting:page-change','pagehide'])window.addEventListener(event,closeSteer);
   steerDialog.addEventListener('close',()=>{if(!steerDialog.open)closeSteer();});
+  function mountSteer(view){
+    if(steerButton.parentElement!==steerHome)steerHome.append(steerButton);
+    for(const slot of $('#messages .message-steer-actions'))slot.remove();
+    if(!view.canSteer||!window.crypto?.randomUUID||!view.generation?.id){steerButton.hidden=true;return;}
+    const row=view.messages.findLast(m=>m.from==='ai'&&m.streaming&&m.meta?.generation_id===view.generation.id);
+    const article=row?nodes.get(String(row.id)):null,body=article?.querySelector('.message-body');
+    if(!body){steerButton.hidden=true;return;}
+    const slot=document.createElement('div');slot.className='message-steer-actions';slot.setAttribute('aria-label','当前回复操作');
+    body.append(slot);slot.append(steerButton);steerButton.hidden=false;
+  }
   function updateSteer(view){
-    steerButton.hidden=!view.canSteer||!window.crypto?.randomUUID;
+    steerButton.hidden=!view.canSteer||!window.crypto?.randomUUID||!steerButton.closest('.message-steer-actions');
     const attempt=steering;
     if(!attempt)return;
     if(attempt.owner!==client||attempt.id!==client.state.active){closeSteer();return;}
@@ -1373,7 +1383,7 @@
     $('#live-toolbar').dataset.idle=String(status===labels.online);
     $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
     $('#message-input').readOnly=view.queueBusy||view.sending||!!view.reconciling;
-    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);routePanel.paint(view);resize();renderMessages(view,changedSession,resetHistory);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
+    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);routePanel.paint(view);resize();renderMessages(view,changedSession,resetHistory);mountSteer(view);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
     $('#add-image').disabled=view.queueBusy||view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
     if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'未确认送达。请先核对收件记录，归汀不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';

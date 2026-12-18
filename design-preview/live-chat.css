@@ -143,3 +143,9 @@ html[data-home-mode=cozy] #messages .message-model-cost{display:none}
   #pending-save,#pending-list button{padding-inline:10px}
   #pending-list li{padding:12px}
 }
+
+/* Generation steering belongs to the reply it can still change, not the global status bar. */
+.message-steer-actions{display:flex;align-items:center;min-height:44px;margin-top:2px}
+.message-steer-actions #live-steer{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 9px;border-radius:var(--gt-radius-md);background:transparent;color:var(--muted);font-size:12px}
+.message-steer-actions #live-steer:active:enabled{color:var(--ink)}
+@media(hover:hover) and (pointer:fine){.message-steer-actions #live-steer:hover:enabled{color:var(--ink)}}

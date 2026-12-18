@@ -152,9 +152,13 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await page.locator('#messages').getByText('哈哈，慢慢说给你听。',{exact:true}).waitFor();
     assert.equal(await page.locator('#messages .ai').count(),1);
     assert.equal(await page.locator('#messages .ai .message-more').count(),0,'streaming replies have no premature actions');
+    const steer=page.getByRole('button',{name:'纠偏',exact:true});
+    await steer.waitFor();
+    assert.equal(await steer.evaluate(button=>!!button.closest('#messages [data-message-id^="stream:"] .message-steer-actions')),true);
+    assert.equal(await page.locator('#live-toolbar #live-steer').count(),0);
     await page.locator('#message-input').fill('下一条草稿');await page.locator('#message-input').press('Enter');
     assert.equal(stops.length,0);assert.equal(posts.length,1);
-    await page.getByRole('button',{name:'纠偏',exact:true}).click();
+    await steer.click();
     await page.getByLabel('补充指令').fill('先说结论');
     assert.equal(await page.getByText('会停止接收当前回答，并用原问题和补充指令发起新请求。原请求仍可能计费。',{exact:true}).isVisible(),provider==='api');
     await page.getByRole('button',{name:provider==='api'?'按补充指令重答':'发送给当前回复',exact:true}).click();
