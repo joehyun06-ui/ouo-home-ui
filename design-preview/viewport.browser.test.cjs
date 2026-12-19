@@ -284,10 +284,13 @@ for (const [name,engine] of Object.entries({chromium,webkit})) {
         await input.fill(draft);
         assert.equal(await send.isDisabled(),!draft);
         assert.ok(await send.evaluate((button,ink)=>{
-          const svg = getComputedStyle(button.querySelector('svg'));
-          return svg.stroke===ink && parseFloat(svg.strokeWidth)>=2 &&
-            parseFloat(svg.width)>=22 && Number(getComputedStyle(button).opacity)>=.7;
-        },ink),'glass send arrow stays legible with or without a draft');
+          const arrow = button.querySelector('svg'), plus = document.querySelector('#add-image svg');
+          const a = arrow.getBoundingClientRect(), b = plus.getBoundingClientRect();
+          const style = getComputedStyle(arrow);
+          return style.stroke===ink && style.strokeWidth===getComputedStyle(plus).strokeWidth &&
+            a.width===b.width && a.height===b.height && a.top===b.top &&
+            Number(getComputedStyle(button).opacity)>=.7;
+        },ink),'glass send arrow matches the plus icon and stays legible with or without a draft');
       }
       const glass = page.locator('#page-chat :is(.bubble,.input-shell,.glass-control,.send-button)');
       assert.ok(await glass.evaluateAll(nodes => nodes.length >= 12 && nodes.every(el => {

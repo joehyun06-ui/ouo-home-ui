@@ -445,11 +445,6 @@ html[data-material="glass"] #page-chat :is(.glass-control, .input-shell, .send-b
 html[data-material="glass"] #page-chat .send-button {
   color: var(--ink);
 }
-.composer-line .send-button:not([data-action="stop"]) svg {
-  width: 24px;
-  height: 24px;
-  stroke-width: 2.25;
-}
 .composer-line .send-button:disabled {
   opacity: .72;
 }
