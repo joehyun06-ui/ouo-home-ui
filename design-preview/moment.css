@@ -106,3 +106,39 @@
 #moment-dialog li b{color:var(--tone)}
 @media(max-width:560px){#moment-dialog{border-radius:0;height:var(--visible-height,100dvh)}}
 @media(max-width:355px){#moment-dialog .mo-scale{font-size:12px}#moment-dialog .mo-scales{column-gap:6%}}
+
+/* 2026-12-20 inner-page beautification: pure solid canvas, borderless cards, custom editorial emblems */
+#moment-dialog { background: var(--gt-canvas); }
+#moment-dialog .mo-card {
+  background: var(--card);
+  border: none;
+  border-radius: 20px;
+  box-shadow: var(--gt-shadow-card);
+}
+#moment-dialog .mo-by img.mo-user {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  display: block;
+}
+#moment-dialog .mo-by img.mo-ai {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex: none;
+  display: block;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.5));
+}
+:root[data-relic-theme="clean"] #moment-dialog .mo-by img.mo-ai {
+  filter: drop-shadow(0 1px 3px rgba(42, 38, 35, 0.14));
+}
+#moment-dialog img.mo-wave {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  display: block;
+}

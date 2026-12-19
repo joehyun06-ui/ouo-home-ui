@@ -90,3 +90,30 @@
 @media(max-width:600px){#mirror-dialog{height:var(--visible-height,100dvh);border-radius:0}}
 @media(max-width:350px){.mirror-head{padding-bottom:7px}.mirror-names strong{font-size:20px}#mirror-dialog .mirror-actions{gap:5px}#mirror-dialog .mirror-actions button{padding:0 6px}}
 @media(prefers-reduced-motion:no-preference){#mirror-allow i:before{transition:left .2s ease}}
+
+/* 2026-12-20 inner-page beautification: pure solid canvas, borderless pair card, antique locket emblem */
+#mirror-dialog { background: var(--gt-canvas); }
+#mirror-dialog .mirror-pair {
+  background: var(--card);
+  border: none;
+  border-radius: 20px;
+  box-shadow: var(--gt-shadow-card);
+}
+#mirror-dialog .mirror-symbol {
+  width: 98px;
+  height: auto;
+  max-height: 62px;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 10px;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+}
+:root[data-relic-theme="clean"] #mirror-dialog .mirror-symbol {
+  filter: drop-shadow(0 2px 4px rgba(42, 38, 35, 0.14));
+}
+#mirror-window {
+  background: var(--card);
+  border: none;
+  border-radius: 20px;
+  box-shadow: var(--gt-shadow-card);
+}

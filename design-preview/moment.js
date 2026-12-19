@@ -22,6 +22,12 @@
     ai:'M36 6a22 22 0 1 0 13 30A20 20 0 0 1 36 6ZM42 7Q43 18 53 19Q43 20 42 31Q41 20 31 19Q41 18 42 7Z'
   };
   function icon(type){
+    const imgMap={user:'relic-assets/moment_me_wings.jpg',ai:'relic-assets/moment_ai_statue.png',wave:'relic-assets/moment_xinchao_hands.jpg'};
+    if(imgMap[type]){
+      const im=document.createElement('img');
+      im.src=imgMap[type];im.alt='';im.setAttribute('aria-hidden','true');im.className='mo-'+type;
+      return im;
+    }
     const art=['user','ai'].includes(type);
     const s=svg('svg',{viewBox:art?'0 0 56 56':type==='wave'?'0 0 36 26':'0 0 24 24','aria-hidden':true,class:'mo-'+type});
     if(art){
