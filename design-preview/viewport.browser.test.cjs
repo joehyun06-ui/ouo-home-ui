@@ -273,6 +273,22 @@ for (const [name,engine] of Object.entries({chromium,webkit})) {
       await page.reload();
       await page.evaluate(() => window.GuitingAppearance.ready);
       assert.equal(await page.locator('html').getAttribute('data-material'),'glass');
+      const ink = await page.locator('#messages .bubble').first().evaluate(el=>getComputedStyle(el).color);
+      for (const selector of ['.message-timestamp','.message-more svg']) {
+        assert.ok(await page.locator('#messages '+selector).evaluateAll((items,ink)=>
+          items.length>0 && items.every(el=>getComputedStyle(el).color===ink),ink),
+          'Clean uses the message text color for '+selector);
+      }
+      const send = page.locator('#send-button');
+      for (const draft of ['测试草稿','']) {
+        await input.fill(draft);
+        assert.equal(await send.isDisabled(),!draft);
+        assert.ok(await send.evaluate((button,ink)=>{
+          const svg = getComputedStyle(button.querySelector('svg'));
+          return svg.stroke===ink && parseFloat(svg.strokeWidth)>=2 &&
+            parseFloat(svg.width)>=22 && Number(getComputedStyle(button).opacity)>=.7;
+        },ink),'glass send arrow stays legible with or without a draft');
+      }
       const glass = page.locator('#page-chat :is(.bubble,.input-shell,.glass-control,.send-button)');
       assert.ok(await glass.evaluateAll(nodes => nodes.length >= 12 && nodes.every(el => {
         const style = getComputedStyle(el);

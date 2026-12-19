@@ -400,6 +400,12 @@
   color: var(--muted);
   border-radius: var(--gt-radius-md);
 }
+/* These controls share the timestamp line directly over the chat wallpaper. */
+:root[data-relic-theme="clean"] #messages :is(
+  .message-timestamp, .message-actions button, .message-version-nav, .reply-process > summary
+) {
+  color: var(--ink);
+}
 .message-more svg {
   width: 19px;
   height: 19px;
@@ -434,6 +440,18 @@ html[data-material="glass"] #page-chat :is(.bubble, .glass-control, .input-shell
 }
 html[data-material="glass"] #page-chat :is(.glass-control, .input-shell, .send-button) {
   background-color: color-mix(in srgb, var(--gt-raised) 64%, transparent);
+}
+/* Glass uses a raised surface, so its icon needs the normal text color. */
+html[data-material="glass"] #page-chat .send-button {
+  color: var(--ink);
+}
+.composer-line .send-button:not([data-action="stop"]) svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2.25;
+}
+.composer-line .send-button:disabled {
+  opacity: .72;
 }
 /* Native high-contrast focus stays intact. A keyboard return gets a soft
    spot and a small marker, never a box around the 44px touch target. */
