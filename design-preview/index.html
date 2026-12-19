@@ -529,14 +529,17 @@
       <section class="appearance-tab-panel" id="appearance-avatars" role="tabpanel" aria-labelledby="appearance-tab-avatars" tabindex="0" hidden>
         <div class="avatar-cards">
           <div class="avatar-card"><div class="custom-avatar-preview" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><strong>我的头像</strong><button type="button" class="upload-button" data-upload="human" aria-label="上传我的头像">更换头像</button><button type="button" class="asset-remove" data-remove="human" aria-label="恢复我的默认头像" disabled>恢复小兔</button><span class="asset-name" id="human-file-name">默认小兔</span>
-            <div class="avatar-visibility"><span>聊天显示</span><button type="button" class="switch" id="human-avatar-switch" role="switch" aria-checked="true" aria-label="显示我的聊天头像"><span></span></button></div>
+            <div class="segmented avatar-visibility"><button type="button" id="human-avatar-switch" role="switch" aria-checked="true" aria-label="显示我的聊天头像">聊天中已显示</button></div>
           </div>
           <div class="avatar-card"><div class="custom-avatar-preview" data-avatar-role="ai" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><strong>欧欧的头像</strong><button type="button" class="upload-button" data-upload="ai" aria-label="上传欧欧的头像">更换头像</button><button type="button" class="asset-remove" data-remove="ai" aria-label="恢复欧欧的默认头像" disabled>恢复小兔</button><span class="asset-name" id="ai-file-name">默认小兔</span>
-            <div class="avatar-visibility"><span>聊天显示</span><button type="button" class="switch" id="ai-avatar-switch" role="switch" aria-checked="true" aria-label="显示欧欧的聊天头像"><span></span></button></div>
+            <div class="segmented avatar-visibility"><button type="button" id="ai-avatar-switch" role="switch" aria-checked="true" aria-label="显示欧欧的聊天头像">聊天中已显示</button></div>
           </div>
         </div>
         <p class="field-note">支持 JPG、PNG、WebP、GIF，最大 12 MB。头像居中裁成正方形，GIF 使用静态画面。更换后显示该方头像，开关只影响聊天。</p>
-        <div class="setting-row"><div><strong>显示聊天头像</strong><p id="avatar-summary" aria-live="polite">双方头像均已显示</p></div><button type="button" class="switch" id="avatar-switch" role="switch" aria-checked="true" aria-label="显示聊天头像"><span></span></button></div>
+        <div class="setting-row">
+          <div><strong>显示聊天头像</strong><p id="avatar-summary" aria-live="polite">双方头像均已显示</p></div>
+          <div class="segmented avatar-visibility"><button type="button" id="avatar-switch" role="switch" aria-checked="true" aria-label="显示聊天头像" aria-describedby="avatar-summary">均已显示</button></div>
+        </div>
         <input type="file" id="human-upload" data-asset-input="human" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
         <input type="file" id="ai-upload" data-asset-input="ai" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
       </section>

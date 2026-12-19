@@ -34,7 +34,10 @@ html[data-material="glass"] .mine .sample-bubble{background:var(--gt-glass-human
 .appearance-themes button{display:flex;justify-content:center;align-items:center;gap:8px;min-height:40px}
 .appearance-themes button span{width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 1px var(--gt-divider);background:linear-gradient(135deg,#0b0607 50%,#692f38 50%)}
 .appearance-themes button[data-appearance-theme="clean"] span{background:linear-gradient(135deg,#f5f1f0 50%,#c9c0cc 50%)}
-.avatar-visibility{width:100%;min-height:44px;display:flex;align-items:center;justify-content:center;gap:9px;font-size:12px;white-space:nowrap}
-#appearance-avatars .switch{position:relative}
-#appearance-avatars .switch::before{content:"";position:absolute;inset:-10px -3px}
-@media(max-width:350px){.avatar-visibility{font-size:11px;gap:5px}#appearance-preview{padding:10px}}
+.avatar-card .avatar-visibility{width:100%;margin-top:4px}
+.setting-row .avatar-visibility{flex:0 0 42%}
+.avatar-visibility button{position:relative;min-width:0;background:var(--gt-divider);color:var(--gt-text)}
+/* Keep the 40px visual height and use the vertical padding for taps. */
+.avatar-visibility button::before{content:"";position:absolute;inset:-4px 0}
+#appearance-avatars .avatar-visibility [role="switch"][aria-checked="true"]{background:var(--gt-action);color:var(--gt-on-action);box-shadow:none}
+@media(max-width:350px){#appearance-preview{padding:10px}}

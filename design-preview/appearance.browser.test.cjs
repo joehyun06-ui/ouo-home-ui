@@ -73,23 +73,34 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     const human=await png(400,800,'#ebc6d7'), ai=await png(900,450,'#d5deee'), wall=await png(2300,1600,'#eadce4');
     const checkAvatars=async(mine,theirs)=>{
       for(const [role,on] of [['human',mine],['ai',theirs]]){
-        assert.equal(await page.locator('#'+role+'-avatar-switch').getAttribute('aria-checked'),String(on));
+        const button=page.locator('#'+role+'-avatar-switch');
+        assert.equal(await button.getAttribute('aria-checked'),String(on));
+        assert.equal(await button.textContent(),on?'聊天中已显示':'聊天中已隐藏');
         assert.equal(await page.locator('#appearance-preview [data-avatar-role="'+role+'"]').isVisible(),on);
         assert.equal(await page.locator('.message.'+role+' .message-avatar').first().evaluate(el=>getComputedStyle(el).display!=='none'),on);
       }
       assert.equal(await page.locator('#avatar-switch').getAttribute('aria-checked'),String(mine||theirs));
+      assert.equal(await page.locator('#avatar-switch').textContent(),mine!==theirs?'部分显示':mine?'均已显示':'均已隐藏');
     };
     await page.locator('[data-appearance-theme=clean]').click();
     assert.equal(await page.locator('#rd-theme-toggle').textContent(),'Clean');
     assert.equal(await page.locator('[data-appearance-theme=clean]').getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('html').getAttribute('data-relic-theme'),'clean');
     assert.equal(await page.locator('#appearance-preview .sample-bubble').first().evaluate(el=>getComputedStyle(el).fontSize),'18px');
+    const buttonStyle=el=>{
+      const s=getComputedStyle(el);
+      return [s.backgroundColor,s.color,s.borderRadius,s.borderWidth,s.fontSize,s.height,s.boxShadow];
+    };
+    const plainStyle=await page.locator('button[data-pattern="plain"][aria-pressed="true"]').evaluate(buttonStyle);
     await tab('头像');
     await checkAvatars(false,false);
     await upload('human','my-avatar.png','image/png',human);
     await checkAvatars(true,false);
     await upload('ai','ouo-avatar.png','image/png',ai);
     await checkAvatars(true,true);
+    const avatarButtons=page.locator('#appearance-avatars button[role="switch"]');
+    assert.equal(await avatarButtons.count(),3);
+    for(const button of await avatarButtons.all())assert.deepEqual(await button.evaluate(buttonStyle),plainStyle);
     await page.locator('#human-avatar-switch').click();await settled();
     await checkAvatars(false,true);
     assert.equal(await page.locator('#avatar-summary').textContent(),'只显示欧欧的头像');
@@ -217,6 +228,12 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
       await page.setViewportSize({width,height:width===320?568:960});
       for (const name of ['风格','字体','头像','壁纸']) {
         await tab(name);
+        if(name==='头像'){
+          assert.equal(await avatarButtons.evaluateAll(buttons=>buttons.every(b=>{
+            const {width,height}=b.getBoundingClientRect();
+            return height>=40 && width>=2*height && b.scrollWidth<=b.clientWidth+1;
+          })),true,`${width}px avatar status buttons fit their text`);
+        }
         assert.equal(await page.locator('#appearance-dialog').evaluate(element => element.scrollWidth<=element.clientWidth+1),true,`${width}px ${name} has no horizontal overflow`);
         assert.equal(await page.locator('#appearance-dialog').evaluate(element => { const rect=element.getBoundingClientRect();return rect.top>=0&&rect.bottom<=innerHeight+1; }),true,`${width}px dialog fits viewport`);
       }

@@ -131,7 +131,9 @@
     for(const role of ['human','ai']){
       const visible=prefs[role+'Avatar'];
       root.dataset[role+'Avatar']=visible?'on':'off';
-      $('#'+role+'-avatar-switch').setAttribute('aria-checked',String(visible));
+      const button=$('#'+role+'-avatar-switch');
+      button.setAttribute('aria-checked',String(visible));
+      button.textContent=visible?'聊天中已显示':'聊天中已隐藏';
     }
     root.dataset.wallpaper = assetUrls.wallpaper ? 'custom' : 'paper';
     root.style.setProperty('--font-size',`${prefs.fontSize}px`);
@@ -148,8 +150,10 @@
       $(`#${id}`).value = prefs[key]; $(`#${id}-label`).value = `${prefs[key]}${suffix}`;
     }
     $('#wallpaper-fit').value = prefs.wallpaperFit;
-    $('#avatar-switch').setAttribute('aria-checked',String(prefs.avatars));
-    $('#avatar-summary').textContent=prefs.humanAvatar===prefs.aiAvatar
+    const shared=$('#avatar-switch'), sameVisibility=prefs.humanAvatar===prefs.aiAvatar;
+    shared.setAttribute('aria-checked',String(prefs.avatars));
+    shared.textContent=sameVisibility ? (prefs.avatars?'均已显示':'均已隐藏') : '部分显示';
+    $('#avatar-summary').textContent=sameVisibility
       ? (prefs.avatars?'双方头像均已显示':'双方头像均已隐藏')
       : (prefs.humanAvatar?'只显示我的头像':'只显示欧欧的头像');
     $('#wallpaper-adjustments').hidden = !state.assets.wallpaper;
