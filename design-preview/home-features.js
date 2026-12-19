@@ -54,11 +54,16 @@
   };
   function notify(){revision++;signature='';updateEditorControls();context?.onChange();renderSaved();}
   function clear(){
+    window.GuitingKeepsakes?.bind(null);
     window.GuitingPortable?.bind(null);window.GuitingNest?.clear();epoch++;context=null;items=[];ready=false;loadError='';editor=null;signature='';revision++;
     setFilter('all');$('#favorite-dialog').close();$('#favorite-text').value='';$('#saved-items').replaceChildren();$('#saved-search').value='';
     $('#saved-feedback').textContent='连接归汀后查看当前设备的收藏。';$('#saved-count').textContent='';
   }
-  async function bind(next){clear();context=next;window.GuitingPortable?.bind(next);window.GuitingNest?.bind(next);$('#saved-samples').hidden=true;$('#saved-real').hidden=false;await refresh();}
+  async function bind(next){
+    clear();context=next;window.GuitingPortable?.bind(next);window.GuitingNest?.bind(next);
+    window.GuitingKeepsakes?.bind(next);
+    $('#saved-samples').hidden=true;$('#saved-real').hidden=false;await refresh();
+  }
   async function refresh(){
     const own=context,version=epoch;if(!own)return;
     try{const rows=await own.storage.loadFavorites();if(own!==context||version!==epoch)return;
@@ -217,7 +222,14 @@
       }}));
       actions.append(open);
       if(!images&&!edition)actions.append(action('复制',()=>window.GuitingDialogs.copy(item.text)));
-      actions.append(remove);card.append(actions);list.append(card);
+      actions.append(remove);card.append(actions);
+      const deep=action('深度收藏',()=>{
+        if(context===own&&visibleToOwner(item)&&!window.GuitingPrivacy.locked)
+          window.GuitingKeepsakes.open('deep',window.GuitingKeepsakeData.fromFavorite(item));
+      });
+      deep.className='keep-from-saved';
+      deep.setAttribute('aria-haspopup','dialog');
+      card.append(deep);list.append(card);
     }
   }
   $('#saved-search').addEventListener('input',renderSaved);$('#saved-refresh').onclick=()=>void refresh();
@@ -226,6 +238,6 @@
   window.addEventListener('focus',()=>void refresh());
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
   window.GuitingHome=Object.freeze({bind,clear,buttonFor,renderSaved,hasEdition,saveEdition:(b,sid)=>track(saveEdition(b,sid)),
-    get revision(){return revision;},prepareUpdate:async()=>{window.GuitingNest?.prepareUpdate();await Promise.all([...pending]);}});
+    get revision(){return revision;},prepareUpdate:async()=>{window.GuitingNest?.prepareUpdate();await window.GuitingKeepsakes?.prepareUpdate();await Promise.all([...pending]);}});
   applyMode();
 })();

@@ -59,16 +59,6 @@
       title: '听觉',
       status: 'PLANNED · 对话声音与音乐链接',
       body: '用于收拢对话中真实分享过的曲目链接与声音片段，不接入第三方 Spotify API，也不伪造共同播放记录。'
-    },
-    deep_keepsakes: {
-      title: '深层收藏',
-      status: 'PLANNED · 主题陈列',
-      body: '比第一页「收藏」更私密、更沉淀的物件归档。当前已有真实收藏请从第一页「收藏」进入。'
-    },
-    chapel: {
-      title: '礼拜堂',
-      status: 'PLANNED / DEFER · Memory Palace Core',
-      body: '礼拜堂（Core / Protected / Sealed）按当前工程边界保持延期，不开启未验收的深层保护区写操作。'
     }
   };
 
@@ -622,6 +612,11 @@
         case 'memory': target.focus({ preventScroll: true }); openMemorySpace(); break;
         case 'memory_evidence': openRealMemoryEvidence(); break;
         case 'saved': openRealSaved(); break;
+        case 'deep_keepsakes':
+        case 'chapel':
+          target.focus({preventScroll:true});
+          window.GuitingKeepsakes.open(action === 'chapel' ? 'chapel' : 'deep');
+          break;
         case 'settings': openRealSettings(); break;
         case 'echo': openRealEcho(); break;
         case 'search': openRealSearch(); break;

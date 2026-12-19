@@ -884,7 +884,15 @@
   }
   function openMemorySpace(){
     if(!active||!client||!token||!window.GuitingMemoryEvidence)return false;
-    const choices=client.state.sessions.filter(s=>s.id&&!hiddenSession(s.id)&&s.provider!=='invalid').map(s=>memoryTarget(s,client));
+    const owner=client;
+    const choices=owner.state.sessions.filter(s=>s.id&&!hiddenSession(s.id)&&s.provider!=='invalid').map(s=>{
+      const target=memoryTarget(s,owner),root=owner.conversationOf(s.id);
+      if(!privacy.sensitive(s.id)&&!privacy.sensitive(root))target.offerKeepsake=row=>{
+        if(target.isCurrent()&&!privacy.locked&&!privacy.sensitive(s.id)&&!privacy.sensitive(root))
+          window.GuitingKeepsakes.open('deep',window.GuitingKeepsakeData.fromEvidence(row,s.id,root,s.title));
+      };
+      return target;
+    });
     if(!choices.length)return false;
     const current=choices.find(s=>s.id===client.state.active);
     return window.GuitingMemoryEvidence.open(current,choices);
@@ -1588,7 +1596,7 @@
     if((v.draft&&v.draft.trim()!==v.outbox?.text||v.file&&v.file!==v.outbox?.file)&&!confirm('输入框已有另一份草稿，确定用原消息替换吗？'))return;
     if(client?.view().outbox?.phase==='unknown'&&!confirm('原消息可能已经送达。恢复草稿后，请先核对记录再决定是否发送。'))return;client?.dismissUncertain({restore:true});};
   $('#recovery-dismiss').onclick=()=>{if(confirm('确认已经核对聊天记录？这会移除待确认提示和这条发送草稿。'))client?.dismissUncertain();};
-  $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存、草稿、待发消息和本机收藏？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();privacy.forgetPush();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;processUI.clear();window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
+  $('#live-logout').onclick=async()=>{if(!confirm('退出此设备并清除聊天缓存、草稿、待发消息、本机收藏、深度收藏及礼拜堂内容？下次进入需要重新验证，外观设置会保留。'))return;cancelOfflineRetry();privacy.forgetPush();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;processUI.clear();window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
   $('#load-earlier').onclick=()=>{const oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop;displayCount+=100;render();scroll.scrollTop=oldTop+scroll.scrollHeight-oldHeight;updateLatestButton();};
   $('#load-later').onclick=()=>{const total=client.view().messages.length;displayEnd=Math.min(total,(displayEnd??0)+100);if(displayEnd===total)displayEnd=null;displayCount+=100;render();};
   $('#jump-latest').onclick=()=>{if(!client)return;showLatest();scroll.focus({preventScroll:true});};

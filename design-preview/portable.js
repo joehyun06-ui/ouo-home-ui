@@ -58,7 +58,7 @@
     }
     $('private-row').hidden=!owner||!privacy.hasSensitive;
     $('scope').textContent=!owner?'当前只可导出本机设置。连接归汀后可选其他内容。':
-      '仅整理当前账号的已保存内容，收藏包含本机收藏和小窝星标。长期记忆仅含已生效的普通条目。';
+      '仅整理当前账号的已保存内容。收藏包含普通收藏和小窝星标，深度收藏与礼拜堂不在导出范围内。长期记忆仅含已生效的普通条目。';
     $('lead').textContent='把归汀收进一个文件';
     $('description').textContent='在本机整理，生成后由你选择保存位置。';
     count();

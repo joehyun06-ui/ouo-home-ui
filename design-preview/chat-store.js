@@ -69,6 +69,25 @@
       if(!root||!cached||!source||!draft||!root.keepChat||!cached.keepChat||!same(root.autoRollover,approval)||!same(cached.autoRollover,approval)||!same(root.continuationDraft,approval.packet)||!same(cached.continuationDraft,approval.packet)||root.continuation||cached.continuation||source.cursor!==approval.cursor||!empty(source)||!empty(draft)||(value.versionSelections?.[id]||id)!==version||attempt.request_id!==approval.request_id||attempt.source_version_id!==version||attempt.text!==approval.packet.text.trim()||attempt.auto_rollover!==true){done(false);return;}
       root.continuation=structuredClone(attempt);cached.continuation=structuredClone(attempt);store.put(value,scope);store.put({root_id:id,attempt:structuredClone(attempt)},rolloverKey(id));localStorage.setItem(journalKey,JSON.stringify(journal));done(true);
     });});});}
+    // Separate from the chat snapshot and ordinary favorites. A second tab
+    // cannot overwrite a new protection level using an old edit form.
+    const keepsakePrefix='keepsake:'+scope+':';
+    const keepsakeSignal='guiting_keepsakes_revision:'+scope;
+    async function commitKeepsake(key,expected,next,guard){
+      const id=keepsakePrefix+key;
+      if(clearing||!guard())throw Error('unavailable');
+      await preparationWrite((store,done,safe)=>{
+        const read=store.get(id);
+        read.onsuccess=safe(()=>{
+          if(clearing||!guard())throw Error('unavailable');
+          if(expected===null ? read.result!==undefined : read.result?.revision!==expected)throw Error('conflict');
+          if(next===null)store.delete(id);
+          else store.put(next,id);
+          done(true);
+        });
+      });
+      try{localStorage.setItem(keepsakeSignal,crypto.randomUUID());}catch{/* Re-read when opening. */}
+    }
     function openFavorites(){
       if(favoriteDatabase)return favoriteDatabase;
       favoriteDatabase=new Promise((resolve,reject)=>{
@@ -93,6 +112,8 @@
     return {
       claimPreparation,finishPreparation,savePreparedDraft,rolloverClaim,reserveRollover,
       loadPending,changePending,queueSignal,privacyScope:scope,
+      keepsakeSignal,commitKeepsake,
+      loadKeepsakes:()=>operation('readonly',store=>store.getAll(queueRange(keepsakePrefix))),
       load:()=>operation('readonly',store=>store.get(scope)),
       save:value=>preparationWrite((store,done)=>{
         store.put(value,scope);
@@ -111,7 +132,10 @@
       removeFavorites:ids=>favoriteWrite(store=>{for(const id of new Set(ids))store.delete([scope,id]);}),
       clear:async()=>{
         clearing=true;localStorage.removeItem(journalKey);await favoriteQueue.catch(()=>{});
-        await operation('readwrite',store=>store.delete(queueRange(queuePrefix)));
+        await operation('readwrite',store=>{
+          store.delete(queueRange(keepsakePrefix));
+          return store.delete(queueRange(queuePrefix));
+        });
         await favoriteOperation('readwrite',store=>{const request=store.index('scope').openKeyCursor(IDBKeyRange.only(scope));request.onsuccess=()=>{const cursor=request.result;if(cursor){store.delete(cursor.primaryKey);cursor.continue();}};});
         await preparationWrite((store,done)=>{store.delete(scope);for(const prefix of ['preparation:'+scope+':','rollover:'+scope+':']){const cursor=store.openKeyCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'));cursor.onsuccess=()=>{if(cursor.result){store.delete(cursor.result.primaryKey);cursor.result.continue();}};}done(true);});
       },

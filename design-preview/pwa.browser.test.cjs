@@ -167,6 +167,23 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     await page.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online'&&!document.querySelector('#connection-dialog').open);
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('guiting_preview_device_login_v1')).token),secret);
     await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();await page.locator('#message-input').fill('离线冷启动前的草稿');
+    const localEntry='只在礼拜堂里保存的约定';
+    const openChapel=async()=>{
+      await page.locator('#chat-back').click();await page.locator('#page-list .workspace-back').click();
+      await page.locator('.rd-page-dot').last().click();
+      await page.locator('[data-relic-action=chapel]').click();
+    };
+    const leaveChapel=async()=>{
+      await page.locator('#keep-back').click();
+      await page.locator('#rd-dock [data-relic-action=chat]').click();
+    };
+    await openChapel();
+    await page.getByRole('button',{name:'写下第一句约定'}).click();
+    await page.locator('#keepsake-dialog [name=text]').fill(localEntry);
+    await page.locator('#keepsake-dialog [data-level=sealed]').click();
+    await page.locator('#keepsake-dialog button[type=submit]').click();
+    await page.getByRole('button',{name:'查看封存'}).waitFor();
+    await leaveChapel();
     await page.evaluate(async()=>{
       await window.GuitingLive.prepareUpdate();await caches.open('companion-v-existing-home');await caches.open('unrelated-app-cache');
       await fetch('/private-resource?token=isolated-paper-pwa-secret');await fetch('/private-resource',{headers:{Authorization:'Bearer isolated-paper-pwa-secret'}});
@@ -178,6 +195,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     });
     assert.ok(cached.urls.every(url=>!url.includes('/relay/')&&!url.includes('token=')&&!url.includes('private-resource')));
     assert.equal(cached.text.includes(secret),false);assert.equal(cached.text.includes('离线保存的回答'),false);
+    assert.equal(cached.text.includes(localEntry),false);
     await context.setOffline(true);await page.reload();await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
     assert.equal(await page.locator('[data-message-id="2"] strong').textContent(),'离线保存的回答');assert.equal(await page.locator('[data-message-id="2"] pre code').textContent(),'const offline = true;\n');
     assert.equal(await page.locator('#message-input').inputValue(),'离线冷启动前的草稿');assert.equal(await page.locator('#send-button').isDisabled(),true);
@@ -194,6 +212,10 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     await page.goto(origin+'/design-preview/?source=homescreen&page=chat');await page.locator('#messages').getByText('离线保存的回答',{exact:true}).waitFor();
     assert.equal(await page.locator('#message-input').inputValue(),'离线冷启动前的草稿');assert.equal(await page.locator('#live-login').isHidden(),true);
     assert.equal(await page.locator('#connection-dialog').evaluate(el=>el.open),false);
+    await openChapel();
+    await page.getByRole('button',{name:'查看封存'}).click();
+    assert.equal(await page.locator('#keepsake-dialog .keep-text').textContent(),localEntry);
+    await page.locator('#keep-back').click();await leaveChapel();
     await page.locator('#pending-open').click();
     assert.equal(await page.locator('#pending-list li p').textContent(),'只在本机待发的文字');
     assert.equal(await page.locator('[data-pending=send]').isDisabled(),true);
@@ -250,6 +272,13 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
       return store.changePending({...pending,phase:'unknown'},'queued','replace');
     },{...auth,pending})));
     assert.equal(competing.filter(Boolean).length,1);
+    const [sealed]=await page.evaluate(async({base,token})=>(await GuitingChatStore(base,token)).loadKeepsakes(),auth);
+    assert.equal(sealed.level,'sealed');
+    const competingEdits=await Promise.all([page,sibling].map(tab=>tab.evaluate(async({base,token,sealed})=>{
+      const repo=GuitingKeepsakeData.localRepository(await GuitingChatStore(base,token),()=>true);
+      try{await repo.update(sealed,'level','protected');return 'saved';}catch(e){return e.message;}
+    },{...auth,sealed})));
+    assert.deepEqual(competingEdits.sort(),['conflict','saved']);
     assert.equal(await sibling.evaluate(async({base})=>(await (await GuitingChatStore(base,'different-key')).loadPending()).length,auth),0);
     await sibling.locator('#messages [data-message-id="4"] .message-more').click();
     await sibling.locator('#message-details summary').click();
@@ -262,6 +291,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     await chooseChatTool(page,'#model-button');page.once('dialog',dialog=>dialog.accept());
     await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);
     assert.equal(await pendingCount(page),0);
+    assert.deepEqual(await page.evaluate(async({base,token})=>(await GuitingChatStore(base,token)).loadKeepsakes(),auth),[]);
     assert.equal(posts.length,0);
     await sibling.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('此设备的登录已退出'));
     assert.equal(await sibling.locator('#messages .message').count(),0);

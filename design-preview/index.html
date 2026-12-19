@@ -58,6 +58,8 @@
   <script src="chat-client.js" defer></script>
   <script src="login-store.js" defer></script>
   <script src="home-data.js" defer></script>
+  <script src="keepsake-data.js" defer></script>
+  <script src="keepsakes.js" defer></script>
   <script src="portable-data.js" defer></script>
   <script src="portable.js" defer></script>
   <script src="home-features.js" defer></script>
@@ -86,6 +88,7 @@
   <link rel="stylesheet" href="moment.css">
   <link rel="stylesheet" href="elevenlabs.css">
   <link rel="stylesheet" href="private-room.css">
+  <link rel="stylesheet" href="keepsakes.css">
   <script src="worldbook.js" defer></script>
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
@@ -252,7 +255,7 @@
                     <span class="rd-relic-label">回响</span>
                   </button>
 
-                  <!-- Row 3: 私室 / 听觉 / [empty] / 深层收藏 -->
+                  <!-- Row 3: 私室 / 听觉 / [empty] / 深度收藏 -->
                   <button type="button" class="rd-app-cell" data-relic-action="airoom" aria-haspopup="dialog" style="grid-column:1; grid-row:3;">
                     <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/11_oval_lamb_frame.png" alt="私室" /></div>
                     <span class="rd-relic-label">私室</span>
@@ -262,8 +265,8 @@
                     <span class="rd-relic-label">听觉</span>
                   </button>
                   <button type="button" class="rd-app-cell" data-relic-action="deep_keepsakes" style="grid-column:4; grid-row:3;">
-                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/34_moth_eye_heart.png" alt="深层收藏" /></div>
-                    <span class="rd-relic-label">深层收藏</span>
+                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/34_moth_eye_heart.png" alt="" /></div>
+                    <span class="rd-relic-label">深度收藏</span>
                   </button>
 
                   <!-- Row 4-5, Col 1-2: Music Widget (Link-only, no Spotify API) -->
@@ -287,7 +290,7 @@
 
                   <!-- Row 4, Col 4: 礼拜堂 (Partial skull stone-tile fragment) -->
                   <button type="button" class="rd-app-cell" data-relic-action="chapel" style="grid-column:4; grid-row:4;">
-                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/35_skull_tile_fragment.png" alt="礼拜堂" style="opacity:0.88;" /></div>
+                    <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/35_skull_tile_fragment.png" alt="" style="opacity:0.88;" /></div>
                     <span class="rd-relic-label">礼拜堂</span>
                   </button>
 
@@ -826,6 +829,15 @@
     </form>
   </dialog>
   <dialog id="rename-dialog" class="confirm-panel" aria-labelledby="rename-title"><h2 id="rename-title">重命名会话</h2><form id="rename-form"><label class="field-label" for="rename-input">会话名称</label><input id="rename-input" required maxlength="240" autocomplete="off"><p id="rename-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="rename-cancel">取消</button><button type="submit" id="rename-save">保存</button></div></form></dialog>
+  <dialog id="keepsake-dialog" aria-labelledby="keep-heading">
+    <header>
+      <button type="button" id="keep-back" aria-label="返回"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+      <h2 id="keep-heading" tabindex="-1" autofocus></h2>
+      <button type="button" id="keep-add">＋ 加入</button>
+    </header>
+    <div id="keep-page"></div>
+    <div id="keep-status" role="status"></div>
+  </dialog>
   <dialog id="memory-evidence-dialog" class="context-panel" aria-labelledby="memory-evidence-title">
     <div class="sheet-header">
       <h2 id="memory-evidence-title" tabindex="-1" autofocus>会话记忆证据</h2>

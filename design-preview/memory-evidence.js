@@ -60,6 +60,14 @@
           make('p','memory-evidence-sources','服务端提供的来源编号：'+row.sources.join('、')));
         item.append(make('p','memory-evidence-date','最后确认 · '+row.asOf),
           make('p','memory-evidence-answer',row.answer),details);
+        // Only an explicit action can open a separate local copy editor.
+        const owner=target;
+        if(owner.offerKeepsake){
+          const keep=make('button','keep-from-memory','深度收藏');
+          keep.type='button';keep.setAttribute('aria-haspopup','dialog');
+          keep.onclick=()=>{if(dialog.open&&owner===target&&owner.isCurrent())owner.offerKeepsake(row);};
+          item.append(keep);
+        }
         list.append(item);
       }
       const pending=rows.length-confirmed.length;

@@ -30,6 +30,13 @@
   }
   async function hashText(text){return [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(n=>n.toString(16).padStart(2,'0')).join('');}
   const imageHash=images=>hashText(JSON.stringify(images.map(item=>[item.url,item.mime,item.size])));
+  // Keep explicit upstream identifiers separate from the version / range key.
+  function keepSourceIds(entry,source){
+    const id=source.source_id??source.meta?.source_id,ids=source.source_ids??source.meta?.source_ids;
+    const usable=value=>typeof value==='string'&&value.length<=4096&&!!value.trim();
+    if(usable(id))entry.source_id=id;
+    if(Array.isArray(ids)&&ids.length&&ids.length<=64&&ids.every(usable))entry.source_ids=[...ids];
+  }
   async function matchesFavorite(source,message){
     if(await hashText(message.text)!==source.textHash)return false;
     if(!source.imageHash)return true;
@@ -45,6 +52,7 @@
     const source={conversationId,sessionId,messageId:message.id,textHash:await hashText(text),range:range?{start:range.start,end:range.end}:null};
     if(images.length){source.imageCount=images.length;source.imageHash=await imageHash(images);}
     const entry={version:images.length?2:1,id:referenceId(source),source,text:images.length?'':range?text.slice(range.start,range.end):text,role:message.from,messageAt:validDate(message.ts)?message.ts:'',title:String(title||'新的日常').slice(0,240),savedAt:new Date(now).toISOString(),hasAttachments:!!message.meta?.attachments?.length};
+    keepSourceIds(entry,message);
     if(!isFavorite(entry))throw new Error('favorite_reference_invalid');return entry;
   }
   // AU text stays on the server. An immutable edition has its own bookmark,
@@ -68,6 +76,7 @@
       entry.source.sessionId=origin.sessionId;
       entry.source.conversationId=origin.conversationId;
     }
+    keepSourceIds(entry,v);
     if(!isFavorite(entry))throw Error('invalid_edition');
     return entry;
   }
