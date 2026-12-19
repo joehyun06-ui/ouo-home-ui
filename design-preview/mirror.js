@@ -16,7 +16,7 @@
   const token=v=>({relationship_id:v.relationship_id,revision:v.revision});
   const channel=(()=>{try{return new BroadcastChannel('guiting-mirror-change');}catch{return null;}})();
   let host=null,state=null,local=null,screen='main',busy=false,editing=null,order=0,localTicket=0,logTicket=0;
-  let timer,reading=false,stale=false,next=null,original='',needsReview=false,missingUntil=0;
+  let timer,reading=false,stale=false,next=null,original='',needsReview=false,missingUntil=0,paused=false;
   const jobs=new Set();
   const current=h=>host&&h&&host.owner===h.owner;
   const sameChat=h=>current(h)&&h.sid===host.sid&&h.root===host.root;
@@ -93,7 +93,7 @@
   }
   function schedule(delay){
     clearTimeout(timer);
-    if(!host?.online||document.hidden)return;
+    if(paused||!host?.online||document.hidden)return;
     // A previous backend may still be serving chat during an upgrade. Stop
     // background requests for a minute. Opening Mirror always probes directly.
     if(missingUntil>Date.now()){
@@ -108,7 +108,7 @@
     timer=setTimeout(()=>void refresh(),delay);
   }
   async function refresh(){
-    if(!host||document.hidden)return;
+    if(paused||!host||document.hidden)return;
     if(reading||busy){stale=true;return;}
     const h=host,n=++order;
     reading=true;stale=false;
@@ -324,7 +324,15 @@
   window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)reset();});
   window.addEventListener('guiting:reply-complete',()=>schedule(150));
   document.addEventListener('visibilitychange',()=>schedule(200));
-  window.addEventListener('pagehide',()=>{clearTimeout(timer);if(!busy)for(const c of jobs)c.abort();});
+  window.addEventListener('guiting:pause-background-reads',event=>{
+    paused=event.detail;
+    if(!paused){schedule(220);return;}
+    clearTimeout(timer);
+    if(busy)return;
+    // Retain the last confirmed name when an interrupted read settles late.
+    ++order;reading=stale=false;
+    for(const c of jobs)c.abort();
+  });
   window.addEventListener('pageshow',()=>schedule(220));
   if(channel)channel.onmessage=()=>schedule(120);
   window.GuitingMirror=Object.freeze({sync,open,prepareUpdate(){if(busy||dirty())throw Error('mirror_busy');}});

@@ -65,39 +65,43 @@
   --gt-dur-slow: 360ms;
 }
 
-/* Theme chrome is independent of the saved chat font, material, and wallpaper. */
+/* Theme chrome is independent of the saved chat font, material, and wallpaper.
+ * Updated 2026-12-19: Pure solid dual-theme canvases (Hannibal #090908 / Clean #ecece6)
+ * with borderless 20px tonal cards and whisper-soft inset dividers.
+ */
 :root {
-  --gt-abyss: #0b0607;
+  --gt-abyss: #090908;
   --gt-wine: #491d20;
-  --gt-graphite: #2a262e;
+  --gt-graphite: #141413;
   --gt-mauve: #8c7e85;
-  --gt-mist: #dcd7dd;
+  --gt-mist: #e4e1d8;
 
   color-scheme: dark;
   background-color: var(--gt-canvas);
-  --gt-canvas: var(--gt-abyss);
-  --gt-surface: var(--gt-graphite);
-  --gt-raised: #342e38;
-  --gt-card: var(--gt-surface);
-  --gt-field: #211d25;
-  --gt-text: var(--gt-mist);
-  --gt-secondary: #bfb5c3;
-  --gt-divider: #59505d;
-  --gt-outline: #827689;
-  --gt-focus: #c9b5cc;
-  --gt-action: var(--gt-wine);
-  --gt-on-action: var(--gt-mist);
-  --gt-hover: #403744;
-  --gt-link: #e0c5dd;
+  --gt-canvas: #090908;
+  --gt-surface: #090908;
+  --gt-raised: #141413;
+  --gt-card: #141413;
+  --gt-field: #121211;
+  --gt-text: #e4e1d8;
+  --gt-secondary: #9c978d;
+  --gt-divider: rgba(228, 225, 216, 0.065);
+  --gt-outline: rgba(228, 225, 216, 0.18);
+  --gt-focus: #d8d3c8;
+  --gt-action: #e4e1d8;
+  --gt-on-action: #090908;
+  --gt-hover: rgba(228, 225, 216, 0.06);
+  --gt-link: #d8d3c8;
   --gt-danger: #f6bbc2;
-  --gt-danger-surface: #3d2630;
+  --gt-danger-surface: #2d1c22;
   --gt-danger-line: #a76976;
   --gt-warning: #f1c69f;
-  --gt-warning-surface: #3b2c29;
+  --gt-warning-surface: #2b211e;
   --gt-online: #9dc4ac;
-  --gt-backdrop: color-mix(in srgb, var(--gt-abyss) 68%, transparent);
-  --gt-warm-bubble: #3e2d37;
-  --gt-cool-bubble: #33323e;
+  --gt-backdrop: rgba(4, 4, 4, 0.72);
+  --gt-warm-bubble: #1b1a19;
+  --gt-cool-bubble: #17181a;
+  --gt-shadow-card: 0 10px 28px rgba(0, 0, 0, 0.42);
 
   /* Shared aliases for the existing shell and feature styles. */
   --page: var(--gt-canvas);
@@ -114,11 +118,11 @@
   --gt-human-bubble: var(--gt-warm-bubble);
   --gt-hairline: var(--gt-divider);
   --gt-hairline-strong: var(--gt-outline);
-  --gt-glass-bg: color-mix(in srgb, var(--gt-surface) 62%, transparent);
-  --gt-glass-border: color-mix(in srgb, var(--gt-outline) 75%, transparent);
-  --gt-glass-bubble: color-mix(in srgb, var(--ai) 56%, transparent);
-  --gt-glass-human: color-mix(in srgb, var(--gt-human-bubble) 54%, transparent);
-  --gt-shadow-tint: rgb(11 6 7 / .16);
+  --gt-glass-bg: color-mix(in srgb, var(--gt-raised) 78%, transparent);
+  --gt-glass-border: color-mix(in srgb, var(--gt-outline) 55%, transparent);
+  --gt-glass-bubble: color-mix(in srgb, var(--ai) 86%, transparent);
+  --gt-glass-human: color-mix(in srgb, var(--gt-human-bubble) 86%, transparent);
+  --gt-shadow-tint: rgb(9 9 8 / .24);
   --gt-dialog-gap: 12px;
   --gt-top-gap: max(var(--gt-dialog-gap), env(safe-area-inset-top, 0px));
   --gt-bottom-gap: max(var(--gt-dialog-gap), env(safe-area-inset-bottom, 0px));
@@ -128,29 +132,30 @@
 
 :root[data-relic-theme="clean"] {
   color-scheme: light;
-  --gt-canvas: var(--gt-mist);
-  --gt-surface: var(--gt-mist);
-  --gt-raised: #ede9ee;
-  --gt-card: var(--gt-raised);
-  --gt-field: #e8e3e9;
-  --gt-text: var(--gt-graphite);
-  --gt-secondary: #554b58;
-  --gt-divider: #b4a9b5;
-  --gt-outline: #776b79;
-  --gt-focus: #53485a;
-  --gt-action: var(--gt-mauve);
-  --gt-on-action: var(--gt-abyss);
-  --gt-hover: #c9c0cc;
-  --gt-link: #493b52;
+  --gt-canvas: #ecece6;
+  --gt-surface: #ecece6;
+  --gt-raised: #f7f6f1;
+  --gt-card: #f7f6f1;
+  --gt-field: #f3f2ec;
+  --gt-text: #2a2623;
+  --gt-secondary: #756e65;
+  --gt-divider: rgba(46, 41, 36, 0.075);
+  --gt-outline: rgba(46, 41, 36, 0.18);
+  --gt-focus: #4a433c;
+  --gt-action: #2a2623;
+  --gt-on-action: #f7f6f1;
+  --gt-hover: rgba(46, 41, 36, 0.055);
+  --gt-link: #4a433c;
   --gt-danger: #762d3c;
-  --gt-danger-surface: #ecd3d8;
+  --gt-danger-surface: #f2e1e4;
   --gt-danger-line: #a45e6c;
   --gt-warning: #754923;
-  --gt-warning-surface: #eadbcf;
+  --gt-warning-surface: #f1e6dc;
   --gt-online: #365c48;
-  --gt-backdrop: color-mix(in srgb, var(--gt-abyss) 49%, transparent);
-  --gt-warm-bubble: #d0c5cf;
-  --gt-cool-bubble: #cfd0dc;
+  --gt-backdrop: rgba(24, 21, 18, 0.42);
+  --gt-warm-bubble: #f7f6f1;
+  --gt-cool-bubble: #efeee8;
+  --gt-shadow-card: 0 4px 16px rgba(42, 38, 34, 0.04);
 }
 
 :root[data-palette="milk"] {

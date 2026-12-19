@@ -6,6 +6,17 @@
   const embedded=window.top!==window,display=matchMedia('(display-mode: standalone)');
   const watched=new WeakSet();
   let registration=null,installPrompt=null,ready=false,waiting=null,applying=false,checking=false,failed=false,installed=false;
+  // WebKit can start a queued fetch between beforeunload and pagehide. The same
+  // passive reads can wake the old worker during an approved controller change.
+  let readsPaused=false;
+  function pauseReads(value){
+    if(readsPaused===value)return;
+    readsPaused=value;
+    window.dispatchEvent(new CustomEvent('guiting:pause-background-reads',{detail:value}));
+  }
+  window.addEventListener('beforeunload',event=>{if(!event.defaultPrevented)pauseReads(true);});
+  window.addEventListener('pagehide',()=>pauseReads(true));
+  window.addEventListener('pageshow',()=>{if(!applying)pauseReads(false);});
   const standalone=()=>display.matches||navigator.standalone===true;
   function render(){
     document.documentElement.dataset.standalone=String(standalone());
@@ -24,7 +35,7 @@
     $('#pwa-dialog-update').hidden=!waiting;
   }
   async function cacheStatus(worker=registration?.active,repair=false){
-    if(!worker)return;
+    if(!worker||readsPaused)return;
     const channel=new MessageChannel();
     try{
       const result=await new Promise(resolve=>{
@@ -49,7 +60,7 @@
     });
   }
   async function check(){
-    if(checking||embedded||!('serviceWorker' in navigator))return;
+    if(checking||applying||embedded||!('serviceWorker' in navigator))return;
     checking=true;failed=false;$('#pwa-feedback').textContent='';render();
     try{
       if(!registration || (!registration.active&&!registration.installing&&!registration.waiting)){
@@ -65,6 +76,28 @@
     }catch{failed=true;$('#pwa-feedback').textContent=ready?'暂时无法检查更新，现有离线界面仍可使用。':'暂未完成离线准备，请联网后再试。';}
     finally{checking=false;render();}
   }
+  function activate(worker){
+    return new Promise((resolve,reject)=>{
+      const service=navigator.serviceWorker;
+      const timer=setTimeout(()=>finish(new Error('update_timeout')),10000);
+      function finish(error){
+        clearTimeout(timer);
+        service.removeEventListener('controllerchange',changed);
+        worker.removeEventListener('statechange',changed);
+        if(error)reject(error);else resolve();
+      }
+      function changed(){
+        if(worker.state==='redundant')finish(new Error('update_replaced'));
+        else if(service.controller===worker&&worker.state==='activated')finish();
+      }
+      service.addEventListener('controllerchange',changed);
+      worker.addEventListener('statechange',changed);
+      try{
+        if(worker.state==='installed')worker.postMessage({type:'GUITING_APPLY_UPDATE'});
+        changed();
+      }catch(error){finish(error);}
+    });
+  }
   async function applyUpdate(){
     if(applying||!waiting)return;
     if([...document.querySelectorAll('dialog[open]')].some(el=>el!==dialog)){$('#pwa-update-text').textContent='请先保存或关闭正在编辑的设置，再更新。';return;}
@@ -74,14 +107,11 @@
       else window.GuitingPreview.prepareUpdate();
       if($('#appearance-controls').disabled)throw new Error('appearance_busy');
       await window.GuitingAppearance.ready;
-      const worker=waiting;
-      const activated=new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>{navigator.serviceWorker.removeEventListener('controllerchange',changed);reject(new Error('update_timeout'));},10000);
-        function changed(){if(navigator.serviceWorker.controller===worker){clearTimeout(timer);navigator.serviceWorker.removeEventListener('controllerchange',changed);resolve();}}
-        navigator.serviceWorker.addEventListener('controllerchange',changed);
-      });
-      worker.postMessage({type:'GUITING_APPLY_UPDATE'});await activated;location.reload();
+      pauseReads(true);
+      await activate(waiting);
+      location.reload();
     }catch(error){
+      pauseReads(false);
       const messages={update_busy:'还有消息正在发送或回复，请等完成后再更新。',update_storage:'草稿尚未保存成功，请先复制保留，再重试。',sample_draft:'示例草稿只在本页保留，请先复制或清空，再更新。',appearance_busy:'外观正在保存，请稍后更新。'};
       const text=messages[error.message] || '暂未完成更新，当前页面会继续保留，请稍后重试。';
       $('#pwa-update-text').textContent=text;$('#pwa-feedback').textContent=text;applying=false;document.body.inert=false;render();

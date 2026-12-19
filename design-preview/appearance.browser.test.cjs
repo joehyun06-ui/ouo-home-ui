@@ -28,7 +28,8 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     'relic-assets/13_heart_padlock.png', 'relic-assets/15_single_antler.png', 'relic-assets/18_human_tree_card.png', 'relic-assets/24_this_is_my_design_text.png',
     'relic-assets/26_satin_bow_heart.png', 'relic-assets/34_moth_eye_heart.png', 'relic-assets/35_skull_tile_fragment.png', 'relic-assets/37_bat_book_page.png',
     'relic-assets/38_glasses_ivory.png', 'relic-assets/44_butterflies_cluster.png', 'relic-assets/45_full_moon.png', 'relic-assets/dock4_antique_keyhole.png',
-    'relic-assets/hero_chapel_medallion_hd.png', 'relic-assets/hero_dried_roses.png', 'relic-assets/widget_hero_study_desk.jpg', 'relic-assets/widget_music_plate.jpg'
+    'relic-assets/hero_chapel_medallion_hd.png', 'relic-assets/hero_dried_roses.png', 'relic-assets/widget_hero_study_desk.jpg', 'relic-assets/widget_music_plate.jpg',
+    'relic-assets/icon_01_favorites.png', 'relic-assets/icon_02_relationship.png', 'relic-assets/icon_03_moment.png', 'relic-assets/icon_04_shared.png', 'relic-assets/icon_05_model.png', 'relic-assets/icon_06_voice.png', 'relic-assets/icon_07_memory.png', 'relic-assets/icon_08_memory_store.png', 'relic-assets/icon_09_mcp.png', 'relic-assets/icon_10_worldbook.png', 'relic-assets/icon_11_appearance.png', 'relic-assets/icon_12_privacy.png', 'relic-assets/icon_13_export.png', 'relic-assets/icon_14_install.png', 'relic-assets/private_hero_clean.jpg'
   ]) allowed.add(resource);
   const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg'};
   const server = http.createServer((req,res) => {

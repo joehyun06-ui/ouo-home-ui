@@ -41,7 +41,7 @@
     const customMode=v=>!!v.selected&&!v.presets.some(p=>p.name===v.selected);
     const same=(a,b)=>!!a&&!!b&&a.owner===b.owner&&a.id===b.id&&a.root===b.root;
     const channel=(()=>{try{return new BroadcastChannel('guiting-mode-change-v1');}catch{return null;}})();
-    let current=null,confirmed=null,seq=0,scheduled,pending=null,writing=false,firstValue='',stale=false;
+    let current=null,confirmed=null,seq=0,scheduled,pending=null,writing=false,firstValue='',stale=false,paused=false;
     function dirty(){return dialog.open&&custom.value!==firstValue;}
     function locked(){
       dialog.dataset.busy=String(writing||dirty());
@@ -143,9 +143,10 @@
     // passive reads. An explicit open always reads immediately and cancels this one.
     function refreshHeader(){
       clearTimeout(scheduled);
+      if(paused)return;
       if(!current.online){void exchange();return;}
       scheduled=setTimeout(()=>{
-        if(!document.hidden&&!dialog.open&&!writing)void exchange();
+        if(!paused&&!document.hidden&&!dialog.open&&!writing)void exchange();
       },120);
     }
     function sync(force=false){
@@ -189,14 +190,15 @@
     window.addEventListener('guiting:auth-change',e=>{if(!e.detail?.connected)reset();else sync();});
     window.addEventListener('guiting:page-change',()=>sync());
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(true);});
-    window.addEventListener('pagehide',()=>{
+    window.addEventListener('guiting:pause-background-reads',event=>{
+      paused=event.detail;
+      if(!paused){
+        sync(true);
+        if(dialog.open&&!writing&&!pending)void exchange();
+        return;
+      }
       clearTimeout(scheduled);
       if(!writing&&pending){++seq;pending.abort();pending=null;locked();}
-    });
-    window.addEventListener('pageshow',e=>{
-      if(!e.persisted)return;
-      sync(true);
-      if(dialog.open&&!writing&&!pending)void exchange();
     });
     if(channel)channel.onmessage=()=>sync(true);
     header();

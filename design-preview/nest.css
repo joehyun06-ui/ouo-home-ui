@@ -179,3 +179,8 @@ html[data-nest="on"] :is(#model-button,#chat-route,#mcp-chat-button,#session-bud
 #nest-dialog .nest-wake-option span+span{flex:none;font-size:13px;color:var(--gt-link)}
 #nest-dialog .nest-wake-option[aria-pressed=true]{opacity:1;color:var(--gt-link)}
 #nest-dialog .nest-wake-option[aria-pressed=true] span+span{padding:5px 10px;background:var(--nest-wash);border-radius:22px}
+
+/* 2026-12-19 inner-page beautification: pure solid canvas, borderless cards, hide empty-state heart graphic */
+#nest-dialog .nest-empty .nest-art{display:none}
+#nest-dialog{background:var(--gt-canvas)}
+#nest-dialog .nest-card,#nest-dialog .nest-letter{background:var(--card);border:none;border-radius:20px;box-shadow:var(--gt-shadow-card)}

@@ -173,3 +173,55 @@
   #private-room .pr-ornament {width:28px;height:28px}
   #private-room .pr-ornament[data-kind=raven] {height:34px}
 }
+
+/* 2026-12-19 inner-page beautification: pure solid dual-theme bg, 20px inset hero frame, title below photo */
+#private-room {
+  --pr-bg: #090908;
+  --pr-ink: #e4e1d8;
+  --pr-muted: #9c978d;
+  --pr-accent: #d8d3c8;
+  --pr-rule: rgba(228, 225, 216, 0.065);
+  --pr-wash: #141413;
+}
+:root[data-relic-theme="clean"] #private-room {
+  --pr-bg: #ecece6;
+  --pr-ink: #2a2623;
+  --pr-muted: #756e65;
+  --pr-accent: #4a433c;
+  --pr-rule: rgba(46, 41, 36, 0.075);
+  --pr-wash: #f7f6f1;
+}
+#private-room:not([data-cover]) .pr-cover {
+  height: auto;
+  background: none;
+  color: var(--pr-ink);
+  gap: 14px;
+  padding: calc(12px + env(safe-area-inset-top)) var(--pr-pad) 6px;
+}
+#private-room:not([data-cover]) .pr-cover::before {
+  content: "";
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 20px;
+  background: linear-gradient(to bottom, transparent 58%, rgba(9, 9, 8, 0.35) 100%),
+    url('relic-assets/widget_hero_study_desk.jpg') center 47% / cover;
+  box-shadow: var(--gt-shadow-card);
+  order: 2;
+}
+:root[data-relic-theme="clean"] #private-room:not([data-cover]) .pr-cover::before {
+  background: linear-gradient(to bottom, transparent 62%, rgba(236, 236, 230, 0.2) 100%),
+    url('relic-assets/private_hero_clean.jpg') center / cover;
+}
+#private-room:not([data-cover]) .pr-top { order: 1; }
+#private-room:not([data-cover]) .pr-top button {
+  color: var(--pr-ink);
+  background: var(--pr-wash);
+  backdrop-filter: none;
+}
+#private-room:not([data-cover]) .pr-heading { order: 3; padding-top: 2px; }
+#private-room:not([data-cover]) .pr-heading span { color: var(--pr-muted); letter-spacing: .16em; }
+#private-room:not([data-cover]) .pr-heading h2 { font-size: 28px; letter-spacing: .08em; color: var(--pr-ink); }
+#private-room:not([data-cover]) .pr-heading .pr-greeting { color: var(--pr-muted); text-shadow: none; }
+#private-room[data-view=reader]:not([data-cover]) .pr-cover { height: auto; }
+#private-room[data-view=reader]:not([data-cover]) .pr-cover::before { aspect-ratio: 21 / 8; }

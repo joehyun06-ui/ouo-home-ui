@@ -105,3 +105,60 @@ for(const engine of [chromium,webkit])test('Conversation mood: presets, private 
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();await new Promise(r=>server.close(r));}
 });
+
+for(const engine of [chromium,webkit])test('Passive mode and relationship reads stop before navigation and during updates in '+engine.name(),{timeout:45000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try{
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    const page=await ctx.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    // Hold activation open until the test explicitly rejects it. The real
+    // service-worker install and successful reload are covered in test:pwa.
+    await page.addInitScript(()=>{
+      const active=Object.assign(new EventTarget(),{state:'activated',
+        postMessage(_,ports){ports[0].postMessage({ready:true});}});
+      const waiting=Object.assign(new EventTarget(),{state:'installed',
+        postMessage(m){if(m.type==='GUITING_APPLY_UPDATE')window.requested=true;}});
+      const reg=Object.assign(new EventTarget(),{scope:new URL('./',location.href).href,active,waiting,async update(){}});
+      const service=Object.assign(new EventTarget(),{controller:active,async getRegistration(){return reg;}});
+      Object.defineProperty(navigator,'serviceWorker',{value:service,configurable:true});
+      window.rejectUpdate=()=>{waiting.state='redundant';waiting.dispatchEvent(new Event('statechange'));};
+    });
+    await page.goto(origin+'/design-preview/?page=chat');
+    await page.locator('#pwa-apply').waitFor({timeout:6000});
+    await page.evaluate(()=>{
+      const calls=window.calls=[];
+      const target={owner:{},online:true,active:false,id:'v',sid:'v',root:'a',title:'一',
+        request(path,options){
+          calls.push({path,signal:options.signal});
+          return new Promise((_,reject)=>options.signal.addEventListener('abort',()=>reject(new Error('aborted')),{once:true}));
+        }};
+      const mood=GuitingMood.create(()=>target);
+      window.refreshReads=()=>{mood.sync(true);dispatchEvent(new Event('guiting:reply-complete'));};
+      GuitingMirror.sync(target);
+      refreshReads();
+      // WebKit can run tasks for the outgoing page before it receives pagehide.
+      dispatchEvent(new Event('beforeunload',{cancelable:true}));
+      refreshReads();
+    });
+    const settle=()=>page.evaluate(()=>new Promise(resolve=>setTimeout(()=>resolve(calls.length),350)));
+    assert.equal(await settle(),0);
+    await page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+    await page.waitForFunction(()=>calls.length===2);
+    assert.deepEqual(await page.evaluate(()=>calls.map(c=>c.path).sort()),['/app/relationship','/app/sessions/v/context/mode']);
+    await page.locator('#pwa-apply').click();
+    await page.waitForFunction(()=>window.requested);
+    assert.equal(await page.evaluate(()=>calls.every(c=>c.signal.aborted)),true);
+    await page.evaluate(()=>refreshReads());
+    assert.equal(await settle(),2);
+    await page.evaluate(()=>rejectUpdate());
+    await page.waitForFunction(()=>!document.body.inert&&calls.length===4);
+    assert.deepEqual(await page.evaluate(()=>calls.slice(2).map(c=>c.path).sort()),['/app/relationship','/app/sessions/v/context/mode']);
+    assert.deepEqual(errors,[]);
+  }finally{await browser?.close();await new Promise(r=>server.close(r));}
+});
