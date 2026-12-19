@@ -347,7 +347,7 @@
     let article=nodes.get(String(m.id));
     if(!article) {
       article=document.createElement('article');article.className=`message ${m.from}`;article.dataset.messageId=String(m.id);
-      article.setAttribute('aria-label',m.from==='human'?'你的消息':'欧欧的消息');
+      article.setAttribute('aria-label',m.from==='human'?'你的消息':'晏川的消息');
       const avatar=document.createElement('div');avatar.className='message-avatar';avatar.setAttribute('aria-hidden','true');avatar.append(ui.icon('bunny'));window.GuitingAppearance.attachAvatar(avatar,m.from);
       const body=document.createElement('div');body.className='message-body';const bubble=document.createElement('div');bubble.className='bubble';body.append(bubble);article.append(avatar,body);nodes.set(String(m.id),article);
     }
@@ -823,7 +823,7 @@
       const date=document.createElement('time');date.textContent=window.GuitingHomeData.messageTime(result.message?.ts);
       const snippet=document.createElement('small'),text=result.message?.text||'会话名称匹配';
       const index=Math.max(0,text.toLocaleLowerCase().indexOf(query.split(/\s+/)[0])),start=Math.max(0,index-28);
-      snippet.textContent=(result.message?`${result.message.from==='human'?'你':'阿晏'}${result.sessionId!==owner.selectedVersion(result.conversationId)?' · 其他版本':''} · `:'')+(start?'…':'')+text.slice(start,start+150).replace(/\s+/g,' ');
+      snippet.textContent=(result.message?`${result.message.from==='human'?'你':'晏川'}${result.sessionId!==owner.selectedVersion(result.conversationId)?' · 其他版本':''} · `:'')+(start?'…':'')+text.slice(start,start+150).replace(/\s+/g,' ');
       button.append(avatar,title,date,snippet);button.onclick=async()=>{
         if(owner!==client)return;button.disabled=true;
         try{
@@ -1387,7 +1387,7 @@
     if(client.state.storageError)status+=' · 本机保存失败，请勿关闭页面';
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
     $('#live-toolbar').dataset.idle=String(status===labels.online);
-    $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'欧欧';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
+    $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'晏川';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
     $('#message-input').readOnly=view.queueBusy||view.sending||!!view.reconciling;
     input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);routePanel.paint(view);resize();renderMessages(view,changedSession,resetHistory);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
     $('#add-image').disabled=view.queueBusy||view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';

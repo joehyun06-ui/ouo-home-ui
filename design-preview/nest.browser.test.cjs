@@ -470,7 +470,7 @@ for(const engine of [chromium,webkit])test('Unfinished thoughts are optional, pr
     const dialog=page.locator('#nest-dialog'),cards=dialog.locator('article'),body=page.locator('#nest-body');
     const tap=label=>dialog.getByRole('button',{name:label,exact:true}).tap();
     const fit=async()=>assert.equal(await body.evaluate(x=>x.scrollWidth<=x.clientWidth&&[...x.querySelectorAll('button:not([hidden])')].every(b=>b.scrollWidth<=b.clientWidth+1)),true);
-    const master=dialog.getByRole('switch',{name:'允许 AI 留下未说完的话',exact:true});
+    const master=dialog.getByRole('switch',{name:'允许晏川留下未说完的话',exact:true});
     const first=cards.first(),allow=first.getByRole('switch');
     await dialog.locator('#nest-giving-help').waitFor();await fit();await tap('未说完');
     await master.waitFor();assert.equal(await master.getAttribute('aria-checked'),'false');
@@ -497,7 +497,7 @@ for(const engine of [chromium,webkit])test('Unfinished thoughts are optional, pr
     assert.deepEqual(await page.evaluate(()=>laterFixture.refs),[21,27]);
     assert.deepEqual(await page.evaluate(()=>laterFixture.posts.map(b=>b.op)),['enabled','allow','allow','enabled','dismiss','resolve']);
     await page.evaluate(()=>GuitingNest.open('note'));
-    await dialog.locator('[aria-label="允许 AI 主动留东西"][aria-checked=true]').waitFor();
+    await dialog.locator('[aria-label="允许晏川主动留东西"][aria-checked=true]').waitFor();
     await tap('未说完');await tap('已提过与已关闭');await cards.first().waitFor();
     await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
     assert.equal(await body.textContent(),'');await dialog.waitFor({state:'hidden'});

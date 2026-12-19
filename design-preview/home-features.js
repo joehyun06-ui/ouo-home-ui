@@ -183,7 +183,7 @@
       card.dataset.kind=kind;
       const title=document.createElement('h2');title.textContent=titleOf(item);
       const meta=document.createElement('p');meta.className='favorite-meta';
-      const label=edition?'AU 长文':(item.role==='human'?'你':'欧欧')+' · '+({snippet:'片段',images:'图片',message:'整条',long:'长消息'})[kind];
+      const label=edition?'AU 长文':(item.role==='human'?'你':'晏川')+' · '+({snippet:'片段',images:'图片',message:'整条',long:'长消息'})[kind];
       meta.textContent=label+' · '+data.dateLabel(item.messageAt||item.savedAt);
       const content=document.createElement('p');content.className=edition?'edition-title':'favorite-copy';
       const long=!edition&&item.text.length>320;content.textContent=long?item.text.slice(0,320)+'…':favoriteLabel(item);

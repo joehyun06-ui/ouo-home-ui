@@ -155,7 +155,7 @@
     shared.textContent=sameVisibility ? (prefs.avatars?'均已显示':'均已隐藏') : '部分显示';
     $('#avatar-summary').textContent=sameVisibility
       ? (prefs.avatars?'双方头像均已显示':'双方头像均已隐藏')
-      : (prefs.humanAvatar?'只显示我的头像':'只显示欧欧的头像');
+      : (prefs.humanAvatar?'只显示我的头像':'只显示晏川的头像');
     $('#wallpaper-adjustments').hidden = !state.assets.wallpaper;
     for (const key of assetKeys) {
       const label = $(`#${key}-file-name`), asset = state.assets[key];

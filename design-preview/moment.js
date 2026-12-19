@@ -4,7 +4,7 @@
   const $=id=>document.getElementById('moment-'+id);
   const dialog=$('dialog'),body=$('body'),labels={desire:'性欲',arousal:'生理兴奋',receive_touch:'想被触碰',give_touch:'想主动触碰',thought:'想法',masturbation:'自慰状态'};
   const scales=Object.keys(labels).slice(0,4),states={none:'没有',thinking:'想过',wanting:'想要',active:'进行中',finished:'已结束'};
-  const sides={user:'我的自报',ai:'对方自报',xinchao:'心潮推测'},ns='http://www.w3.org/2000/svg';
+  const sides={user:'我的自报',ai:'晏川的自报',xinchao:'心潮推测'},ns='http://www.w3.org/2000/svg';
   let host,receipt,request,screen,draft,busy=false,conflict=false,days=1,metric='desire';
   const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
   const row=(...items)=>{const e=node('div','','mo-row');e.append(...items);return e;};
@@ -80,8 +80,8 @@
     const mine=side==='user',v=receipt.cards[side],fields=v.fields;
     const panel=node('section','','mo-card'),info=node('div'),by=node('div','','mo-by');
     panel.dataset.side=side;
-    info.append(node('h3',mine?'我':'对方'),node('small',v.updated_at?
-      (mine?'我':'AI')+' 自报 · '+time(v.updated_at):mine?'自己填写':'AI 自报'));
+    info.append(node('h3',mine?'我':'晏川'),node('small',v.updated_at?
+      '自报 · '+time(v.updated_at):mine?'自己填写':'由他填写'));
     by.append(icon(side),info);
     const top=row(by);
     if(mine){
@@ -182,7 +182,7 @@
       check.id='moment-repeat';check.type='checkbox';check.onchange=controls;
       label.prepend(check);body.append(label);
     }
-    body.append(caption('改为仅自己后，对方也看不到这一项过去的曲线。已被读过的内容无法撤回。'));
+    body.append(caption('改为仅自己后，晏川也看不到这一项过去的曲线。已被读过的内容无法撤回。'));
     controls();
   }
   function changes(){

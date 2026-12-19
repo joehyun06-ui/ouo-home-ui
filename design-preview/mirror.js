@@ -4,7 +4,7 @@
   const $=id=>document.getElementById('mirror-'+id);
   const dialog=$('dialog'),edit=$('edit-form'),input=$('input'),prefs=$('prefs');
   const fields=[
-    ['user_name','怎么称呼我',80],['assistant_name','怎么称呼你',80],
+    ['user_name','怎么称呼我',80],['assistant_name','怎么称呼晏川',80],
     ['relationship','关系称谓',500],['tone','语气偏好',500],
     ['avoid','禁用表达',500],['agreements','临时互动约定',1000]
   ];
@@ -68,7 +68,7 @@
     if((box.dataset.proposal||'')===(item?.request_id||''))return;
     box.dataset.proposal=item?.request_id||'';box.replaceChildren();box.hidden=!item;
     if(!item)return;
-    const prompt=el('span',(v[ai]||'AI')+'想把你的备注改成「'+item.remark+'」');
+    const prompt=el('span',(v[ai]||'晏川')+'想把你的备注改成「'+item.remark+'」');
     const buttons=el('div','');
     for(const allow of [false,true]){
       const b=el('button',allow?'允许':'不要');
@@ -85,7 +85,7 @@
       $('ai').textContent=v[ai]||'添加备注';
       $('user').textContent=v[me]||'还没有备注';
       $('ai').dataset.empty=String(!v[ai]);$('user').dataset.empty=String(!v[me]);
-      $('allow').firstElementChild.textContent='允许'+(v[ai]||' AI ')+'偷偷改我的备注';
+      $('allow').firstElementChild.textContent='允许'+(v[ai]||'晏川')+'偷偷改我的备注';
       $('allow').setAttribute('aria-checked',String(v[permission]));
       $('rule').textContent=v[permission]?'开启中。改动会直接保存，随时可以关掉。':'关闭中。每次改动都要先问过你。';
     }
@@ -167,7 +167,7 @@
   $('cancel').onclick=cancelEdit;
   input.oninput=lock;
   edit.onsubmit=e=>{e.preventDefault();if(!$('save').disabled)void change(editing,{[ai]:input.value.trim().normalize('NFC')});};
-  $('clear').onclick=()=>{if(confirm('清除你给 AI 的备注？历史记录会保留。'))void change(editing,{[ai]:null});};
+  $('clear').onclick=()=>{if(confirm('清除你给晏川的备注？历史记录会保留。'))void change(editing,{[ai]:null});};
   $('allow').onclick=()=>{if(state)void change(state,{[permission]:!state[permission]});};
   function show(where){
     ++logTicket;screen=where;next=null;
@@ -256,7 +256,7 @@
         const line=el('li',''),names=el('strong','');
         names.append(el('span',r.previous_value||'未设置'),el('i','→'),el('span',r.new_value||'已清除'));
         line.append(el('time',date.toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})),
-          names,el('small',r.changed_by==='ai'?'AI 给你的备注 · '+(r.approved_by_user?'你已允许':'自主修改'):'你给 AI 的备注'));
+          names,el('small',r.changed_by==='ai'?'晏川给你的备注 · '+(r.approved_by_user?'你已允许':'自主修改'):'你给晏川的备注'));
         rows.append(line);
       }
       $('log').append(rows);next=v.next;$('more').hidden=!next;

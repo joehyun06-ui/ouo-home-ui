@@ -38,7 +38,7 @@
     diary: {
       title: '日记',
       status: 'PLANNED · 交换日记空间',
-      body: '登录后可以查看小窝里的共享日记。AI 的私人日记在桌面第二页的「私室」。'
+      body: '登录后可以查看小窝里的共享日记。晏川的私人日记在桌面第二页的「私室」。'
     },
     album: {
       title: '相册',
@@ -616,7 +616,7 @@
         case 'airoom':
           target.focus({ preventScroll: true });
           if (!authTransitioning && window.GuitingPrivateRoom) window.GuitingPrivateRoom.open();
-          else openSpaceDialog(action, {title:'私室',status:'AI 的私人日记',body:'私室暂时不可用，请稍后再试。'});
+          else openSpaceDialog(action, {title:'私室',status:'晏川的私人日记',body:'私室暂时不可用，请稍后再试。'});
           break;
         case 'chat': openRealChat(); break;
         case 'memory': target.focus({ preventScroll: true }); openMemorySpace(); break;

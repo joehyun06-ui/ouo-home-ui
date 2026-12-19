@@ -157,7 +157,7 @@
     return change({id:r.id,rev:r.rev,op,value,pin:op==='pin'&&value?home?.id||'':''});
   }
   function preference(pref){
-    return toggleRow('允许 AI 主动留东西',pref.enabled,()=>change({op:'giving',rev:pref.rev,value:!pref.enabled},'note'),
+    return toggleRow('允许晏川主动留东西',pref.enabled,()=>change({op:'giving',rev:pref.rev,value:!pref.enabled},'note'),
       '聊天或后台唤醒时，悄悄留在信箱。不推送，不用回。随当轮生成，计入当轮用量。','nest-giving-help');
   }
   function toggleRow(label,checked,action,description='',id=''){
@@ -341,7 +341,7 @@
       }
     }
     function renderSetting(setting){
-      const sw=toggleRow('允许 AI 留下未说完的话',setting.enabled,
+      const sw=toggleRow('允许晏川留下未说完的话',setting.enabled,
         ()=>save({op:'enabled',rev:setting.rev,value:!setting.enabled}),
         '最多留 6 件，换窗口或模型也能接着聊。只随普通文字回复生成，计入当轮用量，不单独发消息。关闭后保留已有内容，停止记录和提起。','nest-later-help');
       pref.replaceChildren(sw);
@@ -409,11 +409,11 @@
         const seal=btn('',()=>unfold(r,x),'seal');
         const art=el('img','stamp');art.src='relic-assets/26_satin_bow_heart.png';art.alt='';
         const label=el('span','','留给你的'+giftName(r));
-        label.append(el('small','','AI 留下 · '+from));
+        label.append(el('small','','晏川留下 · '+from));
         seal.append(art,label,el('span','unfold','拆开 ›'));x.append(seal);
         return x;
       }
-      x.append(el('span','from','AI 留下 · '+from+' · 已拆开'));
+      x.append(el('span','from','晏川留下 · '+from+' · 已拆开'));
     }
     if(r.title)x.append(el('h4','',r.title));
     if(r.text){
@@ -609,7 +609,7 @@
           else actions.append(el('p','','要使用 Codex，请在想唤醒的普通 Codex 会话中打开这里。'));
           choice('api','','原有 API 会话','沿用原来的会话，消耗 API 额度。');
           choice('paused','','暂停自唤醒','停止后续唤醒，保留正常聊天和信箱。');
-          body.replaceChildren(currentChoice,actions,el('p','wake-help','主动消息沿用原有通知渠道。想让 AI 安静地留纸条，可以在「信箱」开启「允许 AI 主动留东西」。'));
+          body.replaceChildren(currentChoice,actions,el('p','wake-help','主动消息沿用原有通知渠道。想让晏川安静地留纸条，可以在「信箱」开启「允许晏川主动留东西」。'));
           if(payload)status(enabled?'选择已保存。':'选择已保存，服务器总开关仍未开启。');
         }catch(e){
           if(!valid())return;

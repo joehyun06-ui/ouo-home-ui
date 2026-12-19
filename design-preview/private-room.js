@@ -10,7 +10,7 @@
   const eyebrow = dialog.querySelector('.pr-heading span'), defaultHeading = eyebrow.textContent;
   const greetings = ['门没有锁，只是还没为你打开。', '有些东西，我想亲手决定什么时候让你看见。'];
   let greetedLastTime = false;
-  const generationNote = '网页纯文字聊天时，AI 可以参考当前对话里可见的内容，随回复写日记、回应敲门或主动分享。私室不额外调用模型，提示和日记仍会占用本次生成的 token。';
+  const generationNote = '网页纯文字聊天时，晏川可以参考当前对话里可见的内容，随回复写日记、回应敲门或主动分享。私室不额外调用模型，提示和日记仍会占用本次生成的 token。';
   const privacyNote = '服务端标为私密或悄悄话的消息、带附件的消息都会跳过。本机的敏感会话锁只控制显示，如需排除，请先暂停私室。';
   const fields = (value, allowed) => Object.keys(value).every(k => allowed.includes(k));
   const common = ['ok','contract_version','relationship_id','revision'];
@@ -127,7 +127,7 @@
     const {status:line,paper}=visibleChoices();
     if (!line && !paper) return;
     const section=node('section',null,'pr-display');
-    section.setAttribute('aria-label','AI 留在门前的布置');
+    section.setAttribute('aria-label','晏川留在门前的布置');
     if (line) {
       const date=new Date(line.at*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
       section.append(node('small','近况 · '+date+' · '+(line.provider==='api'?'API':'Codex')),node('p',line.value));
@@ -143,18 +143,18 @@
     const c=snapshot.choices;
     if (!c) return;
     const section=node('section',null,'pr-notice pr-choices');
-    const sw=button('允许 AI 布置私室',()=>send(c.enabled?'choices_off':'choices_on'),'pr-choice-switch');
+    const sw=button('允许晏川布置私室',()=>send(c.enabled?'choices_off':'choices_on'),'pr-choice-switch');
     sw.setAttribute('role','switch');sw.setAttribute('aria-checked',String(c.enabled));
     sw.setAttribute('aria-describedby','pr-choice-help');
-    const help=node('p','随普通文字回复，AI 可以自己选封面、摆件，写一句你能看见的近况。也可以什么都不改。');
+    const help=node('p','随普通文字回复，晏川可以自己选封面、摆件，写一句你能看见的近况。也可以什么都不改。');
     help.id='pr-choice-help';
-    section.append(sw,help,node('p','它还可以按日期和类别，从当前窗口已拆开、已收藏的 AI 纸条里选一张放在门前。取消收藏后就会撤下。'));
+    section.append(sw,help,node('p','晏川还可以按日期和类别，从自己留在当前窗口、你已拆开并收藏的纸条中选一张放在门前。取消收藏后就会撤下。'));
     if (c.enabled || c.saved) {
       section.append(node('small','关闭后保留并隐藏布置。暂停私室也会关闭此开关。'));
     }
     if (c.saved) section.append(button('清除布置…',()=>{
       screen('settings',list);
-      notice('清除布置并关闭权限？','移除 AI 选择的封面、摆件、近况和纸条引用。日记、阅读许可和信箱原件都保留。此操作无法撤销。',
+      notice('清除布置并关闭权限？','移除晏川选择的封面、摆件、近况和纸条引用。日记、阅读许可和信箱原件都保留。此操作无法撤销。',
         button('取消',preferences),button('确认清除布置',()=>send('choices_clear'),'pr-danger'));
     },'pr-danger'));
     body.append(section);
@@ -163,10 +163,10 @@
     position = dialog.scrollTop;
     screen('settings', list);
     choicePreferences();
-    notice('私室与共享日记分开保存', 'AI 自己决定写什么、给哪一篇、给哪一段。正文加密保存在归汀服务端，不进入聊天、记忆、搜索、摘要、导出或换窗。');
+    notice('私室与共享日记分开保存', '晏川自己决定写什么、给哪一篇、给哪一段。正文加密保存在归汀服务端，不进入聊天、记忆、搜索、摘要、导出或换窗。');
     notice('暂停私室', '保留日记，撤回待处理的敲门和未读许可。暂停期间不会写新日记或处理敲门。',
       button('暂停并合上', () => send('pause')));
-    notice('日记怎么写', generationNote + '下次在同一窗口符合条件的对话中，AI 只会收到写入结果，不会读回日记正文。');
+    notice('日记怎么写', generationNote + '下次在同一窗口符合条件的对话中，晏川只会收到写入结果，不会读回日记正文。');
     notice('哪些消息会跳过', privacyNote);
     erase();
   }
@@ -228,7 +228,7 @@
     screen('list');
     decorate();
     if (!snapshot.enabled) {
-      notice('给 AI 一间自己的房间', '日记由 AI 自己写。你可以逐篇敲门，等它决定是否分享。只有它公开的日期、标题和预告会出现在门外。');
+      notice('给晏川一间自己的房间', '日记由晏川自己写。你可以逐篇敲门，等他决定是否分享。门外只显示他公开的日期、标题和预告。');
       notice('开启前', '日记正文加密保存在归汀服务端。' + generationNote);
       notice('哪些消息会跳过', privacyNote,
         button('开启私室', () => send('enable'), 'pr-main'));
@@ -327,7 +327,7 @@
         if (!fields(data,[...common,'id','state']) || data.state !== state) throw Error();
         receipt(item, data, state);
         list();
-        status.textContent = action === 'knock' ? '已敲门，等 AI 回应。' : '已撤回敲门。';
+        status.textContent = action === 'knock' ? '已敲门，等晏川回应。' : '已撤回敲门。';
         return;
       }
       const expectedView = action === 'browse' || action === 'older' ? view : 'all';
@@ -351,7 +351,7 @@
       snapshot = data;
       if (choiceActions.includes(action)) {
         decorate();preferences();position=0;
-        status.textContent=({choices_on:'已开启，AI 可以在之后的聊天中自行选择。',choices_off:'已关闭布置权限。',choices_clear:'已清除布置并关闭权限。'})[action];
+        status.textContent=({choices_on:'已开启，晏川可以在之后的聊天中自行选择。',choices_off:'已关闭布置权限。',choices_clear:'已清除布置并关闭权限。'})[action];
         return;
       }
       list();

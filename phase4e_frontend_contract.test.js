@@ -233,7 +233,7 @@ test("provider adapter JavaScript parses without executing browser hooks", () =>
 });
 
 test("service worker and Android build inject P3 runtimes in authority-first lifecycle order", () => {
-  assert.match(workerSource, /const CACHE = "companion-v18-recorded-question-20261212";/);
+  assert.match(workerSource, /const CACHE = "companion-v19-yanchuan-20261220";/);
   assert.match(workerSource, /const SYNC_SCRIPT = "\.\/autonomous-sync\.js\?v=20261003-pwa-1";/);
   assert.match(workerSource, /const PROVIDER_SWITCH_SCRIPT = "\.\/provider-switch\.js\?v=20260830-p3f-1";/);
   assert.match(workerSource, /const LIFECYCLE_DELETE_SCRIPT = "\.\/lifecycle-delete\.js\?v=20260830-p3g-2";/);

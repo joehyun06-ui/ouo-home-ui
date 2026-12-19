@@ -161,7 +161,7 @@ for(const engine of [chromium,webkit])test(`home features in ${engine.name()}: f
     await page.locator('#favorite-selection').click();await page.waitForFunction(()=>!document.querySelector('#favorite-dialog').open);
     assert.equal(await page.locator('.message-time-divider').count(),0);
     assert.equal(await page.locator('[data-message-id="2"] .message-timestamp').textContent(),'10月5日 10:35');
-    assert.equal(await page.locator('#message-input').getAttribute('placeholder'),'写给阿晏');assert.equal(await page.locator('#emoji-toggle').count(),0);
+    assert.equal(await page.locator('#message-input').getAttribute('placeholder'),'写给晏川');assert.equal(await page.locator('#emoji-toggle').count(),0);
     assert.equal(await page.locator('[data-message-id="2"] .bubble').evaluate(el=>getComputedStyle(el).borderTopLeftRadius),'18px');
     await page.locator('#message-input').fill('回到这里还要继续写的草稿');
     await page.locator('#chat-back').click();assert.equal(await page.locator('#conversation-search').getAttribute('placeholder'),'搜索对话');

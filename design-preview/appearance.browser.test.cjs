@@ -104,7 +104,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     for(const button of await avatarButtons.all())assert.deepEqual(await button.evaluate(buttonStyle),plainStyle);
     await page.locator('#human-avatar-switch').click();await settled();
     await checkAvatars(false,true);
-    assert.equal(await page.locator('#avatar-summary').textContent(),'只显示欧欧的头像');
+    assert.equal(await page.locator('#avatar-summary').textContent(),'只显示晏川的头像');
     assert.equal(await page.locator('#appearance-preview .sample-avatar .custom-avatar').count(),2);
     assert.equal(await page.locator('.profile-avatar').first().evaluate(el=>el.hidden),false);
     await page.locator('#avatar-switch').click();await settled();await checkAvatars(false,false);

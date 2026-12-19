@@ -3,8 +3,8 @@
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 importScripts("./runtime-config.js");
 const API_URL = new URL(self.GUITING_CONFIG.apiBase, self.location.href);
-const AI_NAME = "欧欧"; // Keep in sync with index.html CONFIG.AI_NAME.
-const CACHE = "companion-v18-recorded-question-20261212";
+const AI_NAME = "晏川"; // Keep in sync with index.html CONFIG.AI_NAME.
+const CACHE = "companion-v19-yanchuan-20261220";
 const SYNC_SCRIPT = "./autonomous-sync.js?v=20261003-pwa-1";
 const PROVIDER_SWITCH_SCRIPT = "./provider-switch.js?v=20260830-p3f-1";
 const LIFECYCLE_DELETE_SCRIPT = "./lifecycle-delete.js?v=20260830-p3g-2";

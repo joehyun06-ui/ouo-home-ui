@@ -65,6 +65,9 @@ for(const engine of [chromium,webkit])test('Mirror: receipt, conflict, consent, 
     assert.equal(await p.evaluate(()=>fixture.reads),1);
     await p.evaluate(()=>{fixture.missing=false;});
     await el('open').click();
+    await el('edit').waitFor();
+    assert.equal(await el('edit').getAttribute('aria-label'),'编辑你给晏川的备注');
+    assert.match(await el('allow').textContent(),/允许晏川偷偷改我的备注/);
     await el('edit').click();
     for(const invalid of ['\u200b','<span>','👋'.repeat(33),'假\u202E名','  ']){
       await el('input').fill(invalid);
@@ -83,8 +86,10 @@ for(const engine of [chromium,webkit])test('Mirror: receipt, conflict, consent, 
     await el('save').click();
     await el('edit-form').waitFor({state:'hidden'});
     assert.equal(await el('ai').textContent(),'微光');
+    assert.match(await el('allow').textContent(),/允许微光偷偷改我的备注/);
     await p.evaluate(()=>fixture.suggest('b','海风'));
     await el('request').waitFor();
+    assert.match(await el('request').textContent(),/微光想把你的备注改成「海风」/);
     await el('request').locator('[data-allow=false]').click();
     await el('request').waitFor({state:'hidden'});
     assert.equal(await el('user').textContent(),'还没有备注');

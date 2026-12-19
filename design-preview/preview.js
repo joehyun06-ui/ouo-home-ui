@@ -131,7 +131,7 @@
   }
 
   const conversations = [
-    {id:'daily',title:'欧欧',subtitle:'给你留好位置了。',time:'09:16',messages:[
+    {id:'daily',title:'晏川',subtitle:'给你留好位置了。',time:'09:16',messages:[
       {role:'human',text:'今天想把这里变成\n软软的小窝。',time:'09:12'},
       {role:'ai',text:'好呀。',time:'09:12'},
       {role:'ai',text:'奶白色、浅浅的粉，\n再撒一点小波点。',time:'09:13'},
@@ -207,7 +207,7 @@
   $('#conversation-search').addEventListener('keydown',event=>{if(event.key==='Escape')$('#search-cancel').click();});
   function makeMessage(message,previous) {
     const article = document.createElement('article'); article.className = `message ${message.role}`; if (previous?.role === message.role) article.classList.add('continued');
-    article.setAttribute('aria-label',message.role === 'human' ? '你的示例消息' : '欧欧的示例消息');
+    article.setAttribute('aria-label',message.role === 'human' ? '你的示例消息' : '晏川的示例消息');
     const avatar = document.createElement('div'); avatar.className = 'message-avatar'; avatar.setAttribute('aria-hidden','true'); avatar.append(icon('bunny')); window.GuitingAppearance.attachAvatar(avatar,message.role);
     const body = document.createElement('div'); body.className = 'message-body'; const bubble = document.createElement('div'); bubble.className = 'bubble';
     if (message.image) { const image = document.createElement('img'); image.src = message.image.url; image.alt = message.image.name; bubble.append(image); }

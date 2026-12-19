@@ -278,7 +278,7 @@
   const inline=v=>String(v??'').replace(/[\r\n\u0000-\u001f]+/g,' ').replace(/[\\`*{}[\]()<>#!|_]/g,'\\$&');
   const literal=v=>String(v??'').replace(/\r\n?/g,'\n').split('\n').map(line=>'    '+line).join('\n');
   const names={theme:'界面主题',palette:'配色',material:'材质',pattern:'纹理',fontSize:'字号',font:'字体',avatars:'显示头像',
-    humanAvatar:'显示我的聊天头像',aiAvatar:'显示欧欧的聊天头像',
+    humanAvatar:'显示我的聊天头像',aiAvatar:'显示晏川的聊天头像',
     wallpaperOpacity:'壁纸浓度',wallpaperBlur:'模糊',wallpaperFit:'壁纸适配',cozy:'温馨模式',nest:'小窝模式',
     processMode:'回复过程',notificationMode:'通知内容'};
   function summary(a){
@@ -298,7 +298,7 @@
           out.push('### '+f(row.title||'未命名会话'),f(row.id)+' · '+f(row.provider));
           if(row.version_id)out.push('所属会话 '+f(row.root_id)+' · '+f(row.mode)+' · 原消息 '+f(row.message_id)+(row.selected?' · 当前版本':''));
           for(const m of row.messages){
-            out.push('**'+(m.from==='human'?'我':'回复')+'**　'+f(m.ts)+'　#'+m.id,body(m.text));
+            out.push('**'+(m.from==='human'?'我':'晏川')+'**　'+f(m.ts)+'　#'+m.id,body(m.text));
             if(m.attachmentCount)out.push('附件 '+m.attachmentCount+' 件');
           }break;
         case 'branches':

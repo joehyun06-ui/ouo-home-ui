@@ -161,7 +161,7 @@ test('MCP drafts persist and edit safely; call information is in chat tools; sam
     await page.getByRole('button',{name:'关闭记忆库连接',exact:true}).click();await page.reload();await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-memory]').click();assert.equal(await page.locator('#memory-name').inputValue(),'我们的记忆');
     await page.locator('#memory-delete').click();await page.locator('#delete-cancel').click();assert.equal(await page.locator('#memory-name').inputValue(),'我们的记忆');await page.locator('#memory-delete').click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);assert.equal(await page.locator('#memory-name').inputValue(),'');
     await page.getByRole('button',{name:'关闭记忆库连接',exact:true}).click();await page.locator('#page-profile .workspace-back').click();await page.locator('.rd-brand-mark').click();
-    const remove=page.locator('#conversation-list').getByRole('button',{name:'删除示例会话：欧欧',exact:true});await remove.click();await page.locator('#delete-cancel').click();assert.equal(await remove.count(),1);
+    const remove=page.locator('#conversation-list').getByRole('button',{name:'删除示例会话：晏川',exact:true});await remove.click();await page.locator('#delete-cancel').click();assert.equal(await remove.count(),1);
     await remove.click();await page.locator('#delete-confirm').click();await page.waitForFunction(()=>!document.querySelector('#delete-dialog').open);assert.equal(await remove.count(),0);
     assert.deepEqual(external,[]);assert.deepEqual(errors,[]);await context.close();
   }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

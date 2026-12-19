@@ -46,7 +46,10 @@ for(const engine of [chromium,webkit])test('此刻 · two cards, privacy, curves
     });
     assert.ok(await p.locator('.nest-head').evaluate(e=>e.scrollWidth<=e.clientWidth));
     await el('open').click();await el('edit').waitFor();
-    assert.equal(await el('body').locator('section[data-side=ai] button').count(),0);
+    const peer=el('body').locator('section[data-side=ai]');
+    assert.equal(await peer.locator('h3').textContent(),'晏川');
+    assert.match(await peer.locator('small').first().textContent(),/^自报 · /);
+    assert.equal(await peer.locator('button').count(),0);
     assert.match(await el('body').innerText(),/<b>纯文本<\/b>/);
     await el('edit').click();
     assert.equal(await el('body').locator('[aria-pressed=false]').count(),6);

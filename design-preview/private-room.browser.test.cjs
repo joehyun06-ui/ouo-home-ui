@@ -157,14 +157,14 @@ for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow 
       assert.equal(await room.isVisible(),false);
       assert.equal(await launch.isVisible(),true);
     };
-    assert.equal(await enter(0.99),'AI 的私人日记');
+    assert.equal(await enter(0.99),'晏川的私人日记');
     await exit();
     assert.equal(await enter(0,0),'门没有锁，只是还没为你打开。');
     await click('刷新');
     await see('主动留给你 · 全文');
-    assert.equal(await room.locator('.pr-heading span').textContent(),'AI 的私人日记');
+    assert.equal(await room.locator('.pr-heading span').textContent(),'晏川的私人日记');
     await exit();
-    assert.equal(await enter(0),'AI 的私人日记');
+    assert.equal(await enter(0),'晏川的私人日记');
     await exit();
     assert.equal(await enter(0,0.99),'有些东西，我想亲手决定什么时候让你看见。');
     await click('读一次');
@@ -307,7 +307,7 @@ for(const engine of [chromium,webkit])test('AI room choices · permission, cover
     });
     const room=p.locator('#private-room'),launch=p.locator('[data-relic-action=airoom]');
     const tap=name=>room.getByRole('button',{name,exact:true}).tap();
-    const sw=room.getByRole('switch',{name:'允许 AI 布置私室',exact:true});
+    const sw=room.getByRole('switch',{name:'允许晏川布置私室',exact:true});
     const checked=value=>sw.and(room.locator('[aria-checked='+value+']')).waitFor();
     const fits=async()=>assert.equal(await room.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
     const line=room.getByText('留盏灯，等唱片转完这一面。',{exact:true});

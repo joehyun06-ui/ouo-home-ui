@@ -67,7 +67,7 @@
     if(!state.busy){list.replaceChildren();
     for(const m of state.rows){
       const row=document.createElement('article'),label=document.createElement('p'),body=document.createElement('p');row.className='source-history-message';row.dataset.sourceMessageId=String(m.id);
-      const stamp=new Date(m.ts);label.className='source-history-label';label.textContent=(m.from==='human'?'你':m.kind==='thinking'?'公开过程记录':'欧欧')+(Number.isFinite(stamp.getTime())?' · '+stamp.toLocaleString():'');
+      const stamp=new Date(m.ts);label.className='source-history-label';label.textContent=(m.from==='human'?'你':m.kind==='thinking'?'公开过程记录':'晏川')+(Number.isFinite(stamp.getTime())?' · '+stamp.toLocaleString():'');
       body.className='source-history-text';body.textContent=m.text;row.append(label,body);if(m.attachments){const note=document.createElement('small');note.textContent=`包含 ${m.attachments} 个附件，可在来源版本查看。`;row.append(note);}list.append(row);
     }
     }

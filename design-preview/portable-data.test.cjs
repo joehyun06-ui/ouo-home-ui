@@ -72,7 +72,7 @@ test('appearance export keeps separate chat visibility without local files',asyn
   const a=await collect({keys:['settings']},s);
   assert.deepEqual(a.data.settings,[prefs]);
   const md=await encode(a,'md').text();
-  assert.match(md,/显示我的聊天头像/);assert.match(md,/显示欧欧的聊天头像/);assert.doesNotMatch(md,/NO-PEEK/);
+  assert.match(md,/显示我的聊天头像/);assert.match(md,/显示晏川的聊天头像/);assert.doesNotMatch(md,/NO-PEEK/);
 });
 test('a settings-only file never queries accounts, chat or server data',async()=>{
   const s=fixture(),a=await collect({keys:['settings']},s);
@@ -114,12 +114,15 @@ test('repeated cursors never create an infinite export',async()=>{
 test('real ZIP central directory, JSON round-trip and literal Markdown',async()=>{
   const a=await collect({keys:all},fixture());
   a.data.chats[0].messages[0].text='![remote](https://example.invalid)\n<script>测试</script>';
+  a.data.chats[0].messages.push({id:99,from:'human',text:'AI 和阿晏是原文'});
   const bytes=Buffer.from(await encode(a,'zip').arrayBuffer());
   assert.equal(bytes.readUInt32LE(0),0x04034b50);assert.equal(bytes.readUInt32LE(bytes.length-22),0x06054b50);
   assert.equal(bytes.readUInt16LE(bytes.length-12),11);
   assert.ok(bytes.includes(Buffer.from('reading/worlds.md')));
   assert.deepEqual(JSON.parse(await encode(a,'json').text()),a);
   const md=await encode(a,'md').text();
+  assert.match(md,/\*\*晏川\*\*　.*#1\n/);
+  assert.match(md,/\*\*我\*\*　.*#99\n\s+AI 和阿晏是原文/);
   assert.match(md,/\n    !\[remote\]/);assert.match(md,/\n    <script>测试/);assert.match(md,/第一版/);
 });
 

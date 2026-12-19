@@ -6,7 +6,7 @@
   const extension={identity:'',unresolved:'',short_term:'',short_term_until:'',capsule_enabled:true};
   const switches=['state_enabled','relationship_enabled','time_enabled'];
   const legacy=[...Object.keys(original),...switches],keys=[...legacy,...Object.keys(extension)];
-  const persona={identity:'核心身份',user_name:'我的称呼',assistant_name:'对方称呼',relationship:'关系设定',tone:'语气偏好',avoid:'避免的表达'};
+  const persona={identity:'核心身份',user_name:'我的称呼',assistant_name:'晏川的称呼',relationship:'关系设定',tone:'语气偏好',avoid:'避免的表达'};
   const state={mode:'聊天模式',recent:'最近的事',project:'项目进度',unresolved:'未解决问题',short_term:'短期状态',agreements:'本窗约定'};
   const id=v=>typeof v==='string'&&v.length>0&&v.length<=160&&!/[\r\n\0]/.test(v);
   const revision=v=>Number.isSafeInteger(v)&&v>=0;
