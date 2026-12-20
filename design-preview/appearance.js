@@ -6,8 +6,8 @@
   const root = document.documentElement;
   const legacyKey = 'guiting_design_preview_v2';
   const syncKey = 'guiting_design_appearance_revision';
-  const defaults = {palette:'pink', material:'paper', pattern:'dots', fontSize:15, avatars:true, humanAvatar:true, aiAvatar:true, font:'system', wallpaperOpacity:60, wallpaperBlur:0, wallpaperFit:'cover'};
-  const enums = {palette:['pink','milk'], material:['paper','glass'], pattern:['dots','plain'], font:['system','sans','serif','custom'], wallpaperFit:['cover','contain']};
+  const defaults = {palette:'pink', material:'paper', pattern:'dots', fontSize:15, avatars:true, humanAvatar:true, aiAvatar:true, humanFrame:'none', aiFrame:'none', font:'system', wallpaperOpacity:60, wallpaperBlur:0, wallpaperFit:'cover'};
+  const enums = {palette:['pink','milk'], material:['paper','glass'], pattern:['dots','plain'], font:['system','sans','serif','custom'], wallpaperFit:['cover','contain'], humanFrame:['none','angel','bow-paw'], aiFrame:['none','angel','bow-paw']};
   const fontStacks = {
     system:'"Hiragino Maru Gothic ProN",ui-rounded,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif',
     sans:'Arial,"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif',
@@ -113,6 +113,7 @@
   }
   function attachAvatar(element,role) {
     element.dataset.avatarRole = role;
+    element.dataset.avatarFrame = state.prefs[role+'Frame'] || 'none';
     if(element.matches('.message-avatar,.sample-avatar'))element.hidden=!state.prefs[role+'Avatar'];
     const url = assetUrls[role];
     let image = element.querySelector(':scope > img.custom-avatar');
@@ -131,6 +132,7 @@
     for(const role of ['human','ai']){
       const visible=prefs[role+'Avatar'];
       root.dataset[role+'Avatar']=visible?'on':'off';
+      root.dataset[role+'Frame']=prefs[role+'Frame'];
       const button=$('#'+role+'-avatar-switch');
       button.setAttribute('aria-checked',String(visible));
       button.textContent=visible?'聊天中已显示':'聊天中已隐藏';
@@ -163,6 +165,7 @@
       label.title = asset?.name || '';
       $(`[data-remove="${key}"]`).disabled = !asset;
     }
+    $$('button[data-avatar-frame-role]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.avatarFrame === prefs[button.dataset.avatarFrameRole+'Frame'])));
     $$('[data-avatar-role]').forEach(element => attachAvatar(element,element.dataset.avatarRole));
   }
   function refreshUrls(keys = ['human','ai','wallpaper']) {
@@ -235,6 +238,7 @@
     finally { lock(false); queueMicrotask(syncAppearance); }
   }
   for (const key of ['palette','material','pattern']) $$(`button[data-${key}]`).forEach(button => button.addEventListener('click',() => setPreference(key,button.dataset[key])));
+  $$('button[data-avatar-frame-role]').forEach(button => button.addEventListener('click',() => setPreference(button.dataset.avatarFrameRole+'Frame',button.dataset.avatarFrame)));
   $('#font-family').addEventListener('change',event => setPreference('font',event.target.value));
   $('#wallpaper-fit').addEventListener('change',event => setPreference('wallpaperFit',event.target.value));
   for (const [id,key] of [['text-size','fontSize'],['wallpaper-opacity','wallpaperOpacity'],['wallpaper-blur','wallpaperBlur']]) $(`#${id}`).addEventListener('input',event => setPreference(key,Number(event.target.value)));

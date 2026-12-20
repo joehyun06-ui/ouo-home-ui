@@ -533,9 +533,19 @@
         <div class="avatar-cards">
           <div class="avatar-card"><div class="custom-avatar-preview" data-avatar-role="human" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><strong>我的头像</strong><button type="button" class="upload-button" data-upload="human" aria-label="上传我的头像">更换头像</button><button type="button" class="asset-remove" data-remove="human" aria-label="恢复我的默认头像" disabled>恢复小兔</button><span class="asset-name" id="human-file-name">默认小兔</span>
             <div class="segmented avatar-visibility"><button type="button" id="human-avatar-switch" role="switch" aria-checked="true" aria-label="显示我的聊天头像">聊天中已显示</button></div>
+            <div class="avatar-frame-picker" role="group" aria-label="我的头像框">
+              <button type="button" data-avatar-frame-role="human" data-avatar-frame="none" aria-pressed="true">无框</button>
+              <button type="button" data-avatar-frame-role="human" data-avatar-frame="angel" aria-pressed="false"><img src="relic-assets/avatar_frame_angel.png" width="24" height="24" alt="" aria-hidden="true"><span>银翼</span></button>
+              <button type="button" data-avatar-frame-role="human" data-avatar-frame="bow-paw" aria-pressed="false"><img src="relic-assets/avatar_frame_bow_paw.png" width="24" height="24" alt="" aria-hidden="true"><span>爪印</span></button>
+            </div>
           </div>
           <div class="avatar-card"><div class="custom-avatar-preview" data-avatar-role="ai" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div><strong>晏川的头像</strong><button type="button" class="upload-button" data-upload="ai" aria-label="上传晏川的头像">更换头像</button><button type="button" class="asset-remove" data-remove="ai" aria-label="恢复晏川的默认头像" disabled>恢复小兔</button><span class="asset-name" id="ai-file-name">默认小兔</span>
             <div class="segmented avatar-visibility"><button type="button" id="ai-avatar-switch" role="switch" aria-checked="true" aria-label="显示晏川的聊天头像">聊天中已显示</button></div>
+            <div class="avatar-frame-picker" role="group" aria-label="晏川的头像框">
+              <button type="button" data-avatar-frame-role="ai" data-avatar-frame="none" aria-pressed="true">无框</button>
+              <button type="button" data-avatar-frame-role="ai" data-avatar-frame="angel" aria-pressed="false"><img src="relic-assets/avatar_frame_angel.png" width="24" height="24" alt="" aria-hidden="true"><span>银翼</span></button>
+              <button type="button" data-avatar-frame-role="ai" data-avatar-frame="bow-paw" aria-pressed="false"><img src="relic-assets/avatar_frame_bow_paw.png" width="24" height="24" alt="" aria-hidden="true"><span>爪印</span></button>
+            </div>
           </div>
         </div>
         <p class="field-note">支持 JPG、PNG、WebP、GIF，最大 12 MB。头像居中裁成正方形，GIF 使用静态画面。更换后显示该方头像，开关只影响聊天。</p>
