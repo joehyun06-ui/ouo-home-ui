@@ -73,6 +73,18 @@
     // cannot overwrite a new protection level using an old edit form.
     const keepsakePrefix='keepsake:'+scope+':';
     const keepsakeSignal='guiting_keepsakes_revision:'+scope;
+    // A server snapshot can be read offline, never uploaded as pending work.
+    const snapshotKey='keepsake-snapshot:'+scope;
+    async function cacheKeepsakes(snapshot,guard){
+      return preparationWrite((store,done,safe)=>{
+        const request=store.get(snapshotKey);
+        request.onsuccess=safe(()=>{
+          if(clearing||!guard())throw Error('unavailable');
+          if(!request.result||request.result.version<=snapshot.version)store.put(snapshot,snapshotKey);
+          done(true);
+        });
+      });
+    }
     async function commitKeepsake(key,expected,next,guard){
       const id=keepsakePrefix+key;
       if(clearing||!guard())throw Error('unavailable');
@@ -112,7 +124,8 @@
     return {
       claimPreparation,finishPreparation,savePreparedDraft,rolloverClaim,reserveRollover,
       loadPending,changePending,queueSignal,privacyScope:scope,
-      keepsakeSignal,commitKeepsake,
+      keepsakeSignal,commitKeepsake,cacheKeepsakes,
+      keepsakeSnapshot:()=>operation('readonly',store=>store.get(snapshotKey)),
       loadKeepsakes:()=>operation('readonly',store=>store.getAll(queueRange(keepsakePrefix))),
       load:()=>operation('readonly',store=>store.get(scope)),
       save:value=>preparationWrite((store,done)=>{
@@ -134,6 +147,7 @@
         clearing=true;localStorage.removeItem(journalKey);await favoriteQueue.catch(()=>{});
         await operation('readwrite',store=>{
           store.delete(queueRange(keepsakePrefix));
+          store.delete(snapshotKey);
           return store.delete(queueRange(queuePrefix));
         });
         await favoriteOperation('readwrite',store=>{const request=store.index('scope').openKeyCursor(IDBKeyRange.only(scope));request.onsuccess=()=>{const cursor=request.result;if(cursor){store.delete(cursor.primaryKey);cursor.continue();}};});

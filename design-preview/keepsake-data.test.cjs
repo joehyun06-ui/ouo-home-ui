@@ -81,3 +81,61 @@ test('confirmed evidence can only be annotated, and unreadable and sensitive ent
   assert.equal(result.partial,true);
   await assert.rejects(repository.update(item,'remove'),/unavailable/);
 });
+
+test('read-only snapshot is only available on network loss and cannot become a migration',async () => {
+  const sealed = data.create('chapel',data.written(),{text:'旧日'},'sealed');
+  const old = data.create('deep',data.written(),{text:'留在设备上'});
+  let code = 'network', called = 0;
+  const storage = {loadKeepsakes:async () => [old], keepsakeSnapshot:async () => ({items:[sealed],version:1})};
+  const repo = data.serverRepository({storage,request:async (_,opt) => {
+    if (opt.method) called++;
+    if (code === 'network') throw TypeError('network');
+    if (code === '401') throw Error('401');
+    return Response.json({ok:false},{status:code});
+  }},()=>true,()=>true);
+  const listing = await repo.list();
+  assert.equal(listing.offline,true);
+  assert.deepEqual(listing.items,[sealed]);
+  assert.deepEqual(listing.legacy,[old]);
+  await assert.rejects(repo.migrate(sealed),/conflict/);
+  for (code of ['401',403,404,503]) await assert.rejects(repo.list(),/login|unavailable/);
+  assert.equal(called,0);
+});
+
+test('retry reuses IDs, failed offline cache does not undo a receipt, and privacy blocks migration',async () => {
+  const source = data.written(), fields = {text:'一行字'};
+  const old = data.create('deep',data.fromFavorite(await home.favorite(base)),{});
+  const sent = [];
+  let active = true;
+  const storage = {loadKeepsakes:async () => [old],cacheKeepsakes:async () => {throw Error('quota');}};
+  const repo = data.serverRepository({storage,request:async (url,opt) => {
+    assert.equal(url,'/app/keepsakes');
+    assert.equal(opt.cache,'no-store');
+    if (!opt.method) return Response.json({ok:true,contract_version:1,items:[],version:0,cursor:''});
+    sent.push(JSON.parse(opt.body).item);
+    if (sent.length === 1) throw Error('dropped');
+    return Response.json({ok:true,contract_version:1,item:sent[0],previous:0,version:1});
+  }},item=>data.origin(item).sessionId!=='s1',()=>active);
+  assert.deepEqual((await repo.list()).legacy,[]);
+  await assert.rejects(repo.migrate(old),/unavailable/);
+  await assert.rejects(repo.add('deep',source,fields),/network/);
+  const saved = await repo.add('deep',source,fields);
+  assert.deepEqual(sent,[saved,saved]);
+  active = false;
+  await assert.rejects(repo.update(saved,'remove'),/unavailable/);
+  assert.equal(sent.length,2);
+});
+
+test('old originals are only removed after exact confirmation, not after a conflict or partial receipt',async () => {
+  const sealed = data.create('chapel',data.written(),{text:'约定',note:'附注'},'sealed');
+  let cleared = false, conflict = true;
+  const storage = {loadKeepsakes:async () => [sealed],commitKeepsake:async () => {cleared=true;}};
+  const repo = data.serverRepository({storage,request:async () => conflict ?
+    Response.json({ok:false},{status:409}) :
+    Response.json({ok:true,contract_version:1,version:2,previous:1,item:{...sealed,note:''}})
+  },()=>true,()=>true);
+  await assert.rejects(repo.migrate(sealed),/conflict/);
+  conflict=false;
+  await assert.rejects(repo.migrate(sealed),/invalid/);
+  assert.equal(cleared,false);
+});

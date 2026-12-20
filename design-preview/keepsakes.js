@@ -11,8 +11,9 @@
     protected:'只能编辑附注。解除守护后才能改题名、手写正文或移出。',
     sealed:'仅可查看，扉页不显示题名和正文。解封后恢复守护。封存不加密，也不隐藏其他地方的副本。'
   };
-  const localNotice = '只存于本机。退出登录或清除站点数据会移除这里的内容。';
+  const serverNotice = '保存在归汀服务端，换设备登录也能查看。';
   let owner = null, repo = null, visit = 0, screen = 0, rows = [], partial = false;
+  let legacy = [], offline = false;
   let space, selected, query, reading, goBack, dirty, busy, pending;
   function node(tag, cls, label) {
     const el = document.createElement(tag);
@@ -44,11 +45,12 @@
   function bind(next) {
     close();
     owner = next;
-    repo = next && (next.keepsakeRepository || data.localRepository(next.storage, item => next === owner && visible(item)));
+    const current = () => next === owner && !window.GuitingPrivacy.locked;
+    repo = next && (next.keepsakeRepository || data.serverRepository(next, item => current() && visible(item),current));
   }
   function clear() {
     visit++; screen++;
-    rows = []; selected = null; query = ''; reading = null; goBack = null;
+    rows = []; legacy = []; offline = false; selected = null; query = ''; reading = null; goBack = null;
     dirty = busy = partial = false; pending = null;
     back.disabled = add.disabled = false;
     dialog.dataset.busy = 'false';
@@ -69,7 +71,7 @@
     dialog.dataset.space = space;
     dialog.dataset.view = view;
     dialog.dataset.busy = 'false';
-    add.hidden = view !== 'home';
+    add.hidden = view !== 'home' || offline;
     back.setAttribute('aria-label',previous ? '返回' : '关闭' + names[space]);
     heading.textContent = title;
     status.replaceChildren(); page.replaceChildren(); page.scrollTop = 0;
@@ -90,13 +92,13 @@
     try {
       const result = await repo.list();
       if (ticket !== visit || !dialog.open) return;
-      rows = result.items; partial = result.partial;
-      if (candidate && visible(candidate)) offer(candidate, null);
+      rows = result.items; partial = result.partial; legacy = result.legacy || []; offline = !!result.offline;
+      if (!offline && candidate && visible(candidate)) offer(candidate, null);
       else homePage();
     } catch {
       if (ticket !== visit || !dialog.open) return;
       show('unavailable',null);
-      page.append(muted('本机记录暂时无法读取，原内容仍保留。'),
+      page.append(muted('暂时无法读取服务端记录，请检查连接后再试。'),
         button('重新读取',() => { close(); open(target,candidate); }));
     }
   }
@@ -111,8 +113,14 @@
   function homePage() {
     show('home', null);
     const items = here();
-    if (partial) page.append(muted('部分本机记录无法识别，已保留原数据。'));
-    if (!items.length) {
+    if (partial) page.append(muted('部分记录暂时无法读取，已保留原数据。'));
+    if (offline) page.append(muted('离线阅读 · 仅显示上次同步的内容，联网后可修改。'),
+      group(button('重新连接',() => { close(); open(space); })));
+    const local = legacy.filter(item => item.space === space);
+    if (local.length) page.append(group(button('查看本机旧记录 · ' + local.length,migrationList,'keep-link')));
+    if (offline && !items.length) {
+      page.append(frontispiece('暂无离线副本','重新连接后，可查看服务端的记录。'));
+    } else if (!items.length) {
       const chapel = space === 'chapel';
       const cover = chapel ? frontispiece('我们共同守住的事','这里还空着。可以从一句约定开始。')
         : frontispiece('还没有深度收藏','从收藏里选一段话，或亲手写下一刻。');
@@ -124,7 +132,19 @@
     } else {
       deepList(items);
     }
-    page.append(node('p','keep-local',localNotice));
+    if (!offline) page.append(node('p','keep-local',serverNotice));
+  }
+  function migrationList() {
+    show('migration',homePage,'本机旧记录');
+    page.append(muted('这些记录还只在这台设备上。逐条查看并确认迁移，退出登录前请先处理。'));
+    const list = node('ol','keep-list');
+    for (const item of legacy.filter(row => row.space === space)) {
+      const li = node('li'), b = button('',() => detail(item,migrationList,true));
+      b.append(muted((item.level ? data.levels[item.level] + ' · ' : '') + date(item.createdAt)),
+        node('strong','',item.level === 'sealed' ? '查看封存' : item.title));
+      li.append(b); list.append(li);
+    }
+    page.append(list);
   }
   function chapelPage(items) {
     const i = Math.max(0,items.findIndex(item => item.id === selected));
@@ -236,7 +256,7 @@
       details.append(muted(ref.title + ' · ' + (ref.version === 3 ? '版本 ' + ref.source.n : '消息 ' + ref.source.messageId)));
       if (ref.source.range) details.append(muted('原文片段 ' + ref.source.range.start + ' – ' + ref.source.range.end));
     }
-    details.append(muted(item.source.kind === 'manual' ? '本机来源编号' : '来源编号'));
+    details.append(muted('来源编号'));
     for (const id of new Set([item.source_id,...item.source_ids])) details.append(node('code','',id));
     return details;
   }
@@ -255,7 +275,7 @@
         reference_changed:'原文或会话已变化，仍保留收藏时的记录。',reference_missing:'原文已不可用，仍保留收藏时的记录。'})[error.message] || '暂时无法定位原文，请稍后重试。';
     }
   }
-  function detail(item, previous = homePage) {
+  function detail(item, previous = homePage, migrating = false) {
     show('detail',previous);
     reading = item;
     const can = data.permissions(item), ref = item.source.reference;
@@ -269,6 +289,15 @@
     }
     article.append(sourceInfo(item));
     page.append(article);
+    if (offline) {
+      page.append(muted('离线阅读中，联网后重新打开即可修改或迁移。'));
+      return;
+    }
+    if (migrating) {
+      page.append(muted('确认后，正文、附注、来源和保护层级将保存到归汀服务端。其他登录设备也能查看。封存不加密。'),
+        group(button('确认迁移到服务端',() => save(() => repo.migrate(item),item,'已保存到服务端。',true),'keep-primary')));
+      return;
+    }
     const actions = group();
     if (can.note) actions.append(button(can.title ? '编辑' : '编辑附注',() => editor(item,item,() => detail(item,previous)),'keep-primary'));
     if (item.space === 'deep') {
@@ -329,7 +358,7 @@
     }
     const submit = node('button','keep-primary',item ? '保存修改' : '确认加入');
     submit.type = 'submit';
-    form.append(group(submit),node('p','keep-local',localNotice));
+    form.append(group(submit),node('p','keep-local',serverNotice));
     form.oninput = () => { dirty = true; status.replaceChildren(); };
     form.onsubmit = event => {
       event.preventDefault();
@@ -343,7 +372,7 @@
     };
     page.append(form);
   }
-  async function save(operation, old, message) {
+  async function save(operation, old, message, migrating = false) {
     const ticket = visit;
     dialog.dataset.busy = 'true'; busy = true;
     const controls = [...dialog.querySelectorAll('button,input,textarea')];
@@ -353,6 +382,7 @@
       pending = operation();
       const item = await pending;
       if (ticket !== visit || !dialog.open) return;
+      if (migrating) legacy = legacy.filter(row => row.id !== old.id);
       rows = rows.filter(row => row.id !== old?.id);
       if (item) {
         rows.unshift(item);
@@ -364,7 +394,10 @@
       status.textContent = message;
     } catch (e) {
       if (ticket !== visit || !dialog.open) return;
-      status.textContent = e.message === 'conflict' ? '记录已在其他页面变化。请重新打开后核对。' : '本机未能保存，请重试。原记录没有改变。';
+      status.textContent = e.message === 'conflict' ?
+        (migrating ? '两处记录有差异。没有覆盖服务端，请保留本机原件并核对。' : '其他设备或页面已修改这条记录。请重新打开后核对。') :
+        e.message === 'limit' ? '内容过大或空间已满，请检查后重试。' :
+        (migrating ? '迁移未完成，已保留本机原件。请重新打开核对。' : '没收到服务端的保存确认。请重试或重新打开核对。');
     } finally {
       if (ticket === visit) {
         busy = false; pending = null; dialog.dataset.busy = 'false';
@@ -384,10 +417,16 @@
   window.addEventListener('storage',e => {
     if (dialog.open && owner && e.key === owner.storage.keepsakeSignal && !busy) {
       if (dirty) status.textContent = '其他页面的记录有变化，保存时将再核对。';
-      else { close(); window.GuitingPreview.toast('本机记录已更新，请重新打开。'); }
+      else { close(); window.GuitingPreview.toast('记录已更新，请重新打开。'); }
     }
   });
-  window.GuitingKeepsakes = Object.freeze({bind,open,async prepareUpdate() {
+  window.GuitingKeepsakes = Object.freeze({bind,open,async logoutNotice() {
+    if (!owner) return '';
+    try {
+      const count = (await owner.storage.loadKeepsakes()).length;
+      return count ? '还有 ' + count + ' 条本机旧记录，退出将清除这些原件。可先取消退出，在深度收藏或礼拜堂中查看并迁移。\n\n' : '';
+    } catch { return '暂时无法检查旧记录，未迁移的本机原件会随退出清除。\n\n'; }
+  },async prepareUpdate() {
     if (dirty) throw Error('update_storage');
     if (busy) await pending;
   }});

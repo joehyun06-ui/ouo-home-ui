@@ -117,6 +117,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
   let version='one',assetLoginWall=false,loginWall=false,browser,page;
   const streams=new Set(),requests=[],posts=[],errors=[];
   const secret='isolated-paper-pwa-secret';
+  const keepsakes=require('./keepsake-relay.fixture.cjs')(secret);
   const message=(id,text,from='ai',meta={})=>({id,text,from,kind:from==='human'?'user':'reply',ts:'2026-10-04T09:00:00Z',meta:{api_session:'a',...meta}});
   const messages=[message(1,'只在本机缓存中保存的问题','human'),message(2,'**离线保存的回答**\n\n```js\nconst offline = true;\n```')];
   const staticServer=createPreview({fixture:false,transform:(pathname,content)=>{
@@ -130,6 +131,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     if(url.pathname.startsWith('/relay/')){
       if((req.headers.authorization||`Bearer ${url.searchParams.get('token')}`)!==`Bearer ${secret}`){json({error:'unauthorized'},401);return;}
       const path=url.pathname.slice(6);
+      if(path==='/app/keepsakes')return keepsakes(req,res);
       if(path==='/app/provider/capabilities'){json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{create:true},codex:{create:false,text_only:true}}}});return;}
       if(path==='/app/sessions'){json({sessions:[{id:'a',title:'离线小窝',provider:'api',delete_allowed:true}],active_session:'a',legacy_available:false,legacy_delete_allowed:false});return;}
       if(path==='/app/history'){json({messages:messages.filter(m=>m.id>Number(url.searchParams.get('since')))});return;}
@@ -215,6 +217,8 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     await openChapel();
     await page.getByRole('button',{name:'查看封存'}).click();
     assert.equal(await page.locator('#keepsake-dialog .keep-text').textContent(),localEntry);
+    await page.locator('#keepsake-dialog').getByText(/离线阅读中/).waitFor();
+    assert.equal(await page.getByRole('button',{name:'解封',exact:true}).count(),0);
     await page.locator('#keep-back').click();await leaveChapel();
     await page.locator('#pending-open').click();
     assert.equal(await page.locator('#pending-list li p').textContent(),'只在本机待发的文字');
@@ -272,8 +276,11 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
       return store.changePending({...pending,phase:'unknown'},'queued','replace');
     },{...auth,pending})));
     assert.equal(competing.filter(Boolean).length,1);
-    const [sealed]=await page.evaluate(async({base,token})=>(await GuitingChatStore(base,token)).loadKeepsakes(),auth);
+    const [sealed]=await page.evaluate(async({base,token})=>(await (await GuitingChatStore(base,token)).keepsakeSnapshot()).items,auth);
     assert.equal(sealed.level,'sealed');
+    // Simulate a pre-upgrade row: two older tabs must still use compare-and-swap.
+    await page.evaluate(async({base,token,sealed})=>(await GuitingChatStore(base,token)).commitKeepsake(
+      GuitingKeepsakeData.address(sealed.space,sealed),null,sealed,()=>true),{...auth,sealed});
     const competingEdits=await Promise.all([page,sibling].map(tab=>tab.evaluate(async({base,token,sealed})=>{
       const repo=GuitingKeepsakeData.localRepository(await GuitingChatStore(base,token),()=>true);
       try{await repo.update(sealed,'level','protected');return 'saved';}catch(e){return e.message;}
@@ -292,6 +299,7 @@ test('paper PWA: scoped install, offline cold boot, private-cache boundaries and
     await Promise.all([page.waitForEvent('load'),page.locator('#live-logout').click()]);
     assert.equal(await pendingCount(page),0);
     assert.deepEqual(await page.evaluate(async({base,token})=>(await GuitingChatStore(base,token)).loadKeepsakes(),auth),[]);
+    assert.equal(await page.evaluate(async({base,token})=>(await GuitingChatStore(base,token)).keepsakeSnapshot(),auth),undefined);
     assert.equal(posts.length,0);
     await sibling.waitForFunction(()=>document.querySelector('#connection-feedback').textContent.includes('此设备的登录已退出'));
     assert.equal(await sibling.locator('#messages .message').count(),0);

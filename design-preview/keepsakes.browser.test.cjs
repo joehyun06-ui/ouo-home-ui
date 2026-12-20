@@ -6,12 +6,14 @@ const {chooseMessageAction} = require('./chat-controls.browser.cjs');
 const book = {id:'a'.repeat(32),n:1,title:'远岸',versions:[{n:1,title:'第一章'}],text:'海水慢慢漫过石阶。'};
 
 async function fixture(engine, run) {
+  const relay = require('./keepsake-relay.fixture.cjs')('keepsake-fixture');
   const server = createPreview({fixture:false});
   const serve = server.listeners('request')[0], streams = new Set(), writes = [], errors = [];
   server.removeAllListeners('request');
   server.on('request',(req,res) => {
     const url = new URL(req.url,'http://fixture');
     if (!url.pathname.startsWith('/relay/')) return serve(req,res);
+    if (url.pathname === '/relay/app/keepsakes') return relay(req,res);
     if (req.method !== 'GET') writes.push(url.pathname);
     const json = v => res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(v));
     switch (url.pathname.slice(6)) {
@@ -59,14 +61,14 @@ async function fixture(engine, run) {
     const btn = name => panel.getByRole('button',{name,exact:true});
     const click = name => btn(name).click();
     const show = action => p.locator('[data-relic-action="'+action+'"]').click();
-    const read = () => p.evaluate(async () => (await window.store()).loadKeepsakes());
+    const read = () => p.evaluate(async () => (await (await window.store()).keepsakeSnapshot())?.items || []);
     const back = () => p.locator('#keep-back').click();
     const fit = async name => {
       assert.equal(await panel.evaluate(d => [d,d.querySelector('#keep-page'),...d.querySelectorAll('.keep-actions')].every(el =>
         el.scrollWidth <= el.clientWidth+1 && el.getBoundingClientRect().right <= innerWidth + 1)),true,name);
     };
     await enter();
-    await run({p,ctx,enter,panel,btn,click,show,read,back,fit});
+    await run({p,ctx,origin,browser,enter,panel,btn,click,show,read,back,fit});
     assert.deepEqual(writes,[]);
     assert.deepEqual(errors,[]);
   } finally {
@@ -81,15 +83,8 @@ for (const engine of [chromium,webkit]) {
       await p.evaluate(async book => {
         const store=await window.store();
         await store.putFavorite(await GuitingHomeData.bookmark(book));
-        const getAll=IDBObjectStore.prototype.getAll;
-        IDBObjectStore.prototype.getAll=function(range) {
-          if(String(range?.lower).startsWith('keepsake:')){
-            IDBObjectStore.prototype.getAll=getAll;
-            throw Error('unavailable');
-          }
-          return getAll.apply(this,arguments);
-        };
       },book);
+      await p.route('**/app/keepsakes',r => r.fulfill({status:503,json:{ok:false}}),{times:1});
       await show('deep_keepsakes');
       await click('重新读取');
       await click('从收藏选取');
@@ -125,18 +120,11 @@ for (const engine of [chromium,webkit]) {
       const body = '经过那扇窗时，请抬头看一眼。\n<img src=x onerror=alert(1)>';
       await panel.locator('[name=text]').fill(body);
       await panel.locator('[name=note]').fill('十一月的第一场雨。');
-      await p.evaluate(() => {
-        window.oldPut = IDBObjectStore.prototype.put;
-        IDBObjectStore.prototype.put = function(value,key) {
-          if (String(key).startsWith('keepsake:')) throw Error('quota');
-          return window.oldPut.apply(this,arguments);
-        };
-      });
+      await p.route('**/app/keepsakes',r => r.abort(),{times:1});
       await click('确认加入');
-      await panel.getByText(/本机未能保存/).waitFor();
+      await panel.getByText(/没收到服务端的保存确认/).waitFor();
       assert.equal(await panel.locator('[name=text]').inputValue(),body);
       assert.equal((await read()).length,0);
-      await p.evaluate(() => { IDBObjectStore.prototype.put = window.oldPut; });
       await click('确认加入');
       await btn('编辑').waitFor();
       assert.equal(await panel.locator('.keep-text').textContent(),body);
@@ -263,5 +251,72 @@ for (const engine of [chromium,webkit]) {
       assert.deepEqual(await p.evaluate(async () => (await window.GuitingChatStore(window.GUITING_CONFIG.apiBase,'another')).loadKeepsakes()),[]);
       await p.evaluate(async () => (await window.store()).clear());
       assert.deepEqual(await read(),[]);
+      assert.ok(await p.evaluate(async () => (await (await window.store()).keepsakeSnapshot()) === undefined));
+    }));
+
+  test('old sealed originals require confirmation and survive a lost receipt, logout and second device in '+engine.name(),{timeout:65000},() =>
+    fixture(engine,async ({p,panel,show,click,back,read,browser,origin}) => {
+      const original = await p.evaluate(async () => {
+        const data = GuitingKeepsakeData;
+        const row = data.create('chapel',data.written(),{title:'钟声',text:'晚风里的约定',note:'初夏'},'sealed');
+        await (await window.store()).commitKeepsake(data.address('chapel',row),null,row,()=>true);
+        return row;
+      });
+      const old = () => p.evaluate(async () => (await window.store()).loadKeepsakes());
+      await show('chapel');
+      await click('查看本机旧记录 · 1');
+      assert.doesNotMatch(await panel.textContent(),/钟声|晚风|初夏/);
+      assert.deepEqual(await read(),[]);
+      await panel.getByRole("button",{name:/查看封存/}).click();
+      await p.route('**/app/keepsakes',async route => {
+        const response = await route.fetch();
+        assert.equal(response.status(),200);
+        await route.abort();
+      },{times:1});
+      await click('确认迁移到服务端');
+      await panel.getByText(/迁移未完成/).waitFor();
+      assert.deepEqual(await old(),[original]);
+      await click('确认迁移到服务端');
+      await panel.getByText('已保存到服务端。').waitFor();
+      assert.deepEqual(await old(),[]);
+      assert.deepEqual(await read(),[original]);
+      await back();
+      p.once('dialog',d => d.accept());
+      await Promise.all([p.waitForEvent('load'),p.locator('#live-logout').evaluate(b => b.click())]);
+      assert.deepEqual(await read(),[]);
+      await p.evaluate(() => {
+        document.getElementById('relay-secret').value = 'keepsake-fixture';
+        document.getElementById('live-login').requestSubmit();
+      });
+      await p.waitForFunction(() => window.bound);
+      await p.locator('.rd-page-dot').last().click();
+      await show('chapel');
+      await click('查看封存');
+      assert.deepEqual(await read(),[original]);
+      await click('解封');
+      const tablet = await browser.newContext({viewport:{width:430,height:920},serviceWorkers:'block'});
+      try {
+        await tablet.route('**/*',r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
+        await tablet.addInitScript(base => {
+          window.GUITING_CONFIG = {apiBase:base};
+          sessionStorage.setItem('guiting_preview_login_v1',JSON.stringify({base,token:'keepsake-fixture'}));
+          window.addEventListener('guiting:auth-change',e => window.bound = !!e.detail?.connected);
+        },origin+'/relay');
+        const q = await tablet.newPage();
+        q.setDefaultTimeout(8000);
+        await q.goto(origin+'/design-preview/');
+        await q.waitForFunction(() => window.bound);
+        await q.locator('.rd-page-dot').last().click();
+        await q.locator('[data-relic-action=chapel]').click();
+        const d = q.locator('#keepsake-dialog');
+        const tap = name => d.getByRole('button',{name,exact:true}).click();
+        await tap('查看封存');
+        assert.equal(await d.locator('.keep-text').textContent(),original.text);
+        assert.equal(await d.locator('.keep-note').textContent(),original.note);
+        await tap('解封'); await tap('确认解封');
+        await d.getByRole('button',{name:'编辑附注'}).waitFor();
+        await click('确认解封');
+        await panel.getByText(/其他设备或页面已修改/).waitFor();
+      } finally { await tablet.close(); }
     }));
 }

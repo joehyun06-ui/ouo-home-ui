@@ -1,4 +1,4 @@
-/* Manual, account-local projections. A source can belong to both spaces.
+/* Explicit placements on the household relay. A source can belong to both spaces.
    source_id(s) always identify the original. id belongs to this placement only. */
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./home-data.js'));
@@ -125,5 +125,128 @@
       update:(item,...args) => commit(item, change(item,...args))
     });
   }
-  return Object.freeze({levels,content,origin,permissions,address,fromFavorite,fromEvidence,written,valid,create,change,localRepository});
+  // Only the dedicated API can acknowledge a save. A confirmed offline snapshot
+  // and the previous release's unsent rows have disjoint keys and lifecycles.
+  function serverRepository({storage,request}, visible, active) {
+    const local = localRepository(storage,visible);
+    const order = (a,b) => b.createdAt.localeCompare(a.createdAt);
+    let snapshot, retry;
+    async function send(body, cursor = '') {
+      check(active(),'unavailable');
+      const controller = new AbortController(), timer = setTimeout(() => controller.abort(),25000);
+      try {
+        let response;
+        try {
+          response = await request('/app/keepsakes' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''), {
+            cache:'no-store', redirect:'error', signal:controller.signal,
+            ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})
+          });
+        } catch (e) {
+          throw Error(e.message === '401' ? 'login' : 'network');
+        }
+        check(active(),'unavailable');
+        if (response.status === 409) throw Error('conflict');
+        if (response.status === 413) throw Error('limit');
+        const value = await response.json();
+        check(response.ok && value.ok === true && value.contract_version === 1 &&
+          Number.isSafeInteger(value.version) && value.version >= 0, 'unavailable');
+        return value;
+      } finally { clearTimeout(timer); }
+    }
+    async function read() {
+      const items = [];
+      let version, cursor = '';
+      do {
+        const page = await send(null,cursor);
+        check(Array.isArray(page.items) && typeof page.cursor === 'string' &&
+          (!page.cursor || (page.items.length && page.cursor !== cursor)) &&
+          (version === undefined || version === page.version),'unavailable');
+        version = page.version;
+        cursor = page.cursor;
+        items.push(...page.items);
+      } while (cursor);
+      return {items,version};
+    }
+    async function remember(value) {
+      snapshot = value;
+      try { await storage.cacheKeepsakes(value,active); }
+      catch { /* Device storage is optional once the server has confirmed. */ }
+    }
+    async function list() {
+      const old = await local.list().catch(() => ({items:[],partial:true}));
+      let result, offline = false;
+      try {
+        try { result = await read(); }
+        catch (e) { if (e.message !== 'conflict') throw e; result = await read(); }
+      } catch (e) {
+        if (e.message !== 'network' || !active()) throw e;
+        result = await storage.keepsakeSnapshot().catch(() => null);
+        if (!Array.isArray(result?.items) && !old.items.length) throw e;
+        if (!result?.items) result = {items:[]};
+        offline = true;
+      }
+      check(active(),'unavailable');
+      const readable = result.items.filter(valid);
+      const filtered = readable.filter(visible).sort(order);
+      if (!offline) await remember({items:filtered,version:result.version});
+      return {items:filtered,legacy:old.items.filter(visible),offline,
+        partial:old.partial || readable.length !== result.items.length};
+    }
+    async function commit(item, body) {
+      check(active() && visible(item),'unavailable');
+      const answer = await send(body);
+      check(active() && visible(item),'unavailable');
+      const saved = answer.item;
+      if (body.op === 'remove') check(saved === null);
+      else {
+        check(valid(saved) && saved.id === item.id && address(saved.space,saved) === address(item.space,item));
+        if (body.op === 'create') check(JSON.stringify(saved) === JSON.stringify(item));
+        else check(saved.revision !== item.revision);
+      }
+      // Do not advance a partial snapshot when another device changed other rows.
+      if (snapshot?.version === answer.previous && snapshot.items) {
+        const items = snapshot.items.filter(row => row.id !== item.id);
+        if (saved) items.push(saved);
+        await remember({items,version:answer.version});
+      } else {
+        await remember({items:null,version:answer.version});
+        try {
+          const latest = await read();
+          await remember({items:latest.items.filter(valid).filter(visible),version:latest.version});
+        } catch { /* The write was confirmed. Rebuild offline data on next open. */ }
+      }
+      check(active() && visible(item),'unavailable');
+      try { localStorage.setItem(storage.keepsakeSignal,uuid()); } catch {}
+      return saved;
+    }
+    return Object.freeze({
+      candidates:local.candidates, list,
+      async add(space,source,fields,level) {
+        const key = JSON.stringify([address(space,source),fields,level]);
+        if (retry?.key !== key) retry = {key,item:create(space,source,fields,level)};
+        const item = retry.item;
+        const answer = await commit(item,{op:'create',item});
+        retry = null;
+        return answer;
+      },
+      async update(item,action,payload) {
+        const proposed = change(item,action,payload);
+        const body = {op:action,id:item.id,revision:item.revision};
+        if (action === 'level') body.level = payload;
+        if (action === 'edit') body.fields = pick(proposed,Object.keys(payload));
+        return commit(item,body);
+      },
+      async migrate(item) {
+        check(valid(item) && active() && visible(item),'unavailable');
+        const key = address(item.space,item);
+        const old = (await storage.loadKeepsakes()).find(row => row.id === item.id);
+        check(JSON.stringify(old) === JSON.stringify(item),'conflict');
+        const saved = await commit(item,{op:'create',item});
+        // Never discard a newer local edit or a row lacking an exact receipt.
+        await storage.commitKeepsake(key,item.revision,null,() => active() && visible(item));
+        return saved;
+      }
+    });
+  }
+  return Object.freeze({serverRepository,levels,content,origin,permissions,address,fromFavorite,fromEvidence,written,valid,create,change,localRepository});
 });
