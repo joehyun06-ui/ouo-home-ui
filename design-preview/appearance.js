@@ -105,10 +105,10 @@
     saveQueue = operation.catch(() => {});
     return operation;
   }
-  function notifySaved() {
+  function notifySaved(framesOnly=false) {
     try {
       localStorage.setItem(legacyKey,JSON.stringify(state.prefs));
-      localStorage.setItem(syncKey,`${Date.now()}-${Math.random()}`);
+      localStorage.setItem(syncKey,`${framesOnly?'frames:':''}${Date.now()}-${Math.random()}`);
     } catch { /* IndexedDB is authoritative; localStorage is only a compatibility hint. */ }
   }
   function attachAvatar(element,role) {
@@ -220,7 +220,12 @@
     const id = ++changeId;
     state = {...state,prefs:cleanPrefs({...state.prefs,...patch})};
     render(); feedback('正在保存…');
-    try { await persist(state,{prefs:Object.keys(patch)}); notifySaved(); if (id === changeId) feedback('已保存在当前设备'); }
+    try {
+      const keys = Object.keys(patch);
+      await persist(state,{prefs:keys});
+      notifySaved(keys.every(key=>key==='humanFrame'||key==='aiFrame'));
+      if (id === changeId) feedback('已保存在当前设备');
+    }
     catch { if (id === changeId) feedback('当前效果尚未保存，刷新后可能丢失；请检查网站存储或设备空间',true); }
   }
   const setPreference=(key,value)=>setPreferences({[key]:value});
@@ -309,15 +314,31 @@
     } catch { feedback('本机存储不可用，设置暂时无法保存',true); }
     finally { lock(false); queueMicrotask(syncAppearance); }
   }
-  let pendingSync = false;
+  let pendingSync = null;
   async function syncAppearance() {
     if (!pendingSync || busy || !db || $('#appearance-dialog').open) return;
-    pendingSync = false; lock(true);
-    try { await saveQueue; await restore(await readSaved()); }
+    const mode = pendingSync;
+    pendingSync = null; lock(true);
+    try {
+      await saveQueue;
+      const record = await readSaved();
+      if (mode === 'frames' && record) {
+        // WebKit can still be decoding the current photos and wallpaper.
+        // A frame selection must leave their object URLs and the font intact.
+        const {humanFrame,aiFrame} = cleanPrefs(record.prefs);
+        state = {...state,prefs:{...state.prefs,humanFrame,aiFrame}};
+        render();
+      } else await restore(record);
+    }
     catch { feedback('未能读取另一个页面的外观设置，请刷新后重试',true); }
     finally { lock(false); if (pendingSync) queueMicrotask(syncAppearance); }
   }
-  window.addEventListener('storage',event => { if (event.key === syncKey) { pendingSync = true; syncAppearance(); } });
+  window.addEventListener('storage',event => {
+    if (event.key !== syncKey) return;
+    // A queued upload, reset or legacy notification always needs a full read.
+    if (pendingSync !== 'all') pendingSync = event.newValue?.startsWith('frames:') ? 'frames' : 'all';
+    syncAppearance();
+  });
   $('#appearance-dialog').addEventListener('close',syncAppearance);
   window.addEventListener('pagehide',event => {
     if (!event.persisted) { for (const url of Object.values(assetUrls)) if (url) URL.revokeObjectURL(url); db?.close(); }

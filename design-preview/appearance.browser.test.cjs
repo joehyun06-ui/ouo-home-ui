@@ -239,10 +239,18 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     await page.locator('[data-palette="pink"]').click();await settled();
     await other.waitForFunction(() => document.documentElement.dataset.palette==='pink');
     assert.equal(await other.locator('.profile-avatar .custom-avatar').count(),1);
+    const profileImages=()=>other.evaluate(async()=>{
+      const images=Array.from(document.querySelectorAll('img.custom-avatar'));
+      await Promise.all(images.map(image=>image.decode()));
+      return [document.documentElement.style.getPropertyValue('--custom-wallpaper'),...images.map(image=>image.src)];
+    });
+    const originalImages=await profileImages();
+    assert.ok(originalImages[0].includes('blob:') && originalImages.length>2);
     await tab('头像');
     await setFrame(page,'human','none');
     await other.waitForFunction(()=>document.querySelector('.profile-avatar').dataset.avatarFrame==='none');
     assert.equal(await other.locator('.profile-avatar').evaluate(el=>getComputedStyle(el,'::after').backgroundImage),'none');
+    assert.deepEqual(await profileImages(),originalImages,'syncing frames must not recreate or revoke either avatar or wallpaper');
     await checkFrames('none','bow-paw');
     // Keep the second editor open so it deliberately holds a stale asset snapshot.
     await other.locator('#page-profile [data-open-appearance]').click();await other.getByRole('tab',{name:'壁纸',exact:true}).click();
@@ -267,7 +275,10 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     assert.deepEqual([humanAvatar,aiAvatar,avatars],[false,false,false],'concurrent role edits merge even in a stale dialog');
     await other.close();
     await page.getByRole('button',{name:'关闭外观设置'}).click();
-    await page.waitForFunction(()=>!document.querySelector('#appearance-controls').disabled);
+    await page.waitForFunction(()=>!document.querySelector('#appearance-controls').disabled &&
+      document.documentElement.dataset.aiFrame==='angel' &&
+      document.querySelector('#wallpaper-file-name').textContent==='other-wallpaper.png');
+    await page.locator('img.custom-avatar').evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
     await page.reload();await page.evaluate(()=>window.GuitingAppearance.ready);
     assert.equal((await stored()).assets.human.name,'newer-avatar.png');assert.equal((await stored()).assets.ai.name,'newer-ai-avatar.png');
     assert.equal((await stored()).assets.wallpaper.name,'other-wallpaper.png');
