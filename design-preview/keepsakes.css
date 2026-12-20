@@ -56,12 +56,8 @@
 #keep-page>*{flex:none}
 #keepsake-dialog .keep-cover{margin:auto 0;padding:30px 0;text-align:center}
 #keepsake-dialog .keep-emblem{
-  display:block;width:105px;max-width:56%;margin:0 auto 32px;
-  filter:invert(.87) sepia(.35) drop-shadow(0 3px 18px #cbb79638);
-}
-:root[data-relic-theme="clean"] #keepsake-dialog[data-space="deep"] .keep-emblem{filter:sepia(.52)}
-#keepsake-dialog[data-space="chapel"] .keep-emblem{
-  width:clamp(110px,21dvh,174px);filter:drop-shadow(0 14px 22px #0808064f);
+  display:block;width:clamp(110px,21dvh,174px);max-width:56%;margin:0 auto 32px;
+  filter:drop-shadow(0 14px 22px #0808064f);
 }
 #keepsake-dialog .keep-caption,#keepsake-dialog .keep-local{color:var(--muted);font:13px/1.85 var(--gt-font-sans)}
 #keepsake-dialog .keep-caption:not(:empty){margin:9px 0}

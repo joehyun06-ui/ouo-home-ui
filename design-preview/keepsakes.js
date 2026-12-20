@@ -104,10 +104,13 @@
   }
   function frontispiece(title, caption) {
     const cover = node('div','keep-cover');
-    const emblem = node('img','keep-emblem');
-    emblem.src = 'relic-assets/' + (space === 'chapel' ? 'hero_chapel_medallion_hd.png' : '34_moth_eye_heart.png');
-    emblem.alt = '';
-    cover.append(emblem,node('h3','',title),muted(caption));
+    if (space === 'chapel') {
+      const emblem = node('img','keep-emblem');
+      emblem.src = 'relic-assets/hero_chapel_medallion_hd.png';
+      emblem.alt = '';
+      cover.append(emblem);
+    }
+    cover.append(node('h3','',title),muted(caption));
     return cover;
   }
   function homePage() {

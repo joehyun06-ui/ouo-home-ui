@@ -102,6 +102,7 @@ for (const engine of [chromium,webkit]) {
       await p.evaluate(()=>window.GuitingHome.clear());
       await show('deep_keepsakes');
       await panel.getByText('连接归汀后再来这里').waitFor();
+      assert.equal(await panel.locator('img').count(),0);
       assert.doesNotMatch(await panel.textContent(),/第一章|远岸/);
       await click('去连接');
       await p.locator('#connection-dialog').waitFor();
@@ -113,6 +114,9 @@ for (const engine of [chromium,webkit]) {
       await show('deep_keepsakes');
       await btn('亲手写下').waitFor();
       await fit('deep-empty');
+      assert.equal(await panel.locator('img').count(),0);
+      assert.deepEqual(await panel.evaluate(d => [d,d.querySelector('.keep-cover')].map(el =>
+        getComputedStyle(el).backgroundImage)),['none','none']);
       await click('亲手写下');
       await click('确认加入');
       await panel.getByText('请先写下正文。').waitFor();
@@ -191,6 +195,7 @@ for (const engine of [chromium,webkit]) {
       await click('移出礼拜堂'); await click('确认移出礼拜堂');
       await click('展开阅读'); await click('移出礼拜堂'); await click('确认移出礼拜堂');
       await btn('写下第一句约定').waitFor(); await fit('chapel-empty');
+      assert.equal(await panel.locator('.keep-emblem').getAttribute('src'),'relic-assets/hero_chapel_medallion_hd.png');
       assert.equal((await read()).length,1);
       await back(); await show('deep_keepsakes');
       await panel.locator('.keep-list button').click();
