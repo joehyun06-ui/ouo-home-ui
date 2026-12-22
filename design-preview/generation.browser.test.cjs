@@ -10,7 +10,7 @@ const fixtureImage=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAMAAAACACAIAAADS5vE8AAAB
 
 for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test(`${provider} streaming, reload and exact stop in ${engine.name()}`,{timeout:90000},async()=>{
   const staticServer=createPreview({fixture:false}),streams=new Set(),messages=[],posts=[],stops=[],steers=[],errors=[],uploads=[];
-  let generation=null,progress=null,next=0;
+  let generation=null,progress=null,next=0,releaseStop,holdImage=false;
   const signals=[],cadenceWrites=[];
   let cadence={mode:'natural',revision:0};
   const tid='a'.repeat(32), chineseId='b'.repeat(32), translations=[], reads=[];
@@ -67,7 +67,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     if(endpoint==='/uploads/att-abcdefghijklmn.png'){res.writeHead(200,{'Content-Type':'image/png'}).end(fixtureImage);return;}
     if(endpoint==='/app/sessions'){json({sessions:[{id:'codex-chat',title:'阿晏',provider}],active_session:'codex-chat',legacy_available:false});return;}
     if(endpoint==='/app/history'){json({messages:messages.filter(m=>m.id>Number(url.searchParams.get('since')))});return;}
-    if(endpoint.endsWith('/generation')){json(envelope());return;}
+    if(endpoint.endsWith('/generation')){json(holdImage?{...envelope(),generation:null,snapshot:null}:envelope());return;}
     if(endpoint.endsWith('/generation/steer')){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);
       const body=JSON.parse(Buffer.concat(chunks));steers.push(body);
@@ -78,6 +78,7 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     if(endpoint.endsWith('/generation/stop')){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks));stops.push(body);
       if(body.generation_id!==generation.id){json({error:'generation_not_found'},404);return;}
+      await new Promise(resolve=>{releaseStop=resolve;});
       generation={...generation,status:'stopping',can_stop:false};json(envelope());return;
     }
     if(endpoint==='/app/send'){
@@ -188,8 +189,15 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await report.locator(':scope > summary').click();
     await report.locator('dl').waitFor();
     await page.screenshot({path:path.join(__dirname,`../test-artifacts/home-streaming-active-${provider}-${engine.name()}.png`)});
-    await page.getByRole('button',{name:'停止生成',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('等待确认'));
+    await page.getByRole('button',{name:'停止生成',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('等待确认'));
+    await page.locator('.live-message-state').filter({hasText:'正在停止…'}).first().waitFor();
+    assert.match(await waiting.innerText(),/^正在停止/);
+    for(let i=0;!releaseStop&&i<80;i++)await new Promise(resolve=>setTimeout(resolve,25));
     assert.deepEqual(stops,[{generation_id:generation.id}]);assert.equal(await page.locator('#send-button').isDisabled(),true);
+    const acknowledgement=page.waitForResponse(r=>r.url().endsWith('/generation/stop'));
+    releaseStop();
+    await acknowledgement;
     const stopped={id:++next,from:'ai',kind:'reply',text:progress.text,ts:new Date().toISOString(),meta:{provider,api_session:'codex-chat',generation_id:generation.id,stream_id:generation.id,finish_reason:'interrupted',usage:{input_tokens:8,output_tokens:6}}};
     Object.assign(stopped.meta,{source:provider+'_generation',reply_to:String(generation.canonical_message_id),
       public_process:{...generation.public_process,model:'turn-fixture',elapsed_ms:3750,tools:['completed','cancelled']},
@@ -392,8 +400,34 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
       await deep.locator('summary').click();
     }
     assert.equal(reads.length,3);
+    if(provider==='codex'){
+      // Relay-only acceptance: the real poll returns no new job. The tap
+      // must stay scoped to the saved image and never stop the prior turn.
+      holdImage=true;
+      const count=posts.length;
+      await page.locator('#image-input').setInputFiles({name:'test.png',mimeType:'image/png',buffer:fixtureImage});
+      await page.locator('#attachment-preview img').waitFor();
+      await page.getByRole('button',{name:'发送消息',exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector('#send-button').dataset.action==='stop');
+      assert.equal(posts.at(-1).text,'');
+      await page.getByRole('button',{name:'停止生成',exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('核对图片任务'));
+      assert.match(await waiting.innerText(),/^正在停止/);
+      assert.equal(stops.length,1);
+      await composer.fill('等确认的下一条');
+      generation={...generation,status:'failed',terminal:true,can_stop:false,error:'codex_image_not_queued'};
+      holdImage=false;
+      await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('图片已保存'));
+      assert.equal(await composer.inputValue(),'等确认的下一条');
+      assert.equal(await page.getByRole('button',{name:'发送消息',exact:true}).isEnabled(),true);
+      await page.reload();
+      await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('图片已保存'));
+      assert.equal(await composer.inputValue(),'等确认的下一条');
+      assert.equal(posts.length,count+1);
+      assert.equal(stops.length,1);
+    }
     assert.deepEqual(errors,[]);
-  }finally{await browser?.close();for(const stream of streams)stream.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+  }finally{releaseStop?.();await browser?.close();for(const stream of streams)stream.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
 
 for(const engine of [chromium,webkit])test('one requested voice note, transcript and teardown in '+engine.name(),{timeout:60000},async()=>{

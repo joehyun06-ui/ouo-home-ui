@@ -119,11 +119,15 @@
       }else{r.messages.clear();r.loaded=false;}
       r.messageDeletion=change;
       r.streams.clear();r.cursor=0;
-      r.generation=null;r.generationChecked=false;r.generationError=false;r.generationHistoryCheckAt=0;
+      r.generation=null;r.stopWhenReady=null;r.generationChecked=false;r.generationError=false;r.generationHistoryCheckAt=0;
       return true;
     }
-    function clearOtherSummaries(r,generationId) {
-      for(const [key,m] of r.streams)if(m.kind==='thinking' && m.meta.stream_id!==generationId)r.streams.delete(key);
+    function clearPriorStreams(r,g) {
+      for(const [key,m] of r.streams){
+        const stream=m.meta.stream_id,turn=/^(api|codex)-gen-([1-9]\d*)$/.exec(stream);
+        if(m.kind==='thinking'&&stream!==g.id||
+           turn&&g.id.startsWith(turn[1]+'-gen-')&&Number(turn[2])<g.canonical_message_id)r.streams.delete(key);
+      }
     }
     function merge(id,m) {
       if(deletedIds.has(id) || !validMessage(m) || sessionOf(m)!==id || m.meta?.web_deleted)return false;
@@ -494,20 +498,38 @@
     function hasGenerationControls(id=state.active){const p=generationProvider(id);return ['api','codex'].includes(p)&&state.capabilities?.web_sessions?.providers?.[p]?.generation_controls===true;}
     function replyStatus(m){return ['interrupted','failed'].includes(m.meta?.finish_reason)?m.meta.finish_reason:'completed';}
     const generationActive=r=>!!r.generation&&!r.generation.terminal;
+    const stoppingTurn=(r,gid)=>!!gid&&r.generation?.id===gid&&
+      (r.stopWhenReady===gid||['stopping','stop_uncertain'].includes(r.generation.status));
     function validGeneration(g,id){return g && Number.isSafeInteger(g.canonical_message_id)&&g.canonical_message_id>0&&
       (id?g.id===`${generationProvider(id)}-gen-${g.canonical_message_id}`:['api','codex'].some(p=>g.id===`${p}-gen-${g.canonical_message_id}`))&&
       ['queued','starting','running','stopping','stop_uncertain','dispatch_uncertain','callback_pending','completed','failed','interrupted'].includes(g.status)&&
       typeof g.terminal==='boolean'&&g.terminal===['completed','failed','interrupted'].includes(g.status)&&typeof g.can_stop==='boolean';}
     function applyGeneration(id,data){
-      const r=room(id),g=data.generation;
+      const r=room(id);
+      let g=data.generation;
       if(data.ok!==true||data.contract_version!==1||data.api_session!==id||(g!==null&&!validGeneration(g,id)))throw new Error('generation_response_invalid');
       if(!g&&r.generation || g&&r.generation&&g.canonical_message_id<r.generation.canonical_message_id)return;
       if(g&&r.generation?.id===g.id&&r.generation.terminal&&!g.terminal)return;
+      // A poll begun while the interrupt is in flight may still say running.
+      // Keep the stop visible until a matching final result or a newer turn.
+      if(g&&r.generation?.id===g.id&&['stopping','stop_uncertain'].includes(r.generation.status)&&
+          ['queued','starting','running'].includes(g.status)){
+        g={...g,status:r.generation.status,can_stop:r.generation.status==='stop_uncertain'&&g.can_stop};
+      }
       // A delayed status GET cannot undo an already committed canonical reply.
       const canonical=g&&[...r.messages.values()].find(m=>m.from==='ai'&&m.kind==='reply'&&m.meta?.generation_id===g.id);
       r.generation=canonical?{...g,status:replyStatus(canonical),terminal:true,can_stop:false,assistant_message_id:canonical.id}:g;
       r.generationChecked=true;r.generationError=false;
-      if(g)clearOtherSummaries(r,g.id);
+      if(g)clearPriorStreams(r,g);
+      if(r.stopWhenReady){
+        if(r.stopWhenReady!==g?.id||r.generation.terminal||!['starting','queued','running'].includes(g.status)){
+          r.stopWhenReady=null;
+        }else if(g.can_stop&&state.status==='online'){
+          r.stopWhenReady=null;
+          void sendStop(id,r,g).catch(()=>{}); // sendStop publishes an uncertain result on failure.
+          return;
+        }
+      }
       if(r.generation?.terminal){
         r.streams.delete(`${g.id}:reply`);
         r.streams.delete(`${g.id}:thinking`);
@@ -524,23 +546,40 @@
           if(closed||paused||generation!==epoch||rooms.get(id)!==r||deletedIds.has(id))return;
           if(deletionRevision!==r.messageDeletion?.revision||operation!==(r.generationOperation||0)&&!data.generation?.terminal)return;
           applyGeneration(id,data);return data;
-        }catch(error){if(!closed&&rooms.get(id)===r){r.generationError=true;notify();}throw error;}
+        }catch(error){if(!closed&&rooms.get(id)===r&&operation===(r.generationOperation||0)){r.generationError=true;notify();}throw error;}
         finally{generationReads.delete(id);}
       })();generationReads.set(id,task);return task;
     }
     async function stopGeneration(){
-      const id=state.active,r=room(id),g=r.generation;
-      if(!view(id).canStop)throw new Error('generation_not_interruptible');
-      r.stopping=true;r.generationOperation=(r.generationOperation||0)+1;notify();
+      const id=state.active,r=room(id),g=r.generation,v=view(id);
+      if(v.canWaitToStop){
+        // The relay saved the image but the worker has not published a
+        // stoppable turn. Only a matching status can release this one tap.
+        r.stopWhenReady=g.id;notify();
+        void refreshGeneration(id).catch(()=>{});
+        return;
+      }
+      if(!v.canStop)throw new Error('generation_not_interruptible');
+      return sendStop(id,r,g);
+    }
+    async function sendStop(id,r,g){
+      const deletionRevision=r.messageDeletion?.revision;
+      const current=()=>!closed&&!deletedIds.has(id)&&rooms.get(id)===r&&
+        r.messageDeletion?.revision===deletionRevision&&r.generation?.id===g.id;
+      r.stopping=g.id;r.generationOperation=(r.generationOperation||0)+1;
+      r.generation={...g,status:'stopping',can_stop:false};notify();
       try{
         const result=await request(`/app/sessions/${encodeURIComponent(id)}/generation/stop`,{generation_id:g.id});
-        if(closed||deletedIds.has(id))return;
+        if(!current()||r.generation.terminal)return;
         if(result.generation?.id!==g.id)throw new Error('generation_response_invalid');
         applyGeneration(id,result);return result;
       }catch(error){
-        if(!closed&&r.generation?.id===g.id&&!r.generation.terminal){r.generation={...r.generation,status:'stop_uncertain',can_stop:false};r.generationError=true;persist();notify();}
+        if(current()&&!r.generation.terminal){r.generation={...r.generation,status:'stop_uncertain',can_stop:false};r.generationError=true;persist();notify();}
         throw error;
-      }finally{r.stopping=false;if(!closed){notify();void refreshGeneration(id).catch(()=>{});}}
+      }finally{
+        if(r.stopping===g.id)r.stopping=false;
+        if(current()){r.generationOperation++;notify();void refreshGeneration(id).catch(()=>{});}
+      }
     }
     async function steerGeneration(id, generationId, requestId, text, revision, {confirm=false}={}){
       if(closed||id!==state.active||state.status!=='online'||(!confirm&&
@@ -571,12 +610,13 @@
           !Number.isSafeInteger(m.canonical_message_id)||m.canonical_message_id<=0||m.generation_id!==`${m.provider}-gen-${m.canonical_message_id}`||
           typeof m.text!=='string'||m.text.length>64000||typeof m.epoch!=='string'||!m.epoch||m.epoch.length>160||!Number.isSafeInteger(m.revision)||m.revision<=0)return;
         const r=room(id),key=`${m.stream_id}:reply`,previous=r.streams.get(key);
+        if(stoppingTurn(r,m.generation_id))return;
         if(m.canonical_message_id<=(r.messageDeletion?.through_id??0))return;
         if(r.generation&&m.canonical_message_id<r.generation.canonical_message_id||r.generation?.id===m.generation_id&&r.generation.terminal||
           [...r.messages.values()].some(item=>item.kind==='reply'&&item.meta?.generation_id===m.generation_id)||previous?.streamEpoch===m.epoch&&previous.streamRevision>=m.revision)return;
         if(r.generation?.id!==m.generation_id){
-          clearOtherSummaries(r,m.generation_id);
           r.generation={id:m.generation_id,canonical_message_id:m.canonical_message_id,status:'running',terminal:false,can_stop:false};
+          clearPriorStreams(r,r.generation);
         }
         r.streams.set(key,{id:`stream:${key}`,from:'ai',kind:'reply',text:m.text,ts:previous?.ts||m.ts,meta:{stream_id:m.stream_id,api_session:id,generation_id:m.generation_id},
           streaming:true,incomplete:false,streamEpoch:m.epoch,streamRevision:m.revision});
@@ -590,6 +630,8 @@
         const r=room(id), kind=m.type.slice(0,-6), key=`${m.stream_id}:${kind}`;
         if(!m.stream_id || typeof m.text!=='string')return;
         const generationId=/^(?:api|codex)-gen-([1-9]\d*)$/.exec(m.stream_id)?.[1];
+        if(generationId&&r.generation&&(Number(generationId)<r.generation.canonical_message_id||
+            r.generation.id===m.stream_id&&(r.generation.terminal||stoppingTurn(r,m.stream_id))))return;
         if(r.messageDeletion&&(!generationId||Number(generationId)<=r.messageDeletion.through_id))return;
         if(kind==='thinking' && hasGenerationControls(id) &&
           (!generationId || !positiveId(Number(generationId)) || m.stream_id!==generationProvider(id)+'-gen-'+generationId ||
@@ -665,6 +707,9 @@
             r.continuationDraft=restoreContinuationDraft(value.continuationDraft,id);
             r.readingMode=value.readingMode===true;r.readingChosen=value.readingChosen===true;r.keepChat=value.keepChat===true;r.autoPrepare=value.autoPrepare===true;r.prepAttempt=restorePreparation(value.prepAttempt);r.autoRollover=restoreRollover(value.autoRollover);r.autoArrival=value.autoArrival===true;
             r.generation=validGeneration(value.generation)?value.generation:null;
+            // A tab may have closed before its stop reached the relay. Allow
+            // an explicit retry only after a fresh, stoppable status arrives.
+            if(r.generation?.status==='stopping')r.generation={...r.generation,status:'stop_uncertain',can_stop:false};
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
             for(const m of value.messages || []){
               const kept=merge(id,m);
@@ -1158,12 +1203,18 @@
         g.assistant_message_id===null&&tip?.kind==='user'&&tip.from==='human'&&tip.id===g.canonical_message_id&&
         state.capabilities.web_sessions.providers.api.message_versions===true;
       const onlineReady=!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.reconciling && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r));
+      const waiting=!!g&&!g.terminal&&r.stopWhenReady===g.id;
+      const interruptible=hasGenerationControls(id)&&generationActive(r)&&!waiting&&r.stopping!==g.id&&
+        state.status==='online'&&!r.generationError;
       return {...r,messages:messages.concat([...r.streams.values()]),canDeleteMessage:canDeleteMessage(id),
+        generation:waiting?{...g,status:'stopping',can_stop:false}:g,waitingToStop:waiting,
         stoppedPrompt:stopped&&idleForMessageAction(id)?tip.id:null,
         regenerate:retry&&tip?.id===retry.prompt_id?retry:null,
-        canReuseRecording:canReuseRecording(id),canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:hasGenerationControls(id)&&generationActive(r)&&r.generation.can_stop&&!r.stopping&&state.status==='online'&&!r.generationError,
+        canReuseRecording:canReuseRecording(id),canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:interruptible&&g.can_stop,
+        canWaitToStop:interruptible&&!g.can_stop&&session.provider==='codex'&&['starting','running'].includes(g.status)&&
+          isImageList(r.messages.get(g.canonical_message_id)?.meta?.attachments),
         canSteer:state.capabilities?.web_sessions?.providers?.[session.provider]?.steer===true&&
-          state.status==='online'&&!r.generationError&&!r.stopping&&r.generation?.status==='running'&&
+          state.status==='online'&&!r.generationError&&!r.stopping&&!waiting&&r.generation?.status==='running'&&
           (session.provider==='api'?r.generation.can_steer===true&&Number.isSafeInteger(r.generation.steer_revision):r.generation.can_stop===true),
         session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
         versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSubmitPending:onlineReady,
@@ -1316,7 +1367,8 @@
         const generationId=`${generationProvider(id)}-gen-${canonical}`;
         if(result.queued===true&&(result.generation_id!==generationId||result.api_session!==id))throw new Error('invalid_send_ack');
         // The relay may ACK only durable human-message acceptance, before the
-        // loop has queued a turn. Do not advertise stop until status confirms it.
+        // loop has queued a turn. An early tap may record intent locally,
+        // but the stop POST still requires a matching, stoppable job.
         if(!r.generation||r.generation.canonical_message_id<canonical)r.generation={id:generationId,canonical_message_id:canonical,status:result.queued?'queued':'starting',terminal:false,can_stop:result.queued===true};
       }
       // ACK confirms only the human message. It is never rendered as an AI reply.

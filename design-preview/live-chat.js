@@ -278,18 +278,21 @@
     input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;
     const view=client?.view(),button=$('#send-button'),stop=!!view?.generationActive;
     pendingUI.paint(view);
-    button.dataset.action=stop?'stop':'send';button.type=stop?'button':'submit';
+    button.dataset.turn=stop?view.generation.id:'';button.dataset.action=stop?'stop':'send';button.type=stop?'button':'submit';
     button.setAttribute('aria-label',stop?'停止生成':'发送消息');button.title=stop?'停止本次回复':'发送消息';
     button.querySelector('use').setAttribute('href',stop?'#i-stop':'#i-arrow');
     const recording=window.GuitingChat.isRecording(retainedAttachments);
     const blocked=recording?!view?.canReuseRecording||!input.value.trim():retainedAttachments&&!view?.canAttachImage;
-    button.disabled=stop?!view.canStop:!view?.canSend||(!input.value.trim()&&!file&&!retainedAttachments)||!!blocked;
+    button.disabled=stop?!(view.canStop||view.canWaitToStop):!view?.canSend||(!input.value.trim()&&!file&&!retainedAttachments)||!!blocked;
   }
-  $('#send-button').addEventListener('click',async()=>{
+  $('#send-button').addEventListener('click',async event=>{
     if(!active||!client?.view().generationActive)return;
-    const owner=client;rememberDraft();
+    event.preventDefault();
+    const owner=client,sid=owner.state.active,turn=owner.view().generation.id;
+    if(shownSession!==sid||event.currentTarget.dataset.turn!==turn)return;
+    rememberDraft();
     try{await owner.stopGeneration();}
-    catch{if(owner===client)ui.toast('暂时无法确认停止结果，正在核对回复状态。');}
+    catch{if(owner===client&&owner.state.active===sid&&owner.view().generation?.id===turn&&!owner.view().generation.terminal)ui.toast('暂时无法确认停止结果，正在核对回复状态。');}
   });
   function scheduleRender(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});}
   function nearLatest(){return scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<100;}
@@ -361,7 +364,8 @@
     const voicing=voice&&m.streaming&&!m.incomplete&&m.from==='ai'&&m.kind==='reply'&&view.messages.some(q=>
       q.from==='human'&&q.meta?.web_context_v1?.voice_request>0&&
       m.meta?.generation_id===view.session.provider+'-gen-'+q.id);
-    const signature=JSON.stringify([note,voicing,m.meta?.voice_reply,m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.model_route,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.thought_id,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
+    const turnStatus=m.streaming&&m.meta?.stream_id===view.generation?.id?view.generation?.status:null;
+    const signature=JSON.stringify([note,voicing,turnStatus,m.meta?.voice_reply,m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.model_route,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.thought_id,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -390,7 +394,9 @@
       else text.hidden=!!voicing;
       parts.push(text);
     }
-    if(m.streaming){const label=bubble.querySelector('.live-message-state') || document.createElement('small');label.className='live-message-state';label.textContent=m.incomplete?'连接曾中断，等待完整回复…':voicing?'正在准备语音…':'正在回复…';parts.push(label);}
+    if(m.streaming){const label=bubble.querySelector('.live-message-state') || document.createElement('small');label.className='live-message-state';label.textContent=
+      turnStatus==='stopping'?'正在停止…':turnStatus==='stop_uncertain'?'停止待确认…':
+      m.incomplete?'连接曾中断，等待完整回复…':voicing?'正在准备语音…':'正在回复…';parts.push(label);}
     else if(['interrupted','failed'].includes(m.meta?.finish_reason)){const label=document.createElement('small');label.className='live-message-state';label.textContent=m.meta.finish_reason==='failed'?'回复未完成，已保留收到的内容':m.meta.provider==='api'?'已停止接收':'已停止生成';parts.push(label);}
     const stamp=article.querySelector('.message-timestamp') || document.createElement('time');stamp.className='message-timestamp';stamp.textContent=window.GuitingHomeData.messageTime(m.ts);stamp.hidden=!stamp.textContent;if(stamp.textContent){stamp.dateTime=m.ts;stamp.title=new Date(m.ts).toLocaleString('zh-CN');}article.querySelector('.message-body').prepend(stamp);
     // Leave the content subtree attached during streaming so focused controls
@@ -1383,6 +1389,8 @@
     else if(view.sending)status='正在发送…';
     else if(view.session.provider==='invalid')status='历史记录 · 新建对话即可继续';
     else if(view.session.provider==='codex' && view.session.delete_allowed===true)status='此会话已归档，请新建对话';
+    else if(view.waitingToStop)status='已收到停止请求，正在核对图片任务…';
+    else if(view.generationError&&view.generation?.status==='stop_uncertain')status='停止待确认，正在核对…';
     else if(view.generationError)status='正在核对回复状态，请稍候…';
     else if(view.generation && client.state.status==='online')status=({queued:'已送达，等待生成…',starting:'正在准备回复…',running:'正在回复…',stopping:'已请求停止，等待确认…',stop_uncertain:'停止结果待确认，正在核对…',dispatch_uncertain:'连接中断，正在核对回复…',callback_pending:'正在保存回复…',interrupted:'已停止生成',failed:'本次回复未完成，可核对后重试',completed:'已连接'})[view.generation.status]||status;
     else if(view.regenerate&&client.state.status==='online')status='已保留提问，可重新生成';
@@ -1392,6 +1400,8 @@
     if(view.session.provider==='api'&&view.generation?.error==='api_mcp_unavailable')status='插件准备未完成，请在本窗插件中核对配置与连接';
     if(view.generation?.error==='api_route_changed')status='连接已变化，请点标题下的模型重新设置';
     if(view.generation?.error==='codex_generation_model_unavailable')status='当前模型不可用，请核对本窗模型';
+    if(client.state.status==='online'&&!view.sending&&!view.error&&!view.loading&&
+        view.generation?.error==='codex_image_not_queued'&&view.generation.status==='failed')status='图片已保存，回复未启动，可以重新发送。';
     if(client.state.storageError)status+=' · 本机保存失败，请勿关闭页面';
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
     $('#live-toolbar').dataset.idle=String(status===labels.online);

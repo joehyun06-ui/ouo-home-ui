@@ -181,3 +181,141 @@ test('replaying a public summary discards private payloads even from an older de
     assert.deepEqual(saved.retainedAttachments,attachments);assert.equal(f.calls.length,0);
   }finally{await f.client.close();}
 });
+
+function imageFixture(handler,cached){
+  const attachment={url:'/uploads/att-abcdefghijklmn.png',kind:'image',mime:'image/png',name:'test.png',size:8};
+  return fixture((path,options)=>{
+    if(path==='/app/provider/capabilities')return {...caps,web_sessions:{...caps.web_sessions,
+      providers:{...caps.web_sessions.providers,codex:{...caps.web_sessions.providers.codex,image_input:true}}}};
+    if(path.startsWith('/app/upload'))return attachment;
+    if(path==='/app/send')return {id:11};
+    return handler(path,options);
+  },cached);
+}
+async function sendImage(f){
+  await f.start();
+  f.client.draft('',new File(['test-png'],'test.png',{type:'image/png'}));
+  await f.client.send();
+  f.client.draft('下一条草稿');
+}
+test('a rejected image closes the cached starting state on reconnect without reposting',async()=>{
+  const previous=generation('completed',9);
+  const f=imageFixture(p=>p.endsWith('/generation')?envelope(previous):undefined);
+  let restored;
+  try{
+    await sendImage(f);
+    await f.client.refreshGeneration();
+    assert.equal(f.client.view().generation.status,'starting');
+    assert.equal(f.client.view().canSend,false);
+    await f.client.flush();
+    const failed={...generation('failed',11),error:'codex_image_not_queued'};
+    restored=imageFixture(p=>p.endsWith('/generation')?envelope(failed):undefined,f.storage.value);
+    await restored.start();
+    const v=restored.client.view();
+    assert.equal(v.generation.error,failed.error);
+    assert.equal(v.messages.at(-1).meta.attachments[0].kind,'image');
+    assert.equal(v.canSend,true);assert.equal(v.generationActive,false);
+    assert.equal(v.draft,'下一条草稿');
+    await restored.client.prepareUpdate();
+    assert.equal(restored.calls.filter(c=>c.options.method==='POST').length,0);
+  }finally{await f.client.close();await restored?.client.close();}
+});
+test('early stop on a saved image waits for that exact job, once, across stale reads',async()=>{
+  let current=null,release;
+  const response=new Promise(r=>{release=r;});
+  const f=imageFixture((p,o)=>{
+    if(p.endsWith('/generation/stop')){
+      assert.equal(p,'/app/sessions/b/generation/stop');
+      assert.deepEqual(JSON.parse(o.body),{generation_id:'codex-gen-11'});
+      return response;
+    }
+    if(p.endsWith('/generation'))return envelope(current);
+  });
+  const countStops=()=>f.calls.filter(c=>c.path.endsWith('/stop')).length;
+  try{
+    await sendImage(f);
+    assert.equal(f.client.view().canWaitToStop,true);
+    await f.client.stopGeneration();
+    assert.equal(f.client.view().generation.status,'stopping');
+    await assert.rejects(f.client.stopGeneration(),/not_interruptible/);
+    current=generation('completed',9);await f.client.refreshGeneration();
+    current=generation('starting',11);await f.client.refreshGeneration();
+    assert.equal(countStops(),0);
+    current=generation('running',11);await f.client.refreshGeneration();
+    assert.equal(countStops(),1);
+    await f.client.refreshGeneration();
+    assert.equal(f.client.view().generation.status,'stopping');
+    assert.equal(f.client.view().canStop,false);
+    current=generation('stopping',11);release(envelope(current));await new Promise(setImmediate);
+    await f.client.refreshGeneration();
+    assert.equal(countStops(),1);
+    current=generation('interrupted',11);await f.client.refreshGeneration();
+    assert.equal(f.client.view().canSend,true);
+    assert.equal(f.client.view().draft,'下一条草稿');
+    assert.equal(f.calls.filter(c=>c.path==='/app/send').length,1);
+  }finally{release(envelope(current));await f.client.close();}
+});
+test('a missing or superseded image job never stops a different reply',async()=>{
+  for(const superseded of [false,true]){
+    let current=null;
+    const f=imageFixture(p=>p.endsWith('/generation')?envelope(current):undefined);
+    try{
+      await sendImage(f);await f.client.stopGeneration();
+      await f.client.refreshGeneration(); // Finish the immediate read that saw no job.
+      if(!superseded){
+        current={...generation('failed',11),error:'codex_image_not_queued'};
+        await f.client.refreshGeneration();
+        assert.equal(f.client.view().canSend,true);
+      }
+      current=generation('running',12);await f.client.refreshGeneration();
+      assert.equal(f.client.view().generation.status,'running');
+      assert.equal(f.client.view().canStop,true);
+      assert.equal(f.calls.filter(c=>c.path.endsWith('/stop')).length,0);
+    }finally{await f.client.close();}
+  }
+});
+test('stop freezes the live bubble immediately, late snapshots and deltas cannot revive it',async()=>{
+  let release,current=generation();
+  const hold=new Promise(r=>{release=r;});
+  const f=fixture(p=>p.endsWith('/stop')?hold:p.endsWith('/generation')?envelope(current):undefined);
+  try{
+    await f.start();f.client.receive(snapshot('partial'));
+    const stop=f.client.stopGeneration();
+    assert.equal(f.client.view().generation.status,'stopping');
+    f.client.receive(snapshot('late',2));await f.client.refreshGeneration();
+    assert.equal(f.client.view().messages.at(-1).text,'partial');
+    assert.equal(f.client.view().generation.status,'stopping');
+    current=generation('interrupted');await f.client.refreshGeneration();
+    release(envelope(generation('stopping')));await stop;
+    f.client.receive(snapshot('late',3));
+    f.client.receive({type:'reply_delta',api_session:'b',stream_id:'codex-gen-1',text:'late'});
+    assert.equal(f.client.view().generation.status,'interrupted');
+    assert.equal(f.client.view().streams.size,0);
+    await f.client.prepareUpdate();
+  }finally{release(envelope(current));await f.client.close();}
+});
+test('reopening during stop requires a fresh server check and never repeats a POST',async()=>{
+  const f=fixture(p=>p.endsWith('/generation')?envelope(generation('stopping')):undefined);
+  let reopened;
+  try{
+    await f.start();await f.client.flush();
+    reopened=fixture(p=>p.endsWith('/generation')?envelope(generation()):undefined,f.storage.value);
+    await reopened.start();
+    assert.equal(reopened.client.view().generation.status,'stop_uncertain');
+    assert.equal(reopened.client.view().canSend,false);
+    assert.equal(reopened.client.view().canStop,true);
+    assert.equal(reopened.calls.some(c=>c.options.method==='POST'),false);
+  }finally{await f.client.close();await reopened?.client.close();}
+});
+test('a delayed check can clear an older bubble but never a newer reply',async()=>{
+  let current=generation();
+  const f=fixture(p=>p.endsWith('/generation')?envelope(current):undefined);
+  try{
+    await f.start();f.client.receive(snapshot('old'));
+    f.client.receive({type:'reply_delta',api_session:'b',stream_id:'codex-gen-3',text:'new'});
+    await f.client.refreshGeneration();
+    assert.equal(f.client.view().streams.size,2);
+    current=generation('running',3);await f.client.refreshGeneration();
+    assert.deepEqual([...f.client.view().streams.values()].map(m=>m.text),['new']);
+  }finally{await f.client.close();}
+});
