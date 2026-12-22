@@ -319,3 +319,64 @@ test('a delayed check can clear an older bubble but never a newer reply',async()
     assert.deepEqual([...f.client.view().streams.values()].map(m=>m.text),['new']);
   }finally{await f.client.close();}
 });
+
+function imageTab(handler,tab,cached){
+  const f=imageFixture(handler,cached);
+  f.storage.readImageStops=()=>structuredClone(tab.stops);
+  f.storage.saveImageStops=rows=>{tab.stops=structuredClone(rows);};
+  return f;
+}
+test('only the tab with an unsent tap consumes it, before a single exact POST',async()=>{
+  const tab={};let server=null,requests=0;
+  const handler=(path,opts)=>{
+    if(path.endsWith('/generation'))return envelope(server);
+    if(path.endsWith('/stop')){
+      requests++;
+      assert.deepEqual(tab.stops,[]);
+      assert.deepEqual(JSON.parse(opts.body),{generation_id:'codex-gen-11'});
+      server=generation('stopping',11);return envelope(server);
+    }
+  };
+  const first=imageTab(handler,tab);let restored,sibling,again;
+  try{
+    await sendImage(first);await first.client.stopGeneration();
+    assert.deepEqual(tab.stops,[['b','codex-gen-11']]);
+    await first.client.close();
+    sibling=imageTab(handler,{},first.storage.value);
+    await sibling.start();assert.equal(sibling.client.view().waitingToStop,false);
+    restored=imageTab(handler,tab,first.storage.value);
+    await restored.start();await new Promise(setImmediate);
+    assert.equal(restored.client.view().waitingToStop,true);
+    server=generation('running',11);
+    await sibling.client.refreshGeneration();assert.equal(requests,0);
+    assert.equal(sibling.calls.some(c=>c.path.endsWith('/stop')),false);
+    await restored.client.refreshGeneration();await new Promise(setImmediate);
+    assert.equal(requests,1);
+    assert.equal(restored.client.view().draft,'下一条草稿');
+    await restored.client.close();
+    again=imageTab(handler,tab,first.storage.value);
+    await again.start();assert.equal(requests,1);
+    assert.equal(again.calls.filter(c=>c.options.method==='POST').length,0);
+  }finally{await Promise.all([first,sibling,restored,again].map(f=>f?.client.close()));}
+});
+test('an unsent tap survives a lost cache only when fresh history confirms the same image',async()=>{
+  for(const kind of ['image','missing','text','complete','newer','failed']){
+    const tab={stops:[['b','codex-gen-11']]};
+    const prompt={id:11,from:'human',kind:'user',text:'',meta:{api_session:'b',
+      attachments:kind==='text'?[]:[{kind:'image',url:'/uploads/att-abcdefghijklmn.png'}]}};
+    const active=kind==='missing'?null:kind==='newer'?generation('running',12):
+      generation(kind==='complete'?'completed':kind==='failed'?'failed':'running',11);
+    const f=imageTab(p=>{
+      if(p.endsWith('/stop'))return envelope(generation('stopping',11));
+      if(p.startsWith('/app/history'))return {messages:kind==='missing'||new URL(p,'http://fixture').searchParams.get('since')!=='0'?[]:[prompt]};
+      if(p.endsWith('/generation'))return envelope(active);
+    },tab);
+    try{
+      await f.start();await f.client.refreshGeneration();await new Promise(setImmediate);
+      assert.equal(f.calls.filter(c=>c.path.endsWith('/stop')).length,kind==='image'?1:0,kind);
+      assert.equal(f.calls.filter(c=>c.path==='/app/send').length,0);
+      assert.deepEqual(tab.stops,[],kind);
+      if(['missing','failed','complete'].includes(kind))assert.equal(f.client.view().canSend,true,kind);
+    }finally{await f.client.close();}
+  }
+});

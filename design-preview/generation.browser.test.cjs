@@ -415,6 +415,9 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
       assert.match(await waiting.innerText(),/^正在停止/);
       assert.equal(stops.length,1);
       await composer.fill('等确认的下一条');
+      await page.reload();
+      await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('核对图片任务'));
+      assert.equal(stops.length,1);
       generation={...generation,status:'failed',terminal:true,can_stop:false,error:'codex_image_not_queued'};
       holdImage=false;
       await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('图片已保存'));
@@ -425,6 +428,24 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
       assert.equal(await composer.inputValue(),'等确认的下一条');
       assert.equal(posts.length,count+1);
       assert.equal(stops.length,1);
+      // This time a matching worker arrives only after the page reloads.
+      holdImage=true;releaseStop=null;
+      await page.locator('#image-input').setInputFiles({name:'test.png',mimeType:'image/png',buffer:fixtureImage});
+      await page.locator('#attachment-preview img').waitFor();
+      await page.getByRole('button',{name:'发送消息',exact:true}).click();
+      await page.getByRole('button',{name:'停止生成',exact:true}).click();
+      await page.reload();
+      await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('核对图片任务'));
+      assert.equal(stops.length,1);
+      const stoppedAfterReload=page.waitForResponse(r=>r.url().endsWith('/generation/stop'));
+      holdImage=false;
+      for(let n=0;!releaseStop&&n<200;n++)await new Promise(resolve=>setTimeout(resolve,40));
+      assert.deepEqual(stops.slice(1),[{generation_id:generation.id}]);
+      releaseStop();await stoppedAfterReload;
+      await page.reload();
+      await page.waitForFunction(()=>document.querySelector('#live-status').textContent.includes('等待确认'));
+      assert.equal(posts.length,count+2);
+      assert.equal(stops.length,2);
     }
     assert.deepEqual(errors,[]);
   }finally{releaseStop?.();await browser?.close();for(const stream of streams)stream.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

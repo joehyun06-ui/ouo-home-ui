@@ -119,7 +119,7 @@
       }else{r.messages.clear();r.loaded=false;}
       r.messageDeletion=change;
       r.streams.clear();r.cursor=0;
-      r.generation=null;r.stopWhenReady=null;r.generationChecked=false;r.generationError=false;r.generationHistoryCheckAt=0;
+      r.generation=null;clearImageStop(r);r.generationChecked=false;r.generationError=false;r.generationHistoryCheckAt=0;
       return true;
     }
     function clearPriorStreams(r,g) {
@@ -153,7 +153,10 @@
           r.streams.delete(m.meta.generation_id+':reply');
         }
       }
-      if(m.from==='ai' && m.kind==='reply' && r.generation && m.meta?.generation_id===r.generation.id){r.generation={...r.generation,status:replyStatus(m),terminal:true,can_stop:false,assistant_message_id:value.id};r.generationError=false;}
+      if(m.from==='ai' && m.kind==='reply' && r.generation && m.meta?.generation_id===r.generation.id){
+        r.generation={...r.generation,status:replyStatus(m),terminal:true,can_stop:false,assistant_message_id:value.id};
+        r.generationError=false;clearImageStop(r);
+      }
       if(r.outbox?.id===value.id)r.outbox=null;
       return true;
     }
@@ -187,6 +190,12 @@
             const next=rows.reduce((max,m)=>Math.max(max,Number(m.id)),cursor);
             if(rows.length && next<=cursor)throw new Error('history_stalled');
             cursor=next;r.cursor=cursor;r.loaded=true;
+            if(rows.length<PAGE&&!paused&&r.stopWhenReady&&r.generation?.id===r.stopWhenReady&&
+               !isTurnImage(r,r.generation.canonical_message_id)){
+              // A stale tab marker cannot manufacture a missing turn.
+              if(r.generation.restoredImageStop)r.generation=null;
+              clearImageStop(r);
+            }
             persist();notify();
             if(rows.length<PAGE || paused)break;
           }
@@ -217,7 +226,7 @@
       });
       state.legacyAvailable=data.legacy_available!==false;state.legacyDeleteAllowed=data.legacy_delete_allowed===true;
       if(state.legacyAvailable)deletedIds.delete(LEGACY);
-      for(const id of rooms.keys())if(id===LEGACY ? !state.legacyAvailable : !data.sessions.some(s=>s.id===id)){rooms.delete(id);deletedIds.add(id);}
+      for(const id of rooms.keys())if(id===LEGACY ? !state.legacyAvailable : !data.sessions.some(s=>s.id===id)){clearImageStop(rooms.get(id));rooms.delete(id);deletedIds.add(id);}
       if(!state.sessions.some(s=>s.id===state.active) && !(state.active===LEGACY && state.legacyAvailable)){
         state.active=state.sessions.find(s=>s.id===data.active_session)?.id || state.sessions[0]?.id || LEGACY;
       }
@@ -498,6 +507,42 @@
     function hasGenerationControls(id=state.active){const p=generationProvider(id);return ['api','codex'].includes(p)&&state.capabilities?.web_sessions?.providers?.[p]?.generation_controls===true;}
     function replyStatus(m){return ['interrupted','failed'].includes(m.meta?.finish_reason)?m.meta.finish_reason:'completed';}
     const generationActive=r=>!!r.generation&&!r.generation.terminal;
+    // An unsent tap belongs to one account, tab, session and canonical image.
+    // Snapshot writes may finish out of order on refresh, so keep this tiny
+    // receipt separate and consume it synchronously BEFORE the first stop POST.
+    function saveImageStops(){
+      try{
+        storage?.saveImageStops?.([...rooms].filter(([,r])=>r.stopWhenReady)
+          .map(([id,r])=>[id,r.stopWhenReady]));
+      }catch{state.storageError=true;}
+    }
+    function clearImageStop(r){
+      if(!r?.stopWhenReady)return;
+      r.stopWhenReady=null;saveImageStops();
+    }
+    function isTurnImage(r,mid){
+      const m=r.messages.get(mid);
+      return m?.from==='human'&&m.kind==='user'&&!m.meta?.version_copy&&isImageList(m.meta?.attachments);
+    }
+    function restoreImageStops(){
+      let saved;
+      try{saved=storage?.readImageStops?.();}catch{return;}
+      if(!Array.isArray(saved)||!saved.length)return;
+      for(const row of saved){
+        if(!Array.isArray(row)||row.length!==2)continue;
+        const [id,gid]=row,mid=typeof gid==='string'&&Number(/^codex-gen-([1-9]\d*)$/.exec(gid)?.[1]);
+        if(!positiveId(mid)||deletedIds.has(id)||!state.sessions.some(s=>s.id===id&&s.provider==='codex'&&s.delete_allowed!==true))continue;
+        const r=room(id),g=r.generation;
+        if(mid<=(r.messageDeletion?.through_id??0)||g?.canonical_message_id>mid||
+           g?.canonical_message_id===mid&&(g.id!==gid||g.terminal||!['starting','queued','running'].includes(g.status))||
+           r.messages.has(mid)&&!isTurnImage(r,mid))continue;
+        r.stopWhenReady=gid;
+        if(g?.id!==gid)r.generation={id:gid,canonical_message_id:mid,status:'starting',terminal:false,can_stop:false,restoredImageStop:true};
+        // The same-tab receipt can outlive an interrupted IndexedDB save.
+        if(!r.messages.has(mid)&&id!==state.active)void sync(id).catch(()=>{});
+      }
+      saveImageStops();
+    }
     const stoppingTurn=(r,gid)=>!!gid&&r.generation?.id===gid&&
       (r.stopWhenReady===gid||['stopping','stop_uncertain'].includes(r.generation.status));
     function validGeneration(g,id){return g && Number.isSafeInteger(g.canonical_message_id)&&g.canonical_message_id>0&&
@@ -523,11 +568,14 @@
       if(g)clearPriorStreams(r,g);
       if(r.stopWhenReady){
         if(r.stopWhenReady!==g?.id||r.generation.terminal||!['starting','queued','running'].includes(g.status)){
-          r.stopWhenReady=null;
+          clearImageStop(r);
         }else if(g.can_stop&&state.status==='online'){
-          r.stopWhenReady=null;
-          void sendStop(id,r,g).catch(()=>{}); // sendStop publishes an uncertain result on failure.
-          return;
+          if(isTurnImage(r,g.canonical_message_id)){
+            clearImageStop(r);
+            void sendStop(id,r,g).catch(()=>{}); // sendStop publishes an uncertain result on failure.
+            return;
+          }
+          if(r.messages.has(g.canonical_message_id)||r.loaded&&!r.loading&&!r.error&&r.cursor>=g.canonical_message_id)clearImageStop(r);
         }
       }
       if(r.generation?.terminal){
@@ -555,7 +603,7 @@
       if(v.canWaitToStop){
         // The relay saved the image but the worker has not published a
         // stoppable turn. Only a matching status can release this one tap.
-        r.stopWhenReady=g.id;notify();
+        r.stopWhenReady=g.id;saveImageStops();notify();
         void refreshGeneration(id).catch(()=>{});
         return;
       }
@@ -567,7 +615,7 @@
       const current=()=>!closed&&!deletedIds.has(id)&&rooms.get(id)===r&&
         r.messageDeletion?.revision===deletionRevision&&r.generation?.id===g.id;
       r.stopping=g.id;r.generationOperation=(r.generationOperation||0)+1;
-      r.generation={...g,status:'stopping',can_stop:false};notify();
+      r.generation={...g,status:'stopping',can_stop:false};persist(true);notify();
       try{
         const result=await request(`/app/sessions/${encodeURIComponent(id)}/generation/stop`,{generation_id:g.id});
         if(!current()||r.generation.terminal)return;
@@ -615,6 +663,7 @@
         if(r.generation&&m.canonical_message_id<r.generation.canonical_message_id||r.generation?.id===m.generation_id&&r.generation.terminal||
           [...r.messages.values()].some(item=>item.kind==='reply'&&item.meta?.generation_id===m.generation_id)||previous?.streamEpoch===m.epoch&&previous.streamRevision>=m.revision)return;
         if(r.generation?.id!==m.generation_id){
+          clearImageStop(r);
           r.generation={id:m.generation_id,canonical_message_id:m.canonical_message_id,status:'running',terminal:false,can_stop:false};
           clearPriorStreams(r,r.generation);
         }
@@ -772,7 +821,7 @@
         throw error;
       }
       if(closed)return;
-      reopen();await sync();
+      restoreImageStops();reopen();await sync();
     }
     async function select(id,{exact=false}={}) {
       if(closed)return;
@@ -1182,7 +1231,7 @@
           typeof data.active_session!=='string' || typeof data.legacy_available!=='boolean' || typeof data.legacy_delete_allowed!=='boolean')throw new Error('session_delete_contract_mismatch');
         const removed=group?data.deleted_ids:[id];
         if(!Array.isArray(removed) || !removed.includes(id) || members.some(sid=>!removed.includes(sid)) || removed.some(sid=>sid!==id&&!members.includes(sid)) || data.sessions.some(s=>removed.includes(s.id)))throw new Error('session_delete_contract_mismatch');
-        sessionRevision++;for(const sid of removed){deletedIds.add(sid);rooms.delete(sid);}state.versions=state.versions.filter(e=>e.root_id!==id);delete state.versionSelections[id];applySessions(data);await persist(true);
+        sessionRevision++;for(const sid of removed){clearImageStop(rooms.get(sid));deletedIds.add(sid);rooms.delete(sid);}state.versions=state.versions.filter(e=>e.root_id!==id);delete state.versionSelections[id];applySessions(data);await persist(true);
         await sync().catch(()=>{});return deleted;
       }catch(error){error.deletionUncertain=attempted;error.retired=retired;throw error;}
       finally {deleting.delete(id);notify();}
@@ -1212,7 +1261,7 @@
         regenerate:retry&&tip?.id===retry.prompt_id?retry:null,
         canReuseRecording:canReuseRecording(id),canAttachImage:canAttachImage(id),generationActive:hasGenerationControls(id)&&generationActive(r),canStop:interruptible&&g.can_stop,
         canWaitToStop:interruptible&&!g.can_stop&&session.provider==='codex'&&['starting','running'].includes(g.status)&&
-          isImageList(r.messages.get(g.canonical_message_id)?.meta?.attachments),
+          isTurnImage(r,g.canonical_message_id),
         canSteer:state.capabilities?.web_sessions?.providers?.[session.provider]?.steer===true&&
           state.status==='online'&&!r.generationError&&!r.stopping&&!waiting&&r.generation?.status==='running'&&
           (session.provider==='api'?r.generation.can_steer===true&&Number.isSafeInteger(r.generation.steer_revision):r.generation.can_stop===true),
@@ -1475,7 +1524,7 @@
       if(closed)return;paused=false;setStatus('connecting');
       // After an offline cold boot, capability data has not been loaded yet.
       // Read it before sessions so answer versions stay grouped on reconnect.
-      try {await refreshCapabilities();if(closed)return;await refreshSessions();if(!closed){reopen();await sync();}}
+      try {await refreshCapabilities();if(closed)return;await refreshSessions();if(!closed){restoreImageStops();reopen();await sync();}}
       catch(error){if(!closed){paused=true;setStatus('offline',error.message);}}
     }
     function busyForUpdate(){

@@ -5,6 +5,9 @@
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${base}\n${token}`));
     const scope = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
     const journalKey='guiting_chat_drafts:'+scope;
+    // Only this tab should resume a tap which has not sent its interrupt yet.
+    // Store no attachment, draft, access token or chat content here.
+    const stopKey='guiting_unsent_image_stop:'+scope;
     let database, favoriteDatabase, favoriteQueue=Promise.resolve(), clearing=false;
     function open() {
       if (database) return database;
@@ -138,12 +141,15 @@
       }),
       readJournal:()=>JSON.parse(localStorage.getItem(journalKey) || 'null'),
       journal:value=>localStorage.setItem(journalKey,JSON.stringify(value)),
+      readImageStops:()=>JSON.parse(sessionStorage.getItem(stopKey)||'[]'),
+      saveImageStops:rows=>rows.length ? sessionStorage.setItem(stopKey,JSON.stringify(rows)) : sessionStorage.removeItem(stopKey),
       favoritesSignal:'guiting_favorites_revision:'+scope,
       loadFavorites:()=>favoriteOperation('readonly',store=>store.index('scope').getAll(scope)).then(rows=>rows.map(({scope:_,...entry})=>entry)),
       putFavorite:entry=>favoriteWrite(store=>store.put({...entry,scope})),
       removeFavorite:id=>favoriteWrite(store=>store.delete([scope,id])),
       removeFavorites:ids=>favoriteWrite(store=>{for(const id of new Set(ids))store.delete([scope,id]);}),
       clear:async()=>{
+        try{sessionStorage.removeItem(stopKey);}catch{}
         clearing=true;localStorage.removeItem(journalKey);await favoriteQueue.catch(()=>{});
         await operation('readwrite',store=>{
           store.delete(queueRange(keepsakePrefix));
