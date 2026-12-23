@@ -1,0 +1,126 @@
+/* The same record on the desktop, in conversation, and on the turntable. */
+.ls-record {
+  display:grid;place-items:center;flex:none;position:relative;isolation:isolate;
+  aspect-ratio:1;border-radius:50%;
+  background:
+    radial-gradient(circle,transparent 65%,#0007 68%,#504d47 69%,#141412 70%),
+    repeating-radial-gradient(circle,#c2b8a211 0 .65px,transparent 1px 2.8px),
+    conic-gradient(from 34deg,#111110,#44433e 9%,#1f1e1c 17%,#0d0d0c 32%,#272723 43%,#141312 49%,#46433d 60%,#171716 70%,#0b0a09 86%,#20201f 96%,#111110);
+  box-shadow:0 2px 6px #0003,0 13px 22px #241b1617,inset 0 0 0 1px #f3ede12b;
+}
+.ls-record>span{
+  width:37%;aspect-ratio:1;border-radius:50%;background:#713530 url(relic-assets/05_intertwined_antlers_s.png) center 38%/74% auto no-repeat;
+  box-shadow:0 0 0 4px #151412,0 0 0 5px #d9d0b528;opacity:.97
+}
+.ls-record::after{content:"";position:absolute;width:4%;min-width:2px;aspect-ratio:1;border-radius:50%;background:#171411;box-shadow:0 0 0 1px #c3ad9359}
+#listen-dialog {
+  --pad:clamp(20px,6vw,36px);--soft:color-mix(in srgb,var(--gt-text) 76%,var(--gt-canvas));
+  box-sizing:border-box;border:0;padding:0;position:fixed;
+  inset:var(--viewport-top,0px) 0 var(--viewport-bottom,0px);margin:auto;
+  background:var(--gt-canvas);color:var(--gt-text);width:min(100%,520px);max-width:100%;
+  height:min(var(--visible-height,100dvh),828px);max-height:var(--visible-height,100dvh);min-width:0;
+  border-radius:24px;box-shadow:var(--gt-shadow-card);text-align:center;
+  font:15px/1.65 var(--gt-font-sans);overflow:hidden;overflow-wrap:anywhere;
+}
+#listen-dialog[open]{display:flex;flex-direction:column}
+#listen-dialog::backdrop{background:var(--gt-backdrop)}
+#listen-dialog *{box-sizing:border-box}
+#listen-dialog :is(p,h2,h3){margin:0;color:inherit}
+#listen-dialog :where(button,input[type=text]),#ls-bar{
+  border:0;background:transparent;color:inherit;font:inherit;appearance:none;padding:0;margin:0;
+  letter-spacing:normal;min-width:0;min-height:44px;touch-action:manipulation;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;border-radius:22px
+}
+#listen-dialog :is(button,input):focus-visible,#ls-bar:focus-visible{outline:2px solid var(--gt-focus);outline-offset:2px}
+#listen-dialog button:disabled{opacity:.46;cursor:default}
+#listen-dialog button:active{opacity:.65}
+#listen-dialog header{
+  display:flex;align-items:center;flex:none;gap:3px;
+  padding:calc(9px + env(safe-area-inset-top,0px)) calc(var(--pad) - 10px) 6px var(--pad)
+}
+#listen-dialog h2{flex:1;text-align:left;font:600 23px/1.45 var(--gt-font-serif)}
+#listen-dialog header button{width:44px}
+#listen-dialog header svg{width:21px;height:21px;vertical-align:middle}
+#listen-scroll{
+  flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;
+  padding:0 var(--pad) 6px;scroll-padding-block:12px
+}
+.ls-caption{
+  display:flex;align-items:center;justify-content:space-between;gap:13px;
+  color:var(--soft);font-size:12px;letter-spacing:.09em;min-height:36px
+}
+.ls-caption::before{content:'';height:1px;background:var(--gt-outline);flex:auto;order:1}
+#ls-tag{order:2;letter-spacing:.04em}
+#ls-record{
+  width:clamp(135px,min(27dvh,55vw),222px);margin:clamp(18px,4dvh,42px) auto;
+  transition:width .25s ease
+}
+#listen-dialog[data-view="paired"] #ls-record{width:min(132px,16dvh);margin:13px auto 21px}
+#listen-dialog[data-view="live"] #ls-record{width:clamp(96px,20dvh,174px);margin:14px auto 22px}
+#listen-dialog h3{font:600 clamp(22px,6vw,28px)/1.45 var(--gt-font-serif);letter-spacing:.05em}
+#listen-dialog p{font-size:14px;margin:12px auto 0;color:var(--soft);max-width:26em;text-wrap:pretty}
+#listen-dialog .ls-note{font-size:12.5px;line-height:1.7;color:var(--soft)}
+#listen-dialog button.ls-primary{
+  display:block;width:min(100%,336px);margin:26px auto 0;color:var(--gt-on-action);
+  background:var(--gt-action);border-radius:26px;min-height:48px;font-weight:550
+}
+#listen-dialog #ls-intro{max-width:21em;line-height:1.9}
+#listen-dialog .ls-quiet{margin:10px auto 0;padding-inline:14px;color:var(--soft);font-size:14px}
+#listen-dialog #ls-qr{display:block;width:min(85%,248px);aspect-ratio:1;margin:28px auto 18px;image-rendering:pixelated;border-radius:16px;background:white}
+#ls-pair{padding-top:clamp(24px,8dvh,72px)}
+#listen-dialog #ls-state{font-size:16px;color:var(--gt-text)}
+#listen-dialog #ls-account-id,#listen-dialog #ls-artist{margin-top:4px}
+.ls-friend{margin-top:17px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+#listen-dialog #ls-follows{font-size:13px;text-decoration:underline;text-underline-offset:4px}
+#listen-dialog #ls-peer{display:block;cursor:text;background:var(--gt-raised);width:100%;padding:12px 17px;border-radius:15px;font:16px/1.5 var(--gt-font-sans)}
+#ls-peer::placeholder{color:var(--gt-secondary);font-size:13px}
+#ls-people{max-height:160px;overflow:auto;border-radius:14px}
+#listen-dialog #ls-people button{display:block;width:100%;text-align:left;background:var(--gt-hover);padding:10px 14px;margin-bottom:5px;border-radius:13px;font-size:14px}
+#ls-paired .ls-note:not(#ls-account-id){text-align:left;margin-inline:0}
+#listen-dialog .ls-check{display:flex;text-align:left;gap:9px;font-size:13px;align-items:center;padding:11px 0 0;min-height:44px}
+#ls-share{margin:0;width:18px;height:18px;accent-color:var(--gt-action)}
+#listen-dialog #ls-wait{margin-top:16px}
+#listen-dialog #ls-chat{background:var(--gt-raised);border-radius:17px;padding:13px 16px;margin:19px auto 0}
+#listen-dialog #ls-sharing{margin:0 auto}
+#listen-dialog #ls-switch{font-size:14px;font-weight:550;padding:0 12px;background:var(--gt-hover);margin-top:8px}
+#listen-dialog #ls-artist{font-size:14px}
+.ls-lyrics{display:grid;gap:7px;justify-items:center;margin:22px 0}
+.ls-lyrics span{font-size:13px;color:var(--gt-secondary);line-height:1.5}
+.ls-lyrics strong{font:600 19px/1.55 var(--gt-font-serif)}
+.ls-time{width:100%;display:flex;align-items:center;gap:12px;font:12px/1.35 var(--gt-font-mono);font-variant-numeric:tabular-nums}
+.ls-track{height:3px;border-radius:3px;background:var(--gt-outline);flex:1;overflow:hidden}
+.ls-track>span{display:block;height:100%;background:currentColor;transition:width .45s linear}
+.ls-controls{display:grid;grid-template-columns:1fr 60px 1fr;align-items:center;justify-items:center;gap:8px;margin:16px auto 0}
+#listen-dialog button.ls-round{border-radius:50%;width:56px;height:56px;display:grid;place-items:center;color:var(--gt-on-action);background:var(--gt-action)}
+#listen-dialog .ls-round svg{fill:currentColor;stroke:transparent}
+#listen-dialog .ls-controls button:not(.ls-round){font-size:14px;padding:0 10px}
+#listen-note{flex:none;font-size:13px;padding:10px var(--pad) calc(14px + env(safe-area-inset-bottom,0px));color:var(--soft);min-height:40px}
+#listen-note[data-warn="true"]{color:var(--gt-danger)}
+#ls-bar:not([hidden]){display:flex;align-items:center;gap:10px;margin:1px auto 5px;padding:4px 12px;background:var(--gt-hover);
+  max-width:calc(100% - 40px);width:min(92%,420px);min-height:39px;color:var(--gt-text);flex:none;font-size:13px;text-align:left}
+#ls-bar-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:auto}
+#ls-bar-time{font:11px var(--gt-font-mono)}
+#ls-bar svg{width:14px;height:14px;flex:none}
+#ls-bar .ls-record{width:24px;height:24px;box-shadow:none}
+#ls-widget .ls-record{width:40px;height:40px}
+#ls-widget-state{font-size:11px;letter-spacing:.07em;color:var(--rd-parchment)}
+#ls-widget .ls-time{font-size:10px;color:var(--rd-muted)}
+#ls-widget .ls-widget-copy{min-width:0}
+#ls-widget :is(.rd-music-title,.rd-music-artist){display:block}
+@media (max-width:560px){#listen-dialog{border-radius:0;height:var(--visible-height,100dvh)}}
+@media (prefers-reduced-motion:no-preference){
+  @keyframes ls-turn{to{transform:rotate(1turn)}}
+  .ls-record>span{animation:ls-turn 19s linear infinite;animation-play-state:paused}
+  [data-ls-play="true"] .ls-record>span{animation-play-state:running}
+}
+@media (max-height:715px){
+  #listen-dialog #ls-record{width:min(128px,17dvh);margin:9px auto 18px}
+  #listen-dialog[data-view="live"] #ls-record{width:clamp(68px,13dvh,94px);margin:5px auto 11px}
+  #listen-dialog[data-view="live"] #ls-artist{margin-top:0}
+  #listen-dialog .ls-controls{margin-top:10px}
+  .ls-lyrics{margin:13px 0;gap:4px}
+  #listen-dialog #ls-chat{margin-top:11px;padding:8px 12px}
+  #listen-dialog #ls-stop{margin-top:4px}
+  #listen-note:empty{min-height:0;padding:0 0 env(safe-area-inset-bottom,0px)}
+  #ls-pair{padding-top:6px}
+}

@@ -83,6 +83,7 @@
   <link rel="stylesheet" href="layout-shell.css">
   <link rel="stylesheet" href="worldbook.css">
   <link rel="stylesheet" href="core-settings.css">
+  <link rel="stylesheet" href="listening.css">
   <link rel="stylesheet" href="nest.css">
   <link rel="stylesheet" href="interaction-mode.css">
   <link rel="stylesheet" href="mirror.css">
@@ -93,6 +94,7 @@
   <script src="worldbook.js" defer></script>
   <script src="skill-zip.js" defer></script>
   <script src="core-settings.js" defer></script>
+  <script src="listening.js" defer></script>
   <script src="../provider-settings.js" defer></script>
   <script src="account-usage.js" defer></script>
   <script src="pwa.js" defer></script>
@@ -263,7 +265,7 @@
                     <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/11_oval_lamb_frame.png" alt="私室" /></div>
                     <span class="rd-relic-label">私室</span>
                   </button>
-                  <button type="button" class="rd-app-cell" data-relic-action="listening" style="grid-column:2; grid-row:3;">
+                  <button type="button" class="rd-app-cell" data-relic-action="listening" aria-haspopup="dialog" aria-controls="listen-dialog" style="grid-column:2; grid-row:3;">
                     <div class="rd-icon-well"><img class="rd-relic-img invert-on-clean" src="relic-assets/38_glasses_ivory.png" alt="听觉" /></div>
                     <span class="rd-relic-label">听觉</span>
                   </button>
@@ -289,6 +291,15 @@
                       <span class="rd-music-bar"><span class="rd-music-fill" style="display:block;"></span></span>
                       <span class="rd-music-btn" aria-hidden="true">↗</span>
                     </span>
+                  </button>
+
+                  <button type="button" class="rd-music-widget" id="ls-widget" aria-haspopup="dialog" aria-controls="listen-dialog" hidden>
+                    <span id="ls-widget-state"></span>
+                    <span class="rd-music-mid">
+                      <span class="ls-record" aria-hidden="true"><span></span></span>
+                      <span class="ls-widget-copy"><strong class="rd-music-title" id="ls-widget-title"></strong><span class="rd-music-artist" id="ls-widget-artist"></span></span>
+                    </span>
+                    <span class="ls-time"><span class="ls-track"><span id="ls-widget-position"></span></span><span id="ls-widget-time"></span></span>
                   </button>
 
                   <!-- Row 4, Col 4: 礼拜堂 (Partial skull stone-tile fragment) -->
@@ -336,6 +347,9 @@
       </section>
       <section class="page chat-page" id="page-chat" aria-label="聊天预览" hidden>
         <header class="chat-header"><button class="icon-button glass-control" id="chat-back" data-page="list" aria-label="返回对话列表"><svg><use href="#i-back"/></svg></button><div class="chat-identity"><div><div class="mode-title-line"><h1 id="chat-name">晏川</h1><button type="button" id="chat-mode" aria-haspopup="dialog" aria-controls="mode-dialog" aria-label="会话温度" hidden><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 10h3l2.5-5 4 10 2.7-5H18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg><span>会话温度</span></button></div><button type="button" id="chat-route" aria-haspopup="dialog" aria-controls="route-dialog" hidden><span></span><svg aria-hidden="true" viewBox="0 0 12 12"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div><div class="chat-header-actions"><button type="button" id="jump-latest" class="jump-latest glass-control" aria-label="回到会话内最新消息" aria-controls="message-scroll" title="回到最新消息" hidden>回到最新</button><button class="icon-button glass-control" id="chat-more" aria-label="会话选项" aria-haspopup="dialog"><svg><use href="#i-more"/></svg></button></div></header>
+        <button id="ls-bar" type="button" aria-haspopup="dialog" aria-controls="listen-dialog" hidden>
+          <span class="ls-record" aria-hidden="true"><span></span></span><span id="ls-bar-name"></span><span id="ls-bar-time"></span><svg aria-hidden="true"><use href="#i-next"/></svg>
+        </button>
         <div id="live-toolbar" class="live-toolbar" hidden><span id="live-status" role="status" aria-live="polite"></span><button type="button" id="live-steer" hidden aria-haspopup="dialog">纠偏</button><button type="button" id="live-refresh">重新同步</button></div>
         <div id="continuation-return-bar" class="continuation-return-bar" hidden><span>正在核对续窗包原文</span><button type="button" id="continuation-return">回到续窗包</button><button type="button" id="continuation-return-close" aria-label="关闭原文返回提示">×</button></div>
         <main class="message-scroll paper" id="message-scroll" tabindex="0" aria-label="示例消息"><p class="day-stamp"><span>今天 · 09:12</span><span class="sample-label">示例对话</span></p>
@@ -997,6 +1011,74 @@
     <footer id="core-actions"></footer>
     <input type="file" accept=".md,.markdown,text/markdown" id="core-import" hidden>
   </dialog>
+  <dialog id="listen-dialog" aria-labelledby="listen-title">
+    <header>
+      <h2 id="listen-title">听觉</h2>
+      <button type="button" id="listen-refresh" aria-label="刷新一起听"><svg aria-hidden="true"><use href="#i-retry"/></svg></button>
+      <button type="button" id="listen-close" aria-label="关闭一起听"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+    <div id="listen-scroll">
+      <div class="ls-caption"><span>网易云音乐</span><span id="ls-tag"></span></div>
+      <div id="ls-record" class="ls-record" aria-hidden="true"><span></span></div>
+      <div id="ls-connect" hidden>
+        <h3>一起听</h3>
+        <p id="ls-intro">先用晏川的账号扫码，再从你的主号邀请他。音乐在网易云里播放，歌词在这里同步。</p>
+        <button type="button" class="ls-primary" id="ls-login">连接网易云音乐</button>
+        <p class="ls-note">只有你点了「等待邀请」，晏川才会接邀请。<br>单纯听歌不会调用模型。</p>
+      </div>
+      <div id="ls-pair" hidden>
+        <h3>连接晏川的账号</h3>
+        <img id="ls-qr" alt="网易云音乐登录二维码" hidden>
+        <p id="ls-state"></p>
+        <p class="ls-note">切到晏川的网易云账号，扫码并确认。<br>同一台手机可截图后用「扫一扫」从相册识别。请妥善保管二维码。</p>
+        <button type="button" class="ls-primary" id="ls-new-qr" hidden>重新生成二维码</button>
+        <button type="button" class="ls-quiet" id="ls-cancel">取消连接</button>
+      </div>
+      <div id="ls-review" hidden>
+        <h3 id="ls-candidate"></h3><p id="ls-candidate-id"></p>
+        <p>确认这是晏川的账号后，登录凭据会加密保存在归汀服务端。你可以随时解除连接。</p>
+        <button type="button" class="ls-primary" id="ls-bind">确认连接</button>
+        <button type="button" class="ls-quiet" id="ls-rescan">换个账号扫码</button>
+      </div>
+      <div id="ls-paired" hidden>
+        <h3 id="ls-name"></h3><p id="ls-account-id" class="ls-note"></p>
+        <div class="ls-friend">
+          <label for="ls-peer">谁可以邀请晏川</label>
+          <button type="button" id="ls-follows">从关注中选</button>
+        </div>
+        <div id="ls-people"></div>
+        <input id="ls-peer" type="text" maxlength="600" autocomplete="off" placeholder="输入你的主号 UID 或粘贴个人主页链接">
+        <p class="ls-note">等待期间只检查与这个账号的最近 8 条私信，不保存私信。收到新邀请就自动加入，10 分钟后停止等待。</p>
+        <label class="ls-check" id="ls-option"><input type="checkbox" id="ls-share"><span>发送消息时，在当前聊天窗同步曲目和歌词</span></label>
+        <button type="button" class="ls-primary" id="ls-wait">等待邀请 · 10 分钟</button>
+      </div>
+      <div id="ls-room" hidden>
+        <h3 id="ls-song"></h3><p id="ls-artist"></p>
+        <div id="ls-player" hidden>
+          <div class="ls-lyrics">
+            <span id="ls-before"></span><strong id="ls-line"></strong>
+            <span id="ls-trans" hidden></span><span id="ls-after"></span>
+          </div>
+          <div class="ls-time"><span id="ls-at"></span><span class="ls-track"><span id="ls-position"></span></span><span id="ls-length"></span></div>
+          <div class="ls-controls">
+            <button type="button" id="ls-quote">聊这句</button>
+            <button type="button" id="ls-toggle" aria-label="暂停" class="ls-round">
+              <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path id="ls-shape"/></svg>
+            </button>
+            <button type="button" id="ls-next">下一首</button>
+          </div>
+          <p class="ls-note" id="ls-limits"></p>
+        </div>
+        <div id="ls-chat">
+          <p id="ls-sharing" class="ls-note"></p>
+          <button type="button" id="ls-switch"></button>
+        </div>
+        <button type="button" class="ls-quiet" id="ls-stop">停止等待</button>
+      </div>
+      <button type="button" class="ls-quiet" id="ls-unlink" hidden>解除连接</button>
+    </div>
+    <div id="listen-note" role="status" aria-live="polite"></div>
+  </dialog>
   <dialog id="chat-tools-dialog" class="chat-sheet" aria-labelledby="chat-tools-title">
     <div class="sheet-header">
       <h2 id="chat-tools-title">聊天工具</h2>
@@ -1007,6 +1089,7 @@
       <button type="button" data-nest-open="note" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-letter"/></svg><span>小窝</span></button>
       <button type="button" id="model-button" data-open-connection aria-label="预览模型与连接入口" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-cloud"/></svg>模型与连接<small id="model-label">API</small></button>
       <button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-plug"/></svg><span id="mcp-chat-label">插件</span></button>
+      <button type="button" id="listen-tool" aria-haspopup="dialog" aria-controls="listen-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16v-4a8 8 0 0 1 16 0v4M4 14h4v6H6a2 2 0 0 1-2-2zM20 14h-4v6h2a2 2 0 0 0 2-2z"/></svg><span>一起听</span></button>
       <button type="button" id="core-skills" aria-haspopup="dialog" aria-controls="core-dialog"><svg aria-hidden="true"><use href="#i-star"/></svg><span>选用技能</span></button>
       <button type="button" data-open-worlds aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-au"/></svg><span>AU 世界书</span></button>
       <button type="button" data-open-appearance aria-label="调整聊天外观" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-palette"/></svg>聊天外观</button>

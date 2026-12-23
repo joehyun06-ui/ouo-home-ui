@@ -54,11 +54,6 @@
       title: '时间线',
       status: 'PLANNED · 共同时间印记',
       body: '按时间回望真实对话与重要节点。当前保持规划状态，待后续接入真实时间索引。'
-    },
-    listening: {
-      title: '听觉',
-      status: 'PLANNED · 对话声音与音乐链接',
-      body: '用于收拢对话中真实分享过的曲目链接与声音片段，不接入第三方 Spotify API，也不伪造共同播放记录。'
     }
   };
 
@@ -620,6 +615,10 @@
         case 'settings': openRealSettings(); break;
         case 'echo': openRealEcho(); break;
         case 'search': openRealSearch(); break;
+        case 'listening':
+          target.focus({preventScroll:true});
+          if (!authTransitioning) window.GuitingListening?.open();
+          break;
         case 'music': {
           const url = (!authTransitioning && hasAuthenticatedLiveSession())
             ? parseAllowedMusicUrl(target.dataset.sourceUrl)
