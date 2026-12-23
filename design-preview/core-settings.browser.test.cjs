@@ -146,3 +146,113 @@ for (const engine of [chromium,webkit]) test('Markdown settings across devices, 
     server.close();
   }
 });
+
+for (const engine of [chromium,webkit]) test('ZIP chooser, local review, server save and use in '+engine.name(),
+  {timeout:90000},async()=>{
+  const {bundle} = require('./skill-zip.fixture.cjs');
+  const server = createPreview({fixture:false});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin = 'http://127.0.0.1:'+server.address().port;
+  const respond = documents(), posts = [], errors = [];
+  let browser;
+  try {
+    browser = await engine.launch({headless:true});
+    const ctx = await browser.newContext({viewport:{width:340,height:680},hasTouch:true,serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
+    await ctx.route('**/app/core-settings**',r=>{
+      if (r.request().method()==='POST') posts.push(r.request().postDataJSON());
+      return respond(r);
+    });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(8000);
+    page.on('pageerror',e=>errors.push(e.message));
+    async function enter(where) {
+      await page.goto(origin+'/design-preview/?page='+where);
+      await page.evaluate(()=>{
+        document.documentElement.dataset.relicTheme='clean';
+        window.GuiTingProviderHost={authenticated:()=>true,sessionId:()=> 'room',
+          request:(path,options)=>fetch(path,options)};
+      });
+    }
+    const d = page.locator('#core-dialog');
+    const press = name=>d.getByRole('button',{name,exact:true}).click();
+    const notice = s=>d.locator('#core-notice').filter({hasText:s}).waitFor();
+    const put = async buffer=>{
+      const picker = page.waitForEvent('filechooser');
+      await press('导入 ZIP');
+      const chooser = await picker;
+      assert.match(await chooser.element().getAttribute('accept'),/\.zip/);
+      await chooser.setFiles({name:'资料.ZIP',mimeType:'application/zip',buffer});
+    };
+    await enter('profile');
+    await page.locator('#core-open').tap();
+    await d.getByText('全局提示词',{exact:true}).waitFor();
+    assert.equal(await d.getByText('导入 ZIP').count(),0);
+    await press('Profile');
+    assert.equal(await d.getByText('导入 ZIP').count(),0);
+    await press('Skills');
+    await put(Buffer.from('damaged'));
+    await notice('校验失败');
+    await put(bundle([['README.md','only']]));
+    await notice('没有找到 SKILL.md');
+    await put(bundle([['large/SKILL.md','正文'],['large/references/topic.md','X'.repeat(65536)]]));
+    await notice('超过 64 KiB');
+    assert.ok(await d.getByRole('button',{name:'继续编辑'}).isDisabled());
+    await d.getByRole('checkbox').uncheck();
+    assert.ok(await d.getByRole('button',{name:'继续编辑'}).isEnabled());
+    await press('取消');
+    const records = [['读书/SKILL.md','---\nname: 章节笔记\n---\n# 阅读\n每一章的摘要。',{descriptor:true}],
+      ['读书/references/写法.md','用两段文字。'],['读书/README.md','示例说明'],
+      ['读书/run.js','do not send'],['读书/icon.png','do not send']];
+    await put(bundle([...records,['other/SKILL.md','another']]));
+    await press('读书/SKILL.md');
+    await d.getByText('章节笔记',{exact:true}).waitFor();
+    await press('返回');
+    await press('other/SKILL.md');
+    await d.getByText('other',{exact:true}).waitFor();
+    assert.equal(await d.getByRole('checkbox').count(),0);
+    await press('取消');
+    await put(bundle(records));
+    const ref = d.getByRole('checkbox',{name:/写法.md/});
+    assert.ok(await ref.isChecked());
+    assert.equal(await d.getByRole('checkbox',{name:/README/}).isChecked(),false);
+    assert.ok(await d.locator('#core-main').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await press('继续编辑');
+    assert.equal(await d.locator('.core-name').inputValue(),'章节笔记');
+    assert.equal(await d.getByRole('switch').getAttribute('aria-checked'),'false');
+    const body = await d.locator('.core-body').inputValue();
+    assert.match(body,/每一章的摘要。[\s\S]*references\/写法\.md[\s\S]*用两段文字。/);
+    assert.doesNotMatch(body,/do not send|示例说明|another/);
+    await press('预览');
+    await d.locator('.core-preview').getByText('用两段文字。').waitFor();
+    await press('继续编辑');
+    await d.locator('.core-body').fill(body+'\n加上小标题。');
+    await d.getByRole('switch').click();
+    assert.equal(posts.length,0);
+    await press('保存到服务器');
+    await notice('已保存到服务器');
+    assert.equal(posts.length,1);
+    assert.equal(posts[0].kind,'skill');
+    assert.equal(posts[0].body,body+'\n加上小标题。');
+    assert.equal(posts[0].enabled,true);
+    await press('关闭核心设定');
+    await enter('chat');
+    await page.locator('#message-input').fill('第一章');
+    await chooseChatTool(page,'#core-skills');
+    await d.locator('.core-entry').click();
+    assert.equal(await page.locator('#message-input').inputValue(),'/[章节笔记] 第一章');
+    await chooseChatTool(page,'#core-skills');
+    await press('管理技能');
+    await put(bundle(records));
+    await ref.waitFor();
+    await page.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
+    assert.equal(await d.locator('.core-zip-file').count(),0);
+    assert.equal(await d.locator('#core-import').inputValue(),'');
+    assert.equal(posts.length,1);
+    assert.deepEqual(errors,[]);
+  } finally {
+    await browser?.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});

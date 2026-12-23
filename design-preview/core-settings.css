@@ -36,6 +36,11 @@
 #core-dialog #core-main>h3:first-child{margin-top:4px}
 #core-dialog :is(.core-hint,.core-summary){font:400 13px/1.7 var(--gt-font-sans);color:var(--muted)}
 #core-dialog .core-summary{margin-top:18px;font-size:12px;text-align:center}
+#core-dialog .core-zip-help{margin-top:18px;font-size:14px;line-height:1.75}
+#core-dialog .core-zip-file{display:flex;align-items:center;gap:12px;margin:9px 0;padding:13px 14px;min-height:54px;cursor:pointer;border-radius:16px;background:var(--gt-raised)}
+#core-dialog .core-zip-file input{appearance:auto;accent-color:var(--gt-action);flex:none;width:19px;height:19px}
+#core-dialog .core-zip-file span{flex:1;min-width:0;font-size:14px;overflow-wrap:anywhere}
+#core-dialog .core-zip-file small{flex:none;font-size:12px}
 #core-dialog .core-files{margin-top:22px}
 #core-dialog .core-empty{padding:clamp(34px,10vh,94px) 0;text-align:center}
 #core-dialog .core-empty strong{font:500 18px/1.6 var(--core-serif)}
@@ -66,6 +71,8 @@
 #core-dialog footer .core-primary{font-weight:600}
 #core-dialog footer .core-pill{background:var(--gt-raised)}
 #core-dialog footer .core-danger{flex:0 0 auto;padding-inline:8px}
+#core-dialog footer button:first-child:nth-last-child(3).core-pill,
+#core-dialog footer button:first-child:nth-last-child(3).core-pill~button{padding-inline:7px}
 @media (max-width:620px),(max-height:620px){#core-dialog{height:var(--visible-height,100dvh);border-radius:0}}
 @media (max-height:530px){
   #core-dialog header{padding-top:env(safe-area-inset-top,0px);padding-bottom:0}

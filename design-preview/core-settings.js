@@ -5,6 +5,7 @@
   const dialog = $('#core-dialog'), main = $('#core-main'), actions = $('#core-actions');
   const back = $('#core-back'), refresh = $('#core-refresh'), close = $('#core-close');
   const input = $('#core-import'), heading = $('#core-title'), notice = $('#core-notice');
+  const markdownTypes = input.accept, zip = window.GuitingSkillZip;
   const host = () => window.GuiTingProviderHost;
   const limit = 64 * 1024, bytes = text => new TextEncoder().encode(text).length;
   const names = {prompt:'Prompt', profile:'Profile', skill:'Skills'};
@@ -17,6 +18,11 @@
   const errors = {
     login:'请先到「设置 → 模型与连接」登录归汀。', large:'每份 Markdown 最多 64 KiB。',
     type:'请选择 .md 或 .markdown 文件。', utf8:'无法读取，请用 UTF-8 编码保存 Markdown。',
+    zipType:'请选择 .zip 格式的技能包。', zipLarge:'ZIP 文件最多 10 MiB。', zipCount:'ZIP 内的文件和文件夹合计不能超过 512 个。',
+    zipInvalid:'ZIP 不完整或文件校验失败，请重新打包后再试。', zipLocked:'请先去除 ZIP 的密码保护。',
+    zipPath:'包内有重名文件、链接或无效路径，请整理后再试。', zipMissing:'没有找到 SKILL.md，请检查技能包内的文件名。',
+    zipFormat:'请使用普通 ZIP 压缩（存储或 Deflate），不支持分卷。', zipBrowser:'此浏览器无法解压，请更新浏览器或改用 .md。',
+    zipBudget:'合并后超过 64 KiB，请取消勾选部分资料。', zipRead:'无法读取 ZIP，请重新选择文件。',
     duplicate:'这一类里已有同名文件，请换个名称。', full:'最多可保存 64 份文件，请先整理旧文件。',
     budget:'已启用的 Prompt 和 Profile 合计最多 64 KiB。请缩短正文或先停用其他文件。',
     title:'请输入 1 至 80 字的名称，不含斜杠、反斜杠和方括号。', body:'请填写有效的 Markdown 正文。',
@@ -55,6 +61,7 @@
     generation++;
     job?.abort();
     owner = draft = pendingImport = session = job = null;
+    back.onclick = null;
     files = [];
     input.value = '';
     busy(false);
@@ -166,7 +173,7 @@
     field.setSelectionRange(text.length, text.length);
   }
   function list() {
-    draft = null;
+    draft = pendingImport = null;
     screen(picking ? '选用技能' : '核心设定', fromChat && !picking ? () => {
       picking = true; category = 'skill'; list();
     } : null);
@@ -188,7 +195,8 @@
     if (!items.length) {
       const empty = el('div', 'empty');
       empty.append(el('strong', '', picking ? '还没有启用的技能' : '还没有' + labels[category]),
-        el('p','hint', picking ? '到「管理技能」里添加并启用一份说明。' : '上传一份 .md 文件，或从空白开始写。'));
+        el('p','hint', picking ? '到「管理技能」里添加并启用一份说明。' : category === 'skill' ?
+          '可以上传 .md，也可以直接导入含 SKILL.md 的 ZIP。' : '上传一份 .md 文件，或从空白开始写。'));
       area.append(empty);
     }
     for (const f of items) {
@@ -208,11 +216,9 @@
       const used = files.reduce((n, f) => n + (f.enabled && f.kind !== 'skill' ? f.bytes : 0), 0);
       main.append(el('p','summary', category === 'skill' ? '每轮可选一份 · 每份最多 64 KiB' :
         'Prompt 与 Profile 已启用 ' + format(used) + ' / 64 KiB'));
-      actions.append(button('上传 .md', () => {
-        input.value = '';
-        pendingImport = {generation, category};
-        input.click();
-      }, 'pill'), button('新建文件', () => edit({}), 'primary'));
+      actions.append(button('上传 .md', () => pickFile(false), 'pill'));
+      if (category === 'skill') actions.append(button('导入 ZIP', () => pickFile(true), 'pill'));
+      actions.append(button('新建文件', () => edit({}), 'primary'));
     }
   }
   function download() {
@@ -284,25 +290,100 @@
     }, 'primary'));
     if (imported) say('尚未保存。请核对正文和启用状态。');
   }
-  input.onchange = async () => {
-    const file = input.files?.[0], token = pendingImport;
+  function pickFile(archive) {
     input.value = '';
-    if (!file || !token || !valid() || draft || job) return;
+    input.accept = archive ? '.zip,application/zip,application/x-zip-compressed' : markdownTypes;
+    pendingImport = {generation, category, archive};
+    input.click();
+  }
+  // Keep the archive in this dialog only. Reuse the same cancellation
+  // boundary as a server read if the user closes, locks or changes account.
+  async function localRead(read, done, fallback) {
+    if (job || !valid()) return;
+    const controller = job = new AbortController();
+    busy(true);
+    say('正在本机读取…');
+    try {
+      const value = await read();
+      if (job !== controller || !valid()) return;
+      say();
+      done(value);
+    } catch (e) {
+      if (job === controller && valid()) say(Object.hasOwn(errors, e.message) ? errors[e.message] : errors[fallback], true);
+    } finally {
+      if (job === controller) { job = null; busy(false); }
+    }
+  }
+  function chooseRoot(archive) {
+    screen('选择技能', list);
+    refresh.hidden = true;
+    main.append(el('p', 'hint', '这个压缩包里有多个技能，每次选择一个导入。'));
+    const rows = el('div', 'files');
+    for (const path of archive.paths) {
+      const row = el('div', 'row');
+      row.append(button(path, () => localRead(() => archive.select(path),
+        skill => review(archive, path, skill), 'zipRead'), 'entry'));
+      rows.append(row);
+    }
+    main.append(rows);
+  }
+  function review(archive, path, skill) {
+    screen('导入技能', archive.paths.length > 1 ? () => chooseRoot(archive) : list);
+    refresh.hidden = true;
+    main.append(el('h3','',skill.title), el('p','hint',path),
+      el('p','zip-help','主文件和勾选的资料会合成一份 Markdown。核对并保存后才会上传正文，ZIP 留在本机。'));
+    const selected = new Set(), count = el('p','summary');
+    const next = button('继续编辑', () => {
+      const names = skill.choices.filter(f => selected.has(f.name)).map(f => f.name);
+      localRead(() => skill.compose(names), result => edit(result, true), 'zipRead');
+    }, 'primary');
+    function summary() {
+      const n = skill.estimate([...selected]);
+      count.textContent = '主文件 + ' + selected.size + ' 份资料 · ' + format(n) + ' / 64 KiB';
+      next.disabled = n > limit;
+      say(next.disabled ? errors.zipBudget : '', next.disabled);
+    }
+    if (skill.choices.length) main.append(el('h3','','配套资料'));
+    for (const f of skill.choices) {
+      const row = el('label','zip-file'), box = el('input');
+      box.type = 'checkbox';
+      box.checked = f.checked;
+      box.disabled = !f.available;
+      if (f.checked) selected.add(f.name);
+      box.onchange = () => {
+        if (box.checked) selected.add(f.name);
+        else selected.delete(f.name);
+        summary();
+      };
+      row.append(box, el('span','',f.name), el('small','hint',f.available ? format(f.size) : '无法合并'));
+      main.append(row);
+    }
+    if (skill.ignored) main.append(el('p','hint','另有 ' + skill.ignored + ' 个文件已跳过。仅可合并 .md、.markdown 和 .txt。'));
+    main.append(count);
+    actions.append(button('取消', list, 'pill'), next);
+    summary();
+  }
+  input.onchange = () => {
+    const file = input.files?.[0], token = pendingImport;
+    pendingImport = null;
+    input.value = '';
+    if (!file || !token || token.generation !== generation || token.category !== category || !valid() || draft || job) return;
+    if (category === 'skill' && (token.archive || /\.zip$/i.test(file.name))) {
+      if (!/\.zip$/i.test(file.name)) return say(errors.zipType, true);
+      return localRead(async () => {
+        const archive = await zip.open(file), [path] = archive.paths;
+        const skill = archive.paths.length === 1 ? await archive.select(path) : null;
+        return {archive, path, skill};
+      }, ({archive, path, skill}) => skill ? review(archive, path, skill) : chooseRoot(archive), 'zipRead');
+    }
     if (!/\.(md|markdown)$/i.test(file.name)) return say(errors.type, true);
     if (file.size > limit) return say(errors.large, true);
-    try {
+    return localRead(async () => {
       const text = new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer()).replace(/\r\n?/g, '\n');
-      if (pendingImport !== token || token.generation !== generation || token.category !== category || !valid() || draft || job) return;
       let name = file.name.replace(/\.(md|markdown)$/i, '');
-      if (category === 'skill' && /^skill$/i.test(name)) {
-        const yaml = text.match(/^---[ \t]*\n([\s\S]*?)\n---(?:\n|$)/)?.[1];
-        name = yaml?.match(/^name:[ \t]*(.+)$/m)?.[1].trim().replace(/^['"]|['"]$/g, '') ||
-          text.match(/^#[ \t]+(.+)$/m)?.[1].trim() || name;
-      }
-      edit({title:name, body:text}, true);
-    } catch {
-      if (pendingImport === token && valid()) say(errors.utf8, true);
-    }
+      if (token.category === 'skill' && /^skill$/i.test(name)) name = zip.titleOf(text, name);
+      return {title:name, body:text};
+    }, result => edit(result, true), 'utf8');
   };
   function open(skill) {
     if (dialog.open || window.GuitingPrivacy?.locked) return;
