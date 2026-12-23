@@ -13,14 +13,21 @@ function documents() {
     const detail = req.url().split('/app/core-settings/')[1];
     if (detail) return done({file:files.get(detail)});
     if (req.method() === 'GET')
-      return done({files:[...files.values()].map(({body,...f})=>f)});
+      return done({files:[...files.values()].map(({body,triggers,...f})=>f)});
     const {op,id,rev,...values} = req.postDataJSON();
+    if (op === 'preview') {
+      const preview = [...files.values()].filter(f=>f.enabled && f.kind !== 'skill')
+        .map(({title,kind,bytes,on_demand,triggers})=>({title,kind,bytes,on_demand,
+          included:!on_demand || triggers.some(t=>values.text.includes(t))}));
+      return done({preview});
+    }
     if ((files.get(id)?.rev || 0) !== rev) return done({error:'changed'},409);
     if (op === 'delete') { files.delete(id); return done({deleted:id}); }
     const file = {...files.get(id),...values,id,rev:++revision,updated:new Date().toISOString()};
+    file.on_demand = !!file.triggers?.length;
     file.bytes = Buffer.byteLength(file.body);
     files.set(id,file);
-    const {body,...meta} = file;
+    const {body,triggers,...meta} = file;
     return done({file:meta});
   };
 }
@@ -249,6 +256,106 @@ for (const engine of [chromium,webkit]) test('ZIP chooser, local review, server 
     assert.equal(await d.locator('.core-zip-file').count(),0);
     assert.equal(await d.locator('#core-import').inputValue(),'');
     assert.equal(posts.length,1);
+    assert.deepEqual(errors,[]);
+  } finally {
+    await browser?.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+for (const engine of [chromium,webkit]) test('Resident and conditional documents with per-turn preview in '+engine.name(),
+  {timeout:90000},async()=>{
+  const server = createPreview({fixture:false});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin = 'http://127.0.0.1:'+server.address().port;
+  const respond = documents(), errors = [], posts = [];
+  let browser;
+  try {
+    browser = await engine.launch({headless:true});
+    async function device(width,height) {
+      const ctx = await browser.newContext({viewport:{width,height},hasTouch:true,serviceWorkers:'block'});
+      await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
+      await ctx.route('**/app/core-settings**',r=>{
+        if (r.request().method()==='POST') posts.push(r.request().postDataJSON());
+        return respond(r);
+      });
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(6500);
+      page.on('pageerror',e=>errors.push(e.message));
+      await page.goto(origin+'/design-preview/?page=profile');
+      await page.evaluate(()=>{
+        document.documentElement.dataset.relicTheme='clean';
+        window.GuiTingProviderHost={authenticated:()=>true, sessionId:()=> 'isolated',
+          request:(path,options)=>fetch(path,options)};
+      });
+      await page.locator('#core-open').click();
+      return page;
+    }
+    const press = (page,name)=>page.locator('#core-dialog').getByRole('button',{name,exact:true}).click();
+    const notice = (page,text)=>page.locator('#core-notice').filter({hasText:text}).waitFor();
+    const a = await device(390,844);
+    async function create(title,body) {
+      await press(a,'新建文件');
+      await a.locator('.core-name').fill(title);
+      await a.locator('.core-body').fill(body);
+      await a.locator('.core-switch').click();
+      assert.equal(await a.getByRole('button',{name:'常驻',exact:true}).getAttribute('aria-pressed'),'true');
+    }
+    await create('日常语气','自然回答。');
+    await press(a,'保存到服务器');
+    await notice(a,'已保存到服务器');
+    assert.deepEqual(posts[0].triggers,[]);
+    await press(a,'Profile');
+    await create('阅读偏好','每次共读，先挑一段喜欢的句子。');
+    await press(a,'按需');
+    await press(a,'保存到服务器');
+    await notice(a,'请填写');
+    assert.equal(posts.length,1);
+    await a.locator('.core-terms').fill('共读，书单\n看书');
+    await press(a,'保存到服务器');
+    await notice(a,'已保存到服务器');
+    assert.deepEqual(posts[1].triggers,['共读','书单','看书']);
+    assert.match(await a.locator('.core-entry').innerText(),/按需/);
+    await press(a,'预览本轮用量');
+    await press(a,'查看匹配');
+    await a.locator('.core-match').filter({hasText:'跳过'}).waitFor();
+    assert.match(await a.locator('.core-result').innerText(),/日常语气/);
+    assert.equal(await a.locator('.core-match[data-included=true]').count(),1);
+    await a.locator('.core-sample').fill('今晚共读吗');
+    assert.equal(await a.locator('.core-match').count(),0);
+    await press(a,'查看匹配');
+    await a.locator('.core-match').filter({hasText:'命中'}).waitFor();
+    assert.equal(await a.locator('.core-match[data-included=true]').count(),2);
+    assert.deepEqual(posts.slice(2),[{op:'preview',text:''},{op:'preview',text:'今晚共读吗'}]);
+    await press(a,'返回');
+    await a.locator('.core-entry').click();
+    const b = await device(320,667);
+    await press(b,'Profile');
+    await b.locator('.core-switch').click();
+    await notice(b,'已停用');
+    await b.locator('.core-switch').click();
+    await notice(b,'已启用');
+    await b.locator('.core-entry').click();
+    assert.equal(await b.locator('.core-terms').inputValue(),'共读，书单，看书');
+    assert.ok(await b.locator('#core-main').evaluate(x=>x.scrollWidth<=x.clientWidth+1));
+    await press(b,'常驻');
+    await press(b,'保存到服务器');
+    await notice(b,'已保存到服务器');
+    assert.match(await b.locator('.core-entry').innerText(),/常驻/);
+    await a.locator('.core-body').fill('本地改稿');
+    await press(a,'保存到服务器');
+    await notice(a,'改稿还在');
+    await press(a,'另存副本');
+    assert.equal(await a.locator('.core-terms').inputValue(),'共读，书单，看书');
+    assert.equal(await a.locator('.core-switch').getAttribute('aria-checked'),'false');
+    await press(a,'保存到服务器');
+    await notice(a,'已保存到服务器');
+    await press(a,'Skills');
+    await press(a,'新建文件');
+    assert.equal(await a.locator('.core-modes').count(),0);
+    await a.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
+    assert.equal(await a.locator('.core-sample,.core-terms,.core-body').count(),0);
     assert.deepEqual(errors,[]);
   } finally {
     await browser?.close();

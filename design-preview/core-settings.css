@@ -28,14 +28,24 @@
 #core-dialog #core-back{margin-left:-12px}
 #core-dialog #core-title{flex:1;font:600 23px/1.45 var(--core-serif);outline:0}
 #core-main{padding:6px var(--core-pad) 22px;flex:auto;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:10px}
-#core-dialog .core-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;background:var(--gt-hover);border-radius:30px}
-#core-dialog .core-tabs button{color:var(--muted);font-size:15px;min-height:38px;border-radius:30px}
-#core-dialog .core-tabs [aria-pressed=true]{color:var(--ink);background:color-mix(in srgb,var(--gt-raised) 87%,var(--gt-action));box-shadow:0 1px 5px #3029180e;font-weight:600}
-:root[data-relic-theme="clean"] #core-dialog .core-tabs [aria-pressed=true]{background:var(--gt-raised)}
-#core-dialog #core-main>h3{font:600 20px/1.52 var(--core-serif);margin:25px 0 6px}
+#core-dialog :is(.core-tabs,.core-modes){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;background:var(--gt-hover);border-radius:30px}
+#core-dialog .core-modes{grid-template-columns:1fr 1fr;margin-top:14px}
+#core-dialog :is(.core-tabs,.core-modes) button{color:var(--muted);font-size:15px;min-height:38px;border-radius:30px}
+#core-dialog :is(.core-tabs,.core-modes) [aria-pressed=true]{color:var(--ink);background:color-mix(in srgb,var(--gt-raised) 87%,var(--gt-action));box-shadow:0 1px 5px #3029180e;font-weight:600}
+:root[data-relic-theme="clean"] #core-dialog :is(.core-tabs,.core-modes) [aria-pressed=true]{background:var(--gt-raised)}
+#core-dialog #core-main>h3,#core-dialog .core-result h3{font:600 20px/1.52 var(--core-serif);margin:25px 0 6px}
+#core-dialog .core-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:17px}
+#core-dialog .core-heading h3{font:600 20px/1.52 var(--core-serif)}
+#core-dialog .core-heading .core-small{flex:none;padding-inline:4px;font-size:13px;text-decoration:underline;text-underline-offset:4px}
 #core-dialog #core-main>h3:first-child{margin-top:4px}
 #core-dialog :is(.core-hint,.core-summary){font:400 13px/1.7 var(--gt-font-sans);color:var(--muted)}
-#core-dialog .core-summary{margin-top:18px;font-size:12px;text-align:center}
+#core-dialog .core-summary{margin-top:18px;font-size:12px;text-align:center;white-space:pre-line}
+#core-dialog :is(.core-terms,.core-sample){width:100%;font:400 16px/1.55 var(--gt-font-sans);background:var(--gt-raised);padding:10px 14px;margin:12px 0 4px;border-radius:14px;resize:vertical;vertical-align:top}
+#core-dialog .core-sample{height:108px}
+#core-dialog .core-match{display:flex;gap:10px;align-items:center;min-height:54px;background:var(--gt-raised);padding:11px 14px;border-radius:16px;margin-top:9px}
+#core-dialog .core-match strong{font-weight:500;flex:1;min-width:0}
+#core-dialog .core-match :is(small,span){font-size:12px;flex:none}
+#core-dialog .core-match[data-included=false]{color:var(--muted);background:var(--gt-hover)}
 #core-dialog .core-zip-help{margin-top:18px;font-size:14px;line-height:1.75}
 #core-dialog .core-zip-file{display:flex;align-items:center;gap:12px;margin:9px 0;padding:13px 14px;min-height:54px;cursor:pointer;border-radius:16px;background:var(--gt-raised)}
 #core-dialog .core-zip-file input{appearance:auto;accent-color:var(--gt-action);flex:none;width:19px;height:19px}
@@ -62,6 +72,8 @@
   vertical-align:top;overflow:auto;resize:vertical;scroll-padding-block:18px;white-space:pre-wrap;overflow-wrap:anywhere;
 }
 #core-dialog .core-preview[data-format=markdown]{white-space:normal}
+#core-dialog .core-modes~:is(.core-body,.core-preview){height:clamp(155px,calc(var(--visible-height,100dvh) - 448px),414px)}
+#core-dialog .core-rule:not([hidden])~:is(.core-body,.core-preview){height:clamp(145px,calc(var(--visible-height,100dvh) - 578px),308px)}
 #core-dialog .core-preview p+p{margin-top:10px}
 #core-dialog .core-options{margin:17px 0 0;justify-content:space-between;gap:20px}
 #core-dialog #core-notice:not(:empty){font-size:13px;line-height:1.58;padding:9px var(--core-pad);color:var(--gt-link);flex:none;max-height:21%;overflow:auto;background:var(--gt-hover)}

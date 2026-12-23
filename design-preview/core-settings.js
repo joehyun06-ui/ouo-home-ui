@@ -11,8 +11,8 @@
   const names = {prompt:'Prompt', profile:'Profile', skill:'Skills'};
   const labels = {prompt:'全局提示词', profile:'个人与关系档案', skill:'按需技能'};
   const intros = {
-    prompt:'写下你希望晏川怎样与你聊天。启用后，所有窗口从下一条消息开始使用。',
-    profile:'记录你和晏川的称呼、偏好与共同经历。启用后，所有窗口从下一条消息开始使用。',
+    prompt:'把日常语气设为常驻。只在特定场景用到的规则，可以点开文件改为按需。',
+    profile:'称呼和日常偏好可以常驻。共同经历或专题资料可以按需使用。',
     skill:'每份文件写一个技能。启用后，在聊天工具里选用，或用 /[技能名] 开头。只在当轮读取说明，不运行代码。'
   };
   const errors = {
@@ -24,6 +24,7 @@
     zipFormat:'请使用普通 ZIP 压缩（存储或 Deflate），不支持分卷。', zipBrowser:'此浏览器无法解压，请更新浏览器或改用 .md。',
     zipBudget:'合并后超过 64 KiB，请取消勾选部分资料。', zipRead:'无法读取 ZIP，请重新选择文件。',
     duplicate:'这一类里已有同名文件，请换个名称。', full:'最多可保存 64 份文件，请先整理旧文件。',
+    triggers:'按需文件请填写 1 至 16 个触发词，每个最多 48 字。',
     budget:'已启用的 Prompt 和 Profile 合计最多 64 KiB。请缩短正文或先停用其他文件。',
     title:'请输入 1 至 80 字的名称，不含斜杠、反斜杠和方括号。', body:'请填写有效的 Markdown 正文。',
     changed:'这份文件已在别处更改。请刷新列表后再试。', missing:'文件已被移除，请刷新列表。',
@@ -104,8 +105,9 @@
     if (!valid()) return say(errors.login, true);
     const controller = job = new AbortController();
     const timer = setTimeout(() => controller.abort(), 22000);
-    busy(true, !!post);
-    say(post ? '正在保存…' : '正在从服务器读取…');
+    const previewing = post?.op === 'preview';
+    busy(true, !!post && !previewing);
+    say(previewing ? '正在匹配…' : post ? '正在保存…' : '正在从服务器读取…');
     try {
       const res = await owner.request('/app/core-settings' + suffix, {
         cache:'no-store', redirect:'error', signal:controller.signal,
@@ -123,15 +125,15 @@
         say('服务器上的版本已变动。你的改稿还在，可以下载或另存为副本。', true);
         if (!$('#core-copy')) {
           const copy = button('另存副本', () => {
-            const {title, body} = draft;
-            edit({title:title.value.slice(0, 74) + ' 副本', body:body.value}, true);
+            const {title, body, rule} = draft;
+            edit({title:title.value.slice(0, 74) + ' 副本', body:body.value, ...rule()}, true);
           }, 'pill');
           copy.id = 'core-copy';
           actions.prepend(copy);
         }
       } else {
         say(Object.hasOwn(errors, e.message) ? errors[e.message] :
-          post ? draft ? errors.uncertain : '未收到更改确认，请刷新列表核对。' : errors.network, true);
+          post && !previewing ? draft ? errors.uncertain : '未收到更改确认，请刷新列表核对。' : errors.network, true);
       }
     } finally {
       clearTimeout(timer);
@@ -159,6 +161,38 @@
   }
   function format(size) {
     return size < 1024 ? size + ' B' : (size / 1024).toFixed(1) + ' KiB';
+  }
+  const total = rows => rows.reduce((n, row) => n + row.bytes, 0);
+  function usagePreview() {
+    screen('预览本轮用量',list);
+    refresh.hidden = true;
+    const input = el('textarea','sample'), result = el('div','result');
+    input.setAttribute('aria-label','模拟消息');
+    input.placeholder = '输入一句话，例如「一起读书吧」';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.maxLength = 12000;
+    input.oninput = () => { result.replaceChildren(); say(); };
+    result.setAttribute('aria-live','polite');
+    main.append(el('p','hint','点击「查看匹配」后，归汀服务器会按这句话匹配已启用的文件。不会调用模型，也不会写进聊天。'),
+      input, el('p','hint','留空可查看常驻内容。正文大小不等于实际消耗的额度。'), result);
+    actions.append(button('查看匹配', () => {
+      input.blur();
+      result.replaceChildren();
+      request('', {op:'preview', text:input.value}, ({preview}) => {
+        const used = preview.filter(f => f.included), skipped = preview.filter(f => !f.included);
+        result.append(el('h3','','本轮带入 ' + format(total(used))),
+          el('p','hint', '相比全部常驻，少带入 ' + format(total(skipped)) + ' 正文。'));
+        if (!preview.length) result.append(el('p','hint','没有启用的设定或选中的技能。'));
+        for (const file of [...used, ...skipped]) {
+          const row = el('div','match');
+          const label = file.kind === 'skill' ? '选用技能' : !file.on_demand ? '常驻' : file.included ? '命中' : '跳过';
+          row.dataset.included = String(file.included);
+          row.append(el('span','',label), el('strong','',file.title), el('small','hint',format(file.bytes)));
+          result.append(row);
+        }
+      });
+    }, 'primary'));
   }
   function choose(f) {
     const field = $('#message-input');
@@ -189,8 +223,13 @@
       main.append(nav);
     }
     const items = files.filter(f => f.kind === category && (!picking || f.enabled));
-    main.append(el('h3', '', picking ? '这一条消息' : labels[category]),
-      el('p','hint', picking ? '选好后会把指令放进输入框，你可以继续写，点发送才生效。' : intros[category]));
+    const label = el('h3', '', picking ? '这一条消息' : labels[category]);
+    if (category !== 'skill') {
+      const line = el('div','heading');
+      line.append(label,button('预览本轮用量',usagePreview,'small'));
+      main.append(line);
+    } else main.append(label);
+    main.append(el('p','hint', picking ? '选好后会把指令放进输入框，你可以继续写，点发送才生效。' : intros[category]));
     const area = el('div', 'files');
     if (!items.length) {
       const empty = el('div', 'empty');
@@ -202,8 +241,9 @@
     for (const f of items) {
       const row = el('div', 'row');
       const open = button('', () => picking ? choose(f) : request('/' + f.id, null, data => edit(data.file)), 'entry');
+      const mode = f.kind === 'skill' ? '' : f.on_demand ? '按需 · ' : '常驻 · ';
       open.append(el('strong','', f.title), el('small','hint', picking ? '/[' + f.title + ']' :
-        format(f.bytes) + ' · ' + new Date(f.updated).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})));
+        mode + format(f.bytes) + ' · ' + new Date(f.updated).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})));
       row.append(open);
       if (!picking) row.append(toggle(f.enabled, '启用 ' + f.title, () =>
         update({op:'toggle', id:f.id, rev:f.rev, enabled:!f.enabled})));
@@ -213,9 +253,11 @@
     if (picking) {
       actions.append(button('管理技能', () => { picking = false; list(); }, 'pill'));
     } else {
-      const used = files.reduce((n, f) => n + (f.enabled && f.kind !== 'skill' ? f.bytes : 0), 0);
+      const enabled = files.filter(f => f.enabled && f.kind !== 'skill');
+      const used = total(enabled), optional = total(enabled.filter(f => f.on_demand));
       main.append(el('p','summary', category === 'skill' ? '每轮可选一份 · 每份最多 64 KiB' :
-        'Prompt 与 Profile 已启用 ' + format(used) + ' / 64 KiB'));
+        '常驻 ' + format(used - optional) + ' · 按需 ' + format(optional) +
+        '\nPrompt 与 Profile 共启用 ' + format(used) + ' / 64 KiB'));
       actions.append(button('上传 .md', () => pickFile(false), 'pill'));
       if (category === 'skill') actions.append(button('导入 ZIP', () => pickFile(true), 'pill'));
       actions.append(button('新建文件', () => edit({}), 'primary'));
@@ -235,7 +277,14 @@
     const title = el('input','name'), body = el('textarea','body');
     const key = file.id || id(), rev = file.rev || 0;
     let enabled = !!file.enabled, previewing = false;
-    draft = {title, body, dirty:imported};
+    const layered = category !== 'skill', terms = el('textarea','terms');
+    let onDemand = layered && !!file.on_demand;
+    terms.value = (file.triggers || []).join('，');
+    const rule = () => ({
+      on_demand:onDemand,
+      triggers:onDemand ? terms.value.split(/[,，、;；\n]+/).map(t => t.trim()).filter(Boolean) : []
+    });
+    draft = {title, body, dirty:imported, rule};
     screen(names[category], leave);
     title.placeholder = category === 'skill' ? '技能名' : '文件名（无需 .md）';
     title.setAttribute('aria-label', '文件名');
@@ -274,9 +323,40 @@
       changed();
     });
     const options = el('div', 'options');
-    options.append(el('p','hint', category === 'skill' ? '启用后，选用时才发给模型。' :
-      '启用后，所有聊天窗口都会把这份设定发给当前模型。'), sw);
-    main.append(title, tools, body, output, options);
+    const hint = el('p','hint','启用后，选用时才发给模型。');
+    options.append(hint, sw);
+    main.append(title);
+    if (layered) {
+      const group = el('div','modes'), area = el('div','rule');
+      group.setAttribute('role','group');
+      group.setAttribute('aria-label','使用方式');
+      const resident = button('常驻', () => setMode(false));
+      const optional = button('按需', () => setMode(true));
+      group.append(resident,optional);
+      terms.setAttribute('aria-label','触发词');
+      terms.placeholder = '触发词，例如 读书，书单，共读';
+      terms.autocomplete = 'off';
+      terms.rows = 2;
+      terms.oninput = changed;
+      area.append(terms, el('p','hint','逗号或换行分隔，最多 16 个。消息中包含任意一个就会带入。'));
+      function paintMode() {
+        resident.setAttribute('aria-pressed', String(!onDemand));
+        optional.setAttribute('aria-pressed', String(onDemand));
+        area.hidden = !onDemand;
+        hint.textContent = onDemand ? '启用后，仅在你的消息命中触发词时带入本轮。' :
+          '启用后，所有聊天窗口每轮都使用这份设定。';
+      }
+      function setMode(next) {
+        if (next === onDemand) return;
+        onDemand = next;
+        paintMode();
+        changed();
+        if (next) terms.focus();
+      }
+      paintMode();
+      main.append(group,area);
+    }
+    main.append(tools, body, output, options);
     if (rev) actions.append(button('删除', () => {
       if (window.confirm('确定删除「' + file.title + '」？之后不再加载。已发送消息引用的版本会保留。'))
         update({op:'delete', id:key, rev});
@@ -286,7 +366,13 @@
       if (!name || [...name].length > 80 || /[\x00-\x1f\x7f/\\[\]]/.test(name)) return say(errors.title, true);
       if (!body.value.trim()) return say(errors.body, true);
       if (bytes(body.value) > limit) return say(errors.large, true);
-      update({op:'save', id:key, rev, kind:category, title:name, body:body.value, enabled});
+      const {triggers} = rule();
+      if (onDemand && (!triggers.length || triggers.length > 16 || triggers.some(t => [...t].length > 48))) {
+        terms.focus();
+        return say(errors.triggers, true);
+      }
+      update({op:'save', id:key, rev, kind:category, title:name, body:body.value, enabled,
+        ...(layered ? {triggers} : {})});
     }, 'primary'));
     if (imported) say('尚未保存。请核对正文和启用状态。');
   }
