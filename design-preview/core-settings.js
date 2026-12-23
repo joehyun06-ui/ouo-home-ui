@@ -9,6 +9,7 @@
   const host = () => window.GuiTingProviderHost;
   const limit = 64 * 1024, bytes = text => new TextEncoder().encode(text).length;
   const names = {prompt:'Prompt', profile:'Profile', skill:'Skills'};
+  const durations = [1, 3, 5, 10];
   const labels = {prompt:'全局提示词', profile:'个人与关系档案', skill:'按需技能'};
   const intros = {
     prompt:'把日常语气设为常驻。只在特定场景用到的规则，可以点开文件改为按需。',
@@ -25,6 +26,7 @@
     zipBudget:'合并后超过 64 KiB，请取消勾选部分资料。', zipRead:'无法读取 ZIP，请重新选择文件。',
     duplicate:'这一类里已有同名文件，请换个名称。', full:'最多可保存 64 份文件，请先整理旧文件。',
     triggers:'按需文件请填写 1 至 16 个触发词，每个最多 48 字。',
+    turns:'请选择仅当前轮、共 3 轮、共 5 轮或共 10 轮。',
     budget:'已启用的 Prompt 和 Profile 合计最多 64 KiB。请缩短正文或先停用其他文件。',
     title:'请输入 1 至 80 字的名称，不含斜杠、反斜杠和方括号。', body:'请填写有效的 Markdown 正文。',
     changed:'这份文件已在别处更改。请刷新列表后再试。', missing:'文件已被移除，请刷新列表。',
@@ -174,19 +176,27 @@
     input.maxLength = 12000;
     input.oninput = () => { result.replaceChildren(); say(); };
     result.setAttribute('aria-live','polite');
-    main.append(el('p','hint','点击「查看匹配」后，归汀服务器会按这句话匹配已启用的文件。不会调用模型，也不会写进聊天。'),
-      input, el('p','hint','留空可查看常驻内容。正文大小不等于实际消耗的额度。'), result);
+    const sid = owner.sessionId?.() || '';
+    main.append(el('p','hint', (sid ? '按当前聊天窗口的下一轮预览。' : '未选聊天窗口，按新窗口预览。') +
+      '归汀服务器只做匹配，不调用模型，不写入聊天，也不计入轮数。'),
+      input, el('p','hint','留空可查看常驻和仍在延续的文件。正文大小不等于实际消耗的额度。'), result);
     actions.append(button('查看匹配', () => {
       input.blur();
       result.replaceChildren();
-      request('', {op:'preview', text:input.value}, ({preview}) => {
+      const switched = () => (owner.sessionId?.() || '') !== sid;
+      const warn = () => say('聊天窗口已切换，请返回后重新打开预览。', true);
+      if (switched()) return warn();
+      request('', {op:'preview', text:input.value, ...(sid ? {api_session:sid} : {})}, ({preview}) => {
+        if (switched()) return warn();
         const used = preview.filter(f => f.included), skipped = preview.filter(f => !f.included);
         result.append(el('h3','','本轮带入 ' + format(total(used))),
           el('p','hint', '相比全部常驻，少带入 ' + format(total(skipped)) + ' 正文。'));
         if (!preview.length) result.append(el('p','hint','没有启用的设定或选中的技能。'));
         for (const file of [...used, ...skipped]) {
           const row = el('div','match');
-          const label = file.kind === 'skill' ? '选用技能' : !file.on_demand ? '常驻' : file.included ? '命中' : '跳过';
+          let label = file.kind === 'skill' ? '选用技能' : !file.on_demand ? '常驻' : file.included ? '命中' : '跳过';
+          if (file.on_demand && file.included && file.turns > 1)
+            label = (file.position > 1 ? '延续 ' : '命中 ') + file.position + '/' + file.turns;
           row.dataset.included = String(file.included);
           row.append(el('span','',label), el('strong','',file.title), el('small','hint',format(file.bytes)));
           result.append(row);
@@ -241,7 +251,8 @@
     for (const f of items) {
       const row = el('div', 'row');
       const open = button('', () => picking ? choose(f) : request('/' + f.id, null, data => edit(data.file)), 'entry');
-      const mode = f.kind === 'skill' ? '' : f.on_demand ? '按需 · ' : '常驻 · ';
+      const mode = f.kind === 'skill' ? '' : !f.on_demand ? '常驻 · ' :
+        (f.turns > 1 ? '按需 ' + f.turns + ' 轮 · ' : '按需 · ');
       open.append(el('strong','', f.title), el('small','hint', picking ? '/[' + f.title + ']' :
         mode + format(f.bytes) + ' · ' + new Date(f.updated).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})));
       row.append(open);
@@ -279,9 +290,11 @@
     let enabled = !!file.enabled, previewing = false;
     const layered = category !== 'skill', terms = el('textarea','terms');
     let onDemand = layered && !!file.on_demand;
+    let turns = durations.includes(file.turns) ? file.turns : 1;
     terms.value = (file.triggers || []).join('，');
     const rule = () => ({
       on_demand:onDemand,
+      turns:onDemand ? turns : 1,
       triggers:onDemand ? terms.value.split(/[,，、;；\n]+/).map(t => t.trim()).filter(Boolean) : []
     });
     draft = {title, body, dirty:imported, rule};
@@ -338,13 +351,27 @@
       terms.autocomplete = 'off';
       terms.rows = 2;
       terms.oninput = changed;
-      area.append(terms, el('p','hint','逗号或换行分隔，最多 16 个。消息中包含任意一个就会带入。'));
+      const duration = el('div','modes');
+      duration.classList.add('core-duration');
+      duration.setAttribute('role','group');
+      duration.setAttribute('aria-label','持续轮数');
+      for (const n of durations) {
+        duration.append(button(n === 1 ? '仅当前轮' : '共 ' + n + ' 轮', () => {
+          if (turns === n) return;
+          turns = n;
+          paintMode();
+          changed();
+        }));
+      }
+      area.append(terms, el('p','hint','用逗号或换行分隔，最多 16 个，命中任意一个即可。'),
+        duration, el('p','hint','含触发当轮。各窗口独立计数，再次命中从第 1 轮开始。'));
       function paintMode() {
         resident.setAttribute('aria-pressed', String(!onDemand));
         optional.setAttribute('aria-pressed', String(onDemand));
+        durations.forEach((n,i) => duration.children[i].setAttribute('aria-pressed', String(n === turns)));
         area.hidden = !onDemand;
-        hint.textContent = onDemand ? '启用后，仅在你的消息命中触发词时带入本轮。' :
-          '启用后，所有聊天窗口每轮都使用这份设定。';
+        hint.textContent = !onDemand ? '启用后，所有聊天窗口每轮都使用这份设定。' :
+          turns === 1 ? '启用后，仅命中的这一轮带入。' : '连续 ' + turns + ' 轮带入正文，每轮占用上下文。';
       }
       function setMode(next) {
         if (next === onDemand) return;
@@ -366,13 +393,13 @@
       if (!name || [...name].length > 80 || /[\x00-\x1f\x7f/\\[\]]/.test(name)) return say(errors.title, true);
       if (!body.value.trim()) return say(errors.body, true);
       if (bytes(body.value) > limit) return say(errors.large, true);
-      const {triggers} = rule();
+      const {triggers, turns:duration} = rule();
       if (onDemand && (!triggers.length || triggers.length > 16 || triggers.some(t => [...t].length > 48))) {
         terms.focus();
         return say(errors.triggers, true);
       }
       update({op:'save', id:key, rev, kind:category, title:name, body:body.value, enabled,
-        ...(layered ? {triggers} : {})});
+        ...(layered ? {triggers, turns:duration} : {})});
     }, 'primary'));
     if (imported) say('尚未保存。请核对正文和启用状态。');
   }

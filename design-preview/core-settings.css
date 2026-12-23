@@ -31,6 +31,8 @@
 #core-dialog :is(.core-tabs,.core-modes){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;background:var(--gt-hover);border-radius:30px}
 #core-dialog .core-modes{grid-template-columns:1fr 1fr;margin-top:14px}
 #core-dialog :is(.core-tabs,.core-modes) button{color:var(--muted);font-size:15px;min-height:38px;border-radius:30px}
+#core-dialog .core-duration{grid-template-columns:1.25fr 1fr 1fr 1.1fr;margin:11px 0 5px}
+#core-dialog .core-duration button{font-size:clamp(13px,3.6vw,14px);min-height:40px}
 #core-dialog :is(.core-tabs,.core-modes) [aria-pressed=true]{color:var(--ink);background:color-mix(in srgb,var(--gt-raised) 87%,var(--gt-action));box-shadow:0 1px 5px #3029180e;font-weight:600}
 :root[data-relic-theme="clean"] #core-dialog :is(.core-tabs,.core-modes) [aria-pressed=true]{background:var(--gt-raised)}
 #core-dialog #core-main>h3,#core-dialog .core-result h3{font:600 20px/1.52 var(--core-serif);margin:25px 0 6px}
@@ -73,7 +75,7 @@
 }
 #core-dialog .core-preview[data-format=markdown]{white-space:normal}
 #core-dialog .core-modes~:is(.core-body,.core-preview){height:clamp(155px,calc(var(--visible-height,100dvh) - 448px),414px)}
-#core-dialog .core-rule:not([hidden])~:is(.core-body,.core-preview){height:clamp(145px,calc(var(--visible-height,100dvh) - 578px),308px)}
+#core-dialog .core-rule:not([hidden])~:is(.core-body,.core-preview){height:clamp(145px,calc(var(--visible-height,100dvh) - 666px),270px)}
 #core-dialog .core-preview p+p{margin-top:10px}
 #core-dialog .core-options{margin:17px 0 0;justify-content:space-between;gap:20px}
 #core-dialog #core-notice:not(:empty){font-size:13px;line-height:1.58;padding:9px var(--core-pad);color:var(--gt-link);flex:none;max-height:21%;overflow:auto;background:var(--gt-hover)}

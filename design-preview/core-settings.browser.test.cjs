@@ -17,8 +17,10 @@ function documents() {
     const {op,id,rev,...values} = req.postDataJSON();
     if (op === 'preview') {
       const preview = [...files.values()].filter(f=>f.enabled && f.kind !== 'skill')
-        .map(({title,kind,bytes,on_demand,triggers})=>({title,kind,bytes,on_demand,
-          included:!on_demand || triggers.some(t=>values.text.includes(t))}));
+        .map(({title,kind,bytes,on_demand,triggers,turns})=>{
+          const included = !on_demand || triggers.some(t=>values.text.includes(t));
+          return {title,kind,bytes,on_demand,turns,included,position:included ? 1 : 0};
+        });
       return done({preview});
     }
     if ((files.get(id)?.rev || 0) !== rev) return done({error:'changed'},409);
@@ -306,9 +308,20 @@ for (const engine of [chromium,webkit]) test('Resident and conditional documents
     await press(a,'保存到服务器');
     await notice(a,'已保存到服务器');
     assert.deepEqual(posts[0].triggers,[]);
+    assert.equal(posts[0].turns,1);
     await press(a,'Profile');
     await create('阅读偏好','每次共读，先挑一段喜欢的句子。');
     await press(a,'按需');
+    const duration = page => page.getByRole('group',{name:'持续轮数'});
+    assert.equal(await duration(a).locator('[aria-pressed=true]').innerText(),'仅当前轮');
+    for (const n of [3,10,5]) {
+      await press(a,'共 '+n+' 轮');
+      assert.equal(await duration(a).locator('[aria-pressed=true]').innerText(),'共 '+n+' 轮');
+    }
+    await press(a,'常驻');
+    assert.ok(await a.locator('.core-duration').isHidden());
+    await press(a,'按需');
+    assert.equal(await duration(a).locator('[aria-pressed=true]').innerText(),'共 5 轮');
     await press(a,'保存到服务器');
     await notice(a,'请填写');
     assert.equal(posts.length,1);
@@ -316,7 +329,8 @@ for (const engine of [chromium,webkit]) test('Resident and conditional documents
     await press(a,'保存到服务器');
     await notice(a,'已保存到服务器');
     assert.deepEqual(posts[1].triggers,['共读','书单','看书']);
-    assert.match(await a.locator('.core-entry').innerText(),/按需/);
+    assert.equal(posts[1].turns,5);
+    assert.match(await a.locator('.core-entry').innerText(),/按需 5 轮/);
     await press(a,'预览本轮用量');
     await press(a,'查看匹配');
     await a.locator('.core-match').filter({hasText:'跳过'}).waitFor();
@@ -326,8 +340,15 @@ for (const engine of [chromium,webkit]) test('Resident and conditional documents
     assert.equal(await a.locator('.core-match').count(),0);
     await press(a,'查看匹配');
     await a.locator('.core-match').filter({hasText:'命中'}).waitFor();
+    assert.match(await a.locator('.core-result').innerText(),/命中 1\/5/);
     assert.equal(await a.locator('.core-match[data-included=true]').count(),2);
-    assert.deepEqual(posts.slice(2),[{op:'preview',text:''},{op:'preview',text:'今晚共读吗'}]);
+    assert.deepEqual(posts.slice(2),[{op:'preview',text:'',api_session:'isolated'},
+      {op:'preview',text:'今晚共读吗',api_session:'isolated'}]);
+    await a.evaluate(()=>{window.GuiTingProviderHost.sessionId=()=> 'other'});
+    await press(a,'查看匹配');
+    await notice(a,'聊天窗口已切换');
+    assert.equal(posts.length,4);
+    await a.evaluate(()=>{window.GuiTingProviderHost.sessionId=()=> 'isolated'});
     await press(a,'返回');
     await a.locator('.core-entry').click();
     const b = await device(320,667);
@@ -338,16 +359,20 @@ for (const engine of [chromium,webkit]) test('Resident and conditional documents
     await notice(b,'已启用');
     await b.locator('.core-entry').click();
     assert.equal(await b.locator('.core-terms').inputValue(),'共读，书单，看书');
+    assert.equal(await duration(b).locator('[aria-pressed=true]').innerText(),'共 5 轮');
     assert.ok(await b.locator('#core-main').evaluate(x=>x.scrollWidth<=x.clientWidth+1));
     await press(b,'常驻');
     await press(b,'保存到服务器');
     await notice(b,'已保存到服务器');
+    assert.equal(posts.at(-1).turns,1);
+    assert.deepEqual(posts.at(-1).triggers,[]);
     assert.match(await b.locator('.core-entry').innerText(),/常驻/);
     await a.locator('.core-body').fill('本地改稿');
     await press(a,'保存到服务器');
     await notice(a,'改稿还在');
     await press(a,'另存副本');
     assert.equal(await a.locator('.core-terms').inputValue(),'共读，书单，看书');
+    assert.equal(await duration(a).locator('[aria-pressed=true]').innerText(),'共 5 轮');
     assert.equal(await a.locator('.core-switch').getAttribute('aria-checked'),'false');
     await press(a,'保存到服务器');
     await notice(a,'已保存到服务器');
