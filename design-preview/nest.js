@@ -5,6 +5,7 @@
   const dialog=$('#nest-dialog'), body=$('#nest-body'), paper=$('#nest-paper'), root=document.documentElement;
   const pref='guiting_nest_mode_v1';
   const names={note:'纸条',timeline:'时间线',media:'媒体柜',material:'素材库',diary:'日记',star:'收藏的纸条'};
+  const shelves={note:'信箱',timeline:'时间线',star:'纸条收藏'};
   const kinds={
     note:['想说的话','提醒','小记录'],
     timeline:['日常','项目','电影','共读','AU','修好的问题','重要对话','决定'],
@@ -21,6 +22,9 @@
     reference_missing:'原消息已不可用，保存在小窝的内容仍在。',reference_busy:'请等当前回复结束后再打开原文。',reference_changed:'原文或会话版本已变化，未跳转。',reference_offline:'原文未缓存，联网后再试。'};
   let owner=null,home=null,left=null,homeTicket=0,page=0,tab='note',writing=false,editing=false,dirty=false;
   const active=new Set(), urls=new Set();
+  const notice=el('div','notice');
+  notice.hidden=true;notice.setAttribute('role','status');body.before(notice);
+  let undo=null,editingSource=null;
   const current=own=>own&&own===owner;
   const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
   const status=t=>$('#nest-status').textContent=t;
@@ -80,7 +84,9 @@
   }
   function release(){
     for(const url of urls)URL.revokeObjectURL(url);
-    urls.clear();page++;editing=dirty=false;
+    urls.clear();page++;editing=dirty=false;editingSource=null;
+    notice.replaceChildren();notice.hidden=true;
+    if(!dialog.open)undo=null;
     body.replaceChildren();body.scrollTop=0;status('');
     if(['wake','later'].includes(body.dataset.shelf)){
       delete body.dataset.shelf;
@@ -90,7 +96,7 @@
   }
   function busy(v){
     writing=v;dialog.dataset.busy=String(v||editing);
-    body.inert=v;paper.inert=v;$('#nest-close').disabled=v;$('#nest-switch').disabled=v;
+    body.inert=notice.inert=v;paper.inert=v;$('#nest-close').disabled=v;$('#nest-switch').disabled=v;
     if(v)status('正在保存…');
   }
   function leave(){
@@ -101,7 +107,7 @@
   dialog.addEventListener('cancel',e=>{e.preventDefault();leave();});
   dialog.addEventListener('close',()=>{if(!dialog.open)release();});
   function clear(){
-    owner=null;home=null;left=null;homeTicket++;
+    owner=null;home=null;left=null;undo=null;homeTicket++;
     $('#session-wake')?.remove();
     for(const c of active)c.abort();
     release();busy(false);dialog.close();paintHome();mode();
@@ -128,8 +134,11 @@
   const concealed=r=>r?.source&&(window.GuitingPrivacy?.sensitive(r.source.sessionId)||window.GuitingPrivacy?.sensitive(r.source.conversationId));
   window.addEventListener('guiting:privacy-change',()=>{
     if(!owner)return;
+    undo=null;notice.hidden=true;notice.replaceChildren();
     paintHome();
-    if(dialog.open&&['wake','later'].includes(body.dataset.shelf)){dialog.close();release();busy(false);return;}
+    if(dialog.open&&(['wake','later','home'].includes(body.dataset.shelf)||concealed(editingSource)||window.GuitingPrivacy?.locked)){
+      dialog.close();release();busy(false);return;
+    }
     if(dialog.open&&!editing&&!writing)showList(tab);
   });
   const giftName=r=>({短信:'一封短信',一句话:'一句话',帖子:'一个帖子',链接:'一个链接',
@@ -144,20 +153,33 @@
     $('#nest-whisper-label').textContent=gift?'留给你 ›':h?'读纸条 ›':'';
     if(gift)paper.append(btn('留给你的'+giftName(gift)+' ›',()=>open('note'),'invitation','letter'));
     if(!h)return;
-    const close=btn('',()=>flag(h,'pin',false),'dismiss','close');
+    const close=btn('',()=>flag(h,'pin',false,'home'),'dismiss','close');
     const label=el('span','caption',h.tag+'　·　'+h.day.replaceAll('-','.'));
     label.prepend(ui.icon('letter'));
-    close.setAttribute('aria-label','从首页关闭纸条，保留在信箱');
+    close.setAttribute('aria-label','仅撤下首页置顶');
     const content=btn(h.text,()=>open('note',h),'hand');
     content.setAttribute('aria-label','读完整纸条 · '+h.text.slice(0,32));
     paper.append(row('byline',label,close),content,
-      row('paper-actions',star(h),line(h),btn('信箱 ›',()=>open('note'))));
+      row('paper-actions',star(h,'home'),line(h,'home'),btn('信箱 ›',()=>open('note'))));
   }
-  function star(r){const b=btn(r.starred?'已收藏':'收藏',()=>flag(r,'star',!r.starred),'','heart');b.setAttribute('aria-pressed',String(!!r.starred));return b;}
-  function line(r){const b=btn(r.on_line?'已在时间线':'存入时间线',()=>flag(r,'timeline',!r.on_line),'','check');b.setAttribute('aria-pressed',String(!!r.on_line));return b;}
-  function flag(r,op,value){
-    if(op==='pin'&&value&&home&&!confirm('换掉首页上的纸条？原来那张会留在信箱里。'))return;
-    return change({id:r.id,rev:r.rev,op,value,pin:op==='pin'&&value?home?.id||'':''});
+  function star(r,from){const b=btn(r.starred?'已收藏':'收藏',()=>flag(r,'star',!r.starred,from),'','heart');b.setAttribute('aria-pressed',String(!!r.starred));return b;}
+  function line(r,from){const b=btn(r.on_line?'已在时间线':'存入时间线',()=>flag(r,'timeline',!r.on_line,from),'','check');b.setAttribute('aria-pressed',String(!!r.on_line));return b;}
+  function removeHere(r,shelf){
+    if(writing||concealed(r)||!Object.hasOwn(shelves,shelf))return;
+    if(!confirm('仅从'+shelves[shelf]+'删除这条记录和这里的备注？聊天原文和其他位置的记录都会保留。'))return;
+    return change({id:r.id,rev:r.rev,op:'delete',shelf},dialog.open?tab:shelf);
+  }
+  function flag(r,op,value,from){
+    if(op!=='pin'&&!value)return removeHere(r,op);
+    if(op==='pin'&&value&&home&&!confirm('换掉首页上的纸条？其他位置的记录不受影响。'))return;
+    return change({id:r.id,rev:r.rev,op,value,from,pin:op==='pin'&&value?home?.id||'':''},from==='home'?'note':tab);
+  }
+  function showUndo(){
+    if(!undo)return;
+    const deletion=undo;
+    notice.hidden=false;
+    notice.replaceChildren(el('span','','已从'+shelves[deletion.shelf]+'删除'),
+      btn('撤销',()=>{if(undo===deletion)void change(deletion,deletion.shelf);},'undo','retry'));
   }
   function preference(pref){
     return toggleRow('允许晏川主动留东西',pref.enabled,()=>change({op:'giving',rev:pref.rev,value:!pref.enabled},'note'),
@@ -198,29 +220,50 @@
     void refreshHome();
   }
   async function change(payload,after=tab){
-    const own=owner;
+    const own=owner,n=page;
     if(!own||writing)return;
     ++homeTicket;busy(true);
     try{
       const res=await request(own,'',payload);
-      if(!current(own))return;
+      if(!current(own)||n!==page)return;
       if(payload.op==='giving'){
         if(res.giving?.enabled!==payload.value)throw Error('save');
         if(!payload.value)left=null;
+      }else if(payload.op==='delete'&&payload.shelf){
+        if(res.deleted!==payload.id||res.shelf!==payload.shelf||res.rev!==payload.rev+1)throw Error('save');
+        // Only a short-lived reference is needed for undo, never the letter or a chat body.
+        undo={op:'restore',id:res.deleted,shelf:res.shelf,rev:res.rev};
+        if(res.shelf==='note'&&left?.id===res.deleted)left=null;
+        if(home?.id===res.deleted){
+          home.rev=res.rev;
+          if(res.shelf==='star')home.starred=false;
+          if(res.shelf==='timeline')home.on_line=false;
+        }
+        if(!dialog.open)dialog.showModal();
       }else{
-        if(!res.item&&res.deleted!==payload.id)throw Error('save');
-        if(res.item?.pinned)home=res.item;
-        else if(home?.id===payload.id)home=null;
-        if(left?.id===res.deleted)left=null;
+        if((payload.op==='delete'?res.deleted:res.item?.id)!==payload.id)throw Error('save');
+        if(payload.op==='restore'||(undo?.id===payload.id&&payload.op===undo.shelf&&payload.value))undo=null;
+        if(res.item?.pinned&&(payload.op==='create'||payload.op==='pin'))home=res.item;
+        else if(home?.id===payload.id&&res.item){
+          const {rev,pinned,starred,on_line}=res.item;
+          home=pinned?{...home,rev,starred,on_line}:null;
+        }
       }
       paintHome();busy(false);
-      if(dialog.open)showList(after);
-      else if(payload.op==='pin'&&!payload.value)ui.toast('已收回信箱');
+      if(dialog.open){
+        const feedback=payload.op==='restore'?'已恢复到'+shelves[after]+'。':
+          payload.op==='memo'?(payload.memo?'备注已保存。':'备注已清空。'):'';
+        showList(after,null,feedback);
+      }
+      else if(payload.op==='pin'&&!payload.value)ui.toast('已撤下首页置顶');
       else if(payload.op==='star')ui.toast(payload.value?'已存入收藏里的小纸条':'已取消收藏');
       else if(payload.op==='timeline')ui.toast(payload.value?'已存入时间线':'已从时间线移除');
-      if(!dialog.open)void refreshHome();
+      if(!dialog.open||after!=='note')void refreshHome();
     }catch(e){
-      if(!current(own))return;
+      if(!current(own)||n!==page)return;
+      if(payload.op==='restore'&&['changed','missing'].includes(e.message)){
+        undo=null;notice.replaceChildren();notice.hidden=true;
+      }
       busy(false);speak(errors[e.message]||'还不能确认保存结果。请稍后核对，原文不会改变。');
       void refreshHome();
     }
@@ -228,15 +271,30 @@
   function open(which='note',featured=null){
     if(!owner||writing||!Object.hasOwn(names,which))return false;
     if(!dialog.open)dialog.showModal();
+    if(which==='note'&&featured?.pinned){void readPin(featured);return true;}
     showList(which,featured);return true;
+  }
+  async function readPin(featured){
+    tab='note';head('首页置顶');body.dataset.shelf='home';
+    const own=owner,n=page;
+    body.append(btn('‹ 信箱',()=>showList('note'),'source'));
+    status('正在翻开…');
+    try{
+      const result=await request(own,'?tab=home');
+      if(n!==page||!current(own))return;
+      const item=result.items[0];
+      if(!item||item.id!==featured.id||concealed(item))return showList('note');
+      status('');body.append(card(item,true,'home'));
+    }catch{if(current(own)&&n===page)status('暂时无法读取，请重新打开。');}
   }
   for(const b of document.querySelectorAll('[data-nest-open]'))b.onclick=()=>open(b.dataset.nestOpen);
   function head(title){
     release();dialog.dataset.busy='false';
     $('#nest-title').textContent=title;$('#nest-title').focus({preventScroll:true});
   }
-  function showList(which,featured=null){
+  function showList(which,featured=null,feedback=''){
     tab=which;head('小窝');
+    showUndo();
     const n=page,own=owner;
     body.dataset.shelf=tab;
     const tabs=row('tabs');
@@ -264,7 +322,6 @@
       if(!item||concealed(item)||displayed.has(item.id))return;
       displayed.add(item.id);list.append(card(item,full));
     }
-    append(featured,true);
     body.append(list,more);
     async function load(cursor){
       more.hidden=true;status('正在翻开…');
@@ -274,12 +331,13 @@
         ]);
         if(n!==page||!current(own))return;
         if(!Array.isArray(v.items)||typeof v.next!=='string')throw Error('load');
-        status('');
+        status(cursor?'':feedback);
         if(!cursor&&which==='note'){
           if(v.giving)list.before(preference(v.giving));
           if(v.giving?.enabled)append(v.left);
-          append(v.items.find(r=>r.pinned)||home,true);
+          append(Object.hasOwn(v,'pinned_note')?v.pinned_note:v.items.find(r=>r.pinned)||home,true);
         }
+        if(!cursor&&featured)append(v.items.find(r=>r.id===featured.id),true);
         for(const r of v.items)append(r);
         if(!list.childElementCount){
           const img=el('img','art');img.alt='';img.src='relic-assets/26_satin_bow_heart.png';
@@ -391,20 +449,24 @@
     }
     void load('');
   }
-  function card(r,full=false){
+  function card(r,full=false,shelf=tab){
     const x=el('article','card');x.dataset.entry=r.id;
     const gift=r.creator==='ai'&&r.proactive;
     const stamp=gift?new Date(r.created).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).replaceAll('/','.'):r.day.replaceAll('-','.');
     const meta=el('span','date',stamp+' · '+r.tag+(r.pinned?' · 首页':''));
     const options=el('details','options'),summary=el('summary','','管理');
     const remove=btn('删除',()=>{
-      if(confirm('从小窝删除这条记录及其附件？收藏和时间线中的同一条记录也会移除。聊天原文不受影响。'))
+      if(Object.hasOwn(shelves,shelf))return removeHere(r,shelf);
+      if(confirm('从'+names[shelf]+'删除这条记录及其附件？聊天原文不受影响。'))
         void change({op:'delete',id:r.id,rev:r.rev});
     },'danger');
     options.append(summary);
     if(!gift)options.append(btn('编辑',()=>edit(r.kind,r)));
+    else if(r.viewed)options.append(btn(r.memo?'编辑备注':'添加备注',()=>annotate(r,shelf)));
     options.append(remove);
-    x.append(row('meta',meta,options));
+    const header=row('meta',meta);
+    if(shelf!=='home')header.append(options);
+    x.append(header);
     if(gift){
       x.classList.add('nest-letter');
       const from=r.origin==='wake'?'聊天之外':'对话中';
@@ -433,6 +495,7 @@
       const a=el('a','source',action+' '+new URL(r.url).hostname+' ↗');
       a.href=safeUrl(r.url);a.rel='noopener noreferrer';a.target='_blank';x.append(a);
     }
+    if(gift&&r.memo)x.append(row('memo',el('small','','我的备注'),el('p','',r.memo)));
     if(r.size){
       const file=btn(r.filename+' · '+Math.ceil(r.size/1024)+' KiB',()=>getFile(r,file),'file','down');
       x.append(file);
@@ -442,7 +505,7 @@
       x.append(reference(s,'回到原文 · '+s.title+(s.imageCount?' · '+s.imageCount+' 张图':'')));
     }
     if(r.kind==='note'){
-      x.append(row('paper-actions',star(r),line(r),btn(r.pinned?'撤下首页':'放到首页',()=>flag(r,'pin',!r.pinned))));
+      x.append(row('paper-actions',star(r,shelf),line(r,shelf),btn(r.pinned?'撤下首页':'放到首页',()=>flag(r,'pin',!r.pinned,shelf))));
     }else if(r.text)x.append(btn('复制文字',()=>uiCopy(r.text),'source','copy'));
     return x;
   }
@@ -489,15 +552,42 @@
       reader.onload=()=>resolve({name:file.name,data:String(reader.result).split(',')[1]});reader.readAsDataURL(file);
     });
   }
+  function annotate(record,shelf){
+    if(!owner||writing||!record.viewed||concealed(record))return;
+    head(record.memo?'编辑备注':'添加备注');
+    const n=page,own=owner;
+    editing=true;editingSource=record;dialog.dataset.busy='true';
+    const form=el('form','editor'),memo=el('textarea'),count=el('span','hint');
+    memo.rows=5;memo.maxLength=600;memo.value=record.memo||'';
+    memo.placeholder='写下你读到这里时的想法…';
+    const cancel=btn('取消',()=>{if(!dirty||confirm('放弃这次编辑吗？'))showList(shelf,record);});
+    const save=el('button','primary','保存');save.id='nest-save';save.type='submit';
+    const update=()=>{
+      count.textContent=memo.value.length+' / 600';
+      dirty=memo.value.trim()!==(record.memo||'');save.disabled=!dirty;
+    };
+    memo.oninput=update;update();
+    form.append(el('p','excerpt',record.text),field('memo-text',memo,'我的备注'),
+      row('memo-info',el('p','hint','只在'+shelves[shelf]+'显示，保留原信。'),count),
+      row('form-actions',cancel,save));
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(n!==page||!current(own)||writing||!dirty||concealed(record))return;
+      void change({op:'memo',shelf,id:record.id,rev:record.rev,memo:memo.value.trim()},shelf);
+    };
+    body.append(form);
+  }
   function edit(initial,record=null,origin=null){
     const own=owner;
     if(!own||writing)return;
     if(!dialog.open)dialog.showModal();
     head(origin?'收进小窝':record?'编辑'+names[initial]:invite[initial]);
-    editing=true;dialog.dataset.busy='true';
+    editing=true;editingSource=record||origin;dialog.dataset.busy='true';
     const n=page,pin=home?.id||'',id=record?.id||Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
     const form=el('form','editor');form.autocomplete='off';form.addEventListener('input',()=>{dirty=true;});
     const source=record?.source||origin?.source||null;
+    const shelf=record&&Object.hasOwn(shelves,tab)?tab:null;
+    if(shelf)form.append(el('p','hint','只修改'+shelves[shelf]+'里的这条记录，其他位置和聊天原文保持不变。'));
     if(source)form.append(el('p','from','摘自「'+source.title+'」 · '+(source.role==='ai'?'回复':'提问')+(source.imageCount?' · 图片请回到原文查看':'')));
     const destination=choices(Object.fromEntries(Object.keys(kinds).map(k=>[k,names[k]])));
     destination.value=initial;
@@ -522,7 +612,7 @@
       text.placeholder=note?'一句想说的话…':hints[k];text.required=note||k==='diary';
       text.maxLength=note?500:12000;
       save.textContent=note&&!record?'放到首页':'保存';
-      hint.textContent=note&&!record?(pin?'原来的纸条会留在信箱。':'首页会显示这一张纸条。')+'最多 500 字。':
+      hint.textContent=note&&!record?(pin?'会替换首页置顶，其他位置不变。':'首页会显示这一张纸条。')+'最多 500 字。':
         record?.filename?'保留附件 · '+record.filename:'保存在归汀的小窝里，登录后可以跨设备查看。';
     }
     destination.onchange=update;update();
@@ -543,7 +633,7 @@
       if(f&&(!f.size||f.size>2*1024*1024||f.name.length>160))return status('请选择非空文件，文件名不超过 160 字，大小不超过 2 MiB。');
       const fields={id,tag:tag.value,day:date.value,title:name,text:value,url:link};
       status('');
-      if(record)return change({...fields,op:'edit',rev:record.rev},tab);
+      if(record)return change({...fields,op:'edit',rev:record.rev,...(shelf?{shelf}:{})},tab);
       let payload=null;
       if(f){
         busy(true);

@@ -184,3 +184,24 @@ html[data-nest="on"] :is(#model-button,#chat-route,#mcp-chat-button,#session-bud
 #nest-dialog .nest-empty .nest-art{display:none}
 #nest-dialog{background:var(--gt-canvas)}
 #nest-dialog .nest-card,#nest-dialog .nest-letter{background:var(--card);border:none;border-radius:20px;box-shadow:var(--gt-shadow-card)}
+
+/* Keep undo visible while the list refreshes, including an empty last page. */
+#nest-dialog .nest-notice:not([hidden]),#nest-dialog .nest-memo-info{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;
+}
+#nest-dialog .nest-notice{
+  margin:2px var(--pad) 8px;padding:2px 8px 2px 14px;background:var(--nest-wash);
+  border-radius:14px;font-size:14px;line-height:1.5;
+}
+#nest-dialog .nest-undo{min-width:70px;min-height:44px;font-weight:600;color:var(--gt-link)}
+#nest-dialog .nest-memo{width:100%;margin:5px 0 10px;padding:10px 13px;border-radius:12px;background:var(--shell)}
+#nest-dialog .nest-memo small{font-size:12px;color:var(--muted)}
+#nest-dialog .nest-memo p,#nest-dialog .nest-excerpt{
+  margin-top:4px;font-size:15px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;
+}
+#nest-dialog .nest-excerpt{
+  margin-top:0;padding:12px 15px;max-height:min(24dvh,180px);overflow:auto;
+  background:var(--nest-wash);border-radius:14px;font-family:var(--nest-serif);
+}
+#nest-dialog .nest-memo-info span{flex:none;font-variant-numeric:tabular-nums}
+#nest-dialog .nest-options .nest-danger{color:var(--gt-danger)}

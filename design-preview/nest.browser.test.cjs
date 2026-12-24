@@ -510,3 +510,109 @@ for(const engine of [chromium,webkit])test('Unfinished thoughts are optional, pr
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.closeAllConnections();server.close();}
 });
+
+for(const engine of [chromium,webkit])test('Independent inbox, timeline, favorite and letter memo in '+engine.name(),{timeout:160000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try{
+    browser=await engine.launch({headless:true});
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,
+      timezoneId:'Asia/Singapore',serviceWorkers:'block',reducedMotion:'reduce'});
+    page.setDefaultTimeout(22000);
+    const a='a'.repeat(32),b='b'.repeat(32),errors=[],posts=[],decisions=[],questions=[];
+    const paper={id:a,kind:'note',day:'2026-12-24',text:'灯下的那一页。',title:'',tag:'小记录',url:'',
+      pinned:true,starred:true,on_line:true,rev:3};
+    const letter={id:b,kind:'note',day:'2026-12-23',tag:'纸条',created:'2026-12-23T13:20:00Z',
+      creator:'ai',proactive:true,origin:'wake',viewed:false,title:'',url:'',text:'',rev:1};
+    const versions={home:{...paper},star:{...paper},timeline:{...paper},note:{...paper}};
+    const mock=(tab,payload)=>{
+      if(!payload){
+        const items=versions[tab].removed?[]:[versions[tab]];
+        if(tab==='note')items.push(letter);
+        return {items,next:'',pinned_note:tab==='note'&&!versions.note.removed?versions.note:null};
+      }
+      if(payload.op==='view')return {item:Object.assign(letter,{text:'钥匙放在窗边。',viewed:true})};
+      if(payload.op==='memo')return {item:Object.assign(letter,{memo:payload.memo,rev:++letter.rev})};
+      const item=versions[payload.shelf];
+      assert.equal(item.rev,payload.rev);
+      for(const copy of Object.values(versions))copy.rev++;
+      if(payload.op==='edit')item.text=payload.text;
+      else if(payload.op==='delete'){
+        item.removed=true;
+        return {deleted:a,shelf:payload.shelf,rev:item.rev};
+      }else if(payload.op==='restore')item.removed=false;
+      return {item};
+    };
+    page.on('pageerror',e=>errors.push(e.message));
+    page.on('dialog',async d=>{questions.push(d.message());if(decisions.shift())await d.accept();else await d.dismiss();});
+    await page.route('**/*',async route=>{
+      const req=route.request(),u=new URL(req.url());
+      if(u.origin!==origin)return route.abort();
+      if(u.pathname!=='/relay/app/nest')return route.continue();
+      const payload=req.postDataJSON();
+      if(payload)posts.push(payload);
+      const result=mock(u.searchParams.get('tab'),payload);
+      await route.fulfill({json:{ok:true,contract_version:1,...result}});
+    });
+    await page.goto(origin+'/design-preview/');
+    await page.evaluate(()=>{
+      GuitingNest.bind({request(path,opt){
+        if(!/^\/app\/nest(\?|$)/.test(path)||opt.cache!=='no-store')throw Error('Unexpected write');
+        return fetch('/relay'+path,opt);
+      }});
+      GuitingNest.open('note');
+    });
+    const find=s=>page.locator(s),box=find('#nest-dialog');
+    const card=id=>find('[data-entry="'+id+'"]');
+    const act=(within,name)=>within.getByRole('button',{name,exact:true}).tap();
+    const open=(id,name)=>card(id).locator('summary').tap().then(()=>act(card(id),name));
+    const verify=async(label)=>{
+      assert.ok(await find('#nest-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1),label);
+      if(process.env.MAIL_SHOTS)await page.screenshot({path:require('node:path').join(process.env.MAIL_SHOTS,engine.name()+'-'+label+'.png')});
+    };
+    const text=(id,s)=>card(id).locator('.nest-copy').filter({hasText:s}).waitFor();
+    const edit=async next=>{
+      await open(a,'编辑');await find('#nest-text').fill(next);await find('#nest-save').tap();await text(a,next);
+    };
+    await text(a,paper.text);assert.doesNotMatch(await card(b).textContent(),/钥匙|备注/);
+    await edit('只在信箱。');
+    await act(box,'时间线');await text(a,paper.text);await edit('只在时间线。');
+    await act(box,'纸条');await text(a,'只在信箱。');
+    await act(box,'收藏的纸条');await text(a,paper.text);
+    await act(box,'所有纸条');await text(a,'只在信箱。');
+    decisions.push(false,true);
+    await open(a,'删除');assert.equal(posts.filter(p=>p.op==='delete').length,0);
+    await act(card(a),'删除');await find('.nest-undo').waitFor();
+    await card(b).waitFor();assert.equal(await card(a).count(),0);await verify('removed');
+    assert.match(questions.at(-1),/仅从信箱/);
+    await act(box,'撤销');await text(a,'只在信箱。');
+    await act(box,'时间线');await text(a,'只在时间线。');
+    decisions.push(true);await open(a,'删除');await find('.nest-empty').waitFor();
+    assert.match(questions.at(-1),/仅从时间线/);await act(box,'撤销');await text(a,'只在时间线。');
+    await act(box,'纸条');await text(a,'只在信箱。');
+    await find('.nest-seal').tap();await text(b,'钥匙放在窗边。');
+    await open(b,'添加备注');
+    const memo=find('#nest-memo-text');await memo.fill('下次记得带上它。');
+    await verify('editor');
+    await find('#nest-save').tap();
+    await card(b).locator('.nest-memo p').filter({hasText:'下次记得带上它。'}).waitFor();
+    await page.setViewportSize({width:320,height:640});
+    await page.evaluate(()=>document.documentElement.dataset.relicTheme='hannibal');
+    await card(b).scrollIntoViewIfNeeded();await verify('memo');
+    await open(b,'编辑备注');await memo.fill('');await find('#nest-save').tap();
+    await text(b,'钥匙放在窗边。');assert.equal(await card(b).locator('.nest-memo').count(),0);
+    decisions.push(true);await open(a,'删除');await find('.nest-undo').waitFor();await card(b).waitFor();
+    await find('#nest-close').tap();await page.evaluate(()=>GuitingNest.open('note'));
+    await text(b,'钥匙放在窗边。');assert.equal(await card(a).count(),0);assert.equal(await find('.nest-undo').count(),0);
+    await act(box,'收藏的纸条');await text(a,paper.text);
+    await act(box,'时间线');await text(a,'只在时间线。');
+    assert.equal(await find('#nest-paper .nest-hand').textContent(),paper.text);
+    assert.deepEqual(posts.filter(p=>p.op==='edit').map(p=>p.shelf),['note','timeline']);
+    assert.ok(posts.filter(p=>p.op==='memo').every(p=>!('text' in p)&&p.id===b&&p.shelf==='note'));
+    assert.deepEqual(posts.filter(p=>p.op==='delete').map(p=>p.shelf),['note','timeline','note']);
+    assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('下次记得带上它')),false);
+    assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();server.close();}
+});
