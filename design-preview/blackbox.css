@@ -1,0 +1,38 @@
+#blackbox-dialog {
+  box-sizing:border-box;
+  width:min(428px,calc(100vw - 28px));
+  max-height:88dvh;
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:22px;
+  border:1px solid var(--line);
+  border-radius:24px;
+  background:var(--page);
+  color:var(--ink);
+  text-align:left;
+}
+#blackbox-dialog .sheet-header,#blackbox-content .bb-state,#blackbox-content .bb-line{
+  display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+}
+#blackbox-dialog .sheet-header{align-items:flex-start;border-bottom:1px solid var(--line);margin:0 0 19px;padding-bottom:12px}
+#blackbox-dialog .sheet-header>div{min-width:0}
+#blackbox-dialog h2,#blackbox-dialog h3{color:inherit;margin:0;line-height:1.4}
+#blackbox-dialog h2{font-size:20px;letter-spacing:.05em}
+#blackbox-dialog h3{font-size:16px;font-weight:600}
+#blackbox-dialog p,#blackbox-dialog blockquote{margin:11px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:14px;text-align:left;color:inherit}
+#blackbox-dialog #blackbox-window{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:3px 0 0}
+#blackbox-dialog .bb-detail,#blackbox-dialog #blackbox-window,#blackbox-status:not(:empty),
+#blackbox-content .bb-state span,#blackbox-content time{font-size:12px;color:var(--muted)}
+#blackbox-content .bb-state span{font-variant-numeric:tabular-nums}
+#blackbox-content blockquote{font-family:serif;font-size:15px;padding:4px 0 4px 12px;border-inline-start:2px solid var(--line);margin:18px 0}
+#blackbox-content button{min-height:42px;cursor:pointer;font:inherit;font-size:14px;color:var(--ink);border:1px solid var(--line);border-radius:24px;padding:7px 12px;background:transparent}
+#blackbox-content .bb-primary{width:100%;margin-top:6px;background:var(--ink);color:var(--page);border-color:transparent}
+#blackbox-content .bb-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+#blackbox-content .bb-actions button{flex:1 0 auto;padding:6px 10px;margin:0}
+#blackbox-content ol{padding:0;list-style:none;max-height:38dvh;overflow:auto;margin:11px 0;overscroll-behavior:contain}
+#blackbox-content li{padding:11px 0}
+#blackbox-content li+li{border-top:1px solid var(--line)}
+#blackbox-content li p{margin:6px 0 0}
+#blackbox-content strong{font-size:14px;font-weight:600}
+#blackbox-dialog #blackbox-status:empty{display:none}
+@media(max-width:360px){#blackbox-dialog{padding:18px 16px}#blackbox-content .bb-actions button{font-size:13px}}

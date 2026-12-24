@@ -484,7 +484,7 @@ test('5. Chat preserves active conversation (zero newChat/createSession) and the
   vm.runInNewContext(`${swJs}\nthis.__nav = navigationAllowed;\nthis.__validAsset = validAsset;\nthis.__CACHE = CACHE;\nthis.__PREFIX = PREFIX;`, swSandbox);
 
   assert.equal(swSandbox.__PREFIX, 'guiting-preview-shell-');
-  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261225-window-handoff-v1');
+  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261225-blackbox-v1');
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?view=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=chat')), true);
@@ -701,7 +701,7 @@ test('cache install bounds pending downloads, rejects a login wall, and excludes
   await sw.loadAll();
   assert.ok(peak>1&&peak<=10);
   assert.equal(written.size,sw.expected.length);
-  for(const f of ['handoff.js','handoff.css'])assert.ok(written.has('https://guiting.test/design-preview/'+f));
+  for(const f of ['handoff.js','handoff.css','blackbox.js','blackbox.css'])assert.ok(written.has('https://guiting.test/design-preview/'+f));
   bad=true;
   await assert.rejects(sw.loadAll(),/shell_asset_unavailable/);
   assert.equal(opens,1);

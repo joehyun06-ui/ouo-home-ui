@@ -865,6 +865,7 @@
     if(!session||privacy.blocked(session.id))return;
     privacy.sessionButton(client,session.id);
     window.GuitingHandoff?.menu(client,session);
+    window.GuitingBlackbox?.menu(client,session);
     window.GuitingNest?.wakeMenu?.(client,session);
     const owner=client,identity=owner.continuityInfo(session.id),renameSource=owner.state.sessions.find(s=>s.id===identity?.anchor_id)||session,continuationSource=owner.state.sessions.find(s=>s.id===owner.conversationOf(session.id))||session;window.GuitingDialogs.sessionActions({branches:session.provider==='invalid'?null:()=>openBranches(continuationSource,owner),context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),ledger:session.provider==='invalid'?null:()=>openLedger(session,owner),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),continuationLinks:session.provider==='invalid'?null:()=>openContinuationLinks(continuationSource,owner),continuationPending:!!owner.pendingContinuation(continuationSource.id),continuation:session.provider==='invalid'?null:()=>openContext(continuationSource,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:renameSource.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(renameSource.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
   function openMemoryReview(session,owner=client){
@@ -1346,6 +1347,7 @@
   });
   function render({resetHistory=false}={}) {
     window.GuitingHandoff?.check();
+    window.GuitingBlackbox?.check();
     if(!client || !active)return;
     privacy.guard();
     if(privacy.locked)return;
@@ -1565,6 +1567,18 @@
       onSaved:async()=>{ui.toast('录音已发送');await owner.sync(sid);await owner.refreshGeneration(sid);}});
     return true;
   }
+  window.GuitingBlackbox?.install({
+    client:()=>token?client:null, transport:()=>token?relay:null,
+    draft:(owner,sid,question)=>{
+      if(!owner||owner!==client||!token||sid!==owner.state.active||sid!==shownSession||
+         privacy.sensitive(sid)||currentBlocked()||privacy.busy||!owner.view().canSend||
+         owner.view().generationActive||file||owner.view().retainedAttachments.length||
+         input.value||input.disabled||input.readOnly)return false;
+      input.value=question;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      return true;
+    }
+  });
   window.GuitingHandoff?.install({
     client:()=>token?client:null, transport:()=>token?relay:null,
     resume:async(owner,sid,handoff,question)=>{
