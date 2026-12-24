@@ -1,0 +1,106 @@
+/* Shared desktop pages use the app's live palette, fonts and visual viewport. */
+#shared-pages {
+  --gutter:clamp(18px,5.75vw,32px);
+  --ink:color-mix(in srgb,var(--gt-text) 73%,var(--gt-canvas));
+  --paper:var(--gt-card);
+  --rule:color-mix(in srgb,var(--gt-text) 11%,transparent);
+  --book:var(--gt-font-serif,"Songti SC",serif);
+  position:fixed;inset:var(--viewport-top,0px) 0 var(--viewport-bottom,0px);margin:auto;
+  padding:0;border:0;background:var(--gt-canvas);color:var(--gt-text);
+  width:min(100%,540px);max-width:100%;min-width:0;max-height:var(--visible-height,100dvh);
+  height:min(var(--visible-height,100dvh),860px);border-radius:24px;box-shadow:var(--gt-shadow-card);
+  font:15px/1.6 var(--gt-font-sans);overflow:hidden;overflow-wrap:anywhere;text-align:left;
+}
+#shared-pages[open]{display:flex;flex-direction:column}
+#shared-pages::backdrop{background:rgba(15,12,10,.54);backdrop-filter:blur(8px)}
+#shared-pages *{box-sizing:border-box;min-width:0}
+#shared-pages :is(h2,h3,blockquote,p){margin:0}
+#shared-pages :is(button,input){appearance:none;box-shadow:none;letter-spacing:inherit;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit}
+#shared-pages button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;cursor:pointer;line-height:1.35;transition:opacity .18s}
+#shared-pages button:disabled{cursor:default;opacity:.32}
+#shared-pages button:active{opacity:.54}
+#shared-pages :is(button,input,blockquote):focus-visible{outline:2px solid var(--gt-focus);outline-offset:2px}
+#shared-pages svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#shared-pages .sp-nav{display:grid;align-items:center;grid-template-columns:1fr auto 1fr;padding:8px calc(var(--gutter) - 7px);flex:none}
+#shared-back{width:44px;justify-self:start}
+#shared-back svg{width:26px;height:26px}
+#shared-title{font:600 19px/1.5 var(--book);letter-spacing:.12em;outline:none;text-align:center}
+#shared-extra{justify-self:end;font-size:14px}
+#shared-extra button{padding:0 7px}
+#shared-content{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px var(--gutter) 24px;scrollbar-width:thin}
+#shared-status{flex:none;text-align:center;font-size:13px;color:var(--ink);padding:8px var(--gutter) 14px}
+#shared-status:empty{display:none}
+#shared-pages .sp-controls{display:flex;align-items:center;justify-content:center;gap:clamp(12px,5vw,26px);padding:18px 0 4px}
+#shared-pages .sp-primary{background:var(--gt-action);color:var(--gt-on-action);border-radius:30px;font-size:14px;padding:0 24px;min-width:126px}
+#shared-pages .sp-arrow{width:44px;background:var(--gt-hover);border-radius:50%}
+#shared-pages .sp-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--ink);padding:10px 0 0;margin-top:20px;border-top:1px solid var(--rule)}
+#shared-pages .sp-sync{font-size:13px;flex:none}
+#shared-pages .sp-sync svg{width:16px}
+#shared-pages .sp-empty{padding:20vh 20px 16vh;font-size:15px;color:var(--ink);text-align:center;line-height:2}
+#shared-pages .sp-count{font:14px/1.5 var(--book);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+
+/* Calendar order and an edge-to-edge photo viewer. */
+#shared-pages .sp-summary,#shared-pages .sp-section,#shared-pages .sp-written,#shared-pages .sp-source{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#shared-pages .sp-summary{padding:9px 0 16px;border-bottom:1px solid var(--rule);font-size:14px}
+#shared-pages .sp-summary .sp-count{color:var(--ink)}
+#shared-pages .sp-date{font:500 16px/1.5 var(--book);padding:16px 0 10px;letter-spacing:.04em}
+#shared-pages .sp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;overflow:hidden;border-radius:13px}
+#shared-pages .sp-thumb{aspect-ratio:1;position:relative;width:100%;overflow:hidden;background:var(--gt-raised);font-size:12px;color:var(--ink)}
+#shared-pages .sp-thumb:first-child:nth-last-child(5){grid-column:span 2;grid-row:span 2}
+#shared-pages .sp-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#shared-pages .sp-thumb:focus-visible{outline-offset:-4px}
+#shared-pages[data-viewer] #shared-content{display:flex;flex-direction:column;padding-inline:0}
+#shared-pages .sp-photo{position:relative;display:grid;flex:auto;min-height:130px;place-items:center;background:var(--gt-field);color:var(--ink);font-size:14px}
+#shared-pages .sp-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;-webkit-user-select:none;user-select:none}
+#shared-pages .sp-caption{font-size:13px;color:var(--ink);text-align:center;padding:20px 20px 0}
+#shared-pages .sp-caption strong{display:block;color:var(--gt-text);font:500 17px/1.65 var(--book);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* A piece of correspondence. Only the quote scrolls for long messages. */
+#shared-pages .sp-search{display:flex;align-items:center;gap:9px;background:var(--gt-field);padding:0 15px;border-radius:24px;color:var(--ink);margin:6px 0}
+#shared-pages .sp-search input{width:100%;height:44px;font-size:16px;outline:none;color:var(--gt-text)}
+#shared-pages .sp-search:focus-within{box-shadow:inset 0 0 0 1px var(--gt-outline)}
+#shared-pages .sp-search input::placeholder{font-size:14px;color:var(--ink)}
+#shared-pages .sp-roles{display:flex;justify-content:center;gap:14px;margin:10px 0 16px}
+#shared-pages .sp-roles button{position:relative;white-space:nowrap;padding:0 6px;overflow:hidden;font-size:14px;color:var(--ink);display:block;text-overflow:ellipsis}
+#shared-pages .sp-roles button:first-child,#shared-pages .sp-roles button:nth-child(2){flex:none}
+#shared-pages .sp-roles button[aria-pressed=true]{color:var(--gt-text);font-weight:550}
+#shared-pages .sp-roles button[aria-pressed=true]::after{content:'';position:absolute;left:calc(50% - 9px);bottom:2px;width:18px;height:2px;border-radius:2px;background:currentColor}
+#shared-pages .sp-letter{position:relative;isolation:isolate;background:var(--paper);padding:22px clamp(18px,6vw,32px) 18px;display:flex;flex-direction:column;min-height:clamp(290px,45dvh,450px);border-radius:18px;overflow:hidden}
+#shared-pages .sp-letter::after{content:'';background:url(relic-assets/10_moth.png) center/contain no-repeat;width:108px;height:94px;position:absolute;right:5%;bottom:16%;transform:rotate(11deg);opacity:.12;z-index:-1;pointer-events:none}
+#shared-pages .sp-written,#shared-pages .sp-source{font-size:13px;color:var(--ink)}
+#shared-pages .sp-written strong{color:var(--gt-text);font-weight:500}
+#shared-pages .sp-written span,#shared-pages .sp-source .sp-count{flex:none}
+#shared-pages .sp-mark{font:70px/.95 Georgia,serif;opacity:.28;height:40px;margin:24px 0 8px}
+#shared-pages .sp-quote{font:400 clamp(18px,5vw,22px)/1.95 var(--book);white-space:pre-wrap;letter-spacing:.04em;max-height:38dvh;overflow:auto;margin:0 0 30px;padding:0 0 4px}
+#shared-pages .sp-source{margin-top:auto;border-top:1px solid var(--rule);padding-top:13px}
+#shared-pages .sp-source span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#shared-pages .sp-shuffle{font-size:14px;padding:0 12px}
+
+/* The pinned note and timeline are live views of the same Nest records. */
+#shared-pages .sp-identity{text-align:center;padding:2px 0 18px}
+#shared-pages .sp-identity .sp-art{height:clamp(90px,16dvh,152px);width:65%;margin:0 auto;object-fit:contain}
+#shared-pages .sp-names{display:flex;justify-content:center;align-items:center;gap:16px;font:500 22px/1.5 var(--book);letter-spacing:.09em}
+#shared-pages .sp-names span:nth-child(2){font-size:16px;color:var(--ink);flex:none}
+#shared-pages .sp-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 -8px 12px}
+#shared-pages .sp-shortcuts button{flex-direction:column;gap:4px;font-size:13px;padding:6px 0}
+#shared-pages .sp-shortcuts img{width:43px;height:43px;object-fit:contain}
+#shared-pages .sp-section{margin-top:10px}
+#shared-pages .sp-section h3{font:550 17px/1.5 var(--book);letter-spacing:.09em}
+#shared-pages .sp-more{font-size:13px;color:var(--ink);gap:2px;flex-direction:row-reverse}
+#shared-pages .sp-more svg,#shared-pages .sp-item svg{width:15px}
+#shared-pages .sp-item,#shared-pages .sp-empty-link{width:100%;text-align:left;justify-content:flex-start}
+#shared-pages .sp-paper .sp-item{display:flex;align-items:flex-start;flex-direction:column;border-radius:15px;gap:13px;padding:18px 20px 14px;background:var(--paper);font:400 17px/1.85 var(--book);letter-spacing:.025em}
+#shared-pages .sp-item small{font:13px/1.4 var(--book);color:var(--ink);letter-spacing:.05em;font-variant-numeric:tabular-nums}
+#shared-pages .sp-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;white-space:pre-line}
+#shared-pages .sp-paper small{align-self:flex-end}
+#shared-pages .sp-timeline .sp-item{padding:13px 0;border-bottom:1px solid var(--rule);gap:13px;display:grid;grid-template-columns:80px minmax(0,1fr) 15px}
+#shared-pages .sp-timeline .sp-preview{font-size:14px;-webkit-line-clamp:2;line-height:1.65}
+#shared-pages .sp-muted,#shared-pages .sp-empty-link{color:var(--ink);font-size:14px}
+@media(max-width:560px){
+  #shared-pages{border-radius:0;height:var(--visible-height,100dvh);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+}
+@media(max-width:355px){
+  #shared-pages .sp-roles{gap:6px}
+  #shared-pages .sp-foot{flex-wrap:wrap}
+  #shared-pages .sp-controls{gap:12px}
+}

@@ -335,5 +335,8 @@
   });
   window.addEventListener('pageshow',()=>schedule(220));
   if(channel)channel.onmessage=()=>schedule(120);
-  window.GuitingMirror=Object.freeze({sync,open,prepareUpdate(){if(busy||dirty())throw Error('mirror_busy');}});
+  function names(){
+    return state?{human:state[me]||'绒绒',ai:state[ai]||'晏川'}:{human:'绒绒',ai:'晏川'};
+  }
+  window.GuitingMirror=Object.freeze({sync,open,names,prepareUpdate(){if(busy||dirty())throw Error('mirror_busy');}});
 })();

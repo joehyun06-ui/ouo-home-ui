@@ -77,6 +77,7 @@
   <script src="elevenlabs.js" defer></script>
   <script src="voice-reply.js" defer></script>
   <script src="private-room.js" defer></script>
+  <script src="shared-pages.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
@@ -84,6 +85,7 @@
   <link rel="stylesheet" href="worldbook.css">
   <link rel="stylesheet" href="core-settings.css">
   <link rel="stylesheet" href="listening.css">
+  <link rel="stylesheet" href="shared-pages.css">
   <link rel="stylesheet" href="nest.css">
   <link rel="stylesheet" href="interaction-mode.css">
   <link rel="stylesheet" href="mirror.css">
@@ -210,7 +212,7 @@
                     <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/37_bat_book_page.png" alt="日记" /></div>
                     <span class="rd-relic-label">日记</span>
                   </button>
-                  <button type="button" class="rd-app-cell" data-relic-action="album">
+                  <button type="button" class="rd-app-cell" data-relic-action="album" data-shared-page aria-haspopup="dialog" aria-controls="shared-pages">
                     <div class="rd-icon-well"><img class="rd-relic-img" src="relic-assets/10_moth.png" alt="相册" /></div>
                     <span class="rd-relic-label">相册</span>
                   </button>
@@ -254,8 +256,8 @@
                     <img class="moon-on-clean" src="relic-assets/45_full_moon.png" alt="" style="width:56px;height:56px;opacity:0.34;" />
                   </div>
 
-                  <!-- Row 2, Col 3: 回响 (REAL conversation list / continuation) -->
-                  <button type="button" class="rd-app-cell" data-relic-action="echo" style="grid-column:3; grid-row:2; align-self:center;">
+                  <!-- Row 2, Col 3: 回响 · 对话摘录 -->
+                  <button type="button" class="rd-app-cell" data-relic-action="echo" data-shared-page aria-haspopup="dialog" aria-controls="shared-pages" style="grid-column:3; grid-row:2; align-self:center;">
                     <div class="rd-icon-well"><img class="rd-relic-img invert-on-clean" src="relic-assets/05_intertwined_antlers_s.png" alt="回响" /></div>
                     <span class="rd-relic-label">回响</span>
                   </button>
@@ -333,7 +335,7 @@
                 <img class="rd-dock-relic" src="relic-assets/01_clock_wall_round.png" alt="" />
                 <span class="rd-dock-label">记忆</span>
               </button>
-              <button type="button" class="rd-dock-item" data-relic-action="us" aria-label="我们">
+              <button type="button" class="rd-dock-item" data-relic-action="us" data-shared-page aria-haspopup="dialog" aria-controls="shared-pages" aria-label="我们">
                 <img class="rd-dock-relic" src="relic-assets/13_heart_padlock.png" alt="" />
                 <span class="rd-dock-label">我们</span>
               </button>
@@ -1010,6 +1012,15 @@
     <p id="core-notice" role="status" aria-live="polite"></p>
     <footer id="core-actions"></footer>
     <input type="file" accept=".md,.markdown,text/markdown" id="core-import" hidden>
+  </dialog>
+  <dialog id="shared-pages" aria-labelledby="shared-title">
+    <header class="sp-nav">
+      <button type="button" id="shared-back" aria-label="返回"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+      <h2 id="shared-title" tabindex="-1"></h2>
+      <div id="shared-extra"></div>
+    </header>
+    <div id="shared-content"></div>
+    <div id="shared-status" role="status"></div>
   </dialog>
   <dialog id="listen-dialog" aria-labelledby="listen-title">
     <header>

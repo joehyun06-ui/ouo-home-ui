@@ -428,12 +428,32 @@
       }
       return results;
     }
-    async function prepareSearch({isCurrent=()=>true,onProgress=()=>{}}={}){
+    // Read only committed messages from existing rooms. Opening a gallery must
+    // not create empty rooms, change selected versions or touch drafts.
+    function* sharedHistory(){
+      // Pausing the transport (offline mode) preserves locally available text.
+      if(closed)return;
+      for(const session of visibleSessions()){
+        const conversationId=session.id,sessionId=selectedVersion(conversationId);
+        if(deletedIds.has(sessionId)||deleting.has(conversationId)||isSensitive(conversationId)||isSensitive(sessionId))continue;
+        for(const message of rooms.get(sessionId)?.messages.values()||[]){
+          const meta=message.meta||{};
+          if(message.streaming||message.incomplete||message.private||message.whisper||
+             meta.private||meta.whisper||meta.web_deleted||meta.incomplete||!Number.isSafeInteger(message.id)||message.id<=0)continue;
+          if(message.from==='human'&&['user','voice'].includes(message.kind)||message.from==='ai'&&message.kind==='reply'){
+            yield {conversationId,sessionId,title:session.title||'新的日常',message};
+          }
+        }
+      }
+    }
+    async function prepareSearch({isCurrent=()=>true,onProgress=()=>{},selectedOnly=false}={}){
       const progress={done:0,total:0,failed:0,offline:state.status!=='online'};
       if(closed||!isCurrent()||progress.offline)return progress;
       try{await refreshSessions();}catch{progress.failed++;}
       if(closed||!isCurrent())return progress;
-      const ids=[...state.sessions.map(s=>s.id),...(state.legacyAvailable?[LEGACY]:[])].filter(id=>!isSensitive(id));progress.total=ids.length;onProgress({...progress});
+      const candidates=selectedOnly?visibleSessions().filter(s=>!isSensitive(s.id)).map(s=>selectedVersion(s.id)):
+        [...state.sessions.map(s=>s.id),...(state.legacyAvailable?[LEGACY]:[])];
+      const ids=candidates.filter(id=>!isSensitive(id));progress.total=ids.length;onProgress({...progress});
       let next=0;
       await Promise.all([0,1].map(async()=>{
         while(!closed&&isCurrent()&&next<ids.length){
@@ -1545,7 +1565,7 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,privacyFamily,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,enqueue,pendingAction,reloadPending,queueSignal:storage?.queueSignal,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,
+    return {state,start,sync,privacyFamily,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,enqueue,pendingAction,reloadPending,queueSignal:storage?.queueSignal,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,sharedHistory,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,steerGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf,isRecording,transcriptOf};

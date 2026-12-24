@@ -32,8 +32,8 @@
   const PLANNED_SPACES = {
     us: {
       title: '我们',
-      status: 'PLANNED · 关系壳层',
-      body: '「我们」用于留存两个人的共同生活痕迹、近期小事与纪念节点，不设亲密度分数或 KPI 式签到。当前后端关系存储尚未接入，此处保持安静的界面壳层。'
+      status: '尚未连接',
+      body: '登录归汀后，可以在这里查看小窝的置顶纸条和时间线。'
     },
     diary: {
       title: '日记',
@@ -42,8 +42,13 @@
     },
     album: {
       title: '相册',
-      status: 'PLANNED · 视觉痕迹标本',
-      body: '未来汇总真实聊天图片与收藏影像。当前尚未独立建库，已有聊天图片仍完整保留在真实会话中。'
+      status: '尚未连接',
+      body: '登录归汀后，可以按日期翻看普通对话中发送的图片。'
+    },
+    echo: {
+      title: '回响',
+      status: '尚未连接',
+      body: '登录归汀后，可以翻看我们说过的话，也可以从这里回到原消息。'
     },
     letters: {
       title: '信箱',
@@ -594,6 +599,14 @@
       const target = e.target.closest('[data-relic-action]');
       if (!target) return;
       const action = target.dataset.relicAction;
+      // The wordmark and pinned paper keep their direct shortcuts.
+      if (target.hasAttribute?.('data-shared-page')) {
+        if (authTransitioning || !hasAuthenticatedLiveSession()) {
+          openSpaceDialog(action);
+          return;
+        }
+        if (window.GuitingSharedPages?.open(action)) return;
+      }
       const shelves = { us:'note', diary:'diary', album:'media', letters:'note', timeline:'timeline' };
       if (Object.hasOwn(shelves,action) && !authTransitioning && hasAuthenticatedLiveSession() &&
           window.GuitingNest?.open(shelves[action])) return;

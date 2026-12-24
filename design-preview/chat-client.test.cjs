@@ -249,7 +249,9 @@ test('quick cached version jumps serialize server selection and resist stale lis
   });
   try{
     await f.client.start();f.streams.at(-1).onopen();await f.client.sync();f.client.receive(reply(2,'original','a'));f.client.receive(reply(20,'version','v'));
+    assert.deepEqual([...f.client.sharedHistory()].map(r=>r.message.id),[2]);
     await f.client.openReference({conversationId:'a',sessionId:'v',messageId:20});await entered.promise;
+    assert.deepEqual([...f.client.sharedHistory()].map(r=>r.message.id),[20]);
     await f.client.refreshSessions();assert.equal(f.client.selectedVersion('a'),'v');
     await f.client.openReference({conversationId:'a',sessionId:'a',messageId:2});await f.client.refreshSessions();assert.equal(f.client.selectedVersion('a'),'a');
     hold.resolve();await f.client.prepareUpdate();assert.deepEqual(writes,['v','a']);assert.equal(selected,'a');assert.equal(f.client.state.active,'a');
@@ -947,4 +949,31 @@ test('Pending topics exclude locked windows from ordinary and sensitive sends',a
       await f.client.flush();assert.equal(JSON.stringify(f.storage.value).includes('pending_windows'),false);
     }finally{await f.client.close();}
   }
+});
+
+test('shared pages only enumerate committed ordinary messages and skip sensitive rooms during sync',async()=>{
+  let hide=true;
+  const f=fixture(path=>{
+    if(!path.startsWith('/app/history'))return;
+    const sid=new URL(path,'https://fixture.test').searchParams.get('session_id');
+    if(sid==='b')return {messages:[human(11,'protected','b')]};
+    const hidden=(id,flag)=>({...human(id,'excluded'),meta:{api_session:'a',[flag]:true}});
+    return {messages:[human(1,'first'),reply(2,'second'),hidden(3,'whisper'),hidden(4,'private'),
+      hidden(5,'web_deleted'),hidden(6,'incomplete'),{...reply(7,'trace'),kind:'thinking'}]};
+  },undefined,{isSensitive:id=>hide&&id==='b'});
+  try{
+    await f.client.start();f.streams[0].onopen();f.client.draft('unsent');
+    const list=()=>[...f.client.sharedHistory()].map(r=>r.message.id).sort((a,b)=>a-b);
+    assert.deepEqual(list(),[1,2]);
+    const progress=await f.client.prepareSearch({selectedOnly:true});assert.equal(progress.total,1);
+    assert.equal(f.client.view().draft,'unsent');assert.equal(f.client.state.active,'a');
+    hide=false;await f.client.prepareSearch({selectedOnly:true});
+    assert.deepEqual(list(),[1,2,11]);
+    hide=true;assert.deepEqual(list(),[1,2]);
+    f.client.pause();
+    const before=f.calls.length;
+    assert.equal((await f.client.prepareSearch({selectedOnly:true})).offline,true);
+    assert.deepEqual(list(),[1,2]);assert.equal(f.calls.length,before);
+  }finally{await f.client.close();}
+  assert.equal([...f.client.sharedHistory()].length,0);
 });

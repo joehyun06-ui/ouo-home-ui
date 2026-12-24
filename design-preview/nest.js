@@ -58,9 +58,12 @@
   $('#nest-logout').onclick=()=>$('#live-logout').click();
   window.addEventListener('storage',e=>{if(!e.key||e.key===pref)mode();});
 
-  async function request(own,suffix='',post=null){
+  async function request(own,suffix='',post=null,signal){
     if(!current(own))throw Error('login');
     const c=new AbortController(),timer=setTimeout(()=>c.abort(),25000);active.add(c);
+    const stop=()=>c.abort();
+    if(signal?.aborted)stop();
+    else signal?.addEventListener('abort',stop,{once:true});
     try{
       const r=await own.request('/app/nest'+suffix,{cache:'no-store',signal:c.signal,redirect:'error',
         ...(post?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(post)}:{})});
@@ -68,7 +71,7 @@
       if(!current(own))throw Error('login');
       if(!r.ok||v.ok!==true||v.contract_version!==1)throw Error(v.error||'load');
       return v;
-    }finally{active.delete(c);clearTimeout(timer);}
+    }finally{active.delete(c);clearTimeout(timer);signal?.removeEventListener('abort',stop);}
   }
   function safeUrl(s){
     if(!/^https?:\/\/[^\s\\]+$/i.test(s))return '';
@@ -623,7 +626,14 @@
     trigger.id='session-wake';trigger.setAttribute('aria-haspopup','dialog');
     $('#session-context').after(trigger);
   }
-  window.GuitingNest=Object.freeze({bind,clear,open,collect,wakeMenu,prepareUpdate(){
+  async function overview(tab,signal){
+    if(!owner||!['home','timeline'].includes(tab))throw Error('unavailable');
+    const result=await request(owner,'?tab='+tab,null,signal);
+    if(!Array.isArray(result.items))throw Error('load');
+    return result.items.filter(item=>item&&!concealed(item)&&!concealed({source:item.mentioned})&&
+      !(item.creator==='ai'&&item.proactive&&!item.viewed)).slice(0,tab==='home'?1:3);
+  }
+  window.GuitingNest=Object.freeze({bind,clear,open,collect,wakeMenu,overview,prepareUpdate(){
     if(writing||dirty)throw Error('nest_busy');
   }});
 })();

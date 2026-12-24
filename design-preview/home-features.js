@@ -55,6 +55,7 @@
   function notify(){revision++;signature='';updateEditorControls();context?.onChange();renderSaved();}
   function clear(){
     window.GuitingKeepsakes?.bind(null);
+    window.GuitingSharedPages?.bind(null);
     window.GuitingPortable?.bind(null);window.GuitingNest?.clear();epoch++;context=null;items=[];ready=false;loadError='';editor=null;signature='';revision++;
     setFilter('all');$('#favorite-dialog').close();$('#favorite-text').value='';$('#saved-items').replaceChildren();$('#saved-search').value='';
     $('#saved-feedback').textContent='连接归汀后查看当前设备的收藏。';$('#saved-count').textContent='';
@@ -62,6 +63,7 @@
   async function bind(next){
     clear();context=next;window.GuitingPortable?.bind(next);window.GuitingNest?.bind(next);
     window.GuitingKeepsakes?.bind(next);
+    window.GuitingSharedPages?.bind(next);
     $('#saved-samples').hidden=true;$('#saved-real').hidden=false;await refresh();
   }
   async function refresh(){
