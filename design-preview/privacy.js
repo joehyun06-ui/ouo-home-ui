@@ -319,6 +319,7 @@
         if(client!==owner||scope!==target||screen)return;
       }
       if(!save({private:{...config.private,[scope]:list}})){grant=before;return;}
+      if(!was)for(const member of group)void window.GuitingHandoff?.protect(member,scope,transport);
       if(!was&&isChat()&&sensitive(active()))window.GuitingPreview.showPage('list');
       if(config.notify)void publish().catch(()=>announce('暂时只显示新消息提示。'));
       announce(was?'已解除本机敏感会话锁':'已上锁，首页预览和普通搜索已隐藏');

@@ -1,12 +1,12 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261225-listening-switch-v1';
+const CACHE = 'guiting-preview-shell-20261225-window-handoff-v1';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
 const ASSETS = [
-  'listening.js','listening.css','shared-pages.js','shared-pages.css',
+  'handoff.js','handoff.css','listening.js','listening.css','shared-pages.js','shared-pages.css',
   'keepsake-data.js','keepsakes.js','keepsakes.css',
   'index.html','manifest.webmanifest','preview.css','appearance.css','live-chat.css','public-process.css','inner-trace.css','pwa.css','privacy.css','privacy-core.js','notification-policy.js','privacy.js','portable-data.js','portable.js','portable.css',
   'mcp-chat.js','mcp-chat.css','usage-ledger-data.js','usage-ledger.js','usage-ledger.css','home-data.js','home-features.js','home-features.css','continuation-editor.js','continuation-links.js','continuation-outcomes.js','continuation-history.js','continuation-search.js','context-stages.js','session-context.js','session-context.css','branch-map.js','branch-map.css','worldbook.js','worldbook.css','skill-zip.js','core-settings.js','core-settings.css','nest.js','nest.css','interaction-mode.js','interaction-mode.css','mirror.js','mirror.css','moment.js','moment.css','private-room.js','private-room.css','elevenlabs.js','voice-reply.js','elevenlabs.css','memory-evidence.js','memory-confirm-review.js',
@@ -44,7 +44,7 @@ async function validAsset(url, response, html) {
 async function fillCache(){
   // Validate every response before publishing the bundle. Login redirects,
   // error pages and failed downloads cannot replace the working offline UI.
-  const assets=await Promise.all(ASSETS.map(async url=>{
+  async function fetchAsset(url){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     try{
       const response=await fetch(new Request(url,{cache:'reload',credentials:'same-origin',signal:controller.signal}));
@@ -54,7 +54,19 @@ async function fillCache(){
       if(!await validAsset(url,response,url===SHELL?new TextDecoder().decode(body):undefined))throw new Error('shell_asset_unavailable');
       return [url,new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers})];
     }finally{clearTimeout(timer);}
-  }));
+  }
+  // The browser queues requests on slow links. Start each deadline only
+  // when a download slot opens, without caching a partially checked build.
+  const assets=[];
+  let next=0;
+  async function download(){
+    while(next<ASSETS.length){
+      const index=next++;
+      try{assets[index]=await fetchAsset(ASSETS[index]);}
+      catch(error){next=ASSETS.length;throw error;}
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(10,ASSETS.length)},download));
   const cache=await caches.open(CACHE);
   await Promise.all(assets.map(([url,response])=>cache.put(url,response)));
 }

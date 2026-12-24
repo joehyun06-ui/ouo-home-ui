@@ -1,0 +1,27 @@
+#handoff-dialog{box-sizing:border-box;width:min(440px,calc(100vw - 24px));max-height:88dvh;overflow:auto;overscroll-behavior:contain;padding:22px 21px;border:1px solid var(--line);border-radius:24px;color:var(--ink);background:var(--page);text-align:left}
+#handoff-dialog .sheet-header{display:flex;justify-content:space-between;align-items:flex-start;margin:0 0 10px;gap:10px}
+#handoff-dialog h2,#handoff-dialog h3{margin:0;letter-spacing:.05em;font-weight:500}
+#handoff-dialog h3{font-size:17px;margin-bottom:10px}
+#handoff-dialog p{font-size:13px;line-height:1.65;margin:5px 0;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+#handoff-dialog #handoff-window{max-width:260px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#handoff-dialog small{font-size:12px;color:var(--muted)}
+#handoff-dialog section{padding:16px 0;border-top:1px solid var(--line)}
+#handoff-dialog button:not(.icon-button){font:inherit;font-size:14px;min-height:42px;letter-spacing:.02em;cursor:pointer}
+#handoff-dialog button:disabled{opacity:.48;cursor:default}
+#handoff-dialog .gh-toggle{display:flex;align-items:center;gap:10px;font-size:14px;min-height:40px;cursor:pointer}
+#handoff-dialog input[type=checkbox]{width:18px;height:18px;accent-color:var(--ink)}
+#handoff-dialog .gh-line,#handoff-dialog .gh-footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#handoff-dialog .gh-paper,#handoff-dialog .gh-snippet{border-radius:14px;padding:10px 13px 6px;background:color-mix(in srgb,var(--ink) 5%,transparent)}
+#handoff-dialog .gh-paper p{font-size:15px;line-height:1.75;color:var(--ink)}
+#handoff-dialog .gh-edit{display:grid;gap:6px;margin:13px 0 6px;font-size:14px}
+#handoff-dialog .gh-edit small{text-align:right}
+#handoff-dialog textarea{box-sizing:border-box;min-width:0;resize:vertical;width:100%;font:inherit;font-size:16px;line-height:1.55;padding:11px;border:1px solid var(--line);border-radius:13px;color:var(--ink);background:transparent}
+#handoff-dialog .gh-save,#handoff-dialog .gh-primary{display:block;width:100%;border-radius:14px;margin-top:7px;color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent)}
+#handoff-dialog .gh-primary{background:var(--ink);color:var(--page)}
+#handoff-dialog .gh-footer{border-top:1px solid var(--line);padding-top:5px;margin-top:10px}
+#handoff-dialog .gh-hint{font-size:12px}
+#handoff-dialog #handoff-feedback{color:var(--ink)}
+#handoff-dialog #handoff-feedback:empty{margin:0}
+#handoff-dialog #handoff-pause{color:var(--danger,#924638)}
+#handoff-dialog #handoff-close{flex-shrink:0}
+#handoff-dialog #handoff-close svg{height:18px;width:18px}

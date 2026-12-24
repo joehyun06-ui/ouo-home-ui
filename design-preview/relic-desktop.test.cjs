@@ -484,7 +484,7 @@ test('5. Chat preserves active conversation (zero newChat/createSession) and the
   vm.runInNewContext(`${swJs}\nthis.__nav = navigationAllowed;\nthis.__validAsset = validAsset;\nthis.__CACHE = CACHE;\nthis.__PREFIX = PREFIX;`, swSandbox);
 
   assert.equal(swSandbox.__PREFIX, 'guiting-preview-shell-');
-  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261225-listening-switch-v1');
+  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261225-window-handoff-v1');
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?view=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=chat')), true);
@@ -680,3 +680,30 @@ test('11. auth switch clears a populated Hero, old link and details and discards
   assert.equal(h.heroImg.src, heroPlaceholder);
   assert.equal(h.heroWidget.dataset.sourceState, 'placeholder');
 });
+
+test('cache install bounds pending downloads, rejects a login wall, and excludes the bridge', async () => {
+  let pending=0,peak=0,bad=false,opens=0;
+  const written=new Set(), types={'.html':'text/html','.js':'application/javascript','.css':'text/css',
+    '.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
+  const sw={self:{location:{href:'https://guiting.test/design-preview/sw.js'},addEventListener(){}},
+    URL,Request,Response,setTimeout,clearTimeout,AbortController,TextDecoder,
+    caches:{open:async()=>{opens++;return {put:async url=>{written.add(url);}};}},
+    fetch:async req=>{
+      const p=new URL(req.url).pathname;
+      assert.ok(!p.includes('/relay/')&&!p.includes('/app/'));
+      peak=Math.max(peak,++pending);
+      await new Promise(r=>setImmediate(r));pending--;
+      const fail=bad&&p.endsWith('/handoff.js');
+      const content=fail?'<html>login</html>':fs.readFileSync(path.join(REPO_ROOT,p));
+      return new Response(content,{headers:{'Content-Type':fail?'text/html':types[path.extname(p)]}});
+    }};
+  vm.runInNewContext(swJs+'\nthis.loadAll=fillCache;this.expected=ASSETS;',sw);
+  await sw.loadAll();
+  assert.ok(peak>1&&peak<=10);
+  assert.equal(written.size,sw.expected.length);
+  for(const f of ['handoff.js','handoff.css'])assert.ok(written.has('https://guiting.test/design-preview/'+f));
+  bad=true;
+  await assert.rejects(sw.loadAll(),/shell_asset_unavailable/);
+  assert.equal(opens,1);
+});
+

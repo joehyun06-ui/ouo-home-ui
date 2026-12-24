@@ -484,6 +484,9 @@
       moreActions:add=>{
         if(canExport&&!m.incomplete&&Number.isSafeInteger(m.id)&&['user','voice','reply'].includes(m.kind)&&window.GuitingNest)
           add('letter','收进小窝',()=>window.GuitingNest.collect(owner,sessionId,m),view.versionBusy,true);
+        if(canExport&&m.from==='ai'&&m.kind==='reply'&&hasText&&!m.incomplete&&Number.isSafeInteger(m.id)&&
+            !privacy.sensitive(sessionId)&&window.GuitingHandoff?.ordinary(m))
+          add('letter','带到官端',()=>window.GuitingHandoff.open(owner,sessionId,m),view.versionBusy,true);
         if(retryId)add('retry','重新生成',()=>retryUnanswered(m,retryId),view.stoppedPrompt!==m.id&&!view.canDeleteMessage);
         if(rewrite&&m.from==='ai'&&m.kind==='reply'&&hasText&&!m.incomplete){
           add('edit','局部改写预览',()=>rewrite.open(m.text,()=>owner===client&&!!token&&sessionId===owner.state.active&&
@@ -861,6 +864,7 @@
   function sessionActions(session=client?.view().session){
     if(!session||privacy.blocked(session.id))return;
     privacy.sessionButton(client,session.id);
+    window.GuitingHandoff?.menu(client,session);
     window.GuitingNest?.wakeMenu?.(client,session);
     const owner=client,identity=owner.continuityInfo(session.id),renameSource=owner.state.sessions.find(s=>s.id===identity?.anchor_id)||session,continuationSource=owner.state.sessions.find(s=>s.id===owner.conversationOf(session.id))||session;window.GuitingDialogs.sessionActions({branches:session.provider==='invalid'?null:()=>openBranches(continuationSource,owner),context:session.provider==='invalid'?null:()=>openContext(session,owner),budget:session.provider==='invalid'?null:()=>openContext(session,owner,'budget'),ledger:session.provider==='invalid'?null:()=>openLedger(session,owner),memory:session.provider==='invalid'?null:()=>openMemory(session,owner),memoryReview:session.provider==='invalid'||!window.GuitingMemoryConfirmReview?.isEnabled()?null:()=>openMemoryReview(session,owner),continuationLinks:session.provider==='invalid'?null:()=>openContinuationLinks(continuationSource,owner),continuationPending:!!owner.pendingContinuation(continuationSource.id),continuation:session.provider==='invalid'?null:()=>openContext(continuationSource,owner,'continuation'),rename:session.provider==='invalid'?null:()=>window.GuitingDialogs.askRename({value:renameSource.title||'新的日常',onSave:async title=>{if(owner!==client)throw new Error('登录状态已变化，请重新打开会话。');try{await owner.renameSession(renameSource.id,title);render();ui.toast('会话名称已更改');}catch{throw new Error('名称尚未确认保存，请联网后同步列表再试。');}}}),remove:()=>askDeleteSession(session)});}
   function openMemoryReview(session,owner=client){
@@ -1341,6 +1345,7 @@
       request:(...args)=>transport.request(...args),settings:()=>openContext(session,owner)};
   });
   function render({resetHistory=false}={}) {
+    window.GuitingHandoff?.check();
     if(!client || !active)return;
     privacy.guard();
     if(privacy.locked)return;
@@ -1457,6 +1462,7 @@
       const storage=await window.GuitingChatStore(relay.baseUrl,token);
       const next=window.GuitingChat.create({api:relay,storage,onChange:scheduleRender,isSensitive:hiddenSession});
       client=next;privacy.link(client,storage.privacyScope,relay);
+      window.GuitingHandoff?.flush(storage.privacyScope,relay);
       try{enterLiveUI();}catch(cause){
         // A client that has not restored its storage must not save an empty session on pagehide.
         client=null;token='';privacy.link(null);
@@ -1559,6 +1565,18 @@
       onSaved:async()=>{ui.toast('录音已发送');await owner.sync(sid);await owner.refreshGeneration(sid);}});
     return true;
   }
+  window.GuitingHandoff?.install({
+    client:()=>token?client:null, transport:()=>token?relay:null,
+    resume:async(owner,sid,handoff,question)=>{
+      if(!owner||owner!==client||!token||sid!==owner.state.active||sid!==shownSession||
+         privacy.sensitive(sid)||currentBlocked()||privacy.busy||!owner.view().canSend||
+         owner.view().generationActive||file||owner.view().retainedAttachments.length)throw Error('handoff_not_ready');
+      rememberDraft();displayEnd=null;
+      const result=await owner.send({handoff,question});
+      if(!result)throw Error('handoff_unconfirmed');
+      return result;
+    }
+  });
   window.GuitingLive={openMemorySpace,openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
     prepareUpdate:async()=>{window.GuitingMoment?.prepareUpdate();window.GuitingMirror?.prepareUpdate();interactionMode?.prepareUpdate();if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
   window.GuiTingProviderHost={hasModelRouting:()=>client?.state.capabilities?.model_routing===1,request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
