@@ -202,13 +202,21 @@ for (const engine of [chromium,webkit]) test('No passive music request, expired 
   }
 });
 
-function roomFixture(posts) {
-  const ids=['345','346'];
+function roomFixture(posts,simulation={}) {
+  const ids=simulation.ids || ['345','346'];
   const state={ok:true,version:1,rev:'room',account:{id:'202',name:'模拟听友'},
     phase:'live',session:'',peer:'301',issue:''};
   const song=state.playing={song_id:'345',frame:'0',status:'PLAY',duration:90000,ms:0,lyric:{},
-    title:'模拟曲 345',artist:'测试乐团',queue_revision:'a',queue_size:2,can_previous:true,can_next:true,ordered:true,can_add:true};
+    title:'模拟曲 345',artist:'测试乐团',queue_revision:'a',queue_size:ids.length,can_previous:true,can_next:true,ordered:true,can_add:true};
   const row=id=>({id,title:'模拟曲 '+id,artist:'测试乐团',album:'样例专辑',duration:90000});
+  simulation.update=(status,present)=>{
+    if(present && !ids.includes('347'))ids.push('347');
+    if(!present && ids.at(-1)==='347')ids.pop();
+    song.queue_size=ids.length;
+    song.queue_revision=song.frame=String(+song.frame+1);
+    state.last_enqueue={song:'347',title:'模拟曲 347',artist:'测试乐团',by:'codex',state:status,
+      present,confirmed:status==='confirmed',position:present?ids.length:null,page:present?2:null};
+  };
   return async route=>{
     const req=route.request(),out=extra=>route.fulfill({json:{...state,...extra}});
     if(req.method()==='GET')return out();
@@ -217,7 +225,10 @@ function roomFixture(posts) {
     assert.equal(body.rev,state.rev);
     if(body.op==='search')return out({results:[row('347'),{...row('346'),queued:true}]});
     assert.equal(body.frame,song.frame);
-    if(body.op==='queue')return out({queue:{offset:0,total:ids.length,items:ids.map(row),frame:song.frame}});
+    if(body.op==='queue'){
+      const start=body.offset==='current'?0:Number(body.offset);
+      return out({queue:{offset:start,total:ids.length,items:ids.slice(start,start+20).map(row),frame:song.frame}});
+    }
     song.frame=String(+song.frame+1);
     if(body.op==='enqueue'){
       assert.ok(!ids.includes(body.song));
@@ -294,6 +305,69 @@ for(const engine of [chromium,webkit]) test('Queue search, append, pick and skip
     await p.evaluate(()=>window.dispatchEvent(new CustomEvent('guiting:auth-change',{detail:{connected:false}})));
     await p.locator('#listen-dialog').waitFor({state:'hidden'});
     assert.equal(await $('results').textContent(),'');
+    assert.deepEqual(errors,[]);
+  } finally {
+    await browser?.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+for(const engine of [chromium,webkit]) test('Queue receipt, locate without playing and subsequent removal · '+engine.name(),{timeout:110000},async()=>{
+  const server=createPreview({fixture:false}),posts=[],errors=[];
+  await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const simulation={ids:Array.from({length:32},(_,i)=>String(400+i))};
+  simulation.ids.splice(10,2,'345','346');
+  let browser;
+  try {
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({hasTouch:true,viewport:{width:375,height:812},serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await ctx.route('**/app/listening',roomFixture(posts,simulation));
+    const p=await ctx.newPage();
+    p.setDefaultTimeout(18000);
+    p.on('pageerror',e=>errors.push(e.message));
+    const $=id=>p.locator('#ls-'+id);
+    await p.goto(origin+'/design-preview/',{timeout:30000});
+    await p.evaluate(()=>{
+      window.GuiTingProviderHost={authenticated:()=>true,sessionId:()=> 'fixture',request:(path,opts)=>fetch(path,opts)};
+      document.documentElement.dataset.relicTheme='clean';
+      window.GuitingListening.open();
+    });
+    await $('queue').click();
+    await $('help').filter({hasText:'共 32 首'}).waitFor();
+    assert.ok(await $('recent').isHidden());
+    assert.equal(await $('results').locator('li').count(),20);
+    simulation.update('confirmed',true);
+    await $('help').filter({hasText:'共 33 首'}).waitFor();
+    await $('recent').filter({hasText:'晏川已添加'}).waitFor();
+    assert.match(await $('recent').innerText(),/第 33 首 · 第 2 页/);
+    assert.equal(await $('count').innerText(),'1 / 2');
+    if(process.env.LISTEN_SHOTS)
+      await p.screenshot({path:process.env.LISTEN_SHOTS+'/'+engine.name()+'-receipt.png'});
+    await $('locate').click();
+    const row=$('results').locator('li[data-recent]');
+    await row.waitFor();
+    assert.equal(await $('results').locator('li').count(),13);
+    assert.match(await row.innerText(),/模拟曲 347/);
+    assert.equal(await $('count').innerText(),'2 / 2');
+    assert.ok(await row.evaluate(n=>n.getBoundingClientRect().bottom<=innerHeight+1));
+    assert.equal(await $('song').textContent(),'模拟曲 345');
+    simulation.update('missing',false);
+    await $('help').filter({hasText:'共 32 首'}).waitFor();
+    await $('recent').filter({hasText:'当前队列里没有这首歌'}).waitFor();
+    assert.equal(await $('results').locator('li').count(),12);
+    assert.ok(await $('locate').isHidden());
+    assert.equal(await row.count(),0);
+    await $('back').click();
+    simulation.update('unconfirmed',false);
+    await $('recent').filter({hasText:'加歌未确认'}).waitFor();
+    assert.ok(await $('locate').isHidden());
+    assert.ok(posts.every(q=>q.op==='queue'));
+    await p.evaluate(()=>window.dispatchEvent(new CustomEvent('guiting:auth-change',{detail:{connected:false}})));
+    await p.locator('#listen-dialog').waitFor({state:'hidden'});
+    assert.equal(await $('recent-title').textContent(),'');
     assert.deepEqual(errors,[]);
   } finally {
     await browser?.close();

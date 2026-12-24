@@ -97,6 +97,7 @@
   }
   function erase() {
     clearShelf();
+    paintReceipt(null);
     cleanPair();
     el('peer').value='';
     el('share').checked=false;
@@ -153,6 +154,32 @@
     put('bar-name',(playing?'一起听':'已暂停')+' · '+song.title);
     timing();
   }
+  function paintReceipt(receipt=current() && state.last_enqueue) {
+    const card=el('recent');
+    if(!receipt){
+      card.hidden=el('locate').hidden=true;
+      put('recent-title','');put('recent-detail','');
+      return;
+    }
+    const anchor=el(shelf?'help':'limits');
+    if(card.parentNode!==anchor.parentNode)anchor.before(card);
+    const {title,artist,position,page,by}=receipt;
+    const located=receipt.present && position>0 && page>0;
+    const confirmed=located && receipt.confirmed && receipt.state==='confirmed';
+    const status=confirmed?(by==='codex'?'晏川已添加':'已添加'):
+      receipt.state==='missing'?'曾在队列中，现已移出':
+      receipt.state==='not_sent'?'未提交加歌':
+      receipt.state==='checking'?'正在核对加歌':
+      located?'已在队列，未确认由谁添加':'加歌未确认';
+    const detail=located?'第 '+position+' 首 · 第 '+page+' 页':
+      receipt.state==='missing'?'当前队列里没有这首歌':
+      receipt.state==='not_sent'?(errors[receipt.reason]||'请重新查看队列'):
+      receipt.state==='checking'?'等待网易云同步':'暂未在队列中找到';
+    put('recent-title',status+' · '+title);
+    put('recent-detail',[artist,detail].filter(Boolean).join(' · '));
+    card.hidden=false;
+    el('locate').hidden=!located;
+  }
   function paintRoom() {
     const {phase,account}=state, song=current(), waiting=phase==='waiting';
     const playing=song?.status==='PLAY';
@@ -161,6 +188,7 @@
     put('artist',song?.artist || (waiting?'在网易云切回主号，发起一起听，邀请 '+account.name+'。还可等待 '+at(state.remaining*1000)+'。':phase==='joining'?'正在核对网易云房间。':'请在网易云里播放一首歌。'));
     el('player').hidden=!song;
     el('actions').hidden=phase!=='live';
+    paintReceipt();
     el('queue').disabled=!song;
     put('queue','播放队列'+(song?.queue_size?' · '+song.queue_size:''));
     el('quote').disabled=!song?.lyric?.line || !inWindow();
@@ -195,6 +223,7 @@
   function paint() {
     mini();
     if (!dialog.open || pairing) return;
+    if(!active())paintReceipt(null);
     if (active()) {
       paintRoom();
     } else if (!state.account) {
@@ -298,12 +327,13 @@
         queue=list;rendered='';
       }
       if(op==='enqueue') {
-        if(added!==args.song) throw Error('unconfirmed');
+        if(added!==args.song || (state.last_enqueue &&
+          (state.last_enqueue.song!==added || !state.last_enqueue.confirmed))) throw Error('unconfirmed');
         const row=results?.find(r=>r.id===added);
         if(row) row.queued=true;
         resultRevision=state.playing?.queue_revision;
         queue=null;rendered='';
-        tell('已添加到房间队尾。',false,true);
+        if(!state.last_enqueue)tell('已添加到房间队尾。',false,true);
       }
       if(op==='jump') {clearShelf();tell('已切换歌曲。',false,true);}
       pairResult(op,data);
@@ -345,7 +375,12 @@
         blocked=reading=false;
         byId('listen-scroll').inert=el('shelf').inert=refresh.disabled=false;
         dialog.removeAttribute('aria-busy');
-        if(again && dialog.open) watch=setTimeout(()=>{
+        // A room write can originate in chat while the queue is open. Read the
+        // new page once, keeping its offset. Never replay the action itself.
+        if(!op && dialog.open && shelf==='queue' && queue && current() && queue.frame!==current().frame){
+          const last=Math.max(0,Math.floor((current().queue_size-1)/20)*20);
+          loadQueue(Math.min(queue.offset,last));
+        }else if(again && dialog.open) watch=setTimeout(()=>{
           if(op==='search' && (shelf!=='search' || el('keywords').value.trim()!==args.keywords))return schedule();
           call(op,args,true);
         },again);
@@ -421,7 +456,7 @@
     byId('listen-scroll').hidden=false;
     byId('listen-title').textContent='听觉';
   }
-  function browse(which) {
+  function browse(which,offset='current') {
     if(blocked || !state?.account || !allowed() || !['idle','live'].includes(state.phase))return;
     shelf=which;rendered='';
     el('back').hidden=el('shelf').hidden=false;
@@ -429,7 +464,7 @@
     byId('listen-title').textContent='一起听';
     el('shelf').scrollTop=0;
     tell();paintShelf();
-    if(which==='queue')return loadQueue();
+    if(which==='queue')return loadQueue(offset);
     if(!results)el('keywords').focus({preventScroll:true});
   }
   function search() {
@@ -449,6 +484,8 @@
     const name=document.createElement('strong'),description=document.createElement('small');
     const playing=!!song&&item.id===song.song_id, queued=fromQueue || item.queued || playing;
     if(fromQueue){
+      const receipt=state.last_enqueue;
+      if(receipt?.present && receipt.song===item.id && receipt.position===index+1)row.dataset.recent='true';
       const number=document.createElement('span');
       number.className='ls-number';number.textContent=String(index+1).padStart(2,'0');
       row.append(number);
@@ -472,7 +509,8 @@
   }
   function paintShelf() {
     const song=current(), listing=shelf==='queue';
-    const key=shelf+':'+(song?.frame||'')+':'+state.phase;
+    paintReceipt();
+    const key=[shelf,song?.frame,state.phase,state.last_enqueue?.song,state.last_enqueue?.position].join(':');
     if(key===rendered)return;
     rendered=key;
     el('find-tab').setAttribute('aria-pressed',String(!listing));
@@ -512,6 +550,13 @@
   el('keywords').oninput=()=>{results=null;rendered='';paintShelf();tell();};
   el('browse').onclick=el('search').onclick=el('find-tab').onclick=()=>browse('search');
   el('queue').onclick=el('list-tab').onclick=()=>browse('queue');
+  el('locate').onclick=async()=>{
+    const receipt=current() && state.last_enqueue;
+    if(!receipt?.present || !receipt.position || blocked)return;
+    await browse('queue',Math.floor((receipt.position-1)/20)*20);
+    if(shelf==='queue' && current() && state.last_enqueue?.song===receipt.song)
+      el('results').querySelector('[data-recent]')?.scrollIntoView({block:'center'});
+  };
   el('earlier').onclick=()=>loadQueue(queue.offset-20);
   el('later').onclick=()=>loadQueue(queue.offset+20);
   el('reload').onclick=()=>loadQueue();
