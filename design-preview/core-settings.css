@@ -31,6 +31,7 @@
 #core-dialog :is(.core-tabs,.core-modes){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;background:var(--gt-hover);border-radius:30px}
 #core-dialog .core-modes{grid-template-columns:1fr 1fr;margin-top:14px}
 #core-dialog .core-skill-modes{grid-template-columns:repeat(3,minmax(0,1fr))}
+#core-dialog .core-modes[hidden]{display:none}
 #core-dialog :is(.core-tabs,.core-modes) button{color:var(--muted);font-size:15px;min-height:38px;border-radius:30px}
 #core-dialog .core-duration{grid-template-columns:1.25fr 1fr 1fr 1.1fr;margin:11px 0 5px}
 #core-dialog .core-duration button{font-size:clamp(13px,3.6vw,14px);min-height:40px}
@@ -43,7 +44,7 @@
 #core-dialog #core-main>h3:first-child{margin-top:4px}
 #core-dialog :is(.core-hint,.core-summary){font:400 13px/1.7 var(--gt-font-sans);color:var(--muted)}
 #core-dialog .core-summary{margin-top:18px;font-size:12px;text-align:center;white-space:pre-line}
-#core-dialog :is(.core-terms,.core-sample){width:100%;font:400 16px/1.55 var(--gt-font-sans);background:var(--gt-raised);padding:10px 14px;margin:12px 0 4px;border-radius:14px;resize:vertical;vertical-align:top}
+#core-dialog :is(.core-terms,.core-sample,.core-purpose){width:100%;font:400 16px/1.55 var(--gt-font-sans);background:var(--gt-raised);padding:10px 14px;margin:12px 0 4px;border-radius:14px;resize:vertical;vertical-align:top}
 #core-dialog .core-sample{height:108px}
 #core-dialog .core-match{display:flex;gap:10px;align-items:center;min-height:54px;background:var(--gt-raised);padding:11px 14px;border-radius:16px;margin-top:9px}
 #core-dialog .core-match strong{font-weight:500;flex:1;min-width:0}

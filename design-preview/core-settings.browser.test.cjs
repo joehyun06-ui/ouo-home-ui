@@ -19,7 +19,7 @@ function documents() {
       const preview = [...files.values()].filter(f=>f.enabled)
         .map(({title,kind,bytes,on_demand,triggers,turns,skill_mode})=>{
           const selected = kind==='skill' && values.text.split(' ')[0]==='/'+title;
-          const included = selected || (skill_mode!=='manual' && (!on_demand || triggers.some(t=>values.text.includes(t))));
+          const included = selected || (!['manual','model'].includes(skill_mode) && (!on_demand || triggers.some(t=>values.text.includes(t))));
           return {title,kind,bytes,on_demand,turns,skill_mode,selected,included,position:included ? 1 : 0};
         }).filter(f=>f.included || f.skill_mode!=='manual');
       return done({preview});
@@ -27,7 +27,7 @@ function documents() {
     if ((files.get(id)?.rev || 0) !== rev) return done({error:'changed'},409);
     if (op === 'delete') { files.delete(id); return done({deleted:id}); }
     const file = {...files.get(id),...values,id,rev:++revision,updated:new Date().toISOString()};
-    file.on_demand = !!file.triggers?.length;
+    file.on_demand = file.skill_mode==='model' || !!file.triggers?.length;
     file.bytes = Buffer.byteLength(file.body);
     files.set(id,file);
     const {body,triggers,...meta} = file;
@@ -432,6 +432,30 @@ for (const engine of [chromium,webkit]) test('Skill modes, preview and chat pick
     await dialog.locator('.core-body').fill('先说最喜欢的一段。');
     await dialog.locator('.core-switch').click();
     await press('按需');
+    await active('模型判断');
+    assert.ok(await terms.isHidden());
+    const purpose=dialog.locator('.core-purpose');
+    assert.equal(await purpose.inputValue(),'');
+    await dialog.locator('.core-body').fill('---\nname: 阅读\ndescription: >-\n  一起讨论\n  一本书\n---\n只在读取后提供这句话。');
+    assert.equal(await purpose.inputValue(),'一起讨论 一本书');
+    assert.ok(await dialog.locator('#core-main').evaluate(x=>x.scrollWidth<=x.clientWidth+1));
+    await save();
+    assert.equal(posts[0].skill_mode,'model');
+    assert.deepEqual(posts[0].triggers,[]);
+    assert.equal(posts[0].skill_summary,'一起讨论 一本书');
+    assert.match(await entry.innerText(),/按需 · 模型判断/);
+    await press('预览本轮用量');
+    await dialog.locator('.core-sample').fill('一起讨论这本书');
+    await press('查看匹配');
+    await dialog.locator('.core-match').filter({hasText:'待判断'}).waitFor();
+    assert.doesNotMatch(await dialog.innerText(),/只在读取后/);
+    await press('返回');
+    await entry.click();
+    await active('按需');
+    await active('模型判断');
+    assert.equal(await purpose.inputValue(),'一起讨论 一本书');
+    await press('触发词');
+    posts.length=0;
     await press('保存到服务器');
     await notice('请填写');
     assert.equal(posts.length,0);
@@ -440,6 +464,7 @@ for (const engine of [chromium,webkit]) test('Skill modes, preview and chat pick
     await press('常驻');
     assert.ok(await terms.isHidden());
     await press('按需');
+    await active('触发词');
     await active('共 3 轮');
     assert.equal(await terms.inputValue(),'共读，读书');
     assert.ok(await dialog.locator('#core-main').evaluate(x=>x.scrollWidth<=x.clientWidth+1));
