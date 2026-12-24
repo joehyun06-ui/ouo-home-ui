@@ -187,7 +187,8 @@
     const here=inWindow() && pageSession===state.session;
     const shared=here?'发消息时会带上当时的曲目、进度和附近几句歌词。':
       state.session?'已选择其他聊天窗。':'尚未开启聊天同步。';
-    put('sharing', shared + (!inWindow()?' 从聊天工具打开「一起听」，就能同步歌词或聊这句。':''));
+    const access=here&&state.codex_session===pageSession?' 已允许晏川点歌，可在「插件」里关闭。':'';
+    put('sharing', shared + access + (!inWindow()?' 从聊天工具打开「一起听」，就能同步歌词或聊这句。':''));
     el('switch').hidden=!inWindow()&&!state.session;
     put('switch',here || !inWindow() ? '停止同步到聊天':state.session?'改为同步到本窗':'同步到本窗');
   }
@@ -201,7 +202,7 @@
     } else {
       if (view!=='paired') {
         el('peer').value=state.peer || '';
-        el('share').checked=false;
+        el('share').checked=inWindow() && state.codex_session===pageSession;
         el('people').replaceChildren();
       }
       panel('paired','已连接');

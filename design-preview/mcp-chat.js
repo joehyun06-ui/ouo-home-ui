@@ -37,6 +37,11 @@
       const response=await host().request(path,{...options,cache:'no-store',signal:controller.signal});
       if(!response.ok)throw Error(response.status===409?'状态已变化，请刷新后核对。':'暂时无法确认结果，请刷新核对。');
       const data=await response.json();
+      if(path==='/app/listening'){
+        if(data?.ok!==true||data.version!==1||typeof data.rev!=='string'||typeof data.codex_session!=='string')
+          throw Error('插件状态格式不正确，请刷新核对。');
+        return data;
+      }
       if(data?.ok!==true||data.contract_version!==1||data.api_session!==scope?.sid)throw Error('插件状态格式不正确，请刷新核对。');
       return data;
     }catch(error){
@@ -55,7 +60,7 @@
     $('#mcp-chat-notice').textContent=pending?'有 '+pending+' 项插件调用待确认':'';
     updateLabel(pending?'插件 · 待确认':'插件');
     const next=JSON.stringify(values);if(next===fingerprint)return;fingerprint=next;list.replaceChildren();
-    if(!values.length){const p=document.createElement('p');p.className='sheet-intro';p.textContent='此会话还没有工具调用。';list.append(p);}
+    if(!values.length){const p=document.createElement('p');p.className='sheet-intro';p.textContent='还没有外部插件调用。';list.append(p);}
     for(const value of values){
       const card=document.createElement('section');card.className='mcp-card';card.dataset.actionId=value.id;
       const title=document.createElement('h3');title.textContent=value.plugin_name+' · '+value.tool_name;
@@ -93,27 +98,90 @@
     catch(error){if(current(owner)&&version===actionVersion){ready=false;controls();$('#mcp-chat-notice').hidden=true;updateLabel('插件 · 需刷新',true);if(dialog.open)feedback(error.message);}}
     finally{if(owner===epoch)reading=false;}
   }
+  // A single built-in, scoped to this Codex chat. Its permission is independent of external MCP selection.
+  const musicCard=$('#mcp-listening'),musicToggle=$('#mcp-listening-toggle');
+  let music=null,musicBusy=false,musicOrder=0;
+  function clearMusic(){
+    music=null;musicBusy=false;musicOrder++;
+    musicCard.hidden=true;
+    $('#mcp-listening-state').textContent=$('#mcp-listening-note').textContent='';
+    musicToggle.disabled=true;
+  }
+  function canShowMusic(){
+    return dialog.open && scope?.provider==='codex' && scope.online && !window.GuitingPrivacy?.locked &&
+      !window.GuitingPrivacy?.blocked?.(scope.sid);
+  }
+  function paintMusic(value){
+    const here=value.codex_session===scope.sid;
+    const other=!!(value.codex_session && !here || value.session && value.session!==scope.sid);
+    music={rev:value.rev,here,other};
+    musicCard.hidden=false;
+    const live=value.phase==='live',idle=value.phase==='idle';
+    musicToggle.hidden=!value.account;
+    musicToggle.disabled=!value.account || value.phase==='joining' && !here;
+    musicToggle.textContent=here?'停止点歌':other?'改到本窗':!idle&&!value.session?'同步并允许点歌':'允许点歌';
+    musicToggle.setAttribute('aria-pressed',String(here));
+    $('#mcp-listening-open').textContent=value.account?'打开一起听':'连接网易云';
+    $('#mcp-listening-state').textContent=!value.account?'未连接':here?
+      (live?'本窗已开启':idle?'本窗可搜歌':'等待进房'):other?'其他窗口':'未开启';
+    $('#mcp-listening-note').textContent=!value.account?'连接网易云后，可以让晏川在聊天时选歌。':
+      here?(idle?'晏川可以主动搜歌。开始一起听时勾选同步到本窗，进房后就能加队、切歌。':
+        '晏川可在回复时搜歌、加队和切歌。切歌会同步到双方。结束房间后自动关闭。'):
+      idle?'开启后，晏川可以主动搜歌。房间同步到本窗后，还能直接加队、切歌。':
+      '开启后，曲目和歌词会同步到本窗。晏川能主动搜歌、加队和切歌，无需逐首确认。';
+  }
+  async function musicRequest(change=false){
+    if(!canShowMusic() || musicBusy || (change && !music))return;
+    const owner=epoch,serial=++musicOrder;
+    const active=()=>serial===musicOrder && current(owner) && canShowMusic();
+    if(change){
+      if(music.other && !music.here && !confirm('把一起听切换到本窗？原窗口的点歌和曲目同步会停止。'))return;
+      musicBusy=true;musicToggle.disabled=true;
+    }
+    try{
+      const options=change?{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({op:'codex',session:music.here?'':scope.sid,rev:music.rev})}:{};
+      const value=await request('/app/listening',options);
+      if(!active())return;
+      paintMusic(value);
+      if(change)feedback(music.here?'本窗已允许点歌，下一条消息起生效。':'已停止点歌，原有曲目同步保持不变。');
+    }catch(error){
+      if(!active())return;
+      clearMusic();musicCard.hidden=false;
+      $('#mcp-listening-state').textContent='请刷新';
+      $('#mcp-listening-note').textContent=error.message;
+      musicToggle.hidden=true;
+    }finally{if(serial===musicOrder)musicBusy=false;}
+  }
+  musicToggle.onclick=()=>void musicRequest(true);
+  $('#mcp-listening-open').onclick=()=>{
+    if(!canShowMusic()||!current(epoch))return;
+    dialog.close();
+    window.GuitingListening?.open();
+  };
   async function load(){
     if(!scope||busy)return;
+    clearMusic();
     const owner=epoch;ready=false;offerUpgrade(null);controls();feedback('正在读取…');
     try{
       const value=await request(path());if(!current(owner))return;
       if(value.supported===false){
         $('#mcp-chat-plugins').replaceChildren();
         if(scope.provider==='codex'&&value.reason==='codex_new_session_required')offerUpgrade(value.tool_upgrade_revision);
-        feedback(upgradeRevision?'这个旧窗口尚未启用备注工具。回复结束后，可在这里启用并保留当前对话。':
+        feedback(upgradeRevision?'这个旧窗口尚未启用插件工具。回复结束后，可在这里启用并保留当前对话。':
           value.reason==='codex_new_session_required'?'此旧 Codex 会话尚未注册插件工具，请新建 Codex 会话后选择插件。':'此会话暂不支持插件调用。');
         return;
       }
       if(value.supported!==true||!Number.isSafeInteger(value.revision)||!Number.isSafeInteger(value.config_revision)||!Array.isArray(value.plugin_ids)||!Array.isArray(value.plugins))throw Error('插件选择格式不正确。');
-      settings=value;ready=true;const container=$('#mcp-chat-plugins');container.replaceChildren();
+      settings=value;ready=true;void musicRequest();const container=$('#mcp-chat-plugins');container.replaceChildren();
       for(const plugin of value.plugins){
         const label=document.createElement('label');label.className='mcp-preference';
         const input=document.createElement('input');input.type='checkbox';input.value=plugin.id;input.checked=value.plugin_ids.includes(plugin.id);
         const name=document.createElement('span');name.textContent=plugin.name+' · '+plugin.url+(plugin.restricted?' · 已设权限':'');label.append(input,name);container.append(label);
       }
       if(!value.plugins.length)container.textContent='先在「我的 → MCP 插件设置」添加并启用插件。';
-      feedback(value.stale?'插件配置有变化，请核对选择后重新保存。':'选择从下一条消息生效，每次调用都需要单独确认。');
+      feedback(value.stale?'插件配置有变化，请核对选择后重新保存。':
+        scope.provider==='codex'?'外部插件从下一条消息生效，每次调用需要单独确认。':'选择从下一条消息生效，每次调用都需要单独确认。');
       await readActions();
     }catch(error){if(current(owner)){ready=false;feedback(error.message);}}
     finally{if(current(owner))controls();}
@@ -129,7 +197,7 @@
       if(!current(owner))return;
       if(value.supported!==true)throw Error();
       busy=false;await load();
-      if(current(owner)&&ready)feedback('已启用本窗工具。下一条消息起可使用备注功能，原有授权保持不变。');
+      if(current(owner)&&ready)feedback('已启用本窗工具。下一条消息起可使用一起听和备注工具，原有授权保持不变。');
     }catch{
       if(current(owner))feedback('暂时无法确认是否启用。请在回复结束后刷新状态，系统不会自动重试。');
     }finally{if(current(owner)){busy=false;controls();}}
@@ -158,7 +226,7 @@
   function update(next){
     const changed=scope?.sid!==next.sid||scope?.provider!==next.provider;
     scope=next;
-    if(changed){epoch++;offerUpgrade(null);settings=null;busy=reading=ready=false;fingerprint='';actions=[];list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');if(dialog.open)dialog.close();if(next.online)void readActions();}
+    if(changed){epoch++;clearMusic();offerUpgrade(null);settings=null;busy=reading=ready=false;fingerprint='';actions=[];list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');if(dialog.open)dialog.close();if(next.online)void readActions();}
     $('#mcp-chat-button').disabled=!next.sid||!next.online;
     controls();
     if(next.online&&(next.generationActive||dialog.open)){
@@ -168,8 +236,9 @@
   $('#mcp-chat-button').onclick=open;$('#mcp-chat-notice').onclick=open;
   $('#mcp-chat-save').onclick=()=>void save();$('#mcp-chat-refresh').onclick=()=>{if(!busy)void load();};
   $('#mcp-chat-close').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{if(scope)update(scope);});
-  window.addEventListener('guiting:auth-change',()=>{epoch++;offerUpgrade(null);clearTimeout(timer);timer=null;scope=null;settings=null;actions=[];ready=reading=busy=false;fingerprint='';list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');$('#mcp-chat-button').disabled=true;if(dialog.open)dialog.close();});
+  dialog.addEventListener('close',()=>{if(!dialog.open)clearMusic();if(scope)update(scope);});
+  window.addEventListener('guiting:auth-change',()=>{epoch++;clearMusic();offerUpgrade(null);clearTimeout(timer);timer=null;scope=null;settings=null;actions=[];ready=reading=busy=false;fingerprint='';list.replaceChildren();$('#mcp-chat-plugins').replaceChildren();$('#mcp-chat-notice').hidden=true;updateLabel('插件');$('#mcp-chat-button').disabled=true;if(dialog.open)dialog.close();});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&scope)void readActions();});
+  window.addEventListener('guiting:privacy-change',()=>{if(!canShowMusic())clearMusic();});
   window.GuitingMcpChat=Object.freeze({update});
 })();

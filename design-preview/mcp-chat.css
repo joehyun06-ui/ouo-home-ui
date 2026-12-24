@@ -44,3 +44,14 @@
   #mcp-operation-list{grid-template-columns:repeat(2,minmax(0,1fr))}
   #mcp-dialog .mcp-card .dialog-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+#mcp-listening{background:var(--gt-raised);border-radius:19px;margin:18px 0 21px;padding:16px}
+#mcp-listening header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#mcp-listening h3{font:600 18px/1.5 var(--gt-font-serif);margin:0}
+#mcp-listening small,#mcp-listening-state{font:13px/1.5 var(--gt-font-sans);color:var(--gt-secondary)}
+#mcp-listening small{margin-left:4px}
+#mcp-listening p{font-size:13px;line-height:1.75;margin:9px 0 14px;color:var(--gt-text)}
+#mcp-listening>div{display:flex;gap:8px}
+#mcp-listening button{min-height:42px;border-radius:22px;padding:5px 9px;flex:1;border:0;background:var(--gt-canvas);color:var(--gt-text);font-size:13px;cursor:pointer}
+#mcp-listening #mcp-listening-toggle{background:var(--gt-action);color:var(--gt-on-action)}
+#mcp-listening button:disabled{opacity:.48}

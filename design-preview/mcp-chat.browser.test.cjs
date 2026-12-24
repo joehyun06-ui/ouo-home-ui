@@ -6,7 +6,7 @@ const path=require('node:path');
 const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 
-for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decisions and recovery in '+engine.name(),{timeout:60000},async()=>{
+for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decisions and recovery in '+engine.name(),{timeout:120000},async()=>{
   const server=createPreview({fixture:false});let browser;
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
   try{
@@ -15,7 +15,20 @@ for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decision
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/design-preview/?page=chat');
     await page.evaluate(()=>{
       window.fixture={sid:'mcp-a',auth:true,posts:[],puts:[],reads:0,fail:false,revision:0,selected:[],actions:[],old:false};
+      fixture.room={ok:true,version:1,rev:'r0',session:'',codex_session:'',phase:'live',account:{id:'202',name:'模拟账号'}};
+      fixture.music=[];
       window.GuiTingProviderHost={authenticated:()=>fixture.auth,sessionId:()=>fixture.sid,request:async(url,options={})=>{
+        if(url==='/app/listening'){
+          if(options.method==='POST'){
+            const cmd=JSON.parse(options.body);
+            fixture.music.push(cmd);
+            if(cmd.rev!==fixture.room.rev)return new Response('{}',{status:409});
+            fixture.room.codex_session=cmd.session;
+            if(cmd.session)fixture.room.session=cmd.session;
+            fixture.room.rev='r'+fixture.music.length;
+          }
+          return new Response(JSON.stringify(fixture.room));
+        }
         const sid=url.split('/')[3],base={ok:true,contract_version:1,api_session:sid,supported:true};
         if(url.endsWith('/enable-tools')&&options.method==='POST'){
           fixture.upgrades.push({sid,body:JSON.parse(options.body)});fixture.old=false;
@@ -35,6 +48,7 @@ for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decision
       mcpUpdate();
     });
     await chooseChatTool(page,'#mcp-chat-button');await page.getByText('选择从下一条消息生效，每次调用都需要单独确认。',{exact:true}).waitFor();
+    assert.ok(await page.locator('#mcp-listening').isHidden());
     await page.locator('#mcp-chat-dialog details').first().locator('summary').click();
     await page.locator('#mcp-chat-plugins input').check();await page.locator('#mcp-chat-save').click();
     await page.getByText('已保存，从下一条消息生效。',{exact:true}).waitFor();
@@ -67,7 +81,25 @@ for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decision
     await page.locator('#mcp-chat-close').click();await chooseChatTool(page,'#mcp-chat-button');await page.getByText('已完成',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>fixture.posts.length),2);
     await page.evaluate(()=>{fixture.sid='codex';mcpUpdate();});assert.equal(await page.locator('#mcp-chat-dialog').evaluate(el=>el.open),false);
     await page.evaluate(()=>{fixture.actions[0].id='native-action';fixture.actions[0].generation_id='codex-gen-1';fixture.actions[0].status='pending';fixture.actions[0].revision=0;});
-    await chooseChatTool(page,'#mcp-chat-button');await page.getByText('选择从下一条消息生效，每次调用都需要单独确认。',{exact:true}).waitFor();
+    await chooseChatTool(page,'#mcp-chat-button');await page.getByText('外部插件从下一条消息生效，每次调用需要单独确认。',{exact:true}).waitFor();
+    const music=page.locator('#mcp-listening'),toggle=page.locator('#mcp-listening-toggle');
+    await toggle.getByText('同步并允许点歌').waitFor();
+    assert.equal(await page.evaluate(()=>fixture.music.length),0);
+    await toggle.click();
+    await page.locator('#mcp-listening-state').filter({hasText:'本窗已开启'}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>fixture.music),[{op:'codex',session:'codex',rev:'r0'}]);
+    assert.equal(await page.evaluate(()=>fixture.puts.length),1);
+    assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+    if(process.env.PLUGIN_SHOTS)await page.screenshot({path:process.env.PLUGIN_SHOTS+'/'+engine.name()+'-active.png'});
+    await toggle.click();
+    await toggle.getByText('允许点歌').waitFor();
+    assert.equal(await page.evaluate(()=>fixture.room.session),'codex');
+    assert.deepEqual(await page.evaluate(()=>fixture.music[1]),{op:'codex',session:'',rev:'r1'});
+    await page.evaluate(()=>{fixture.room.rev='changed';});
+    await toggle.click();
+    await music.getByText('请刷新',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>fixture.music.length),3);
+    await page.locator('#mcp-chat-refresh').click();await toggle.waitFor();
     await page.locator('[data-action-id="native-action"] [data-decision="approve"]').click();await page.getByText('已确认，等待执行结果。',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>fixture.posts.length),3);
     await page.locator('#mcp-chat-close').click();
     await page.evaluate(()=>GuitingMcpChat.update({sid:'codex',provider:'codex',online:true,generationActive:false}));
@@ -90,9 +122,16 @@ for(const engine of [chromium,webkit])test('MCP session opt-in, one-use decision
     assert.deepEqual(await page.evaluate(()=>fixture.upgrades),[]);
     page.once('dialog',prompt=>prompt.accept());
     await enable.click();
-    await page.getByText('已启用本窗工具。下一条消息起可使用备注功能，原有授权保持不变。',{exact:true}).waitFor();
+    await page.getByText('已启用本窗工具。下一条消息起可使用一起听和备注工具，原有授权保持不变。',{exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(()=>fixture.upgrades),[{sid:'codex',body:{enable_tools:'a'.repeat(64)}}]);
     assert.equal(await enable.isVisible(),false);
+    await page.evaluate(()=>{fixture.room.phase='idle';fixture.room.session='';fixture.room.rev='idle';});
+    await page.locator('#mcp-chat-refresh').click();await toggle.waitFor();
+    await toggle.click();await music.getByText('本窗可搜歌').waitFor();
+    await page.locator('#mcp-listening-open').click();await page.locator('#ls-browse').waitFor();
+    assert.ok(await page.locator('#ls-share').isChecked());
+    await page.locator('#listen-close').click();
+    await chooseChatTool(page,'#mcp-chat-button');await music.waitFor();
     await page.evaluate(()=>{fixture.auth=false;window.dispatchEvent(new Event('guiting:auth-change'));});assert.equal(await page.locator('#mcp-chat-dialog').evaluate(el=>el.open),false);
     assert.equal(await page.locator('#mcp-chat-actions').textContent(),'');assert.equal(await page.locator('#mcp-chat-button').isDisabled(),true);assert.deepEqual(errors,[]);
     await context.close();
