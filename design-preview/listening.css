@@ -124,3 +124,39 @@
   #listen-note:empty{min-height:0;padding:0 0 env(safe-area-inset-bottom,0px)}
   #ls-pair{padding-top:6px}
 }
+
+/* The room is the only player. Song lists contain text and explicit controls. */
+#listen-dialog :is(#ls-shelf,#ls-actions,#ls-reload,#ls-back,#ls-search-form,#ls-pager,#listen-scroll)[hidden]{display:none}
+#listen-dialog .ls-browse,#listen-dialog .ls-actions button{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:13px;
+}
+#listen-dialog .ls-browse{background:var(--gt-raised);padding:0 18px;margin-top:14px}
+#listen-dialog .ls-actions{display:flex;align-items:center;justify-content:space-around;gap:6px;margin-top:12px;background:var(--gt-raised);border-radius:18px}
+#listen-dialog .ls-actions svg,#listen-dialog .ls-browse svg,#ls-search-form svg{width:17px;height:17px;flex:none}
+#listen-dialog #ls-back{margin-left:-12px;width:38px}
+#ls-shelf{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px var(--pad) 12px}
+#ls-shelf .ls-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;border-radius:24px;background:var(--gt-raised);padding:4px}
+#listen-dialog .ls-tabs button{font-size:14px;min-height:38px;color:var(--soft)}
+#listen-dialog .ls-tabs [aria-pressed="true"]{background:var(--gt-action);color:var(--gt-on-action);font-weight:550}
+#ls-search-form{display:flex;align-items:center;gap:9px;background:var(--gt-raised);margin:18px 0 8px;padding:2px 9px 2px 15px;border-radius:16px}
+#listen-dialog #ls-keywords{border:0;background:transparent;appearance:none;color:inherit;font:16px/1.5 var(--gt-font-sans);min-width:0;width:100%;flex:1;min-height:42px;padding:0}
+#ls-keywords::placeholder{color:var(--soft);font-size:14px}
+#listen-dialog #ls-search-form button{font-size:14px;font-weight:600;min-width:46px}
+#listen-dialog #ls-help{text-align:left;max-width:none;margin:14px 3px}
+#ls-results{padding:0;list-style:none;margin:0;text-align:left}
+#ls-results li{display:flex;align-items:center;gap:10px;padding:10px 2px;min-height:68px}
+#ls-results li+li{border-top:1px solid color-mix(in srgb,var(--gt-text) 10%,transparent)}
+#ls-results .ls-number,#ls-count{font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+#ls-results .ls-info{flex:1;min-width:0}
+#ls-results strong,#ls-results small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#ls-results strong{font:550 16px/1.65 var(--gt-font-serif)}
+#ls-results small{font-size:12px;line-height:1.7;color:var(--soft)}
+#listen-dialog #ls-results button{flex:none;font-size:13px;padding:0 11px;background:var(--gt-raised);border-radius:16px}
+#listen-dialog #ls-results button[aria-current="true"]{color:var(--gt-link);font-weight:600;background:transparent;opacity:1}
+#ls-pager{display:flex;align-items:center;justify-content:space-between;margin:14px 0}
+#listen-dialog #ls-pager button{font-size:14px;padding:0 10px}
+@media(max-width:355px){
+  #listen-dialog .ls-actions{gap:2px}
+  #listen-dialog .ls-actions button{font-size:12px}
+  #ls-results li{gap:7px}
+}

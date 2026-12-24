@@ -1024,6 +1024,7 @@
   </dialog>
   <dialog id="listen-dialog" aria-labelledby="listen-title">
     <header>
+      <button type="button" id="ls-back" aria-label="返回一起听" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button>
       <h2 id="listen-title">听觉</h2>
       <button type="button" id="listen-refresh" aria-label="刷新一起听"><svg aria-hidden="true"><use href="#i-retry"/></svg></button>
       <button type="button" id="listen-close" aria-label="关闭一起听"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
@@ -1053,6 +1054,7 @@
       </div>
       <div id="ls-paired" hidden>
         <h3 id="ls-name"></h3><p id="ls-account-id" class="ls-note"></p>
+        <button type="button" id="ls-browse" class="ls-browse"><svg aria-hidden="true"><use href="#i-search"/></svg>搜索歌曲</button>
         <div class="ls-friend">
           <label for="ls-peer">谁可以邀请晏川</label>
           <button type="button" id="ls-follows">从关注中选</button>
@@ -1072,14 +1074,19 @@
           </div>
           <div class="ls-time"><span id="ls-at"></span><span class="ls-track"><span id="ls-position"></span></span><span id="ls-length"></span></div>
           <div class="ls-controls">
-            <button type="button" id="ls-quote">聊这句</button>
+            <button type="button" id="ls-previous">上一首</button>
             <button type="button" id="ls-toggle" aria-label="暂停" class="ls-round">
               <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path id="ls-shape"/></svg>
             </button>
             <button type="button" id="ls-next">下一首</button>
           </div>
-          <p class="ls-note" id="ls-limits"></p>
         </div>
+        <div class="ls-actions" id="ls-actions" hidden>
+          <button type="button" id="ls-search"><svg aria-hidden="true"><use href="#i-search"/></svg>搜索歌曲</button>
+          <button type="button" id="ls-queue">播放队列</button>
+          <button type="button" id="ls-quote">聊这句</button>
+        </div>
+        <p class="ls-note" id="ls-limits" hidden></p>
         <div id="ls-chat">
           <p id="ls-sharing" class="ls-note"></p>
           <button type="button" id="ls-switch"></button>
@@ -1088,6 +1095,23 @@
       </div>
       <button type="button" class="ls-quiet" id="ls-unlink" hidden>解除连接</button>
     </div>
+    <section id="ls-shelf" hidden aria-label="房间选歌">
+      <div class="ls-tabs" role="group" aria-label="曲目">
+        <button type="button" id="ls-find-tab">搜索歌曲</button>
+        <button type="button" id="ls-list-tab">播放队列</button>
+      </div>
+      <form id="ls-search-form" role="search">
+        <svg aria-hidden="true"><use href="#i-search"/></svg>
+        <input type="search" id="ls-keywords" maxlength="64" placeholder="歌名、歌手或专辑" aria-label="歌名、歌手或专辑" autocomplete="off" enterkeyhint="search">
+        <button type="submit">搜索</button>
+      </form>
+      <p class="ls-note" id="ls-help"></p>
+      <ol id="ls-results" aria-label="歌曲列表"></ol>
+      <div id="ls-pager" hidden>
+        <button type="button" id="ls-earlier">上一页</button><span id="ls-count"></span><button type="button" id="ls-later">下一页</button>
+      </div>
+      <button type="button" class="ls-browse" id="ls-reload" hidden>刷新队列</button>
+    </section>
     <div id="listen-note" role="status" aria-live="polite"></div>
   </dialog>
   <dialog id="chat-tools-dialog" class="chat-sheet" aria-labelledby="chat-tools-title">

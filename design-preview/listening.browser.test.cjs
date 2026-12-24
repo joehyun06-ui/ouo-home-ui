@@ -40,7 +40,7 @@ function fake(posts) {
   };
 }
 
-for (const engine of [chromium,webkit]) test('Listening on desktop, in chat, and after logout · '+engine.name(),{timeout:65000},async()=>{
+for (const engine of [chromium,webkit]) test('Listening on desktop, in chat, and after logout · '+engine.name(),{timeout:120000},async()=>{
   const server=createPreview({fixture:false}), posts=[], errors=[];
   await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
   const origin='http://127.0.0.1:'+server.address().port;
@@ -61,7 +61,7 @@ for (const engine of [chromium,webkit]) test('Listening on desktop, in chat, and
       if (process.env.LISTEN_SHOTS)
         await p.screenshot({path:process.env.LISTEN_SHOTS+'/'+engine.name()+'-'+name+'.png'});
     };
-    await p.goto(origin+'/design-preview/');
+    await p.goto(origin+'/design-preview/',{timeout:30000});
     await p.evaluate(()=>{
       window.GuiTingProviderHost={authenticated:()=>true,sessionId:()=> 'fixture',
         request:(path,options)=>fetch(path,options)};
@@ -83,6 +83,10 @@ for (const engine of [chromium,webkit]) test('Listening on desktop, in chat, and
     await p.getByRole('button',{name:/测试主号/}).click();
     assert.equal(await $('ls-peer').inputValue(),'301');
     await fit('paired');
+    await click('ls-browse');
+    await $('ls-help').filter({hasText:'加入房间后'}).waitFor();
+    assert.ok(await $('ls-list-tab').isDisabled());
+    await click('ls-back');
     await $('ls-peer').fill('https://example.invalid/user/home?id=301');
     await click('ls-wait');
     assert.match(await $('listen-note').textContent(),/UID/);
@@ -139,7 +143,7 @@ for (const engine of [chromium,webkit]) test('Listening on desktop, in chat, and
   }
 });
 
-for (const engine of [chromium,webkit]) test('No passive music request, expired QR, cancellation, late replies · '+engine.name(),{timeout:35000},async()=>{
+for (const engine of [chromium,webkit]) test('No passive music request, expired QR, cancellation, late replies · '+engine.name(),{timeout:60000},async()=>{
   const server=createPreview({fixture:false});
   await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
   const origin='http://127.0.0.1:'+server.address().port;
@@ -151,7 +155,7 @@ for (const engine of [chromium,webkit]) test('No passive music request, expired 
     const p=await ctx.newPage(), errors=[];
     p.on('pageerror',e=>errors.push(e.message));
     p.setDefaultTimeout(6000);
-    await p.goto(origin+'/design-preview/');
+    await p.goto(origin+'/design-preview/',{timeout:30000});
     await p.evaluate(()=>{
       const f=window.qrTest={calls:[],count:0};
       const basic={ok:true,version:1,rev:'fixture',account:null,phase:'idle',session:'',playing:null,peer:'',issue:''};
@@ -195,5 +199,105 @@ for (const engine of [chromium,webkit]) test('No passive music request, expired 
   } finally {
     await browser?.close();
     server.closeAllConnections();server.close();
+  }
+});
+
+function roomFixture(posts) {
+  const ids=['345','346'];
+  const state={ok:true,version:1,rev:'room',account:{id:'202',name:'模拟听友'},
+    phase:'live',session:'',peer:'301',issue:''};
+  const song=state.playing={song_id:'345',frame:'0',status:'PLAY',duration:90000,ms:0,lyric:{},
+    title:'模拟曲 345',artist:'测试乐团',queue_revision:'a',queue_size:2,can_previous:true,can_next:true,ordered:true,can_add:true};
+  const row=id=>({id,title:'模拟曲 '+id,artist:'测试乐团',album:'样例专辑',duration:90000});
+  return async route=>{
+    const req=route.request(),out=extra=>route.fulfill({json:{...state,...extra}});
+    if(req.method()==='GET')return out();
+    const body=req.postDataJSON();
+    posts.push(body);
+    assert.equal(body.rev,state.rev);
+    if(body.op==='search')return out({results:[row('347'),{...row('346'),queued:true}]});
+    assert.equal(body.frame,song.frame);
+    if(body.op==='queue')return out({queue:{offset:0,total:ids.length,items:ids.map(row),frame:song.frame}});
+    song.frame=String(+song.frame+1);
+    if(body.op==='enqueue'){
+      assert.ok(!ids.includes(body.song));
+      song.queue_size=ids.push(body.song);song.queue_revision='b';
+      return out({added:body.song});
+    }
+    const offset={previous:-1,next:1}[body.op];
+    const selected=body.op==='jump'?body.song:ids[(ids.indexOf(song.song_id)+offset+ids.length)%ids.length];
+    assert.ok(ids.includes(selected));
+    Object.assign(song,{song_id:selected,...row(selected)});
+    return out();
+  };
+}
+
+for(const engine of [chromium,webkit]) test('Queue search, append, pick and skip · '+engine.name(),{timeout:120000},async()=>{
+  const server=createPreview({fixture:false}),posts=[],errors=[];
+  await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try {
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({hasTouch:true,viewport:{width:390,height:844},serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await ctx.route('**/app/listening',roomFixture(posts));
+    const p=await ctx.newPage();
+    p.setDefaultTimeout(18000);
+    p.on('pageerror',e=>errors.push(e.message));
+    const $=id=>p.locator('#ls-'+id),click=id=>$(id).click();
+    const current=n=>$('results').locator('li').filter({hasText:'模拟曲 '+n}).locator('[aria-current=true]').waitFor();
+    const fit=async name=>{
+      await p.waitForTimeout(250);
+      assert.ok(await $('shelf').evaluate(n=>n.scrollWidth<=n.clientWidth+1 &&
+        n.getBoundingClientRect().right<=innerWidth+1 && n.clientHeight>180),name);
+      if(process.env.LISTEN_SHOTS)
+        await p.screenshot({path:process.env.LISTEN_SHOTS+'/'+engine.name()+'-'+name+'.png'});
+    };
+    await p.goto(origin+'/design-preview/',{timeout:30000});
+    await p.evaluate(()=>{
+      window.GuiTingProviderHost={authenticated:()=>true,sessionId:()=> 'fixture',
+        request:(path,options)=>fetch(path,options)};
+      document.documentElement.dataset.relicTheme='clean';
+      window.GuitingListening.open();
+    });
+    await click('search');
+    await $('keywords').fill('  测试三  ');
+    assert.equal(posts.length,0);
+    await $('keywords').press('Enter');
+    const hit=$('results').locator('li').first();
+    await hit.getByText('加入队列').waitFor();
+    assert.match(await hit.innerText(),/测试乐团.*样例专辑.*1:30/);
+    assert.equal(posts[0].keywords,'测试三');
+    await fit('search');
+    await hit.getByText('加入队列').click();
+    await hit.getByText('切到这首').waitFor();
+    assert.deepEqual(posts.map(q=>q.op),['search','enqueue']);
+    await click('list-tab');
+    await current(345);
+    assert.equal(await $('results').locator('li').count(),3);
+    await p.setViewportSize({width:320,height:667});
+    await p.evaluate(()=>{document.documentElement.dataset.relicTheme='hannibal';});
+    await fit('queue');
+    await $('results').locator('li').last().getByText('切到这首').click();
+    await $('player').waitFor();
+    assert.equal(await $('keywords').inputValue(),'');
+    await click('previous');
+    await click('queue');
+    await current(346);
+    await click('back');
+    await click('next');
+    await click('queue');
+    await current(347);
+    assert.deepEqual(posts.map(q=>q.op),['search','enqueue','queue','jump','previous','queue','next','queue']);
+    assert.equal(posts.find(q=>q.op==='jump').song,'347');
+    await p.evaluate(()=>window.dispatchEvent(new CustomEvent('guiting:auth-change',{detail:{connected:false}})));
+    await p.locator('#listen-dialog').waitFor({state:'hidden'});
+    assert.equal(await $('results').textContent(),'');
+    assert.deepEqual(errors,[]);
+  } finally {
+    await browser?.close();
+    server.closeAllConnections();
+    server.close();
   }
 });

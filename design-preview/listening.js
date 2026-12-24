@@ -15,13 +15,16 @@
     network:'暂时连不上网易云，请稍后再试。', limited:'网易云请求过于频繁，稍后再试。',
     unconfirmed:'没有收到网易云确认，请刷新查看实际状态。', changed:'状态已改变，请刷新后再操作。',
     peer:'请填写数字 UID 或带有 id 的网易云个人主页链接。', same_account:'请填你的主号，不能与扫码账号相同。',
-    order:'请在网易云切换到列表循环，并确认队列里还有其他歌。', sync:'正在重新同步播放进度…',
+    order:'请在网易云切换到列表循环，再回来刷新。', sync:'正在重新同步播放进度…',
+    queue_unknown:'没有读到完整队列，暂时无法添加。请回网易云核对后刷新。',
+    duplicate:'这首歌已经在队列里了。', search_again:'搜索结果已过期，请重新搜索。',
     elapsed:'等待已结束。需要时可以重新开始。', other_room:'晏川的账号已在其他房间，请先在网易云结束那次一起听。',
     join_failed:'未能确认加入房间，请重新等待并发出新邀请。', ended:'这次一起听已结束。',
     offline:'无法连接归汀，请检查网络后刷新。', unavailable:'当前服务还不支持一起听。'
   };
   let owner, state, latest = 0, controller, watch, clock, ticket, pairing, pageSession = '';
   let epoch = 0, view = '', blocked = false, reading = false, noticeUntil = 0;
+  let shelf='', results=null, resultRevision='', queue=null, rendered='';
   const at = ms => Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');
   const chat = () => !byId('page-chat').hidden;
   const protectedWindow = sid => !!sid && !!window.GuitingPrivacy?.blocked?.(sid);
@@ -89,10 +92,11 @@
     controller?.abort();
     controller=null;
     blocked=reading=false;
-    byId('listen-scroll').inert=refresh.disabled=false;
+    byId('listen-scroll').inert=el('shelf').inert=refresh.disabled=false;
     dialog.removeAttribute('aria-busy');
   }
   function erase() {
+    clearShelf();
     cleanPair();
     el('peer').value='';
     el('share').checked=false;
@@ -156,6 +160,11 @@
     put('song',song?.title || (waiting?'等你来邀请':phase==='joining'?'收到邀请了':'正在同步房间'));
     put('artist',song?.artist || (waiting?'在网易云切回主号，发起一起听，邀请 '+account.name+'。还可等待 '+at(state.remaining*1000)+'。':phase==='joining'?'正在核对网易云房间。':'请在网易云里播放一首歌。'));
     el('player').hidden=!song;
+    el('actions').hidden=phase!=='live';
+    el('queue').disabled=!song;
+    put('queue','播放队列'+(song?.queue_size?' · '+song.queue_size:''));
+    el('quote').disabled=!song?.lyric?.line || !inWindow();
+    el('limits').hidden=true;
     if (song) {
       const lyric=song.lyric;
       put('before',lyric.prev||'');
@@ -167,8 +176,8 @@
       el('toggle').setAttribute('aria-label',playing?'暂停':'继续播放');
       el('shape').setAttribute('d',playing?'M6 4h4v16H6z M14 4h4v16h-4z':'M6 3l14 9-14 9z');
       el('next').disabled=!song.can_next;
-      el('quote').disabled=!lyric.line || !inWindow();
-      put('limits',!song.can_next?'切下一首需开启列表循环并有后续歌曲。':'');
+      el('previous').disabled=!song.can_previous;
+      put('limits',song.can_next?'':!song.ordered?errors.order:song.can_add?'队列里只有一首歌，可以搜索并添加。':errors.queue_unknown);
       el('limits').hidden=!!song.can_next;
     } else {
       for(const name of ['line','before','after','trans']) put(name,'');
@@ -202,6 +211,7 @@
     }
     if (Date.now()>=noticeUntil)
       tell(errors[state.issue]||'',!!state.issue && !['elapsed','ended','sync'].includes(state.issue));
+    if(shelf) paintShelf();
   }
   function schedule(ms=2200) {
     clearTimeout(watch);
@@ -255,7 +265,7 @@
     reading=!op;
     blocked=!quiet || (!!op && op!=='check');
     if(blocked) {
-      byId('listen-scroll').inert=refresh.disabled=true;
+      byId('listen-scroll').inert=el('shelf').inert=refresh.disabled=true;
       dialog.setAttribute('aria-busy','true');
       tell(op?'正在处理…':'正在读取…');
     }
@@ -270,20 +280,42 @@
       const data=await response.json();
       if(!response.ok || data.ok!==true || data.version!==1) throw Error(data.error||'offline');
       if(epoch!==token || !allowed() || host()!==owner) return;
-      const {image,flow,candidate,follows,scanned,...safe}=data;
+      const {image,flow,candidate,follows,scanned,results:hits,queue:list,added,...safe}=data;
+      if(state && (safe.rev!==state.rev || safe.phase!==state.phase)) clearShelf();
       state=safe;
       rememberRoom(!!active());
       latest=performance.now();
       if(active() && !clock) clock=setInterval(timing,500);
       if(!active() && clock) { clearInterval(clock); clock=null; }
       if(blocked) tell();
+      if(op==='search' && shelf==='search'){
+        if(!Array.isArray(hits)) throw Error('network');
+        results=hits;resultRevision=state.playing?.queue_revision;rendered='';
+      }
+      if(op==='queue' && shelf==='queue'){
+        if(!Array.isArray(list?.items)) throw Error('network');
+        queue=list;rendered='';
+      }
+      if(op==='enqueue') {
+        if(added!==args.song) throw Error('unconfirmed');
+        const row=results?.find(r=>r.id===added);
+        if(row) row.queued=true;
+        resultRevision=state.playing?.queue_revision;
+        queue=null;rendered='';
+        tell('已添加到房间队尾。',false,true);
+      }
+      if(op==='jump') {clearShelf();tell('已切换歌曲。',false,true);}
       pairResult(op,data);
       paint();
       if (op==='follows') listPeople(follows);
+      if(op==='queue' && shelf==='queue'){
+        el('shelf').scrollTop=0;
+        if(args.offset==='current') el('results').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+      }
     } catch(error) {
       if(epoch!==token || !allowed() || host()!==owner) return;
       const code=error.message;
-      if(code==='preparing' && ['qr','wait','follows'].includes(op)) {
+      if(code==='preparing' && ['qr','wait','follows','search'].includes(op)) {
         tell('首次连接正在准备网易云组件…');
         again=1400;
       } else {
@@ -294,11 +326,15 @@
           put('state','请重新获取二维码');
           el('new-qr').hidden=false;
         }
-        if (active() && (!op || ['pause','resume','next','end'].includes(op))) {
+        if (active() && (!op || ['pause','resume','next','previous','jump','enqueue','end'].includes(op))) {
           state.playing=null;
           mini();
           if(dialog.open) paintRoom();
         }
+        if(shelf==='search' && ['changed','duplicate','search_again'].includes(code)){
+          results=null;rendered='';
+        }
+        if(shelf)paintShelf();
         if(dialog.open) tell(Object.hasOwn(errors,code)?errors[code]:op?'未收到确认，请刷新查看。':errors.offline,true,true);
       }
     } finally {
@@ -306,9 +342,12 @@
       if(epoch===token) {
         controller=null;
         blocked=reading=false;
-        byId('listen-scroll').inert=refresh.disabled=false;
+        byId('listen-scroll').inert=el('shelf').inert=refresh.disabled=false;
         dialog.removeAttribute('aria-busy');
-        if(again && dialog.open) watch=setTimeout(()=>call(op,args,true),again);
+        if(again && dialog.open) watch=setTimeout(()=>{
+          if(op==='search' && (shelf!=='search' || el('keywords').value.trim()!==args.keywords))return schedule();
+          call(op,args,true);
+        },again);
         else schedule(pairing?2500:active()&&state.phase==='waiting'?3000:2100);
       }
     }
@@ -372,13 +411,124 @@
   el('unlink').onclick=()=>{
     if(confirm('解除晏川的网易云连接并删除服务端登录凭据？正在进行的房间请在网易云结束。')) call('unlink');
   };
-  function control(next) {
+  function clearShelf() {
+    shelf=rendered=resultRevision='';results=queue=null;
+    el('keywords').value='';
+    el('results').replaceChildren();
+    put('help','');put('count','');
+    el('shelf').hidden=el('back').hidden=true;
+    byId('listen-scroll').hidden=false;
+    byId('listen-title').textContent='听觉';
+  }
+  function browse(which) {
+    if(blocked || !state?.account || !allowed() || !['idle','live'].includes(state.phase))return;
+    shelf=which;rendered='';
+    el('back').hidden=el('shelf').hidden=false;
+    byId('listen-scroll').hidden=true;
+    byId('listen-title').textContent='一起听';
+    el('shelf').scrollTop=0;
+    tell();paintShelf();
+    if(which==='queue')return loadQueue();
+    if(!results)el('keywords').focus({preventScroll:true});
+  }
+  function search() {
+    const keywords=el('keywords').value.trim();
+    if(!keywords)return tell('请输入歌名、歌手或专辑。',true);
+    el('keywords').blur();results=null;rendered='';paintShelf();
+    return call('search',{keywords});
+  }
+  function loadQueue(offset='current') {
+    const song=current();
+    if(!song)return tell(errors.sync,true);
+    queue=null;rendered='';paintShelf();
+    return call('queue',{offset:String(offset),frame:song.frame});
+  }
+  function trackRow(item,index,fromQueue,song) {
+    const row=document.createElement('li'),info=document.createElement('div');
+    const name=document.createElement('strong'),description=document.createElement('small');
+    const playing=!!song&&item.id===song.song_id, queued=fromQueue || item.queued || playing;
+    if(fromQueue){
+      const number=document.createElement('span');
+      number.className='ls-number';number.textContent=String(index+1).padStart(2,'0');
+      row.append(number);
+    }
+    info.className='ls-info';name.textContent=item.title;
+    description.textContent=[item.artist,item.album,item.duration?at(item.duration):''].filter(Boolean).join(' · ');
+    info.append(name,description);row.append(info);
+    if(state.phase==='live'){
+      const action=document.createElement('button');
+      action.type='button';
+      action.textContent=playing?'当前曲目':queued?'切到这首':'加入队列';
+      action.disabled=!song || playing || (!queued&&!song.can_add);
+      if(playing)action.setAttribute('aria-current','true');
+      action.onclick=()=>{
+        if(!song || current()?.frame!==song.frame)return tell(errors.changed,true);
+        call(queued?'jump':'enqueue',{frame:song.frame,song:item.id});
+      };
+      row.append(action);
+    }
+    return row;
+  }
+  function paintShelf() {
+    const song=current(), listing=shelf==='queue';
+    const key=shelf+':'+(song?.frame||'')+':'+state.phase;
+    if(key===rendered)return;
+    rendered=key;
+    el('find-tab').setAttribute('aria-pressed',String(!listing));
+    el('list-tab').setAttribute('aria-pressed',String(listing));
+    el('list-tab').disabled=!song;
+    el('search-form').hidden=listing;
+    el('pager').hidden=el('reload').hidden=true;
+    let items,info;
+    if(listing) {
+      if(!song)info=errors.sync;
+      else if(!queue || song.frame!==queue.frame){
+        info=queue?'房间状态有变化，请刷新队列。':'请刷新以读取最新的房间队列。';
+        el('reload').hidden=false;
+      }else{
+        items=queue.items;
+        info=queue.total?'共 '+queue.total+' 首 · 切歌会同步到房间。':'队列还是空的。';
+        if(queue.total>20){
+          el('pager').hidden=false;
+          el('earlier').disabled=queue.offset===0;
+          el('later').disabled=queue.offset+20>=queue.total;
+          put('count',(queue.offset/20+1)+' / '+Math.ceil(queue.total/20));
+        }
+      }
+    }else{
+      const outdated=results?.length && song && resultRevision!==song.queue_revision;
+      items=outdated?null:results;
+      info=outdated?'房间队列已改变，请重新搜索。':
+        results&&!results.length?'没有找到歌曲，换个关键词试试。':
+        state.phase!=='live'?'加入房间后，就能把歌曲加到播放队列。':
+        !song?'请先在网易云播放一首歌，等房间同步后再添加。':!song.ordered?errors.order:!song.can_add?errors.queue_unknown:
+        '加入队尾不打断当前歌曲。切歌会同步到房间。';
+    }
+    put('help',info);
+    el('results').replaceChildren(...(items || []).map((item,i)=>trackRow(item,(listing?queue.offset:0)+i,listing,song)));
+  }
+  el('search-form').onsubmit=e=>{e.preventDefault();search();};
+  el('keywords').oninput=()=>{results=null;rendered='';paintShelf();tell();};
+  el('browse').onclick=el('search').onclick=el('find-tab').onclick=()=>browse('search');
+  el('queue').onclick=el('list-tab').onclick=()=>browse('queue');
+  el('earlier').onclick=()=>loadQueue(queue.offset-20);
+  el('later').onclick=()=>loadQueue(queue.offset+20);
+  el('reload').onclick=()=>loadQueue();
+  el('back').onclick=()=>{
+    if(blocked)return;
+    clearShelf();tell();paint();schedule();
+  };
+  dialog.addEventListener('cancel',e=>{
+    if(shelf){e.preventDefault();el('back').click();}
+  });
+  function control(step) {
     const song=current();
     if(!song) return tell(errors.sync,true);
-    call(next?'next':song.status==='PLAY'?'pause':'resume',{frame:song.frame});
+    call(step || (song.status==='PLAY'?'pause':'resume'),{frame:song.frame});
   }
-  el('toggle').onclick=()=>control(false);
-  el('next').onclick=()=>control(true);
+  el('toggle').onclick=()=>control();
+  el('next').onclick=()=>control('next');
+  el('previous').onclick=()=>control('previous');
   el('quote').onclick=()=>{
     const song=current(), field=byId('message-input');
     if (!song?.lyric?.line || !inWindow() || field.disabled || field.readOnly) return tell(errors.changed,true);
@@ -391,7 +541,7 @@
     field.focus();
     field.setSelectionRange(text.length,text.length);
   };
-  refresh.onclick=()=>call();
+  refresh.onclick=()=>shelf==='queue'?loadQueue():shelf==='search'&&el('keywords').value.trim()?search():call();
   byId('listen-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',finished);
   el('bar').onclick=el('widget').onclick=open;
