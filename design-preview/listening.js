@@ -62,7 +62,7 @@
     }
     put('tag',status);
     el('record').hidden = next==='pair' || !next;
-    el('unlink').hidden = !(state?.account && (next==='paired'||(active() && state.issue)));
+    el('unlink').hidden = !(state?.account && (next==='paired'||(active() && state.issue && !transition())));
     refresh.hidden = next==='pair'||next==='review';
   }
   function cleanPair() {
@@ -128,10 +128,33 @@
         || performance.now()-latest>10500) return null;
     return state.playing;
   }
+  // Keep a route back into the same room while a fresh song is being
+  // verified. Do not render the previous title, lyric or active controls.
+  function transition() {
+    if(state?.phase!=='live' || !allowed() || owner!==host() || protectedWindow(state.session))return '';
+    if(performance.now()-latest>10500)return '正在重新同步';
+    if(state.switching)return '正在切歌';
+    if(state.checking_room)return '正在核对房间';
+    if(!state.issue && !state.playing)return '正在同步房间';
+    return ['sync','network','limited'].includes(state.issue)?'正在重新同步':'';
+  }
+  function pendingMini() {
+    const title=transition();
+    if(!title)return shellsClear();
+    for(const node of [dialog,el('bar'),el('widget')])node.dataset.lsPlay='false';
+    byId('rd-music-widget').hidden=true;
+    el('widget').hidden=false;
+    el('bar').hidden=!chat() || !state.session || state.session!==session();
+    put('widget-state','一起听');
+    put('widget-title',title+'…');
+    put('bar-name','一起听 · '+title+'…');
+    for(const key of ['widget-artist','widget-time','bar-time'])put(key,'');
+    el('widget-position').style.width='0%';
+  }
   function timing() {
     const song=current();
     if(!song) {
-      shellsClear();
+      pendingMini();
       if (dialog.open && state?.phase==='live' && !el('player').hidden) paintRoom();
       return;
     }
@@ -143,7 +166,7 @@
   }
   function mini() {
     const song=current();
-    if (!song) return shellsClear();
+    if (!song) return pendingMini();
     const playing=song.status==='PLAY';
     for(const node of [dialog,el('bar'),el('widget')]) node.dataset.lsPlay=String(playing);
     byId('rd-music-widget').hidden=true;
@@ -182,10 +205,10 @@
   }
   function paintRoom() {
     const {phase,account}=state, song=current(), waiting=phase==='waiting';
-    const playing=song?.status==='PLAY';
-    panel(phase,waiting?'等待邀请':phase==='joining'?'正在加入':song?(playing?'正在播放':'已暂停'):'正在同步');
-    put('song',song?.title || (waiting?'等你来邀请':phase==='joining'?'收到邀请了':'正在同步房间'));
-    put('artist',song?.artist || (waiting?'在网易云切回主号，发起一起听，邀请 '+account.name+'。还可等待 '+at(state.remaining*1000)+'。':phase==='joining'?'正在核对网易云房间。':'请在网易云里播放一首歌。'));
+    const playing=song?.status==='PLAY', pending=!song && transition();
+    panel(phase,pending?'一起听':waiting?'等待邀请':phase==='joining'?'正在加入':song?(playing?'正在播放':'已暂停'):'正在同步');
+    put('song',song?.title || pending || (waiting?'等你来邀请':phase==='joining'?'收到邀请了':'正在同步房间'));
+    put('artist',pending?'等待网易云确认，稍后自动更新。':song?.artist || (waiting?'在网易云切回主号，发起一起听，邀请 '+account.name+'。还可等待 '+at(state.remaining*1000)+'。':phase==='joining'?'正在核对网易云房间。':'请在网易云里播放一首歌。'));
     el('player').hidden=!song;
     el('actions').hidden=phase!=='live';
     paintReceipt();
@@ -208,12 +231,14 @@
       put('limits',song.can_next?'':!song.ordered?errors.order:song.can_add?'队列里只有一首歌，可以搜索并添加。':errors.queue_unknown);
       el('limits').hidden=!!song.can_next;
     } else {
-      for(const name of ['line','before','after','trans']) put(name,'');
+      for(const name of ['line','before','after','trans','at','length']) put(name,'');
+      el('position').style.width='0%';
     }
     el('stop').hidden=phase==='joining';
     put('stop',waiting?'停止等待':'结束一起听');
     const here=inWindow() && pageSession===state.session;
-    const shared=here?'发消息时会带上当时的曲目、进度和附近几句歌词。':
+    const shared=here && pending?'同步完成前，聊天消息暂不附带歌曲和歌词。':
+      here?'发消息时会带上当时的曲目、进度和附近几句歌词。':
       state.session?'已选择其他聊天窗。':'尚未开启聊天同步。';
     const access=here&&state.codex_session===pageSession?' 已允许晏川点歌，可在「插件」里关闭。':'';
     put('sharing', shared + access + (!inWindow()?' 从聊天工具打开「一起听」，就能同步歌词或聊这句。':''));
@@ -240,7 +265,7 @@
       el('option').hidden=!inWindow();
     }
     if (Date.now()>=noticeUntil)
-      tell(errors[state.issue]||'',!!state.issue && !['elapsed','ended','sync'].includes(state.issue));
+      tell(transition() && state.issue==='sync'?'':errors[state.issue]||'',!!state.issue && !['elapsed','ended','sync'].includes(state.issue));
     if(shelf) paintShelf();
   }
   function schedule(ms=2200) {
@@ -359,6 +384,8 @@
         }
         if (active() && (!op || ['pause','resume','next','previous','jump','enqueue','end'].includes(op))) {
           state.playing=null;
+          if(state.phase==='live' && code!=='login')state.issue='sync';
+          if(code==='login')return reset();
           mini();
           if(dialog.open) paintRoom();
         }

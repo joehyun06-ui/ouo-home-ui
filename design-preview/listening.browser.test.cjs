@@ -375,3 +375,68 @@ for(const engine of [chromium,webkit]) test('Queue receipt, locate without playi
     server.close();
   }
 });
+
+for(const engine of [chromium,webkit]) test('Codex switch keeps the listening bar through verification without stale lyrics · '+engine.name(),{timeout:90000},async()=>{
+  const server=createPreview({fixture:false}),errors=[],posts=[];
+  await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const song={song_id:'345',title:'模拟曲 345',frame:'a',status:'PLAY',duration:90000,
+    ms:8000,artist:'测试乐团',lyric:{line:'旧句'},can_next:true};
+  const state={ok:true,version:1,rev:'room',account:{id:'202',name:'模拟听友'},phase:'live',
+    session:'fixture',codex_session:'fixture',issue:'',playing:song};
+  let browser;
+  try {
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({hasTouch:true,viewport:{width:375,height:812},serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await ctx.route('**/app/listening',route=>{
+      if(route.request().method()!=='GET')posts.push(route.request().postDataJSON());
+      return route.fulfill({json:state});
+    });
+    const p=await ctx.newPage();
+    p.setDefaultTimeout(18000);
+    p.on('pageerror',e=>errors.push(e.message));
+    const $=id=>p.locator('#ls-'+id);
+    await p.goto(origin+'/design-preview/?page=chat',{timeout:30000});
+    await p.evaluate(()=>{
+      window.GuiTingProviderHost={authenticated:()=>true,sessionId:()=> 'fixture',request:(path,opts)=>fetch(path,opts)};
+      document.documentElement.dataset.relicTheme='clean';
+      window.GuitingListening.open();
+    });
+    await $('line').filter({hasText:'旧句'}).waitFor();
+    await p.locator('#listen-close').click();
+    await $('bar').filter({hasText:'模拟曲 345'}).waitFor();
+    Object.assign(state,{playing:null,issue:'sync',switching:true});
+    await $('bar').filter({hasText:'正在切歌'}).waitFor();
+    await p.waitForTimeout(650);
+    assert.ok(await $('bar').isVisible());
+    assert.doesNotMatch(await $('bar').textContent(),/345|0:08/);
+    await $('bar').click();
+    await $('song').filter({hasText:'正在切歌'}).waitFor();
+    assert.equal(await $('line').textContent(),'');
+    assert.ok(await $('quote').isDisabled() && await $('queue').isDisabled());
+    assert.match(await $('sharing').textContent(),/暂不附带歌曲和歌词/);
+    assert.ok(await $('unlink').isHidden());
+    assert.ok(await $('player').isHidden());
+    if(process.env.LISTEN_SHOTS)
+      await p.screenshot({path:process.env.LISTEN_SHOTS+'/'+engine.name()+'-switch.png'});
+    Object.assign(state,{switching:false,checking_room:true});
+    await $('song').filter({hasText:'正在核对房间'}).waitFor();
+    Object.assign(state,{checking_room:false,issue:'',playing:{...song,frame:'b',song_id:'346',title:'模拟曲 346',lyric:{},ms:1000}});
+    await $('song').filter({hasText:'模拟曲 346'}).waitFor();
+    assert.ok(await $('player').isVisible());
+    assert.match(await $('sharing').innerText(),/已允许晏川点歌/);
+    assert.doesNotMatch(await $('line').textContent(),/旧句/);
+    await p.locator('#listen-close').click();
+    await $('bar').filter({hasText:'模拟曲 346'}).waitFor();
+    Object.assign(state,{phase:'idle',session:'',codex_session:'',rev:'end',playing:null,issue:'ended'});
+    await $('bar').waitFor({state:'hidden'});
+    assert.ok(await $('widget').isHidden());
+    assert.deepEqual(posts,[]);
+    assert.deepEqual(errors,[]);
+  } finally {
+    await browser?.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
