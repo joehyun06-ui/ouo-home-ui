@@ -16,11 +16,12 @@ function documents() {
       return done({files:[...files.values()].map(({body,triggers,...f})=>f)});
     const {op,id,rev,...values} = req.postDataJSON();
     if (op === 'preview') {
-      const preview = [...files.values()].filter(f=>f.enabled && f.kind !== 'skill')
-        .map(({title,kind,bytes,on_demand,triggers,turns})=>{
-          const included = !on_demand || triggers.some(t=>values.text.includes(t));
-          return {title,kind,bytes,on_demand,turns,included,position:included ? 1 : 0};
-        });
+      const preview = [...files.values()].filter(f=>f.enabled)
+        .map(({title,kind,bytes,on_demand,triggers,turns,skill_mode})=>{
+          const selected = kind==='skill' && values.text.split(' ')[0]==='/'+title;
+          const included = selected || (skill_mode!=='manual' && (!on_demand || triggers.some(t=>values.text.includes(t))));
+          return {title,kind,bytes,on_demand,turns,skill_mode,selected,included,position:included ? 1 : 0};
+        }).filter(f=>f.included || f.skill_mode!=='manual');
       return done({preview});
     }
     if ((files.get(id)?.rev || 0) !== rev) return done({error:'changed'},409);
@@ -242,6 +243,7 @@ for (const engine of [chromium,webkit]) test('ZIP chooser, local review, server 
     await notice('已保存到服务器');
     assert.equal(posts.length,1);
     assert.equal(posts[0].kind,'skill');
+    assert.equal(posts[0].skill_mode,'manual');
     assert.equal(posts[0].body,body+'\n加上小标题。');
     assert.equal(posts[0].enabled,true);
     await press('关闭核心设定');
@@ -378,9 +380,109 @@ for (const engine of [chromium,webkit]) test('Resident and conditional documents
     await notice(a,'已保存到服务器');
     await press(a,'Skills');
     await press(a,'新建文件');
-    assert.equal(await a.locator('.core-modes').count(),0);
+    assert.equal(await a.getByRole('group',{name:'使用方式'}).locator('[aria-pressed=true]').innerText(),'手动');
+    assert.ok(await a.locator('.core-terms').isHidden());
     await a.evaluate(()=>window.dispatchEvent(new Event('guiting:auth-change')));
     assert.equal(await a.locator('.core-sample,.core-terms,.core-body').count(),0);
+    assert.deepEqual(errors,[]);
+  } finally {
+    await browser?.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+for (const engine of [chromium,webkit]) test('Skill modes, preview and chat picker in '+engine.name(),
+  {timeout:90000},async()=>{
+  const server=createPreview({fixture:false});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const respond=documents(), posts=[], errors=[];
+  let browser;
+  try {
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({viewport:{width:320,height:667},hasTouch:true,serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
+    await ctx.route('**/app/core-settings**',r=>{
+      if(r.request().method()==='POST') posts.push(r.request().postDataJSON());
+      return respond(r);
+    });
+    const page=await ctx.newPage(), dialog=page.locator('#core-dialog');
+    page.setDefaultTimeout(8000);
+    page.on('pageerror',err=>errors.push(err.message));
+    async function enter(where) {
+      await page.goto(origin+'/design-preview/?page='+where);
+      await page.evaluate(()=>{
+        document.documentElement.dataset.relicTheme='clean';
+        window.GuiTingProviderHost={authenticated:()=>true,sessionId:()=> 'reading',
+          request:(path,options)=>fetch(path,options)};
+      });
+    }
+    const press=name=>dialog.getByRole('button',{name,exact:true}).click();
+    const active=async name=>assert.equal(await dialog.getByRole('button',{name,exact:true}).getAttribute('aria-pressed'),'true');
+    const notice=text=>dialog.locator('#core-notice').filter({hasText:text}).waitFor();
+    const save=async()=>{await press('保存到服务器'); await notice('已保存到服务器');};
+    const entry=dialog.locator('.core-entry'),terms=dialog.locator('.core-terms');
+    await enter('profile');
+    await page.locator('#core-open').tap();
+    await press('Skills');
+    await press('新建文件');
+    await active('手动');
+    await dialog.locator('.core-name').fill('阅读');
+    await dialog.locator('.core-body').fill('先说最喜欢的一段。');
+    await dialog.locator('.core-switch').click();
+    await press('按需');
+    await press('保存到服务器');
+    await notice('请填写');
+    assert.equal(posts.length,0);
+    await terms.fill('共读，读书');
+    await press('共 3 轮');
+    await press('常驻');
+    assert.ok(await terms.isHidden());
+    await press('按需');
+    await active('共 3 轮');
+    assert.equal(await terms.inputValue(),'共读，读书');
+    assert.ok(await dialog.locator('#core-main').evaluate(x=>x.scrollWidth<=x.clientWidth+1));
+    await save();
+    assert.equal(posts[0].skill_mode,'on_demand');
+    assert.equal(posts[0].turns,3);
+    assert.deepEqual(posts[0].triggers,['共读','读书']);
+    assert.match(await entry.innerText(),/按需 3 轮/);
+    await press('预览本轮用量');
+    const sample=dialog.locator('.core-sample');
+    for (const [text,label] of [['','跳过'],['一起共读','命中 1/3'],['/阅读 好','手选 1/3']]) {
+      await sample.fill(text);
+      await press('查看匹配');
+      await dialog.locator('.core-match').filter({hasText:label}).waitFor();
+      assert.equal(await dialog.locator('.core-match').count(),1);
+    }
+    await press('返回');
+    await press('刷新设定');
+    await entry.click();
+    await active('按需');
+    await active('共 3 轮');
+    await press('常驻');
+    await save();
+    assert.deepEqual(posts.at(-1).triggers,[]);
+    assert.equal(posts.at(-1).turns,1);
+    assert.equal(posts.at(-1).skill_mode,'resident');
+    await press('预览本轮用量');
+    await press('查看匹配');
+    await dialog.locator('.core-match').filter({hasText:'常驻'}).waitFor();
+    await press('关闭核心设定');
+    await enter('chat');
+    await page.locator('#message-input').fill('保留草稿');
+    await chooseChatTool(page,'#core-skills');
+    await entry.click();
+    assert.equal(await page.locator('#message-input').inputValue(),'/[阅读] 保留草稿');
+    await chooseChatTool(page,'#core-skills');
+    await press('管理技能');
+    await entry.click();
+    await active('常驻');
+    await press('手动');
+    await save();
+    assert.equal(posts.at(-1).skill_mode,'manual');
+    assert.match(await entry.innerText(),/手动/);
     assert.deepEqual(errors,[]);
   } finally {
     await browser?.close();

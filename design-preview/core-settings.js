@@ -10,11 +10,12 @@
   const limit = 64 * 1024, bytes = text => new TextEncoder().encode(text).length;
   const names = {prompt:'Prompt', profile:'Profile', skill:'Skills'};
   const durations = [1, 3, 5, 10];
-  const labels = {prompt:'全局提示词', profile:'个人与关系档案', skill:'按需技能'};
+  const labels = {prompt:'全局提示词', profile:'个人与关系档案', skill:'技能'};
+  const modeOf = f => f.kind === 'skill' ? f.skill_mode || 'manual' : f.on_demand ? 'on_demand' : 'resident';
   const intros = {
     prompt:'把日常语气设为常驻。只在特定场景用到的规则，可以点开文件改为按需。',
     profile:'称呼和日常偏好可以常驻。共同经历或专题资料可以按需使用。',
-    skill:'每份文件写一个技能。启用后，在聊天工具里选用，或用 /[技能名] 开头。只在当轮读取说明，不运行代码。'
+    skill:'点开技能可选手动、按需或常驻。启用后，也可以随时在聊天工具里选用，或用 /[技能名] 开头。只读取说明，不运行代码。'
   };
   const errors = {
     login:'请先到「设置 → 模型与连接」登录归汀。', large:'每份 Markdown 最多 64 KiB。',
@@ -28,6 +29,8 @@
     triggers:'按需文件请填写 1 至 16 个触发词，每个最多 48 字。',
     turns:'请选择仅当前轮、共 3 轮、共 5 轮或共 10 轮。',
     budget:'已启用的 Prompt 和 Profile 合计最多 64 KiB。请缩短正文或先停用其他文件。',
+    skill_budget:'常驻和按需技能加上最大的一份手动技能，合计最多 64 KiB。请缩短正文或停用部分技能。',
+    skill_mode:'请选择手动、按需或常驻。',
     title:'请输入 1 至 80 字的名称，不含斜杠、反斜杠和方括号。', body:'请填写有效的 Markdown 正文。',
     changed:'这份文件已在别处更改。请刷新列表后再试。', missing:'文件已被移除，请刷新列表。',
     invalid:'请检查名称与正文，再试一次。', storage:'服务器暂时无法读写，请稍后重试。',
@@ -194,11 +197,14 @@
         if (!preview.length) result.append(el('p','hint','没有启用的设定或选中的技能。'));
         for (const file of [...used, ...skipped]) {
           const row = el('div','match');
-          let label = file.kind === 'skill' ? '选用技能' : !file.on_demand ? '常驻' : file.included ? '命中' : '跳过';
+          const mode = modeOf(file);
+          let label = mode === 'resident' ? '常驻' : file.selected || mode === 'manual' ? '手选' :
+            !file.included ? '跳过' : file.position > 1 ? '延续' : '命中';
           if (file.on_demand && file.included && file.turns > 1)
-            label = (file.position > 1 ? '延续 ' : '命中 ') + file.position + '/' + file.turns;
+            label += ' ' + file.position + '/' + file.turns;
           row.dataset.included = String(file.included);
-          row.append(el('span','',label), el('strong','',file.title), el('small','hint',format(file.bytes)));
+          row.append(el('span','',label), el('strong','',file.kind === 'skill' ? '技能 · ' + file.title : file.title),
+            el('small','hint',format(file.bytes)));
           result.append(row);
         }
       });
@@ -234,7 +240,7 @@
     }
     const items = files.filter(f => f.kind === category && (!picking || f.enabled));
     const label = el('h3', '', picking ? '这一条消息' : labels[category]);
-    if (category !== 'skill') {
+    if (!picking) {
       const line = el('div','heading');
       line.append(label,button('预览本轮用量',usagePreview,'small'));
       main.append(line);
@@ -251,10 +257,10 @@
     for (const f of items) {
       const row = el('div', 'row');
       const open = button('', () => picking ? choose(f) : request('/' + f.id, null, data => edit(data.file)), 'entry');
-      const mode = f.kind === 'skill' ? '' : !f.on_demand ? '常驻 · ' :
-        (f.turns > 1 ? '按需 ' + f.turns + ' 轮 · ' : '按需 · ');
-      open.append(el('strong','', f.title), el('small','hint', picking ? '/[' + f.title + ']' :
-        mode + format(f.bytes) + ' · ' + new Date(f.updated).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})));
+      const mode = modeOf(f);
+      const usage = mode === 'manual' ? '手动' : mode === 'resident' ? '常驻' : f.turns > 1 ? '按需 ' + f.turns + ' 轮' : '按需';
+      open.append(el('strong','', f.title), el('small','hint',usage + ' · ' + (picking ? '/[' + f.title + ']' :
+        format(f.bytes) + ' · ' + new Date(f.updated).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}))));
       row.append(open);
       if (!picking) row.append(toggle(f.enabled, '启用 ' + f.title, () =>
         update({op:'toggle', id:f.id, rev:f.rev, enabled:!f.enabled})));
@@ -264,11 +270,14 @@
     if (picking) {
       actions.append(button('管理技能', () => { picking = false; list(); }, 'pill'));
     } else {
-      const enabled = files.filter(f => f.enabled && f.kind !== 'skill');
-      const used = total(enabled), optional = total(enabled.filter(f => f.on_demand));
-      main.append(el('p','summary', category === 'skill' ? '每轮可选一份 · 每份最多 64 KiB' :
-        '常驻 ' + format(used - optional) + ' · 按需 ' + format(optional) +
-        '\nPrompt 与 Profile 共启用 ' + format(used) + ' / 64 KiB'));
+      const skills = category === 'skill';
+      const enabled = files.filter(f => f.enabled && (f.kind === 'skill') === skills);
+      const fixed = total(enabled.filter(f => modeOf(f) === 'resident'));
+      const optional = total(enabled.filter(f => modeOf(f) === 'on_demand'));
+      const manual = Math.max(0, ...enabled.filter(f => modeOf(f) === 'manual').map(f => f.bytes));
+      main.append(el('p','summary', '常驻 ' + format(fixed) + ' · 按需 ' + format(optional) +
+        (skills ? ' · 手动最大 ' + format(manual) + '\n每轮最多带入 ' : '\nPrompt 与 Profile 共启用 ') +
+        format(fixed + optional + manual) + ' / 64 KiB'));
       actions.append(button('上传 .md', () => pickFile(false), 'pill'));
       if (category === 'skill') actions.append(button('导入 ZIP', () => pickFile(true), 'pill'));
       actions.append(button('新建文件', () => edit({}), 'primary'));
@@ -288,14 +297,15 @@
     const title = el('input','name'), body = el('textarea','body');
     const key = file.id || id(), rev = file.rev || 0;
     let enabled = !!file.enabled, previewing = false;
-    const layered = category !== 'skill', terms = el('textarea','terms');
-    let onDemand = layered && !!file.on_demand;
+    const skill = category === 'skill', terms = el('textarea','terms');
+    let mode = modeOf({...file, kind:category});
     let turns = durations.includes(file.turns) ? file.turns : 1;
     terms.value = (file.triggers || []).join('，');
     const rule = () => ({
-      on_demand:onDemand,
-      turns:onDemand ? turns : 1,
-      triggers:onDemand ? terms.value.split(/[,，、;；\n]+/).map(t => t.trim()).filter(Boolean) : []
+      ...(skill ? {skill_mode:mode} : {}),
+      on_demand:mode === 'on_demand',
+      turns:mode === 'on_demand' ? turns : 1,
+      triggers:mode === 'on_demand' ? terms.value.split(/[,，、;；\n]+/).map(t => t.trim()).filter(Boolean) : []
     });
     draft = {title, body, dirty:imported, rule};
     screen(names[category], leave);
@@ -336,16 +346,17 @@
       changed();
     });
     const options = el('div', 'options');
-    const hint = el('p','hint','启用后，选用时才发给模型。');
+    const hint = el('p','hint');
     options.append(hint, sw);
     main.append(title);
-    if (layered) {
+    {
       const group = el('div','modes'), area = el('div','rule');
       group.setAttribute('role','group');
       group.setAttribute('aria-label','使用方式');
-      const resident = button('常驻', () => setMode(false));
-      const optional = button('按需', () => setMode(true));
-      group.append(resident,optional);
+      const choices = skill ? [['manual','手动'],['on_demand','按需'],['resident','常驻']] :
+        [['resident','常驻'],['on_demand','按需']];
+      if (skill) group.classList.add('core-skill-modes');
+      for (const [value,label] of choices) group.append(button(label, () => setMode(value)));
       terms.setAttribute('aria-label','触发词');
       terms.placeholder = '触发词，例如 读书，书单，共读';
       terms.autocomplete = 'off';
@@ -364,21 +375,22 @@
         }));
       }
       area.append(terms, el('p','hint','用逗号或换行分隔，最多 16 个，命中任意一个即可。'),
-        duration, el('p','hint','含触发当轮。各窗口独立计数，再次命中从第 1 轮开始。'));
+        duration, el('p','hint',skill ? '命中触发词或手选时从第 1 轮开始。各窗口独立计数，同一技能只带入一次。' :
+          '含触发当轮。各窗口独立计数，再次命中从第 1 轮开始。'));
       function paintMode() {
-        resident.setAttribute('aria-pressed', String(!onDemand));
-        optional.setAttribute('aria-pressed', String(onDemand));
+        choices.forEach(([value],i) => group.children[i].setAttribute('aria-pressed', String(value === mode)));
         durations.forEach((n,i) => duration.children[i].setAttribute('aria-pressed', String(n === turns)));
-        area.hidden = !onDemand;
-        hint.textContent = !onDemand ? '启用后，所有聊天窗口每轮都使用这份设定。' :
+        area.hidden = mode !== 'on_demand';
+        hint.textContent = mode === 'manual' ? '在聊天工具里选用，或用 /[技能名] 开头，仅当轮生效。' :
+          mode === 'resident' ? (skill ? '启用后，所有普通聊天窗口每轮都使用这份技能。' : '启用后，所有聊天窗口每轮都使用这份设定。') :
           turns === 1 ? '启用后，仅命中的这一轮带入。' : '连续 ' + turns + ' 轮带入正文，每轮占用上下文。';
       }
       function setMode(next) {
-        if (next === onDemand) return;
-        onDemand = next;
+        if (next === mode) return;
+        mode = next;
         paintMode();
         changed();
-        if (next) terms.focus();
+        if (next === 'on_demand') terms.focus();
       }
       paintMode();
       main.append(group,area);
@@ -394,12 +406,12 @@
       if (!body.value.trim()) return say(errors.body, true);
       if (bytes(body.value) > limit) return say(errors.large, true);
       const {triggers, turns:duration} = rule();
-      if (onDemand && (!triggers.length || triggers.length > 16 || triggers.some(t => [...t].length > 48))) {
+      if (mode === 'on_demand' && (!triggers.length || triggers.length > 16 || triggers.some(t => [...t].length > 48))) {
         terms.focus();
         return say(errors.triggers, true);
       }
       update({op:'save', id:key, rev, kind:category, title:name, body:body.value, enabled,
-        ...(layered ? {triggers, turns:duration} : {})});
+        triggers, turns:duration, ...(skill ? {skill_mode:mode} : {})});
     }, 'primary'));
     if (imported) say('尚未保存。请核对正文和启用状态。');
   }
