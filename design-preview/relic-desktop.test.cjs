@@ -706,4 +706,3 @@ test('cache install bounds pending downloads, rejects a login wall, and excludes
   await assert.rejects(sw.loadAll(),/shell_asset_unavailable/);
   assert.equal(opens,1);
 });
-

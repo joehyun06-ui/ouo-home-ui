@@ -10,6 +10,7 @@ const {chromium,webkit} = require('playwright');
 for(const engine of [chromium,webkit])test(`appearance uploads, persistence, recovery and mobile layout in ${engine.name()}`, {timeout:120000}, async () => {
   const allowed = new Set(['memory-evidence.js','memory-confirm-review.js','mcp-chat.js','mcp-chat.css','session-context.js','session-context.css','home-data.js','home-features.js','home-features.css','login-store.js','message-markdown.js','message-markdown.css','vendor/markdown-it-15.0.2.min.js','index.html','preview.js','preview.css','appearance.js','appearance.css','live-chat.css','live-chat.js','chat-client.js','chat-store.js','workspace-settings.js','settings-data.js','usage-data.js','account-usage.js','runtime-config.js','api-client.js','provider-settings.js','pwa.js','pwa.css','manifest.webmanifest','icons/bunny-apple-20261004.png','icons/bunny-192-20261004.png','icons/bunny-512-20261004.png','icons/bunny-favicon-20261004.png']);
   allowed.add('branch-map.js');allowed.add('branch-map.css');
+  allowed.add('handoff.js');allowed.add('handoff.css');
   for (const asset of ['core-settings.js','core-settings.css','skill-zip.js','listening.js','listening.css','shared-pages.js','shared-pages.css'])
     allowed.add(asset);
   allowed.add('keepsake-data.js');allowed.add('keepsakes.js');allowed.add('keepsakes.css');
