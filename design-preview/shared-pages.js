@@ -1,4 +1,4 @@
-/* Three read-only desktop views. No independent account, index or content cache. */
+/* Three desktop views. Only album labels and removal markers can be changed here. No independent account, index or content cache. */
 (()=>{
   'use strict';
   const $=id=>document.getElementById('shared-'+id);
@@ -39,12 +39,14 @@
   function release(){
     const v=view;
     view=null;
-    if(v){v.life.abort();resetPhotos(v);}
+    if(v){v.life.abort();resetPhotos(v);albumBusy(v,false);}
     delete panel.dataset.viewer;extra.replaceChildren();body.replaceChildren();title.textContent=status.textContent='';
   }
   function close(){release();panel.close();}
   function bind(next){close();owner=next;}
   function back(){
+    if(view?.writing)return;
+    if(view?.form){viewer(view,view.single,true);return;}
     if(view?.single!=null)album(view,true);
     else close();
   }
@@ -58,7 +60,7 @@
   function open(key){
     if(!owner||!Object.hasOwn(labels,key)||!window.GuitingPrivacy||window.GuitingPrivacy.locked)return false;
     close();
-    const v=view={owner,key,life:new AbortController(),urls:new Set(),page:0,single:null,role:'',query:'',rows:[]};
+    const v=view={owner,key,life:new AbortController(),urls:new Set(),read:0,page:0,single:null,role:'',query:'',rows:[]};
     panel.dataset.page=key;title.textContent=labels[key];
     panel.showModal();title.focus({preventScroll:true});
     if(key==='us')us(v);
@@ -86,24 +88,25 @@
     }
     const stamp=r=>Date.parse(r.message.ts)||0;
     rows.sort((a,b)=>stamp(b)-stamp(a)||b.message.id-a.message.id);
-    v.rows=rows;v.page=0;
-    if(v.key==='album')album(v);
-    else echo(v);
+    if(v.key==='album')return loadAlbum(v,rows);
+    v.rows=rows;v.page=0;echo(v);return true;
   }
   function syncControl(v){
     const b=button('同步旧对话',async()=>{
       if(v.syncing||!current(v))return;
       v.syncing=true;b.disabled=true;
-      const isCurrent=()=>current(v)&&v.single==null;
+      const isCurrent=()=>current(v)&&v.single==null&&!v.writing;
       try{
         const result=await v.owner.client.prepareSearch({selectedOnly:true,isCurrent,onProgress:progress=>{
           if(isCurrent())b.textContent='正在同步 '+progress.done+' / '+progress.total;
         }});
         if(!isCurrent())return;
         v.syncing=false;
-        history(v);
-        status.textContent=result.offline?'离线中，仅显示已载入的对话。':
+        if(!await history(v)||!current(v))return;
+        const message=result.offline?'离线中，仅显示已载入的对话。':
           result.failed?'部分对话未能同步，可以稍后重试。':'已同步可查看的对话。';
+        if(v.undo)status.querySelector('span').textContent=message+'可撤销上次删除。';
+        else status.textContent=message;
       }catch{if(isCurrent())status.textContent='同步未完成，请稍后重试。';}
       finally{v.syncing=false;b.disabled=false;b.textContent='同步旧对话';}
     },'sp-sync','retry');
@@ -152,19 +155,140 @@
       const url=URL.createObjectURL(new Blob(chunks,{type:mime}));v.urls.add(url);
       const img=el('img');img.alt='聊天图片';img.src=url;
       await img.decode();
-      if(live())box.replaceChildren(img);
+      if(live()){
+        box.replaceChildren(img);
+        if(box.classList.contains('sp-thumb')&&row.entry.title)box.append(el('span','sp-photo-title',row.entry.title));
+      }
     }catch{
       if(live())box.textContent='图片暂不可用';
     }finally{clearTimeout(timer);signal.removeEventListener('abort',stop);}
   }
+  // Album labels are independent of chat. Never send a message id, file URL,
+  // upload body or chat operation to the album endpoint.
+  async function albumRequest(v,params){
+    const controller=new AbortController(),stop=()=>controller.abort(),timer=setTimeout(stop,18000);
+    v.life.signal.addEventListener('abort',stop,{once:true});
+    try{
+      const response=await v.owner.request('/app/album',{method:'POST',body:JSON.stringify(params),
+        headers:{'Content-Type':'application/json'},cache:'no-store',redirect:'error',signal:controller.signal});
+      if(response.status===409)throw Error('conflict');
+      const result=await response.json();
+      if(!current(v)||!response.ok||!result?.ok||result.contract_version!==1)throw Error('album');
+      return result;
+    }finally{clearTimeout(timer);v.life.signal.removeEventListener('abort',stop);}
+  }
+  function validEntry(m){
+    return m&&typeof m.id==='string'&&Number.isSafeInteger(m.rev)&&m.rev>0&&
+      typeof m.title==='string'&&m.title.length<=64&&typeof m.note==='string'&&m.note.length<=600&&
+      typeof m.removed==='boolean'&&(!m.removed||(!m.title&&!m.note));
+  }
+  async function loadAlbum(v,rows){
+    resetPhotos(v);v.single=v.target=v.form=null;delete panel.dataset.viewer;
+    title.textContent=labels.album;extra.replaceChildren(button('媒体柜',()=>shelf('media')));
+    body.replaceChildren(el('p','sp-empty','正在翻开相册…'));status.replaceChildren();
+    const read=++v.read;
+    try{
+      for(let start=0;start<rows.length;start+=128){
+        const batch=rows.slice(start,start+128);
+        const ids=await Promise.all(batch.map(r=>data.hashText('album:v1\n'+r.path)));
+        if(!current(v)||v.read!==read)return;
+        const {items}=await albumRequest(v,{op:'lookup',ids});
+        if(!Array.isArray(items)||items.some(m=>!validEntry(m)||!ids.includes(m.id)))throw Error('invalid');
+        const metadata=new Map(items.map(m=>[m.id,m]));
+        batch.forEach((r,i)=>{r.entry=metadata.get(ids[i])||{id:ids[i],rev:0,title:'',note:'',removed:false};});
+      }
+      if(!current(v)||v.read!==read)return;
+      // Never show raw history while the removal markers are still loading.
+      if(v.undo){
+        const old=v.undo.row.entry;
+        if(!rows.some(r=>r.entry.id===old.id&&r.entry.rev===old.rev&&r.entry.removed))v.undo=null;
+      }
+      v.rows=rows.filter(r=>!r.entry.removed&&allowed(r));
+      v.page=0;album(v);
+      return true;
+    }catch{
+      if(!current(v)||v.read!==read)return;
+      v.rows=[];
+      body.replaceChildren(group('sp-empty',el('p','','暂时读不到相册记录，请联网后重试。'),
+        button('重试',()=>history(v),'sp-retry','retry')));
+      return false;
+    }
+  }
+  function albumBusy(v,value){
+    v.writing=value;body.inert=value;extra.inert=value;$('back').disabled=value;
+  }
+  async function changePhoto(v,row,op,fields={}){
+    if(!current(v)||v.writing||!allowed(row))return;
+    const old=row.entry;
+    albumBusy(v,true);
+    status.textContent=op==='remove'?'正在从相册删除…':'正在保存…';
+    try{
+      const {item}=await albumRequest(v,{op,id:old.id,rev:old.rev,...fields});
+      if(!current(v)||!allowed(row))return;
+      if(!validEntry(item)||item.id!==old.id||item.rev!==old.rev+1||item.removed!==(op==='remove'))throw Error('invalid');
+      row.entry=item;
+      if(op==='edit'){
+        viewer(v,v.single,true);
+        status.textContent='相册信息已保存';
+      }else if(op==='remove'){
+        v.undo={row,fields:{title:old.title,note:old.note}};
+        v.rows.splice(v.single,1);
+        v.page=Math.min(v.page,Math.max(0,Math.ceil(v.rows.length/batch)-1));
+        album(v,true);
+      }else{
+        v.undo=null;
+        await history(v);
+        if(current(v))status.textContent='已撤销删除';
+      }
+    }catch(error){
+      if(!current(v))return;
+      const conflict=error.message==='conflict';
+      status.replaceChildren(el('span','',conflict?'另一处已改过这张照片。':'未能确认结果，请联网后核对。'),
+        button('重新载入',()=>{v.undo=null;void history(v);},'sp-reload'));
+    }finally{if(current(v))albumBusy(v,false);}
+  }
+  function photoForm(v,row,remove=false){
+    if(!current(v)||v.navigating||!allowed(row))return;
+    const box=body.querySelector('.sp-photo'),m=row.entry;
+    extra.replaceChildren();status.replaceChildren();v.form={dirty:()=>false};
+    title.textContent=remove?'从相册删除':'编辑照片';
+    const form=el('form','sp-editor'),cancel=button('取消',()=>viewer(v,v.single,true),'sp-cancel');
+    const submit=button(remove?'确认删除':'保存',null,remove?'sp-primary sp-danger':'sp-primary');
+    submit.type='submit';
+    if(remove){
+      form.append(el('p','sp-confirm','只删除这张照片在相册里的记录和备注。原聊天消息、原图和其他照片都会保留。'));
+      form.onsubmit=e=>{e.preventDefault();void changePhoto(v,row,'remove');};
+    }else{
+      const name=el('input'),note=el('textarea');
+      name.maxLength=64;name.placeholder='给照片取个名字';name.value=m.title;
+      note.maxLength=600;note.placeholder='记下拍照时的小事…';note.value=m.note;note.rows=3;
+      const a=el('label','','标题'),b=el('label','','说明');
+      a.append(name);b.append(note);
+      const count=el('span','sp-length');
+      form.append(a,b,group('sp-meta',el('span','','只修改相册，不改聊天原文'),count));
+      const fields=()=>({title:name.value.trim(),note:note.value.trim()});
+      v.form.dirty=()=>fields().title!==m.title||fields().note!==m.note;
+      form.oninput=()=>{count.textContent=note.value.length+' / 600';submit.disabled=!v.form.dirty();};
+      form.oninput();
+      form.onsubmit=e=>{e.preventDefault();if(!submit.disabled)void changePhoto(v,row,'edit',fields());};
+    }
+    form.append(group('sp-controls',cancel,submit));body.replaceChildren(box,form);
+    body.scrollTop=0;title.focus({preventScroll:true});
+  }
+
   function album(v,restore=false){
     resetPhotos(v);
-    v.single=null;v.target=null;delete panel.dataset.viewer;
+    v.single=v.target=v.form=null;delete panel.dataset.viewer;
     title.textContent=labels.album;status.textContent='';
     extra.replaceChildren(button('媒体柜',()=>shelf('media')));
+    if(v.undo){
+      const {row,fields}=v.undo;
+      status.append(el('span','','已从相册删除，原图仍在聊天里。'),
+        button('撤销',()=>changePhoto(v,row,'restore',fields),'sp-undo'));
+    }
     const total=v.rows.length,offset=batch*v.page;
     body.replaceChildren(group('sp-summary',el('span','','聊天图片'),el('span','sp-count',total+' 张')));
-    if(!total)body.append(el('p','sp-empty','这里还没有图片。发到普通对话里的照片会按日期排在这里。'));
+    if(!total)body.append(el('p','sp-empty','相册里还没有照片。新发到普通对话里的图片会按日期排在这里。'));
     const signal=(v.photos=new AbortController()).signal;
     const jobs=[];
     let running=0;
@@ -188,7 +312,7 @@
         body.append(el('h3','sp-date',data.dateLabel(row.message.ts)||'日期未记录'),grid);
       }
       const b=button('',()=>{v.top=body.scrollTop;viewer(v,index);},'sp-thumb');
-      b.setAttribute('aria-label','查看第 '+(index+1)+' 张图片');b.dataset.index=index;
+      b.setAttribute('aria-label',row.entry.title||'查看第 '+(index+1)+' 张图片');b.dataset.index=index;
       grid.append(b);v.observer.observe(b);
     });
     if(total>batch){
@@ -201,31 +325,40 @@
     body.scrollTop=restore?v.top||0:0;
     if(restore)body.querySelector('[data-index="'+v.last+'"]')?.focus({preventScroll:true});
   }
-  function viewer(v,index){
+  function viewer(v,index,reuse=false){
     if(!current(v)||!v.rows[index])return;
     if(!allowed(v.rows[index])){close();return;}
-    resetPhotos(v);v.single=v.last=index;
+    const existing=reuse?body.querySelector('.sp-photo'):null;
+    if(!existing)resetPhotos(v);
+    v.form=null;v.single=v.last=index;
     if(v.page!==Math.floor(index/batch)){v.page=Math.floor(index/batch);v.top=0;}
     panel.dataset.viewer='true';extra.replaceChildren();status.textContent='';
     title.textContent=(index+1)+' / '+v.rows.length;
-    const row=v.target=v.rows[index],box=el('div','sp-photo','正在打开…');
+    const row=v.target=v.rows[index],box=existing||el('div','sp-photo','正在打开…');
+    const edit=button('编辑',()=>photoForm(v,row),'sp-edit');
+    const remove=button('',()=>photoForm(v,row,true),'sp-delete','trash');
+    remove.setAttribute('aria-label','从相册删除');remove.title='从相册删除';
+    extra.append(edit,remove);
     const prev=arrow('上一张',()=>viewer(v,index-1),'back');
     const next=arrow('下一张',()=>viewer(v,index+1),'next');
     prev.disabled=index===0;next.disabled=index===v.rows.length-1;
-    body.replaceChildren(box,group('sp-caption',el('strong','',row.title),el('div','',data.messageTime(row.message.ts))),
+    const m=row.entry,caption=group('sp-caption',el('strong','',m.title||row.title));
+    if(m.note)caption.append(el('p','sp-note',m.note));
+    caption.append(el('div','sp-origin',(m.title?row.title+' · ':'')+data.messageTime(row.message.ts)));
+    body.replaceChildren(box,caption,
       group('sp-controls',prev,button('回到原消息',()=>original(v,row),'sp-primary'),next));
     let touch;
     box.ontouchstart=e=>{touch=e.touches.length===1?e.touches[0]:null;};
     box.ontouchend=e=>{
-      if(!touch||e.touches.length)return;
+      if(v.form||v.writing||!touch||e.touches.length)return;
       const dx=e.changedTouches[0].clientX-touch.clientX,dy=e.changedTouches[0].clientY-touch.clientY;
       if(Math.abs(dx)>Math.max(48,Math.abs(dy)*1.5))viewer(v,index-Math.sign(dx));
     };
     title.focus({preventScroll:true});body.scrollTop=0;
-    void photo(v,row,box,(v.photos=new AbortController()).signal);
+    if(!existing)void photo(v,row,box,(v.photos=new AbortController()).signal);
   }
   panel.addEventListener('keydown',e=>{
-    if(view?.single==null)return;
+    if(view?.single==null||view.form||view.writing)return;
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
       e.preventDefault();viewer(view,view.single+(e.key==='ArrowLeft'?-1:1));
     }
@@ -337,5 +470,7 @@
     section('home','置顶纸条','从信箱里选一张纸条放在这里');
     section('timeline','时间线','去时间线记下第一件事');
   }
-  window.GuitingSharedPages=Object.freeze({bind,open});
+  window.GuitingSharedPages=Object.freeze({bind,open,prepareUpdate(){
+    if(view?.writing||view?.form?.dirty())throw Error('album_busy');
+  }});
 })();

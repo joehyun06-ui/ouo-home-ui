@@ -7,7 +7,7 @@ const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 // Only the loopback relay and repository stills are used, including on mobile.
 function fixture(){
   const server=createPreview({fixture:false}),serve=server.listeners('request')[0];
-  const f={server,errors:[],posts:[],images:[],late:false,fail:false,empty:false};
+  const f={server,album:new Map(),albumRequests:[],errors:[],posts:[],images:[],late:false,fail:false,empty:false};
   const photos=['widget_hero_study_desk','moment_xinchao_hands','widget_music_plate','moment_me_wings','private_hero_clean'];
   const images=photos.map(name=>fs.readFileSync(path.join(__dirname,'relic-assets',name+'.jpg')));
   const attachment=i=>({kind:'image',mime:'image/jpeg',url:(i===1?'/relay':'')+'/uploads/'+i+'.jpg',size:images[i]?.length});
@@ -28,17 +28,29 @@ function fixture(){
   const events=['一起读完了冬天的第一本书','把窗边的桌子挪了一点','留下一张傍晚的照片'].map((title,i)=>({
     id:'evt'+i,title,kind:'timeline',tag:'日常',day:'2026-12-'+(22-i*3),text:'在时间线上翻到这一天。'}));
   server.removeAllListeners('request');
-  server.on('request',(req,res)=>{
+  server.on('request',async(req,res)=>{
     const url=new URL(req.url,'http://localhost');
     if(!url.pathname.startsWith('/relay/'))return serve(req,res);
     const p=url.pathname.slice(6),json=(v,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(v));
     if(req.headers.authorization!=='Bearer shared-fixture'&&url.searchParams.get('token')!=='shared-fixture')return json({},401);
     if(req.method!=='GET')f.posts.push(p);
+    if(p==='/app/album'){
+      const chunks=[];
+      for await(const b of req)chunks.push(b);
+      const change=JSON.parse(Buffer.concat(chunks));f.albumRequests.push(change);
+      if(f.failAlbum)return json({ok:false},503);
+      const ok=value=>json({ok:true,contract_version:1,...value});
+      if(change.op==='lookup')return ok({items:change.ids.map(id=>f.album.get(id)).filter(Boolean)});
+      const prior=f.album.get(change.id);
+      if(f.conflict||(prior?.rev||0)!==change.rev)return json({ok:false,error:'conflict'},409);
+      const item={id:change.id,rev:change.rev+1,removed:change.op==='remove',title:change.title||'',note:change.note||''};
+      f.album.set(item.id,item);return ok({item});
+    }
     if(p==='/app/provider/capabilities')return json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{},codex:{}}}});
     if(p==='/app/sessions')return json({sessions:[{id:'a',provider:'api',title:'灯下读书'},{id:'b',provider:'codex',title:'海边散步'}],active_session:'a',legacy_available:false});
     if(p==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.write(': ready\n\n');return;}
     if(p==='/app/history'){
-      const other=[m(12,'ai','旧日潮声',[],{api_session:'b'})];
+      const other=f.otherReady?[m(12,'ai','旧日潮声',[],{api_session:'b'})]:[];
       return json({messages:(url.searchParams.get('session_id')==='a'?messages:other).filter(r=>r.id>Number(url.searchParams.get('since')))});
     }
     if(p.startsWith('/uploads/')){
@@ -107,8 +119,59 @@ for(const engine of [chromium,webkit])test('Shared desktop pages · '+engine.nam
     assert.ok(await loc('.sp-thumb img').evaluateAll(items=>items.every(img=>img.src.startsWith('blob:'))));
     await snap('album');await loc('.sp-thumb').first().click();
     await loc('.sp-photo img').waitFor();await snap('viewer');
+    // Labels and removal belong to the album, never to the source message.
+    await loc('.sp-edit').click();
+    const name=loc('.sp-editor input'),note=loc('.sp-editor textarea');
+    await name.fill('冬夜的灯');await note.fill('书签还夹在这里。');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await name.inputValue(),'冬夜的灯');
+    await snap('edit');
+    await loc('.sp-editor button[type=submit]').click();
+    await loc('.sp-caption strong').filter({hasText:'冬夜的灯'}).waitFor();
+    await snap('edited');await back();await back();
+    await open('album');await loc('.sp-photo-title').filter({hasText:'冬夜的灯'}).waitFor();
+    await loc('.sp-thumb').first().click();
+    assert.equal(await loc('.sp-caption .sp-note').textContent(),'书签还夹在这里。');
+    await loc('.sp-delete').click();await snap('remove');
+    assert.match(await loc('.sp-confirm').textContent(),/原聊天消息、原图/);
+    await loc('.sp-cancel').click();
+    assert.equal(f.albumRequests.filter(x=>x.op==='remove').length,0);
+    await loc('.sp-delete').click();await loc('.sp-danger').click();
+    await loc('.sp-undo').waitFor();assert.equal(await loc('.sp-thumb').count(),4);
+    await snap('removed');await loc('.sp-sync').click();
+    await loc('#shared-status').filter({hasText:'已同步'}).waitFor();
+    assert.equal(await loc('.sp-thumb').count(),4);
+    await loc('.sp-undo').click();
+    await loc('.sp-photo-title').waitFor();assert.equal(await loc('.sp-thumb').count(),5);
+    await loc('.sp-thumb').first().click();
+    assert.equal(await loc('.sp-caption strong').textContent(),'冬夜的灯');
+    await loc('.sp-delete').click();await loc('.sp-danger').click();await loc('.sp-undo').waitFor();
+    await back();await open('album');await loc('.sp-sync').click();
+    await loc('#shared-status').filter({hasText:'已同步'}).waitFor();
+    assert.equal(await loc('.sp-thumb').count(),4);
+    const removed=f.albumRequests.filter(x=>x.op==='remove');
+    assert.equal(removed.length,2);
+    assert.deepEqual(Object.keys(removed[0]).sort(),['id','op','rev']);
+    assert.match(removed[0].id,/^[a-f0-9]{64}$/);
+    assert.equal(f.albumRequests.some(x=>JSON.stringify(x).includes('/uploads/')),false);
+    // The other image in the very same message must still locate both originals.
+    await loc('.sp-thumb').first().click();await loc('.sp-primary').click();
+    await loc('#page-chat .favorite-target').waitFor();
+    assert.equal(await loc('.favorite-target img').count()>=2,true);
+    assert.match(await loc('.favorite-target').textContent(),/这两张/);
+    assert.doesNotMatch(await loc('.favorite-target').textContent(),/冬夜的灯|书签还夹/);
+    assert.deepEqual(f.posts.filter(p=>p!=='/app/album'),[]);
+    await home();f.failAlbum=true;await open('album');
+    await loc('.sp-retry').waitFor();assert.equal(await loc('.sp-thumb').count(),0);
+    f.failAlbum=false;await loc('.sp-retry').click();await loc('.sp-thumb').first().click();
+    f.conflict=true;await loc('.sp-edit').click();await name.fill('不应覆盖');
+    await loc('.sp-editor button[type=submit]').click();await loc('.sp-reload').waitFor();
+    assert.equal(await name.inputValue(),'不应覆盖');f.conflict=false;
+    await loc('.sp-reload').click();await loc('.sp-thumb').first().waitFor();
+    assert.equal(await loc('.sp-thumb').count(),4);
+    await loc('.sp-thumb').first().click();
     await page.keyboard.press('ArrowRight');
-    assert.equal(await loc('#shared-title').textContent(),'2 / 5');
+    assert.equal(await loc('#shared-title').textContent(),'2 / 4');
     await back();await loc('.sp-thumb').first().click();
     await loc('.sp-primary').click();await loc('#page-chat .favorite-target').waitFor();
     assert.match(await loc('.favorite-target').textContent(),/这两张/);
@@ -121,7 +184,7 @@ for(const engine of [chromium,webkit])test('Shared desktop pages · '+engine.nam
     await loc('.sp-shuffle').click();
     assert.notEqual(await loc('.sp-quote').textContent(),old);
     await loc('.sp-search input').fill('耳语');await loc('.sp-empty').waitFor();
-    await loc('.sp-search input').fill('潮声');await loc('.sp-sync').click();
+    f.otherReady=true;await loc('.sp-search input').fill('潮声');await loc('.sp-sync').click();
     await loc('.sp-quote').filter({hasText:'旧日潮声'}).waitFor();
     await loc('.sp-primary').click();await loc('#page-chat .favorite-target').waitFor();
     assert.match(await loc('.favorite-target').textContent(),/旧日潮声/);

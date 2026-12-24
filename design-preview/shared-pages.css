@@ -104,3 +104,25 @@
   #shared-pages .sp-foot{flex-wrap:wrap}
   #shared-pages .sp-controls{gap:12px}
 }
+
+/* Album-only details. All actions remain reachable with a short visual viewport. */
+#shared-pages[data-viewer] #shared-extra{display:flex;align-items:center;justify-content:flex-end}
+#shared-pages #shared-extra :is(.sp-edit,.sp-delete){width:44px;flex:none;padding:0}
+#shared-pages .sp-delete svg{width:20px;height:20px}
+#shared-pages .sp-photo-title{position:absolute;inset:auto 0 0;padding:22px 7px 7px;background:linear-gradient(transparent,#000a);color:#fff;font-size:12px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shared-pages .sp-caption .sp-note{margin:6px 0 9px;color:var(--gt-text);font-size:15px;line-height:1.6;white-space:pre-wrap;max-height:20dvh;overflow:auto}
+#shared-pages .sp-origin{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shared-pages .sp-editor{padding:4px var(--gutter) 0;flex:none}
+#shared-pages .sp-editor label{font-size:14px;display:block;margin-top:15px}
+#shared-pages .sp-editor :is(input,textarea){display:block;margin:6px 0 0;border:0;appearance:none;padding:12px 14px;width:100%;border-radius:14px;background:var(--gt-card);color:var(--gt-text);font:16px/1.5 var(--gt-font-sans);box-shadow:none}
+#shared-pages .sp-editor textarea{height:clamp(84px,14dvh,145px);resize:vertical}
+#shared-pages .sp-editor :is(input,textarea):focus-visible{outline:1px solid var(--gt-outline);outline-offset:1px}
+#shared-pages .sp-editor :is(input,textarea)::placeholder{font-size:14px;color:var(--gt-secondary)}
+#shared-pages .sp-editor .sp-meta{font-size:12px;display:flex;justify-content:space-between;gap:12px;color:var(--ink);margin-top:8px}
+#shared-pages .sp-editor .sp-controls{display:grid;grid-template-columns:1fr 1.35fr;gap:12px}
+#shared-pages .sp-cancel{background:var(--gt-hover);font-size:14px;border-radius:30px}
+#shared-pages .sp-editor .sp-danger{color:var(--gt-danger);background:color-mix(in srgb,var(--gt-danger) 11%,var(--gt-canvas));font-weight:550}
+#shared-pages .sp-confirm{line-height:1.9;margin:18px 0 2px}
+#shared-pages #shared-status :is(.sp-undo,.sp-reload),#shared-pages .sp-retry{min-width:48px;padding:0 6px;color:var(--gt-text);font-weight:600}
+#shared-pages #shared-status:has(button){padding:4px var(--gutter);display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--gt-card);text-align:left}
+#shared-pages #shared-status button{flex:none}

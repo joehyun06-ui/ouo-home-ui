@@ -240,6 +240,6 @@
   window.addEventListener('focus',()=>void refresh());
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
   window.GuitingHome=Object.freeze({bind,clear,buttonFor,renderSaved,hasEdition,saveEdition:(b,sid)=>track(saveEdition(b,sid)),
-    get revision(){return revision;},prepareUpdate:async()=>{window.GuitingNest?.prepareUpdate();await window.GuitingKeepsakes?.prepareUpdate();await Promise.all([...pending]);}});
+    get revision(){return revision;},prepareUpdate:async()=>{window.GuitingSharedPages?.prepareUpdate();window.GuitingNest?.prepareUpdate();await window.GuitingKeepsakes?.prepareUpdate();await Promise.all([...pending]);}});
   applyMode();
 })();
