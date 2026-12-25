@@ -177,5 +177,5 @@
   document.addEventListener('visibilitychange',()=>{if(document.hidden)leave();else update();});
   window.addEventListener('pageshow',update);
   window.addEventListener('online',update);
-  window.GuitingVoiceReply=Object.freeze({mount,update});
+  window.GuitingVoiceReply=Object.freeze({mount,update,stop:release});
 })();

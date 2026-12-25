@@ -83,6 +83,9 @@
   <link rel="stylesheet" href="handoff.css">
   <script src="handoff.js" defer></script>
   <script src="stickers.js" defer></script>
+  <link rel="stylesheet" href="web-call.css">
+  <script src="call-audio.js" defer></script>
+  <script src="web-call.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
@@ -1177,7 +1180,8 @@
       <button type="button" data-open-worlds aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-au"/></svg><span>AU 世界书</span></button>
       <button type="button" data-open-appearance aria-label="调整聊天外观" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-palette"/></svg>聊天外观</button>
       <button type="button" id="chat-tools-refresh" hidden><svg aria-hidden="true"><use href="#i-retry"/></svg>重新同步</button>
-      <button type="button" id="call-button" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-phone"/></svg><span id="call-label">语音通话</span><small id="call-note">尚未接入</small></button>
+      <button type="button" id="web-call-tool" aria-haspopup="dialog" aria-controls="call-dialog"><svg aria-hidden="true"><use href="#i-phone"/></svg><span>语音通话</span><small id="wc-badge"></small></button>
+      <button type="button" id="call-button" aria-haspopup="dialog" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg><span id="call-label">录音提问</span><small id="call-note">录制或上传</small></button>
     </div>
     <p id="chat-tools-note">外观预览 · 消息仅在本页显示</p>
   </dialog>
@@ -1328,10 +1332,69 @@
       </section>
     </div>
   </dialog>
-  <dialog id="call-dialog" class="call-panel" aria-labelledby="call-title" aria-describedby="call-description">
-    <div class="call-emblem" aria-hidden="true"><svg><use href="#i-phone"/></svg></div><h2 id="call-title">语音通话</h2>
-    <p id="call-description">实时通话尚未开放。可在「设置 → 声音与试听」开启按需语音回复，然后在聊天里说「我想听语音」。</p>
-    <button type="button" class="upload-button" data-close-dialog>知道了</button>
+  <dialog id="call-dialog" class="gt-call" aria-labelledby="wc-title" data-phase="setup">
+    <div class="wc-shell">
+      <header class="wc-top">
+        <span id="wc-route">语音通话</span><time id="wc-timer" hidden>00:00</time>
+        <button id="wc-close" type="button" class="icon-button" aria-label="关闭通话面板"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <div class="wc-person">
+        <div class="wc-orbit">
+          <div data-avatar-role="ai" class="wc-photo" aria-hidden="true"><svg class="bunny" viewBox="0 0 64 64"><use href="#i-bunny"/></svg></div>
+        </div>
+        <h2 id="wc-title" tabindex="-1">晏川</h2>
+        <div id="wc-wave" aria-hidden="true"></div>
+        <div id="wc-state" role="status">语音通话</div>
+      </div>
+      <div id="wc-preflight">
+        <section id="wc-invite" hidden><p id="wc-reason"></p></section>
+        <div id="wc-preferences">
+          <label class="wc-line" for="wc-source">输入方式
+            <select id="wc-source">
+              <option value="browser">浏览器听写</option>
+              <option value="scribe">ElevenLabs 转写</option>
+              <option value="type">仅打字</option>
+            </select>
+          </label>
+          <p id="wc-source-note"></p>
+          <label class="wc-line" for="wc-incoming">允许晏川来电<input type="checkbox" id="wc-incoming" role="switch" disabled></label>
+          <p>当前对话收到自唤醒消息时，在网页内响铃。关掉即免打扰。</p>
+          <details id="wc-more">
+            <summary>声音感知与声纹</summary>
+            <label class="wc-line" for="wc-sense">感知轻声和背景音<input type="checkbox" id="wc-sense" role="switch"></label>
+            <label class="wc-line" for="wc-print">本次声纹比对 · 实验<input type="checkbox" id="wc-print" role="switch"></label>
+            <p>用第一段清晰语音作样本。差异较大时会先请你确认。声纹特征仅留在本页内存，挂断即清除，不能用来验证身份。</p>
+          </details>
+          <div id="wc-missed" hidden></div>
+          <p id="wc-last" hidden></p>
+        </div>
+        <p id="wc-cost"></p>
+        <div class="wc-actions">
+          <button type="button" id="wc-decline" hidden>拒接</button>
+          <button type="button" id="wc-dial" disabled><svg aria-hidden="true"><use href="#i-phone"/></svg><span>拨打</span></button>
+        </div>
+      </div>
+      <div id="wc-live" hidden>
+        <div class="wc-caption" tabindex="0" aria-label="本次通话字幕" id="wc-captions"></div>
+        <div class="wc-assist">
+          <button type="button" id="wc-whisper" aria-pressed="false" hidden>耳语</button>
+          <button type="button" id="wc-stop" hidden>打断</button>
+          <button type="button" id="wc-resume" hidden>恢复通话</button>
+          <button type="button" id="wc-discard" hidden>清空</button>
+        </div>
+        <form id="wc-compose">
+          <input id="wc-input" aria-label="通话文字或修正转写" type="text" maxlength="1200" autocomplete="off" placeholder="打字，或点这里改转写">
+          <button type="submit" id="wc-send" aria-label="发送通话文字"><svg><use href="#i-arrow"/></svg></button>
+        </form>
+        <div class="wc-dock">
+          <button type="button" id="wc-mute" aria-pressed="false"><span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/><path class="wc-strike" d="M3 3l18 18"/></svg></span><b>静音</b></button>
+          <button type="button" id="wc-hang"><span><svg aria-hidden="true"><use href="#i-phone"/></svg></span><b>挂断</b></button>
+          <button type="button" id="wc-quiet" aria-pressed="false"><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11ZM17 3v6m-3-3h6"/></svg></span><b>安静陪伴</b></button>
+        </div>
+      </div>
+      <button type="button" id="wc-play" hidden>点击播放</button>
+      <p id="wc-notice" role="status"></p>
+    </div>
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
   <aside class="pwa-update" id="pwa-update" role="status" aria-live="polite" hidden><p id="pwa-update-text">新版本已准备好。</p><div><button type="button" id="pwa-apply" class="primary-action">保存草稿并更新</button><button type="button" id="pwa-later">稍后</button></div></aside>

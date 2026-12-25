@@ -1412,12 +1412,12 @@
       if(typeof uploaded.url!=='string')throw Error('upload_failed');
       return uploaded;
     }
-    function sendPost(id,item,handoff){
+    function sendPost(id,item,handoff,call){
       // Limit this turn to ordinary windows without sending any locked window IDs.
       const ordinary=isSensitive(id)?[]:state.sessions.some(s=>isSensitive(s.id))?
         state.sessions.filter(s=>!isSensitive(s.id)).map(s=>s.id):null;
       return request('/app/send',{text:item.text,session_id:id,client_request_id:item.request_id,
-        ...(handoff?{handoff}:{}),...(ordinary?{pending_windows:ordinary}:{}),
+        ...(call?{call:{key:call.key,cue:call.cue,cut:call.cut}}:{}),...(handoff?{handoff}:{}),...(ordinary?{pending_windows:ordinary}:{}),
         timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(item.attachments.length?{attachments:item.attachments}:{})});
     }
     function acceptSend(id,r,item,result,edit,recording){
@@ -1469,8 +1469,10 @@
       if(!current())throw new Error('send_reconcile_changed');
       return candidate;
     }
-    async function send({retainedAttachments,edit,handoff,question}={}) {
-      const id=state.active,r=room(id), text=handoff?String(question||'').trim():r.draft.trim(), file=r.file;
+    async function send({retainedAttachments,edit,handoff,question,call}={}) {
+      const id=state.active,r=room(id), text=(handoff||call)?String(question||'').trim():r.draft.trim(), file=r.file;
+      if(call&&(handoff||edit||retainedAttachments||file||r.fileMissing||r.retainedAttachments.length||
+         isSensitive(id)||!call.valid()||!text||text.length>1200))throw Error('call_unavailable');
       if(handoff&&(edit||retainedAttachments||file||r.fileMissing||r.retainedAttachments.length||isSensitive(id)||
           !text||!Number.isSafeInteger(handoff.revision)||typeof handoff.receipt!=='string'))throw Error('handoff_unavailable');
       if(edit&&(edit.target!==id||edit.text!==text||file||r.fileMissing||
@@ -1495,6 +1497,9 @@
         item.attachments=attachments;
         await saveReceipt();
         if(closed||deletedIds.has(id)||rooms.get(id)!==r)return;
+        if(call&&(!call.valid()||id!==state.active||isSensitive(id)||state.status!=='online')){
+          r.outbox=null;persist(true);notify();throw Error('call_unavailable');
+        }
         if(handoff&&(id!==state.active||isSensitive(id)||state.status!=='online')){
           r.outbox=null;persist(true);notify();throw Error('handoff_unavailable');
         }
@@ -1502,16 +1507,16 @@
         const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
         const result=recording
           ? await request(`/app/sessions/${encodeURIComponent(id)}/voice/reuse`,{text,request_id:item.request_id,timezone,attachment:attachments[0]})
-          : await sendPost(id,item,handoff);
+          : await sendPost(id,item,handoff,call);
         if(closed)return;
         acceptSend(id,r,item,result,edit,recording);
         r.outbox=null;
-        if(matchesSendDraft(r,item))clearSentDraft(r);
+        if(!call&&matchesSendDraft(r,item))clearSentDraft(r);
         persist(true);notify();void sync(id).catch(()=>{});
         return result;
       }catch(error) {
         if(closed)return;
-        if(handoff&&(!r.outbox||[400,403,409].includes(error.status))){
+        if((handoff||call)&&(!r.outbox||[400,403,409].includes(error.status))){
           r.outbox=null;persist(true);notify();throw error;
         }
         if(recording&&error.status===409&&['rewrite_voice_recording_unavailable','voice_draft_changed','codex_generation_busy'].includes(error.message)){

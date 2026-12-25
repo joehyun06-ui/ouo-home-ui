@@ -1,0 +1,228 @@
+/* Replace only the call adapter, speech service and mic. Real dialog, audio graph and buttons. */
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const {createPreview}=require('../scripts/provider-settings-preview.cjs');
+const {chooseChatTool}=require('./chat-controls.browser.cjs');
+const path=require('node:path');
+
+async function callPage(t,variant='browser'){
+  const server=createPreview({fixture:false,transform:(p,html)=>['/design-preview/','/design-preview/index.html'].includes(p)?
+    html.toString().replace('<script src="web-call.js" defer></script>',''):html});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const browser=await chromium.launch({headless:true});
+  t.after(async()=>{await browser.close();server.closeAllConnections();server.close();});
+  const context=await browser.newContext({viewport:{width:390,height:812},deviceScaleFactor:2,hasTouch:true,isMobile:true,serviceWorkers:'block'});
+  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  const page=await context.newPage();page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(origin+'/design-preview/?page=chat');
+  await page.addScriptTag({url:origin+'/design-preview/web-call.js'});
+  await page.evaluate(variant=>{
+    window.mics=0;
+    window.SpeechRecognition=class{
+      start(){window.mics++;window.fakeMic=this;}
+      abort(){window.mics--;window.fakeMic=null;}
+    };
+    window.say=text=>{
+      const row=[{transcript:text}];row.isFinal=true;
+      fakeMic.results??=[];
+      fakeMic.results.push(row);
+      fakeMic.onspeechstart?.();fakeMic.onresult?.({resultIndex:fakeMic.results.length-1,results:fakeMic.results});
+    };
+    let sid='test',next=5,entries=variant==='mail'?[
+      {mid:2,stamp:Math.floor(Date.now()/1000)-480,left:0,text:'只是有点想你了。忙完再回我。',attempted:false,saved:false},
+      {mid:1,stamp:Math.floor(Date.now()/1000)-3660,left:0,text:'下雨了，出门记得带伞。',attempted:true,saved:false}
+    ]:[],channels={};
+    const sent=[],actions=[],history=[];
+    const view=()=>({loaded:true,canSend:true,messages:history});
+    const owner={state:{status:'online'},view,send:async({question,call})=>{
+      sent.push({question,cut:call.cut,cue:call.cue});
+      const id=next++;
+      history.push({id:next++,from:'ai',kind:'reply',text:question.includes('写作业')?'好，你安心写。我就在这儿。':question.includes('一遍')?'好，再说给你听。慢慢来，我在呢。':'慢慢来，我在这儿听着。',meta:{
+        api_session:sid,source:'codex_generation',provider:'codex',reply_to:String(id),finish_reason:'completed'}});
+      return {id};
+    }};
+    const transport={request:async(p,req)=>{
+      if(p.endsWith('/transcribe')){
+        const blob=req.body.get('audio');
+        actions.push({action:'transcribe',sid:req.body.get('session_id'),size:blob.size,type:blob.type});
+        return new Response(JSON.stringify({ok:true,text:'转写完成，请帮我确认。'}));
+      }
+      const b=JSON.parse(req.body);actions.push(b);
+      if(b.action==='speak'||b.action==='voicemail'){
+        if(variant==='fail')return new Response('{}',{status:502});
+        if(b.action==='voicemail')entries[0].saved=entries[0].attempted=true;
+        const seconds=['segments','mail'].includes(variant)?.23:4;
+        const clip=GuitingCallAudio.wave([new Float32Array(16000*seconds)],16000);
+        return new Response(await clip.arrayBuffer(),{headers:{'Content-Type':'audio/mpeg','X-GT-Remaining':variant==='segments'&&b.part<2?'1':'0'}});
+      }
+      return new Response(JSON.stringify({ok:true,voice:variant!=='silent'||b.action!=='info',session_id:sid,entries,incoming:entries.length>0}));
+    }};
+    const controller=GuitingWebCall.install({connection:()=>({sid,provider:'codex',owner,transport})});
+    window.fixture={sent,actions,controller,view,history,channels,
+      switch(){sid='other';controller.sync(view());},
+      incoming(){
+        const msg={id:3,kind:'reply',from:'ai',text:'忙完了吗？想听听你的声音。',meta:{source:'autonomous_wake',autonomous:true}};
+        entries=[{mid:3,text:msg.text,left:42}];history.push(msg);controller.sync(view());
+      }};
+    document.documentElement.dataset.relicTheme='clean';
+  },variant);
+  const snap=async name=>{if(process.env.GUITING_CALL_QA)await page.screenshot({path:path.join(process.env.GUITING_CALL_QA,'wc-'+name+'.png')});};
+  const $=s=>page.locator(s);
+  const go=async()=>{
+    await chooseChatTool(page,'#web-call-tool');await $('#wc-dial:enabled').waitFor();
+    await $('#wc-dial').tap();await $('#wc-hang').waitFor();
+  };
+  const type=async s=>{await $('#wc-input').fill(s);await $('#wc-send').tap();};
+  const say=s=>page.evaluate(x=>window.say(x),s);
+  return {page,$,snap,go,type,say,errors};
+}
+test('Incoming opt-in · no mic or TTS before answer; a declined call stays silent',async t=>{
+  const {page,$,snap,errors}=await callPage(t);
+  await page.evaluate(()=>fixture.incoming());
+  await $('#wc-decline').waitFor();await snap('ring');
+  assert.equal(await $('#wc-wave i').count(),23);
+  await page.setViewportSize({width:320,height:568});
+  for(const button of ['#wc-dial','#wc-decline']){
+    const box=await $(button).boundingBox();
+    assert.ok(box.y+box.height<=568,JSON.stringify(box));
+  }
+  assert.equal(await page.evaluate(()=>mics),0);
+  await $('#wc-decline').tap();
+  await $('#call-dialog').waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>fixture.actions.map(d=>d.action)),['info','decline']);
+  assert.deepEqual(errors,[]);
+});
+test('Accept · short acknowledgment resumes sound, stop interrupts, cleanup on switch',async t=>{
+  const {page,$,snap,say,errors}=await callPage(t);
+  await page.evaluate(()=>fixture.incoming());await $('#wc-dial:enabled').tap();
+  await page.getByText('晏川在说话',{exact:true}).waitFor();
+  await say('嗯嗯');await $('#wc-stop').waitFor();
+  assert.equal(await page.evaluate(()=>fixture.sent.length),0);
+  await say('停一下');await $('#wc-stop').waitFor({state:'hidden'});
+  await say('刚刚那句，我还想再听一遍。');
+  await snap('correction');
+  await page.waitForFunction(()=>fixture.sent.length===1);
+  assert.equal(await page.evaluate(()=>fixture.sent[0].cut),true);
+  await page.getByText('晏川在说话',{exact:true}).waitFor();
+  await snap('conversation');
+  await page.evaluate(()=>document.documentElement.dataset.relicTheme='hannibal');await snap('night');
+  await page.evaluate(()=>fixture.switch());await $('#call-dialog').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>mics),0);
+  assert.equal(await page.evaluate(()=>fixture.actions.filter(a=>a.action==='end').length),1);
+  assert.deepEqual(errors,[]);
+});
+test('Playback uses canonical reply IDs, orders segments once, handles quiet and mute',async t=>{
+  const {page,$,go,type,snap,errors}=await callPage(t,'segments');
+  await go();await type('一会儿陪我写作业，好吗？');
+  await page.waitForFunction(()=>fixture.actions.filter(a=>a.action==='speak').length===3);
+  await $('#wc-stop').waitFor({state:'hidden'});
+  const actions=await page.evaluate(()=>fixture.actions.filter(a=>a.action==='speak'));
+  assert.deepEqual(actions.map(a=>[a.mid,a.part]),[[6,0],[6,1],[6,2]]);
+  assert.ok(actions.every(a=>!('text' in a)));
+  await $('#wc-mute').click();assert.equal(await page.evaluate(()=>mics),0);
+  await $('#wc-mute').click();await $('#wc-quiet').click();await snap('study');
+  assert.equal(await page.evaluate(()=>mics),0);
+  await $('#wc-quiet').click();assert.equal(await page.evaluate(()=>mics),1);
+  await $('#wc-hang').click();assert.equal(await page.evaluate(()=>mics),0);
+  assert.deepEqual(errors,[]);
+});
+test('Failed synthesis leaves captions and does not retry or switch voices',async t=>{
+  const {page,$,go,type,errors}=await callPage(t,'fail');
+  await go();await type('在吗');
+  await page.getByText('语音未能播放，已保留字幕。不会自动重试。',{exact:true}).waitFor();
+  await page.evaluate(()=>{for(let i=0;i<6;i++)fixture.controller.sync(fixture.view());});
+  assert.equal(await page.evaluate(()=>fixture.actions.filter(a=>a.action==='speak').length),1);
+  assert.match(await $('#wc-captions').innerText(),/慢慢来/);
+  await $('#wc-hang').tap();assert.deepEqual(errors,[]);
+});
+test('No clipping at compact, standard and wide widths; app never opens the mic on preview',async t=>{
+  const {page,$,snap,errors}=await callPage(t);
+  await chooseChatTool(page,'#web-call-tool');await $('#wc-dial:enabled').waitFor();
+  await snap('entry');
+  for(const [width,height] of [[320,568],[430,932],[1200,820]]){
+    await page.setViewportSize({width,height});
+    assert.equal(await $('#call-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);
+    await $('#wc-dial').scrollIntoViewIfNeeded();
+    assert.equal(await page.evaluate(()=>mics),0);
+  }
+  await $('#wc-close').click();
+  assert.deepEqual(errors,[]);
+});
+test('Microphone graph · optional Scribe only, one bounded mono clip, mic released on hangup',async t=>{
+  const {page,$,errors}=await callPage(t);
+  await page.evaluate(()=>{
+    window.streamRequests=0;
+    navigator.mediaDevices.getUserMedia=async()=>{
+      window.streamRequests++;
+      const ctx=window.fakeContext=new AudioContext(),dest=window.fakeDest=ctx.createMediaStreamDestination();
+      await ctx.resume();
+      return dest.stream;
+    };
+    const RealNode=window.AudioWorkletNode;
+    window.AudioWorkletNode=class extends RealNode {
+      constructor(...args){super(...args);window.processorStarted=args[1];}
+    };
+  });
+  await chooseChatTool(page,'#web-call-tool');await $('#wc-dial:enabled').waitFor();
+  await $('#wc-source').selectOption('scribe');
+  assert.equal(await page.evaluate(()=>window.streamRequests),0);
+  await $('#wc-dial').tap();await $('#wc-hang').waitFor();
+  await page.waitForFunction(()=>window.processorStarted==='gt-call-pcm');
+  assert.equal(await page.evaluate(()=>mics),0);
+  await page.evaluate(()=>{
+    const osc=fakeContext.createOscillator();
+    osc.frequency.value=240;
+    osc.connect(fakeDest);osc.start();osc.stop(fakeContext.currentTime+.45);
+  });
+  await page.waitForFunction(()=>document.querySelector('#wc-input').value.includes('转写完成'));
+  await $('#wc-input').tap();
+  const actions=await page.evaluate(()=>fixture.actions);
+  assert.equal(actions.find(a=>a.action==='start').scribe,true);
+  const clips=actions.filter(a=>a.action==='transcribe');
+  assert.equal(clips.length,1);assert.equal(clips[0].sid,'test');assert.equal(clips[0].type,'audio/wav');
+  assert.ok(clips[0].size>4000&&clips[0].size<960045);
+  await $('#wc-hang').tap();
+  assert.equal(await page.evaluate(()=>fakeDest.stream.getAudioTracks()[0].readyState),'ended');
+  assert.equal(await page.evaluate(()=>fixture.sent.length),0);
+  await page.evaluate(()=>fakeContext.close());
+  assert.deepEqual(errors,[]);
+});
+test('Voice was off before dialing · no unexpected synthesis even if enabled elsewhere',async t=>{
+  const {page,$,go,type,errors}=await callPage(t,'silent');
+  await go();await type('在吗');
+  await $('#wc-captions p[data-side="ai"]').waitFor();
+  assert.equal(await page.evaluate(()=>fixture.actions.some(a=>a.action==='speak')),false);
+  await $('#wc-hang').tap();assert.deepEqual(errors,[]);
+});
+test('Voicemail · no automatic charge, text fallback after a failure and replay of the saved clip',async t=>{
+  const {page,$,snap,errors}=await callPage(t,'mail');
+  await chooseChatTool(page,'#web-call-tool');await $('#wc-dial:enabled').waitFor();
+  assert.equal(await $('#wc-missed button').count(),1);
+  assert.equal(await page.evaluate(()=>fixture.actions.length),1);
+  await $('#wc-missed button').tap();
+  await page.getByText('重听留言',{exact:true}).waitFor();
+  await $('#wc-dial').scrollIntoViewIfNeeded();await snap('mail');
+  assert.equal(await page.evaluate(()=>fixture.actions.filter(a=>a.action==='voicemail').length),1);
+  assert.equal(await page.evaluate(()=>mics),0);
+  await $('#wc-close').tap();assert.deepEqual(errors,[]);
+});
+test('Whisper · applies to next turn only while selected, never regenerates audio on toggle',async t=>{
+  const {page,$,go,type,errors}=await callPage(t);
+  await go();
+  await $('#wc-whisper').tap();
+  assert.equal(await $('#wc-whisper').getAttribute('aria-pressed'),'true');
+  await type('我在图书馆。');
+  await page.getByText('晏川在说话',{exact:true}).waitFor();
+  await $('#wc-whisper').tap();
+  assert.equal(await page.evaluate(()=>fixture.actions.filter(a=>a.action==='speak').length),1);
+  await $('#wc-stop').tap();await type('现在到家了。');
+  await page.getByText('晏川在说话',{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>fixture.sent.map(s=>s.cue)),['whisper','typed']);
+  await $('#wc-hang').tap();await go();
+  assert.equal(await $('#wc-whisper').getAttribute('aria-pressed'),'false');
+  await $('#wc-hang').tap();assert.deepEqual(errors,[]);
+});

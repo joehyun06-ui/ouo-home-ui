@@ -33,6 +33,12 @@
       return '';
     }
   });
+  const calls=window.GuitingWebCall?.install({
+    connection:()=>client && relay && active && token && !privacy.busy && !currentBlocked() &&
+      !privacy.sensitive(client.state.active) && !privacy.sensitive(client.conversationOf()) &&
+      ['api','codex'].includes(client.activeProvider()) && $('#app-shell').dataset.page==='chat'
+        ? {owner:client,sid:client.state.active,transport:relay,provider:client.activeProvider()} : null
+  });
   let continuationReturn=null;
   function updateContinuationReturn(){
     if(continuationReturn&&(continuationReturn.owner!==client||!token||!client.state.sessions.some(s=>s.id===continuationReturn.id)))continuationReturn=null;
@@ -1402,6 +1408,7 @@
     const view=client.view(), changedSession=shownSession!==client.state.active;
     const voiceEnabled=client.activeProvider()==='codex'&&client.state.capabilities?.web_sessions?.providers?.codex?.recorded_questions===true;
     updateVoiceButton(voiceEnabled);
+    calls?.sync(view);
     updateSteer(view);
     const owner=client;
     window.GuitingLedger.updateAccount({key:owner,selectedId:owner.state.active,sessions:owner.state.sessions.filter(s=>s.provider!=='invalid'&&!privacy.blocked(s.id)),resolve:id=>ledgerTarget(owner.state.sessions.find(s=>s.id===id),owner)});
@@ -1577,11 +1584,12 @@
     updateLatestButton();
   }
   function updateVoiceButton(enabled){
-    const label=enabled?'录音提问':'语音通话';
+    $('#call-button').hidden=!enabled;
+    const label='录音提问';
     $('#call-label').textContent=label;
     $('#call-button').title=label;
     $('#call-button').setAttribute('aria-label',label);
-    $('#call-note').textContent=enabled?'录制或上传':'尚未接入';
+    $('#call-note').textContent='录制或上传';
   }
   function openVoiceQuestion(){
     const owner=client,sid=owner?.state.active,transport=relay;
@@ -1620,7 +1628,7 @@
     }
   });
   window.GuitingLive={openMemorySpace,openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
-    prepareUpdate:async()=>{window.GuitingMoment?.prepareUpdate();window.GuitingMirror?.prepareUpdate();interactionMode?.prepareUpdate();if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
+    prepareUpdate:async()=>{if(calls?.busy())throw Error("update_busy");window.GuitingMoment?.prepareUpdate();window.GuitingMirror?.prepareUpdate();interactionMode?.prepareUpdate();if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
   window.GuiTingProviderHost={hasModelRouting:()=>client?.state.capabilities?.model_routing===1,request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};
   // Keep AU navigation on the existing session and per-session draft paths.
@@ -1668,7 +1676,7 @@
   $('#recovery-dismiss').onclick=()=>{if(confirm('确认已经核对聊天记录？这会移除待确认提示和这条发送草稿。'))client?.dismissUncertain();};
   $('#live-logout').onclick=async()=>{const leaving=client,notice=await window.GuitingKeepsakes.logoutNotice();
     if(client!==leaving||!confirm(notice+'退出此设备并清除聊天缓存、草稿、待发消息、本机收藏和离线副本？已存到服务端的深度收藏和礼拜堂会保留。下次进入需要重新验证，外观设置会保留。'))return;
-    cancelOfflineRetry();privacy.forgetPush();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;processUI.clear();window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
+    calls?.close();cancelOfflineRetry();privacy.forgetPush();const cleared=login.forget(relay.baseUrl,token);if(!cleared.device||!cleared.window){feedback('浏览器未能清除登录，请先在浏览器设置中清除此网站的数据。',true);return;}token='';loginOnDevice=false;processUI.clear();window.GuitingHome.clear();const owner=client;client=null;try{await owner?.close({clear:true});location.reload();}catch{feedback('登录已退出，但浏览器未能清除聊天缓存，请清除此网站的数据。',true);}};
   $('#load-earlier').onclick=()=>{const oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop;displayCount+=100;render();scroll.scrollTop=oldTop+scroll.scrollHeight-oldHeight;updateLatestButton();};
   $('#load-later').onclick=()=>{const total=client.view().messages.length;displayEnd=Math.min(total,(displayEnd??0)+100);if(displayEnd===total)displayEnd=null;displayCount+=100;render();};
   $('#jump-latest').onclick=()=>{if(!client)return;showLatest();scroll.focus({preventScroll:true});};

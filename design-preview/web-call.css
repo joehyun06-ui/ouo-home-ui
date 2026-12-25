@@ -1,0 +1,110 @@
+/* The phone follows the current stationery, type and avatar. */
+dialog#call-dialog.gt-call {
+  --wc-faint:color-mix(in srgb,var(--gt-text) 6%,transparent);
+  --wc-accent:var(--gt-action);
+  margin:auto;
+  padding:0;
+  border:0;
+  border-radius:30px;
+  width:min(408px,calc(100vw - 28px));
+  max-width:100%;
+  max-height:calc(var(--visible-height,100dvh) - 26px);
+  background:radial-gradient(ellipse 85% 50% at 50% 18%,var(--wc-faint),transparent),var(--gt-surface);
+  color:var(--gt-text);
+  font-family:var(--gt-font-sans);
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  box-shadow:var(--gt-shadow-shell);
+}
+.gt-call::backdrop {background:var(--gt-backdrop);backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px)}
+.gt-call .wc-shell {padding:14px 24px max(22px,env(safe-area-inset-bottom));display:flex;flex-direction:column;min-height:100%}
+.gt-call .wc-top,.gt-call .wc-line,.gt-call .wc-actions,.gt-call .wc-dock,.gt-call .wc-assist,.gt-call #wc-compose {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.gt-call .wc-top {font-size:12px;color:var(--gt-secondary);height:40px;font-variant-numeric:tabular-nums}
+.gt-call #wc-timer {font-size:15px;letter-spacing:.08em;color:var(--gt-text)}
+.gt-call #wc-close {margin-right:-11px}
+.wc-person {text-align:center;margin:24px 0 20px}
+.wc-orbit,.wc-photo {display:grid;place-items:center;border-radius:50%;position:relative}
+.wc-orbit {width:96px;height:96px;margin:auto;background:var(--gt-card);box-shadow:0 0 0 12px var(--wc-faint)}
+.wc-orbit:before,.wc-orbit:after {content:"";position:absolute;border:1px solid var(--wc-faint);border-radius:50%;inset:-24px;pointer-events:none}
+.wc-orbit:after {inset:-38px;opacity:.52}
+.wc-photo {width:100%;height:100%}
+.wc-photo>svg {width:72%;height:72%}
+.wc-photo>img {border-radius:50%;width:100%;height:100%;object-fit:cover}
+.gt-call #wc-title {font-size:23px;letter-spacing:.16em;padding-left:.16em;margin:32px 0 0;font-family:var(--gt-font-serif);font-weight:500;line-height:1.5}
+#wc-wave {height:32px;display:flex;justify-content:center;align-items:center;gap:3px;opacity:.62}
+#wc-wave i {display:block;width:2px;height:var(--bar);border-radius:8px;background:currentColor;transform:scaleY(.4);transition:transform 200ms}
+.gt-call[data-motion="on"] #wc-wave i {animation:wc-speak .82s var(--beat) ease-in-out infinite alternate}
+.gt-call[data-phase="ring"] .wc-orbit:before {animation:wc-ring 2.4s infinite}
+@keyframes wc-ring {from{transform:scale(.8);opacity:1}to{transform:scale(1.45);opacity:0}}
+@keyframes wc-speak {from{transform:scaleY(.22)}to{transform:scaleY(1.1)}}
+#wc-state {font-size:13px;color:var(--gt-secondary);letter-spacing:.045em}
+.gt-call .wc-line,.gt-call summary {font-size:14px;min-height:44px;padding:7px 0;cursor:pointer}
+.gt-call summary {line-height:30px;list-style-position:inside}
+.gt-call select {font-size:14px;max-width:64%;color:inherit;border:0;background:var(--wc-faint);padding:7px 9px;border-radius:11px}
+.gt-call input[role="switch"] {appearance:none;-webkit-appearance:none;width:40px;height:24px;flex-shrink:0;background:var(--gt-outline);border-radius:99px;display:flex;align-items:center;padding:3px;margin:0;cursor:pointer}
+.gt-call input[role="switch"]:before {content:"";height:18px;width:18px;background:var(--gt-surface);border-radius:50%;transition:transform .18s}
+.gt-call input[role="switch"]:checked {background:var(--wc-accent)}
+.gt-call input[role="switch"]:checked:before {transform:translateX(16px)}
+.gt-call input[role="switch"]:disabled {opacity:.48}
+.gt-call p {font-size:12px;line-height:1.65;margin:0 0 8px;overflow-wrap:anywhere;color:var(--gt-secondary)}
+.gt-call #wc-cost {margin:5px 0 14px}
+.gt-call .wc-actions button {padding:13px 18px;display:flex;align-items:center;justify-content:center;gap:10px;flex:1;background:var(--wc-accent);color:var(--gt-on-action);border-radius:30px;font-size:15px;min-height:48px}
+.gt-call .wc-actions #wc-decline {background:var(--gt-danger-surface);color:var(--gt-danger)}
+.gt-call #wc-reason {text-align:center;color:inherit;font-size:16px;max-height:23dvh;overflow:auto;margin:28px 4px}
+.gt-call #wc-notice:not(:empty) {text-align:center;color:var(--gt-warning);margin:12px 0 0}
+.gt-call #wc-notice:empty {margin:0}
+#wc-missed {margin-bottom:8px}
+#wc-missed article {padding:12px 14px;background:var(--wc-faint);border-radius:14px;margin:8px 0;font-size:13px;overflow-wrap:anywhere}
+#wc-missed button {display:block;min-height:36px;padding:5px 0;text-decoration:underline;text-underline-offset:4px;font-size:12px}
+.gt-call #wc-live {display:flex;flex-direction:column;flex:1}
+.gt-call .wc-caption {height:clamp(110px,25dvh,230px);margin:2px -4px;overflow:auto;overscroll-behavior:contain;padding:4px;scrollbar-width:thin;mask-image:linear-gradient(transparent,#000 13px);display:flex;flex-direction:column;gap:13px}
+.gt-call .wc-caption p {margin:0;line-height:1.65;font-size:16px;max-width:94%;color:var(--gt-text);text-align:left;white-space:pre-wrap}
+.gt-call .wc-caption p:first-child {margin-top:auto;padding-top:8px}
+.gt-call .wc-caption p[data-side="me"] {align-self:flex-end;color:var(--gt-secondary);text-align:right;font-size:14px}
+.gt-call .wc-assist {min-height:40px;justify-content:center;flex-wrap:wrap;gap:6px}
+.gt-call .wc-assist button,.gt-call #wc-play {padding:6px 12px;background:var(--wc-faint);border-radius:25px;font-size:13px}
+.gt-call #wc-play {align-self:center;min-height:44px;margin:10px auto 0}
+.gt-call #wc-whisper[aria-pressed="true"] {background:var(--gt-action);color:var(--gt-on-action)}
+.gt-call #wc-title:focus {outline:none}
+.gt-call[data-phase="live"] #wc-notice {color:var(--gt-secondary)}
+.gt-call #wc-compose {border-radius:24px;background:var(--wc-faint);padding:4px 5px 4px 15px}
+.gt-call #wc-input {border:none;outline:0;min-width:0;flex:1;background:transparent;font-size:16px;line-height:1.5}
+.gt-call #wc-compose:focus-within {box-shadow:0 0 0 1px var(--gt-outline)}
+.gt-call #wc-input::placeholder {font-size:13px;color:var(--gt-secondary)}
+.gt-call #wc-send {display:grid;place-items:center;border-radius:50%;width:36px;height:36px;background:var(--gt-action);color:var(--gt-on-action)}
+.gt-call .wc-dock {justify-content:space-evenly;margin-top:22px}
+.gt-call .wc-dock button {display:grid;place-items:center;gap:6px;width:28%;padding:0}
+.gt-call .wc-dock b {font-weight:400;font-size:12px}
+.gt-call .wc-dock span {display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--wc-faint)}
+.gt-call .wc-dock button[aria-pressed="true"] span {color:var(--gt-on-action);background:var(--gt-action)}
+.gt-call #wc-hang span {background:#a7464b;color:white;width:60px;height:60px}
+.gt-call #wc-hang svg {transform:rotate(135deg);height:25px;width:25px}
+#wc-mute[aria-pressed="false"] .wc-strike {visibility:hidden}
+@media(max-width:540px) {
+  dialog#call-dialog.gt-call:is([data-phase="live"],[data-phase="ring"]) {border-radius:0;width:100vw;height:var(--visible-height,100dvh);max-height:100dvh;inset:var(--viewport-top,0px) 0 auto 0;margin:0}
+  .gt-call .wc-shell {padding-top:max(14px,env(safe-area-inset-top))}
+  .gt-call[data-phase="live"] .wc-person {margin:clamp(18px,6dvh,72px) 0 14px}
+  .gt-call .wc-caption {flex:1 1 120px;min-height:90px}
+  .gt-call #wc-live {min-height:285px}
+  .gt-call[data-phase="ring"] .wc-person {margin-top:16dvh}
+  .gt-call[data-phase="ring"] #wc-preflight {margin-top:auto}
+}
+@media(max-height:660px) {
+  .gt-call .wc-orbit {width:60px;height:60px}
+  .gt-call .wc-person,.gt-call[data-phase="live"] .wc-person {margin:12px 0}
+  .gt-call .wc-orbit:after {display:none}
+  .gt-call #wc-title {margin-top:18px}
+  .gt-call .wc-dock {margin-top:10px}
+}
+html.keyboard-open .gt-call[data-phase="live"] .wc-orbit,html.keyboard-open .gt-call[data-phase="live"] #wc-title,html.keyboard-open .gt-call[data-phase="live"] #wc-wave {display:none}
+html.keyboard-open .gt-call[data-phase="live"] .wc-person {margin:0}
+@media(prefers-reduced-motion:reduce){.gt-call #wc-wave i,.gt-call .wc-orbit:before{animation:none}}
+
+.gt-call[data-phase="ring"] #wc-preferences>:not([for="wc-source"],#wc-source-note) {display:none}
+.gt-call[data-phase="ring"] .wc-actions {gap:30px}
+.gt-call[data-phase="ring"] #wc-decline {background:#a7464b;color:white}
+.gt-call[data-phase="ring"] #wc-dial {background:#397158;color:white}
+.gt-call[data-phase="ring"] .wc-person {margin-top:clamp(16px,9dvh,90px)}
+.gt-call[data-phase="ring"] #wc-reason {margin-top:0;max-height:13dvh}
+.gt-call[data-phase="ring"] #wc-source-note {font-size:12px}
+@media(max-height:690px){.gt-call[data-phase="ring"] .wc-person{margin-top:14px}}

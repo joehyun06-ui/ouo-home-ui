@@ -147,7 +147,7 @@
     catch(error){if(job===sharing&&error.name!=='AbortError')shareFeedback.textContent='暂时无法打开系统分享，可以复制或下载。';}
   };
   window.GuitingDialogs=Object.freeze({askDelete,askRename,sessionActions,copy,share,reconcileShare});
-  $('#call-button').onclick=()=>{if(!window.GuitingLive?.openVoiceQuestion?.())$('#call-dialog').showModal();};
+  $('#call-button').onclick=()=>window.GuitingLive?.openVoiceQuestion?.();
 
   const KEY='guiting_mcp_drafts_v1';let entries=[],editing='',loadFailed=false,remote=false,revision=0,busy=false,serial=0;
   const inspections=new Map();
