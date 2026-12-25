@@ -188,12 +188,23 @@
       const c=current;if(!c?.out)return;
       try{await c.out.resume();if(valid(c))continueSound(c);}catch{say(c,'请检查浏览器的音频权限。');}
     };
+    function finalCaption(c,node,text){
+      if(!/[a-z]{2}/i.test(text)){node.textContent=text;return;}
+      const source=document.createElement('span');
+      source.textContent=text;node.replaceChildren(source);
+      node.translation=window.GuitingVoiceTranslate?.attach(node,source,()=>valid(c));
+    }
     function caption(c,text,side){
       if(!valid(c))return;
       const node=document.createElement('p');
-      node.dataset.side=side;node.textContent=text;
+      node.dataset.side=side;
+      if(side==='ai')finalCaption(c,node,text);
+      else node.textContent=text;
       captions.append(node);
-      if(captions.children.length>30)captions.firstElementChild.remove();
+      if(captions.children.length>30){
+        captions.firstElementChild.translation?.dispose();
+        captions.firstElementChild.remove();
+      }
       captions.scrollTop=captions.scrollHeight;
       return node;
     }
@@ -413,7 +424,7 @@
         m.meta?.provider===c.provider&&m.meta?.source===c.provider+'_generation');
       if(answer){
         c.turn=null;
-        if(turn.node)turn.node.textContent=answer.text;
+        if(turn.node)finalCaption(c,turn.node,answer.text);
         else caption(c,answer.text,'ai');
         captions.scrollTop=captions.scrollHeight;
         if(answer.meta.finish_reason==='completed'&&!answer.incomplete&&!c.quiet){
@@ -504,6 +515,7 @@
       c.voiceprint?.clear();c.cancelPosted=true;
       if(c.out&&c.out.state!=='closed')void c.out.close().catch(()=>{});
       if(c.started)stopTurn(c);
+      for(const node of captions.children)node.translation?.dispose();
       captions.replaceChildren();el('missed').replaceChildren();el('reason').textContent='';
       el('last').textContent='';el('notice').textContent='';el('state').textContent='';
       input.value='';el('print').checked=false;el('sense').checked=false;el('more').open=false;

@@ -23,6 +23,7 @@
     c.text.hidden=!show;
     c.toggle.setAttribute('aria-expanded',String(show));
     c.toggle.textContent=show?'收起文字':'转文字';
+    c.translation?.hint();
   }
   function paint(c,mode){
     c.mode=mode;c.node.dataset.state=mode;
@@ -58,6 +59,7 @@
   function reset(){
     for(const c of clips.values()){
       cancel(c);c.known=false;c.seconds=0;
+      c.translation?.close();
       transcript(c,false);paint(c,'pending');
     }
   }
@@ -149,6 +151,8 @@
     text.id='vr-transcript-'+m.id;toggle.setAttribute('aria-controls',text.id);
     button.onclick=()=>void play(c);
     toggle.onclick=()=>transcript(c,text.hidden);
+    c.source=m.text;
+    c.translation=window.GuitingVoiceTranslate?.attach(node,text,()=>valid(c));
     c.unsupported=m.meta.voice_reply<0;
     transcript(c,false);paint(c,c.unsupported?'unsupported':'pending');
     if(!c.unsupported)observe?.observe(node);
@@ -157,15 +161,17 @@
   function update(){
     for(const [node,c] of clips){
       if(!node.isConnected){
-        cancel(c);observe?.unobserve(node);clips.delete(node);
+        c.translation?.dispose();cancel(c);observe?.unobserve(node);clips.delete(node);
         if(selected===c)selected=null;
-      }else if(!valid(c))cancel(c);
+      }else if(!valid(c)){c.translation?.close();cancel(c);}
       else if(c.near&&!c.unsupported)void check(c);
     }
   }
   function mount(article,m,text,sid){
     const existing=article.querySelector('.vr-note');
-    if(existing&&clips.get(existing)?.sid===sid)return existing;
+    const previous=clips.get(existing);
+    if(previous&&previous.sid===sid&&previous.source===m.text&&previous.owner===host())return existing;
+    previous?.translation?.dispose();
     return card(m,text,sid);
   }
   function leave(){

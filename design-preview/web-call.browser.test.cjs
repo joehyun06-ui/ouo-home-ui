@@ -41,7 +41,7 @@ async function callPage(t,variant='browser'){
     const owner={state:{status:'online'},view,send:async({question,call})=>{
       sent.push({question,cut:call.cut,cue:call.cue});
       const id=next++;
-      history.push({id:next++,from:'ai',kind:'reply',text:question.includes('写作业')?'好，你安心写。我就在这儿。':question.includes('一遍')?'好，再说给你听。慢慢来，我在呢。':'慢慢来，我在这儿听着。',meta:{
+      history.push({id:next++,from:'ai',kind:'reply',text:variant==='english'?'Please take your time.':question.includes('写作业')?'好，你安心写。我就在这儿。':question.includes('一遍')?'好，再说给你听。慢慢来，我在呢。':'慢慢来，我在这儿听着。',meta:{
         api_session:sid,source:'codex_generation',provider:'codex',reply_to:String(id),finish_reason:'completed'}});
       return {id};
     }};
@@ -182,7 +182,37 @@ test('Failed synthesis leaves captions and does not retry or switch voices',asyn
   await page.evaluate(()=>{for(let i=0;i<6;i++)fixture.controller.sync(fixture.view());});
   assert.equal(await page.evaluate(()=>fixture.actions.filter(a=>a.action==='speak').length),1);
   assert.match(await $('#wc-captions').innerText(),/慢慢来/);
+  assert.equal(await $('#wc-captions .vt-toggle').count(),0);
   await $('#wc-hang').tap();assert.deepEqual(errors,[]);
+});
+test('Caption translation asks before download and rejects broken assets without replaying',async t=>{
+  const {page,$,go,type,errors}=await callPage(t,'english');
+  const downloads=[];
+  await page.route('**/vendor/en-zh/**',route=>{
+    const req=route.request();
+    downloads.push([req.method(),new URL(req.url()).pathname,req.postData()]);
+    return route.fulfill({status:200,body:'truncated'});
+  });
+  await go();await type('Hello');
+  const reply=$('#wc-captions p[data-side="ai"]'),toggle=reply.locator('.vt-toggle');
+  await toggle.waitFor();
+  assert.equal(await $('#wc-captions .vt-toggle').count(),1);
+  await toggle.tap();
+  await reply.getByRole('button',{name:'下载并翻译'}).waitFor();
+  assert.deepEqual(downloads,[]);
+  await toggle.tap();
+  assert.equal(await reply.locator('.vt-panel').isVisible(),false);
+  await toggle.tap();await reply.getByRole('button',{name:'下载并翻译'}).tap();
+  await reply.getByText(/校验失败/).waitFor();
+  assert.equal(downloads.length,1);
+  assert.equal(downloads[0][0],'GET');
+  assert.match(downloads[0][1],/^\/design-preview\/vendor\/en-zh\/[a-f0-9]{64}\.bin$/);
+  assert.equal(downloads[0][2],null);
+  assert.match(await reply.innerText(),/Please take your time/);
+  assert.equal(await page.evaluate(()=>fixture.actions.filter(a=>a.action==='speak').length),1);
+  assert.equal(await page.evaluate(()=>fixture.sent.length),1);
+  await $('#wc-hang').tap();assert.equal(await $('#wc-captions').textContent(),'');
+  assert.deepEqual(errors,[]);
 });
 test('No clipping at compact, standard and wide widths; app never opens the mic on preview',async t=>{
   const {page,$,snap,errors}=await callPage(t);
