@@ -1,13 +1,14 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261226-voice-playback-v1';
+const CACHE = 'guiting-preview-shell-20261226-circle-v1';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
 const ASSETS = [
   'voice-translate.js','voice-translate-worker.js','voice-translate-assets.js','vendor/bergamot-translator.js',
   'web-call.js','call-audio.js','call-pcm.js','web-call.css',
+  'circle.js','circle.css',
   'stickers.js','stickers.css',
   'blackbox.js','blackbox.css','handoff.js','handoff.css','listening.js','listening.css','shared-pages.js','shared-pages.css',
   'keepsake-data.js','keepsakes.js','keepsakes.css',

@@ -34,6 +34,18 @@ function fixture(){
     const p=url.pathname.slice(6),json=(v,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(v));
     if(req.headers.authorization!=='Bearer shared-fixture'&&url.searchParams.get('token')!=='shared-fixture')return json({},401);
     if(req.method!=='GET')f.posts.push(p);
+    if(p==='/app/circle'){
+      if(req.method!=='POST'||url.search||!req.headers.authorization)return json({},401);
+      const chunks=[];
+      for await(const b of req)chunks.push(b);
+      const cmd=JSON.parse(Buffer.concat(chunks)),at=Date.now();
+      const ok=value=>json({ok:true,contract_version:1,...value});
+      if(cmd.op==='feed')return ok({before:0,posts:cmd.author==='user'?[]:[
+        {id:1,at,author:'ai',text:'读到最后一页。',photos:0,likes:['ai'],
+          comments:[{id:2,at,author:'ai',text:'<b>折一只纸船</b>',parent:null}]}]});
+      if(cmd.op==='comment'&&cmd.post===1&&cmd.parent===2)return ok({id:3});
+      return json({},400);
+    }
     if(p==='/app/album'){
       const chunks=[];
       for await(const b of req)chunks.push(b);
@@ -190,7 +202,17 @@ for(const engine of [chromium,webkit])test('Shared desktop pages · '+engine.nam
     assert.match(await loc('.favorite-target').textContent(),/旧日潮声/);
     await home();await open('us');await loc('.sp-timeline .sp-item').nth(2).waitFor();
     assert.doesNotMatch(await panel.textContent(),/未拆开/);
-    await snap('us');await loc('.sp-timeline .sp-item').first().click();
+    await snap('us');
+    await loc('.sp-circle-link').click();
+    await loc('.ci-thread').waitFor();
+    assert.equal(await loc('.ci-inline').textContent(),'<b>折一只纸船</b>');
+    assert.equal(await loc('.ci-inline b').count(),0);
+    await loc('.ci-tabs button').nth(1).click();await loc('.ci-empty').waitFor();
+    await loc('.ci-tabs button').last().click();await loc('.ci-reply').click();
+    await loc('.ci-input').fill('一起读下一本。');await loc('#shared-extra button').click();
+    await loc('.ci-thread').nth(1).waitFor();
+    assert.match(await loc('.ci-thread').last().textContent(),/回复.*一起读下一本/);
+    await back();await loc('.sp-timeline .sp-item').first().click();
     await loc('#nest-body[data-shelf=timeline]').waitFor();await loc('#nest-close').click();
     await loc('.rd-brand-mark').click();await loc('#page-list').waitFor();
     await home();await page.setViewportSize({width:320,height:667});
