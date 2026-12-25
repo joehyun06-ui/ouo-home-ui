@@ -10,7 +10,13 @@
     name:'请输入 1 到 24 个字的表情名，避开括号和换行。',too_large:'单张图片不能超过 5 MB。',
     format:'图片无法读取，请换一张 PNG、JPG、GIF 或 WebP。',dimensions:'图片尺寸或动画帧数太大，试试缩小后再上传。',
     duplicate:'这张表情已经在抽屉里了。',full:'抽屉空间不足，请移除不用的表情。',
-    stale:'另一台设备改过这张表情，列表已刷新。',missing:'这张表情已被移除。',busy:'正在处理其他图片，请稍后再试。'
+    stale:'另一台设备改过这张表情，列表已刷新。',missing:'这张表情已被移除。',busy:'正在处理其他图片，请稍后再试。',
+    vision_busy:'正在处理其他请求，请稍后再试。',
+    vision_session:'会话已变化，请重新打开表情包。',
+    vision_unavailable:'当前模型暂时不可用，可以手动起名。',
+    vision_failed:'没能识别这张图。请手动起名，或换用能看图的模型。',
+    vision_duplicate:'这次识别已经提交过了，没有重复请求。',
+    vision_uncertain:'没有收到识别结果，可能已消耗额度。没有自动重试。'
   };
   function el(name,cls,text){
     const n=document.createElement(name);
@@ -34,7 +40,7 @@
     if(!dialog||!open||!tool||!window.IntersectionObserver)return null;
     let owner=null,state=null,filter=0,query='',editing=false,busy=false,screen='',epoch=0;
     let action=null;
-    const media=new Map(),files=new Map();
+    const media=new Map(),files=new Map(),suggestions=new Map();
     const here=()=>dialog.open && owner && owner===host.session();
     function notice(text='',bad=false){status.textContent=text;status.dataset.error=String(bad);}
     function release(img){
@@ -119,7 +125,7 @@
     }
     function reset(){
       epoch++;action?.abort();action=null;state=null;owner=null;busy=false;editing=false;filter=0;query='';
-      pick.value='';main.replaceChildren();notice();cleanup();
+      pick.value='';main.replaceChildren();notice();cleanup();suggestions.clear();
       dialog.dataset.busy='false';close.disabled=false;manage.disabled=false;back.disabled=false;main.inert=false;
     }
     function start(name,title){
@@ -138,8 +144,13 @@
         const res=await host.request(base+suffix,{cache:'no-store',...options,signal:ctrl.signal});
         const data=await res.json().catch(()=>null);
         if(!res.ok)throw Error(data?.error||'unavailable');
-        if(!data||!Array.isArray(data.items)||!data.items.every(r=>valid(r.id)&&typeof r.name==='string'&&typeof r.allowed==='boolean'))throw Error('invalid');
         if(!here()||ctrl!==action)throw Error('changed');
+        if(suffix==='/recognize'){
+          if(data?.request_id!==options.body.get('request_id')||typeof data?.name!=='string'||
+             !data.name.trim()||[...data.name].length>24)throw Error('vision_uncertain');
+          return data;
+        }
+        if(!data||!Array.isArray(data.items)||!data.items.every(r=>valid(r.id)&&typeof r.name==='string'&&typeof r.allowed==='boolean'))throw Error('invalid');
         return data;
       }finally{clearTimeout(timer);}
     }
@@ -221,10 +232,53 @@
       }),'primary-action ss-wide');
       main.append(post,button('管理这张表情',()=>edit(it),'ss-wide'));sync();
     }
+    function visionNote(){
+      const model=host.provider()==='codex'?'Codex 会话模型':'API 主模型';
+      return note('点「自动识别」才会调用'+model+'，可能消耗额度。只发送所选表情的压缩预览，动图会先抽帧。');
+    }
+    function naming({file,it,remove}){
+      const name=field(it?.name||''), key=it?.id||file;
+      const box=el('div','ss-naming'), hint=el('div','ss-suggestion');
+      hint.setAttribute('role','status');
+      const provider=host.provider();
+      const identify=button('自动识别',()=>run(async()=>{
+        if(!here()||!box.isConnected||provider!==host.provider())return;
+        if(suggestions.has(key)){show(suggestions.get(key));return;}
+        if(!navigator.onLine||!host.readyForVision()){
+          hint.textContent='请等连接恢复、当前回复结束后再识别。';return;
+        }
+        const form=new FormData();
+        form.set('session_id',owner);form.set('provider',provider);form.set('request_id',crypto.randomUUID());
+        if(file)form.set('file',file,'sticker');
+        else{form.set('id',it.id);form.set('version',String(it.version));}
+        hint.replaceChildren();identify.disabled=true;identify.textContent='识别中…';
+        try{
+          const data=await request('/recognize',{method:'POST',body:form});
+          if(!box.isConnected||!here()||provider!==host.provider())return;
+          suggestions.set(key,data.name);show(data.name);
+        }catch(e){
+          if(!box.isConnected||!here())return;
+          if(['stale','missing'].includes(e.message))throw e;
+          hint.textContent=Object.hasOwn(notes,e.message)?notes[e.message]:notes.vision_uncertain;
+          identify.disabled=false;identify.textContent='自动识别';
+        }
+      }),'ss-recognize');
+      function show(value){
+        if(!name.value.trim())name.value=value;
+        identify.disabled=true;identify.textContent='已识别';
+        hint.textContent=name.value===value?'已填入建议名称，可修改后保存。':'建议用「'+value+'」';
+        if(name.value!==value)hint.append(button('采用',()=>{name.value=value;show(value);},'ss-use'));
+      }
+      const header=remove?row(identify,remove):row(el('span','ss-label','表情名称'),identify);
+      header.classList.add('ss-name-head');
+      box.append(header,name,hint);
+      if(suggestions.has(key))show(suggestions.get(key));
+      return box;
+    }
     function edit(it){
       start('edit','编辑表情');
       const pic=image(it.id,it.name);pic.classList.add('ss-preview');
-      const name=field(it.name);
+      const fields=naming({it}),name=fields.querySelector('input');
       const toggle=button('',()=>set(!allowed),'ss-switch');toggle.setAttribute('role','switch');
       toggle.setAttribute('aria-label','晏川可用');let allowed=it.allowed;
       function set(on){allowed=on;toggle.textContent=allowed?'已开启':'已关闭';toggle.setAttribute('aria-checked',String(allowed));}
@@ -246,7 +300,7 @@
         });
       },'ss-delete');
       const actions=row(remove,save);actions.classList.add('ss-actions');
-      main.append(pic,el('span','ss-label','表情名称'),name,permission,
+      main.append(pic,fields,visionNote(),permission,
         note('开启后，晏川可以按名字选用。关闭后只有你能发。你发出时，模型会收到表情名。'),actions);sync();
     }
     function chosen(list){
@@ -258,10 +312,10 @@
       const pending=el('div','ss-files');
       for(const f of list){
         const pic=el('img');pic.alt='待上传的表情';pic.src=URL.createObjectURL(f);files.set(pic,pic.src);
-        const name=field('');const remove=button('移除',()=>{
-          item.remove();cleanup();if(!pending.children.length)grid();
+        const remove=button('移除',()=>{
+          suggestions.delete(f);item.remove();cleanup();if(!pending.children.length)grid();
         });
-        const item=row(pic,name,remove);item.file=f;pending.append(item);
+        const item=row(pic,naming({file:f,remove}));item.file=f;pending.append(item);
       }
       const save=button('保存到抽屉',()=>run(async()=>{
         const batch=[...pending.children];
@@ -270,11 +324,11 @@
         for(const item of batch){
           notice('正在保存 '+(++i)+' / '+batch.length);
           const form=new FormData();form.append('file',item.file,'sticker');form.append('name',item.querySelector('input').value.trim());
-          state=await request('',{method:'POST',body:form});item.remove();cleanup();
+          state=await request('',{method:'POST',body:form});suggestions.delete(item.file);item.remove();cleanup();
         }
         filter=0;editing=false;query='';grid();notice('已保存 '+batch.length+' 张。点「管理」可以授权给晏川。');
       }),'ss-wide primary-action');
-      main.append(note('新表情默认仅你可发。每张不超过 5 MB，名字最多 24 个字。'),pending,save);
+      main.append(note('默认仅你可发。单张最多 5 MB，名字最多 24 个字。'),visionNote(),pending,save);
     }
     function enter(){
       if(!host.session()||dialog.open)return;

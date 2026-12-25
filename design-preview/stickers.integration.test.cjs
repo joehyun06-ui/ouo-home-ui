@@ -13,14 +13,18 @@ const gif=Buffer.from('R0lGODlhEAAQAIEAAPGTigAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAA
 test('Sticker drawer · two devices, real relay, permission changes and GIF messages',{timeout:90000},async()=>{
   const root=process.env.GUITING_BACKEND_ROOT;assert.ok(root,'set GUITING_BACKEND_ROOT');
   let browser,python,lines,stderr='',stickerId;
-  const calls=[],errors=[];
+  const calls=[],errors=[],vision=[],recognizeRequests=[];
   const upstream=http.createServer(async(req,res)=>{
     if(req.url==='/v1/models'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'integration-model-a'}]}));return;}
     if(req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
     const chunks=[];for await(const chunk of req)chunks.push(chunk);
     const call=JSON.parse(Buffer.concat(chunks));
     if(!call.stream){
-      const content=JSON.stringify({extra:[],why:{}});
+      let content=JSON.stringify({extra:[],why:{}});
+      if(JSON.stringify(call.messages).includes('data:image/')){
+        vision.push(call);
+        content=['贴贴','摸摸头'][vision.length-1]||'NO_IMAGE';
+      }
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({choices:[{message:{role:'assistant',content},finish_reason:'stop'}]}));return;
     }
     calls.push(call);res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -42,6 +46,7 @@ test('Sticker drawer · two devices, real relay, permission changes and GIF mess
       await ctx.addInitScript(apiBase=>{window.GUITING_CONFIG={apiBase};},relay);
       const page=await ctx.newPage();page.setDefaultTimeout(9000);
       page.on('pageerror',err=>errors.push(err.message));
+      page.on('request',req=>{if(req.url().endsWith('/app/stickers/recognize')&&req.method()==='POST')recognizeRequests.push(req.method());});
       page.on('request',req=>{if(req.url().includes('/app/stickers')&&req.url().includes('?'))errors.push('unexpected query');});
       await page.goto(origin+'/design-preview/?page=chat');await chooseChatTool(page,'#model-button');
       await page.locator('#relay-secret').fill('integration-relay-secret');await page.locator('#live-connect').click();
@@ -57,8 +62,23 @@ test('Sticker drawer · two devices, real relay, permission changes and GIF mess
     await page.locator('#sticker-open').tap();
     await button('添加表情').waitFor();
     await snap('empty');
-    await page.locator('#sticker-files').setInputFiles({name:'private.gif',mimeType:'image/gif',buffer:gif});
-    await shelf.getByLabel('表情名称').fill('贴贴');
+    await page.locator('#sticker-files').setInputFiles(['private.gif','other.gif'].map(name=>({name,mimeType:'image/gif',buffer:gif})));
+    await button('自动识别').first().waitFor();
+    assert.equal(recognizeRequests.length,0);
+    await snap('vision-upload');
+    await button('自动识别').first().tap();
+    await button('已识别').waitFor();
+    assert.equal(await shelf.getByLabel('表情名称').first().inputValue(),'贴贴');
+    assert.equal(await shelf.getByLabel('表情名称').last().inputValue(),'');
+    assert.equal(vision.length,1);
+    assert.equal(recognizeRequests.length,1);
+    assert.equal(vision[0].messages.length,2);
+    const parts=vision[0].messages.at(-1).content;
+    assert.equal(parts.filter(p=>p.type==='image_url').length,1);
+    assert.ok(parts.find(p=>p.type==='image_url').image_url.url.startsWith('data:image/jpeg;base64,'));
+    assert.ok(!JSON.stringify(vision[0]).includes('private.gif'));
+    assert.equal(calls.length,0);
+    await button('移除').last().tap();
     await button('保存到抽屉').tap();
     await button('预览贴贴').waitFor();
     stickerId=await shelf.locator('.ss-cell img').getAttribute('data-sticker');
@@ -67,7 +87,18 @@ test('Sticker drawer · two devices, real relay, permission changes and GIF mess
     await button('管理').tap();await button('管理贴贴').tap();
     const toggle=shelf.getByRole('switch',{name:'晏川可用'});
     assert.equal(await toggle.getAttribute('aria-checked'),'false');
-    await shelf.getByLabel('表情名称').fill('摸摸头');await toggle.tap();
+    assert.equal(recognizeRequests.length,1);
+    await button('自动识别').tap();
+    await button('采用').waitFor();
+    assert.equal(await shelf.getByLabel('表情名称').inputValue(),'贴贴');
+    assert.equal(await toggle.getAttribute('aria-checked'),'false');
+    await snap('vision-edit');
+    await button('返回').tap();await button('管理贴贴').tap();
+    assert.equal(await button('已识别').isDisabled(),true);
+    assert.equal(recognizeRequests.length,2);
+    await button('采用').tap();
+    assert.equal(await shelf.getByLabel('表情名称').inputValue(),'摸摸头');
+    await toggle.tap();
     await snap('manage');await button('保存').tap();
     await button('管理摸摸头').waitFor();
     await button('完成').tap();await button('关闭表情包').tap();
@@ -89,7 +120,10 @@ test('Sticker drawer · two devices, real relay, permission changes and GIF mess
     await other.getByRole('button',{name:'预览摸摸头'}).waitFor();
     assert.equal(await other.evaluate(n=>n.scrollWidth<=n.clientWidth+1&&n.getBoundingClientRect().right<=innerWidth),true);
     await other.getByRole('button',{name:'预览摸摸头'}).tap();
-    await other.getByText('管理这张表情').tap();await other.getByRole('switch').tap();
+    await other.getByText('管理这张表情').tap();
+    assert.equal(await other.getByRole('button',{name:'自动识别',exact:true}).isVisible(),true);
+    assert.equal(await other.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
+    await other.getByRole('switch').tap();
     await other.getByText('保存',{exact:true}).tap();
     await other.getByText('已保存。').waitFor();
     await page.locator('#sticker-open').tap();await button('晏川可用').tap();
@@ -105,10 +139,17 @@ test('Sticker drawer · two devices, real relay, permission changes and GIF mess
     assert.ok(!JSON.stringify(calls[1].messages).includes(stickerId));
     await page.reload();await page.locator('#messages .human img.gt-sticker[src]').last().waitFor();
     await page.locator('#sticker-open').tap();await button('管理').tap();await button('管理摸摸头').tap();
+    assert.equal(recognizeRequests.length,2);
+    await button('自动识别').tap();
+    await shelf.getByText(/没能识别这张图/).waitFor();
+    assert.equal(await shelf.getByLabel('表情名称').inputValue(),'摸摸头');
+    assert.equal(await toggle.getAttribute('aria-checked'),'false');
     page.once('dialog',d=>d.accept());await button('删除').tap();await shelf.getByText('已移除表情。').waitFor();
     assert.equal(await page.locator('#messages img.gt-sticker[src]').count(),0);
     await button('关闭表情包').tap();await page.reload();
     await page.locator('#messages img[data-failed]').first().waitFor({state:'attached'});
+    assert.equal(vision.length,3);
+    assert.equal(recognizeRequests.length,3);
     assert.deepEqual(errors,[]);
   }catch(e){
     for(const c of browser?.contexts()||[])for(const p of c.pages())console.log((await p.locator('body').innerText()).slice(-520));

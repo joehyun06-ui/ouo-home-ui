@@ -15,6 +15,8 @@
   const stickers=window.GuitingStickers?.create({
     session:()=>client && token && active && !currentBlocked() && !privacy.busy &&
       ['api','codex'].includes(client.activeProvider()) ? client.state.active : null,
+    provider:()=>client?.activeProvider(),
+    readyForVision:()=>client?.state.status==='online'&&!client.view().generationActive&&!client.view().queueBusy,
     request:(...args)=>relay.request(...args),
     draft:()=>input.value,
     post(id,sid,previous){
