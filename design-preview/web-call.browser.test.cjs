@@ -52,6 +52,14 @@ async function callPage(t,variant='browser'){
         return new Response(JSON.stringify({ok:true,text:'转写完成，请帮我确认。'}));
       }
       const b=JSON.parse(req.body);actions.push(b);
+      if(b.action==='end')window.hangupKeepalive=req.keepalive;
+      if(variant==='orphan'&&b.action==='start'&&actions.filter(x=>x.action==='start').length===1)
+        return Response.json({error:'busy'},{status:409});
+      if(variant==='orphan'&&b.action==='info'&&actions.some(x=>x.action==='start')&&!actions.some(x=>x.action==='release'))
+        return Response.json({ok:true,session_id:sid,voice:true,entries:[],ongoing:{ticket:'a'.repeat(64),same_session:true,remaining:81}});
+      if(variant==='countdown'&&b.action==='info'&&actions.length===1)
+        return Response.json({ok:true,session_id:sid,voice:true,entries:[],ongoing:{ticket:'b'.repeat(64),same_session:false,remaining:1}});
+      if(variant==='expired'&&b.action==='ping')return Response.json({error:'expired'},{status:409});
       if(b.action==='speak'||b.action==='voicemail'){
         if(variant==='fail')return new Response('{}',{status:502});
         if(b.action==='voicemail')entries[0].saved=entries[0].attempted=true;
@@ -80,6 +88,43 @@ async function callPage(t,variant='browser'){
   const say=s=>page.evaluate(x=>window.say(x),s);
   return {page,$,snap,go,type,say,errors};
 }
+test('A dropped hangup never triggers an automatic redial or a second microphone',async t=>{
+  const {page,$,errors}=await callPage(t,'orphan');
+  await chooseChatTool(page,'#web-call-tool');await $('#wc-dial:enabled').tap();
+  await $('#wc-release:enabled').waitFor();
+  assert.equal(await $('#wc-dial').isEnabled(),false);
+  assert.match(await $('#wc-remaining').innerText(),/秒后自动结束/);
+  assert.equal(await page.evaluate(()=>mics),0);
+  await $('#wc-release').tap();await $('#wc-dial:enabled').waitFor();
+  assert.equal(await page.evaluate(()=>mics),0);
+  assert.deepEqual(await page.evaluate(()=>fixture.actions.map(a=>a.action)),['info','start','info','release']);
+  await $('#wc-dial').tap();await $('#wc-hang').waitFor();
+  assert.equal(await page.evaluate(()=>mics),1);
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  assert.equal(await page.evaluate(()=>hangupKeepalive),true);
+  assert.equal(await page.evaluate(()=>mics),0);
+  assert.deepEqual(await page.evaluate(()=>fixture.sent),[]);
+  assert.deepEqual(errors,[]);
+});
+test('An abandoned call expires on the open dial sheet without any mutating request',async t=>{
+  const {page,$,errors}=await callPage(t,'countdown');
+  await chooseChatTool(page,'#web-call-tool');await $('#wc-release').waitFor();
+  assert.match(await $('#wc-occupied').innerText(),/另一个对话/);
+  await $('#wc-dial:enabled').waitFor();
+  assert.equal(await $('#wc-release').isVisible(),false);
+  assert.deepEqual(await page.evaluate(()=>fixture.actions.map(a=>a.action)),['info','info']);
+  assert.equal(await page.evaluate(()=>mics),0);assert.deepEqual(errors,[]);
+});
+test('Returning to an expired call goes back to setup without turning on the mic',async t=>{
+  const {page,$,go,errors}=await callPage(t,'expired');
+  await go();
+  await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+  await $('#wc-resume').tap();await page.getByRole('button',{name:'返回拨号'}).tap();
+  await $('#wc-dial:enabled').waitFor();
+  assert.equal(await page.evaluate(()=>mics),0);
+  assert.equal(await page.evaluate(()=>fixture.actions.filter(a=>a.action==='start').length),1);
+  assert.deepEqual(errors,[]);
+});
 test('Incoming opt-in · no mic or TTS before answer; a declined call stays silent',async t=>{
   const {page,$,snap,errors}=await callPage(t);
   await page.evaluate(()=>fixture.incoming());

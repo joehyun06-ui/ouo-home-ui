@@ -48,6 +48,10 @@ dialog#call-dialog.gt-call {
 .gt-call input[role="switch"]:disabled {opacity:.48}
 .gt-call p {font-size:12px;line-height:1.65;margin:0 0 8px;overflow-wrap:anywhere;color:var(--gt-secondary)}
 .gt-call #wc-cost {margin:5px 0 14px}
+.gt-call #wc-recovery {text-align:center;margin:6px 0 16px}
+.gt-call #wc-occupied {color:var(--gt-text);font-size:14px;line-height:1.7;text-wrap:pretty}
+.gt-call #wc-release {min-height:44px;margin:4px 0 10px;padding:9px 24px;border-radius:24px;background:var(--gt-danger-surface);color:var(--gt-danger);font-size:15px}
+.gt-call #wc-remaining {font-variant-numeric:tabular-nums;font-size:13px}
 .gt-call .wc-actions button {padding:13px 18px;display:flex;align-items:center;justify-content:center;gap:10px;flex:1;background:var(--wc-accent);color:var(--gt-on-action);border-radius:30px;font-size:15px;min-height:48px}
 .gt-call .wc-actions #wc-decline {background:var(--gt-danger-surface);color:var(--gt-danger)}
 .gt-call #wc-reason {text-align:center;color:inherit;font-size:16px;max-height:23dvh;overflow:auto;margin:28px 4px}

@@ -107,7 +107,18 @@ test('Web call · mobile shell, current API session, dictation, interruption, te
     assert.equal(traffic.filter(a=>a.action==='speak').length,0);
     assert.equal(traffic.filter(a=>a.action==='end').length,1);
     assert.equal(traffic.filter(a=>a.action==='start').length,1);
-    await chooseChatTool(page,'#web-call-tool');await $('#wc-dial:enabled').waitFor();
+    // Simulate an iOS process killed after start: no pagehide and no end.
+    const abandoned={...traffic.find(a=>a.action==='start'),key:require('node:crypto').randomUUID()};
+    const orphan=await ctx.request.post(relay+'/app/calls',{data:abandoned,headers:{Authorization:'Bearer integration-relay-secret'}});
+    assert.equal(orphan.status(),200);
+    await chooseChatTool(page,'#web-call-tool');await $('#wc-release:enabled').waitFor();
+    assert.equal(await $('#wc-dial').isEnabled(),false);
+    assert.equal(await page.evaluate(()=>window.mics),0);
+    await $('#wc-release').tap();await $('#wc-dial:enabled').waitFor();
+    assert.equal(traffic.filter(a=>a.action==='release').length,1);
+    assert.equal(traffic.filter(a=>a.action==='start').length,1);
+    assert.equal(models.length,3);
+    assert.equal(await page.evaluate(()=>window.mics),0);
     await $('#wc-source').selectOption('type');await $('#wc-dial').tap();await $('#wc-hang').waitFor();
     assert.equal(await page.evaluate(()=>window.mics),0);
     await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));

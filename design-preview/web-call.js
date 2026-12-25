@@ -31,7 +31,8 @@
     const updateMotion=(c,on)=>{if(valid(c))dialog.dataset.motion=on?'on':'off';};
     const label=c=>c.provider==='codex'?'Codex':'API';
     const notice=err=>({
-      busy:'另一通电话还没结束，请稍后再拨。',
+      busy:'上一通还没结束，正在检查通话状态。',
+      call_changed:'通话状态已变化，未挂断。请确认其他设备是否还在通话。',
       expired:'通话已结束，请重新拨打。',
       lost:'会话或消息已变化，请返回聊天确认。',
       off:'请先在「设置 → 声音与试听」开启按需语音回复。',
@@ -46,6 +47,7 @@
       const json=action!=='transcribe';
       const resp=await c.transport.request(json?'/app/calls':'/app/calls/transcribe',{
         method:'POST',cache:'no-store',referrerPolicy:'no-referrer',signal,
+        ...(action==='end'?{keepalive:true}:{}),
         headers:json?{'Content-Type':'application/json'}:{},
         body:json?JSON.stringify({action,session_id:c.sid,...body}):body
       });
@@ -208,7 +210,8 @@
     function controls(c){
       if(!valid(c))return;
       if(!c.started){
-        el('dial').disabled=!!(c.starting||c.saving||c.playing||!c.info||!ready(c.owner.view()));
+        el('dial').disabled=!!(c.starting||c.saving||c.playing||!c.info||c.info.ongoing||c.checking||!ready(c.owner.view()));
+        el('release').disabled=!!(c.saving||c.playing||c.starting||c.checking||!c.info?.ongoing);
         el('incoming').disabled=!!(c.saving||c.starting||!c.info);
         source.disabled=!!c.starting;
         return;
@@ -225,7 +228,8 @@
       el('resume').hidden=!c.paused;
       el('discard').hidden=!input.value;
       el('send').disabled=!input.value.trim()||!!(c.paused||c.posting||c.transcribing);
-      if(c.paused)status(c,'通话已暂停');
+      if(c.expired)status(c,'通话已结束');
+      else if(c.paused)status(c,'通话已暂停');
       else if(c.quiet)status(c,'安静陪伴 · 麦克风已关闭');
       else if(c.until)status(c,'再等你 '+Math.max(0,Math.ceil((c.until-Date.now())/1000))+' 秒，继续说话就不会挂断');
       else if(c.transcribing)status(c,'正在转写');
@@ -435,6 +439,7 @@
     }
     function tick(c){
       if(!valid(c)){close();return;}
+      if(!c.started&&!c.starting&&c.info?.ongoing)countdown(c);
       if(c.started){
         el('timer').textContent=audio.clock((Date.now()-c.started)/1000);
         if(document.hidden||c.owner.state.status!=='online')pause(c,'回到前台并联网后，点击恢复。');
@@ -444,7 +449,7 @@
           c.pinging=true;
           void request(c,'ping',{key:c.key}).then(data=>{
             c.pulse=Date.now();c.voice=c.voice&&data.voice;
-          }).catch(e=>pause(c,notice(e))).finally(()=>{c.pinging=false;});
+          }).catch(e=>{if(e.message==='expired')expired(c);else pause(c,notice(e));}).finally(()=>{c.pinging=false;});
         }
       }else if(c.invite&&!c.starting){
         const seconds=Math.ceil((c.expires-Date.now())/1000);
@@ -453,7 +458,7 @@
       }
     }
     async function dial(c){
-      if(!valid(c)||!c.info||c.starting||c.started||!ready(c.owner.view()))return;
+      if(!valid(c)||!c.info||c.info.ongoing||c.checking||c.saving||c.starting||c.started||!ready(c.owner.view()))return;
       if(c.invite&&c.expires<=Date.now()){close();return;}
       stopRinging(c);window.GuitingVoiceReply?.stop();
       c.key=crypto.randomUUID();
@@ -463,8 +468,8 @@
       c.voiceprint=audio.profile();c.muted=c.source==='type';c.quiet=false;
       output(c);controls(c);say(c,'');status(c,'正在接通');
       // Begin mic permission in the original user gesture. No audio is submitted before start.
-      startMic(c);
       try{
+        startMic(c);
         const data=await request(c,'start',{key:c.key,invite:c.invite?.mid||0,scribe:c.source==='scribe'});
         if(!valid(c)||document.hidden){
           void post(c,'end',{key:c.key}).catch(()=>{});if(valid(c))close();return;
@@ -481,23 +486,24 @@
         }
       }catch(e){
         if(!valid(c))return;
-        stopMic(c);c.starting=false;
+        stopMic(c);c.starting=false;c.voiceprint?.clear();
         if(!e.message||['network','Failed to fetch'].includes(e.message)||e.name==='AbortError')
           void post(c,'end',{key:c.key}).catch(()=>{});
+        c.key=null;
         status(c,'未接通');say(c,notice(e));controls(c);
+        if(e.message==='busy'||e.name==='AbortError')await refresh(c,true);
       }
     }
     function finish(c){
       if(current!==c||!c)return;
       stopRinging(c);current=null;inspection++;
+      // Submit the authenticated hangup before tearing down media on pagehide.
+      if(c.key&&(c.started||c.starting))void post(c,'end',{key:c.key}).catch(()=>{});
       clearInterval(c.timer);clearTimeout(c.auto);clearTimeout(c.interimTimer);cancelGoodbye(c);
       stopMic(c);stopSound(c);abort(c);
       c.voiceprint?.clear();c.cancelPosted=true;
       if(c.out&&c.out.state!=='closed')void c.out.close().catch(()=>{});
-      if(c.started||c.starting){
-        if(c.started)stopTurn(c);
-        void post(c,'end',{key:c.key}).catch(()=>{});
-      }
+      if(c.started)stopTurn(c);
       captions.replaceChildren();el('missed').replaceChildren();el('reason').textContent='';
       el('last').textContent='';el('notice').textContent='';el('state').textContent='';
       input.value='';el('print').checked=false;el('sense').checked=false;el('more').open=false;
@@ -506,6 +512,12 @@
       if(dialog.open)dialog.close();
     }
     function close(){if(current)finish(current);else if(dialog.open)dialog.close();}
+    function expired(c){
+      if(!valid(c))return;
+      pause(c,'上一通已结束。点「返回拨号」可重新拨打。');
+      c.expired=true;el('resume').textContent='返回拨号';
+      status(c,'通话已结束');say(c,'这通电话已断开，麦克风已关闭。');
+    }
     function describe(c){
       const type=source.value;
       el('source-note').textContent={
@@ -522,9 +534,24 @@
               '文字留在当前聊天。';
       }
     }
+    function countdown(c){
+      const left=Math.ceil((c.checkAt-Date.now())/1000);
+      const label=left>0?'若无新活动，约 '+left+' 秒后自动结束。':'正在重新检查通话状态…';
+      if(el('remaining').textContent!==label)el('remaining').textContent=label;
+      if(left<=0&&!c.checking&&!c.saving&&!document.hidden)void refresh(c);
+    }
     function paintInfo(c,data){
       if(!valid(c)||c.started||c.starting)return;
       c.info=data;c.voice=data.voice;
+      const occupied=!!data.ongoing;
+      el('preferences').hidden=el('cost').hidden=occupied;
+      el('recovery').hidden=!occupied;
+      if(occupied){
+        c.checkAt=Date.now()+Math.max(1,Number(data.ongoing.remaining)||1)*1000;
+        el('occupied').textContent=(data.ongoing.same_session?'上次通话还没挂断。':'另一个对话还有通话。')+
+          '如果其他设备还在通话，结束后也会断开。';
+        countdown(c);
+      }
       const missed=data.entries.filter(item=>!item.left);
       el('incoming').checked=!!data.incoming;
       source.options[1].disabled=!support.pcm||!data.voice;
@@ -554,20 +581,47 @@
       el('last').textContent=data.last?'上次通话 · '+audio.clock(data.last.ended-data.last.started):'';
       el('badge').textContent=missed.length?'有留言':'';
       describe(c);controls(c);
-      if(!c.invite&&!c.playing)status(c,'语音通话');
+      if(occupied)status(c,'上一通尚未结束');
+      else if(!c.playing)status(c,c.invite?'来电':'语音通话');
       const v=c.owner.view();
-      if(!ready(v))say(c,hasAttachment(v)?'请先处理聊天里的附件。':'等当前回复结束后就能拨打。');
+      if(!occupied&&!ready(v))say(c,hasAttachment(v)?'请先处理聊天里的附件。':'等当前回复结束后就能拨打。');
     }
-    async function refresh(c){
-      try{paintInfo(c,await request(c,'info'));}
-      catch(e){status(c,'暂时无法接通');say(c,notice(e));}
+    async function refresh(c,resetNotice=false){
+      if(!valid(c)||c.checking||c.started||c.starting)return;
+      c.checking=true;controls(c);
+      try{
+        const before=c.info?.ongoing;
+        const data=await request(c,'info');
+        if(!valid(c))return;
+        if(before||resetNotice)say(c,'');
+        paintInfo(c,data);
+      }catch(e){
+        c.checkAt=Date.now()+5000;status(c,'暂时无法接通');say(c,notice(e));
+      }finally{c.checking=false;controls(c);}
     }
+    el('release').onclick=async()=>{
+      const c=current;
+      if(!c||!valid(c)||!c.info?.ongoing||c.saving||c.checking||c.started||c.starting)return;
+      const ticket=c.info.ongoing.ticket;
+      c.saving=true;controls(c);say(c,'');status(c,'正在结束上一通');
+      try{
+        const data=await request(c,'release',{ticket});
+        if(!valid(c))return;
+        say(c,'上一通已结束。');paintInfo(c,data);
+      }catch(e){
+        if(!valid(c))return;
+        await refresh(c);
+        if(e.message==='call_changed')say(c,notice(e));
+        else if(c.info?.ongoing)say(c,'未能确认挂断，请检查连接后重试。');
+      }finally{c.saving=false;controls(c);}
+    };
     function open(link,data,invite){
       if(dialog.open||current||document.hidden)return;
       dialog.dataset.phase=invite?'ring':'setup';
       dialog.dataset.motion=invite?'on':'off';
       el('timer').hidden=true;el('close').hidden=!!invite;
       el('preflight').hidden=false;el('live').hidden=true;
+      el('recovery').hidden=true;el('cost').hidden=false;el('resume').textContent='恢复通话';
       el('preferences').hidden=false;el('invite').hidden=!invite;
       el('missed').hidden=true;el('last').hidden=true;el('play').hidden=true;
       el('decline').hidden=!invite;el('dial').disabled=true;
@@ -613,7 +667,7 @@
       void post(link,'info').then(data=>{
         if(inspection!==serial||!same(link)||current||document.hidden)return;
         const item=data.entries.find(x=>x.left>0&&x.mid===wake.id);
-        if(item&&data.incoming&&ready(link.owner.view())&&!document.querySelector('dialog[open]')){
+        if(item&&data.incoming&&!data.ongoing&&ready(link.owner.view())&&!document.querySelector('dialog[open]')){
           open(link,data,item);
         }else if(data.entries.length)el('badge').textContent='有留言';
       }).catch(()=>{if(serial===inspection)lastWake=0;});
@@ -655,13 +709,14 @@
     el('resume').onclick=async()=>{
       const c=current;
       if(!c||c.owner.state.status!=='online'||!same(c)){if(c)say(c,'请等网络恢复。');return;}
+      if(c.expired){const link=connection();close();open(link);return;}
       output(c);el('resume').disabled=true;
       try{
         const data=await request(c,'ping',{key:c.key});
         if(!valid(c)||document.hidden)return;
         if(c.owner.view().outbox){say(c,'请返回聊天核对上次发送结果。');return;}
         c.paused=false;c.voice=c.voice&&data.voice;c.pulse=Date.now();say(c,'');startMic(c);controls(c);
-      }catch(e){say(c,notice(e));}finally{el('resume').disabled=false;}
+      }catch(e){if(e.message==='expired')expired(c);else say(c,notice(e));}finally{el('resume').disabled=false;}
     };
     el('compose').onsubmit=e=>{
       e.preventDefault();const c=current;
