@@ -30,7 +30,7 @@
     const busy=c=>c.turn||c.posting||c.playing;
     const updateMotion=(c,on)=>{if(valid(c))dialog.dataset.motion=on?'on':'off';};
     const label=c=>c.provider==='codex'?'Codex':'API';
-    const notice=err=>({
+    const notice=(err,fallback='连接暂时不可用，请检查网络或返回聊天。')=>({
       busy:'上一通还没结束，正在检查通话状态。',
       call_changed:'通话状态已变化，未挂断。请确认其他设备是否还在通话。',
       expired:'通话已结束，请重新拨打。',
@@ -39,9 +39,14 @@
       claimed:'这段语音已请求过，为避免重复扣费不会再次合成。',
       call_unavailable:'这通电话已失效，请挂断后再拨。',
       text_only:'这条回复只显示文字。',
+      tts_denied:'语音服务拒绝了合成，请检查 ElevenLabs 额度和密钥权限。',
+      limit:'语音服务暂时受限，请稍后查看 ElevenLabs 用量。',
+      voice:'当前音色或模型不可用，请在「声音与试听」里检查音色。',
+      upstream:'语音服务没有返回有效的音频，已保留字幕。',
+      audio:'收到的音频无法播放，已保留字幕。',
       transcription:'转写未成功，请检查语音识别权限或额度，也可以打字。',
       changed:'声音配置已更改，请挂断后再拨。'
-    }[err.message]||'连接暂时不可用，请检查网络或返回聊天。');
+    }[err.message]||fallback);
 
     async function post(c,action,body={},signal){
       const json=action!=='transcribe';
@@ -57,8 +62,8 @@
       }
       if(action==='speak'||action==='voicemail'){
         const content=await resp.blob();
-        if(content.type!=='audio/mpeg'||content.size<17||content.size>3145728)throw Error('audio');
-        return {bytes:await content.arrayBuffer(),remaining:Number(resp.headers.get('X-GT-Remaining'))||0};
+        if(content.type.split(';')[0].trim()!=='audio/mpeg'||content.size<17||content.size>3145728)throw Error('audio');
+        return {clip:content,remaining:Number(resp.headers.get('X-GT-Remaining'))||0};
       }
       const data=await resp.json();
       if(!data?.ok||(json&&data.session_id!==c.sid))throw Error('invalid');
@@ -103,38 +108,71 @@
       const Context=window.AudioContext||window.webkitAudioContext;
       if(!Context)return;
       try{
-        if(!c.out||c.out.state==='closed')c.out=new Context();
+        if(!c.out||c.out.state==='closed'){
+          const ctx=c.out=new Context();
+          ctx.onstatechange=()=>{
+            if(valid(c)&&ctx===c.out)reflectOutput(c);
+          };
+        }
         if(c.out.state!=='running')void c.out.resume().catch(()=>{});
       }catch{}
     }
-    function stopSound(c){
-      c.soundSeq++;abort(c,'sound');
+    function detachPlayer(c){
+      c.unwatch?.();c.unwatch=null;
       if(c.player){
         c.player.onended=null;
         try{c.player.stop();c.player.disconnect();}catch{}
       }
+      c.gain?.disconnect();c.gain=null;c.player=null;
+      if(c.media){
+        const media=c.media;c.media=null;
+        media.onended=media.onerror=media.onplaying=media.onpause=null;
+        media.pause();media.removeAttribute('src');media.load();
+        URL.revokeObjectURL(c.mediaUrl);c.mediaUrl=null;
+      }
+      c.pendingAudio=null;c.alternate=null;
+    }
+    function offer(c,title,fn){
+      c.manual=fn;
+      if(!valid(c))return;
+      const button=el('play');
+      button.hidden=!fn;
+      if(fn)button.textContent=title;
+    }
+    function stopSound(c){
+      c.soundSeq++;abort(c,'sound');
+      detachPlayer(c);offer(c);
       if(c.answerTimer)clearTimeout(c.answerTimer);
       if(c.hold&&c.out?.state==='suspended')void c.out.resume().catch(()=>{});
-      c.gain?.disconnect();c.gain=null;
-      c.player=null;c.playing=false;c.pendingAudio=null;c.hold=false;
-      if(valid(c)){el('play').hidden=true;updateMotion(c,false);}
+      c.playing=false;c.hold=false;
+      updateMotion(c,false);
+    }
+    function reflectOutput(c,stalled=false){
+      if(!valid(c)||!c.playing||!c.alternate||c.paused||document.hidden)return;
+      if(c.hold){offer(c);updateMotion(c,false);return;}
+      if(c.out.state==='running'&&c.pendingAudio)return c.pendingAudio();
+      const running=!stalled&&c.out.state==='running'&&!!c.player;
+      updateMotion(c,running);
+      if(running)offer(c);
+      else offer(c,'播放原声',c.alternate);
+      if(c.started)status(c,running?'晏川在说话':'音频已暂停，点「播放原声」');
     }
     function continueSound(c){
       if(!valid(c)||c.paused)return;
       clearTimeout(c.answerTimer);c.hold=false;
-      if(c.out&&c.playing)void c.out.resume().then(()=>{
-        if(valid(c)&&!c.hold&&c.pendingAudio)c.pendingAudio();
-      }).catch(()=>{if(valid(c)&&c.pendingAudio)el('play').hidden=false;});
-      if(c.pendingAudio&&c.out?.state==='running')c.pendingAudio();
+      if(c.out&&c.playing&&!c.media){
+        reflectOutput(c);
+        if(c.out.state!=='running')void c.out.resume().then(()=>reflectOutput(c)).catch(()=>{});
+      }
     }
     function playBuffer(c,buffer,sequence,end){
       if(!valid(c)||sequence!==c.soundSeq||document.hidden||c.paused)return;
       if(c.hold||c.out.state!=='running'){
         c.pendingAudio=()=>playBuffer(c,buffer,sequence,end);
-        el('play').hidden=!!c.hold;
+        reflectOutput(c);
         return;
       }
-      c.pendingAudio=null;el('play').hidden=true;
+      c.pendingAudio=null;offer(c);
       const player=c.player=c.out.createBufferSource();
       player.buffer=buffer;
       const gain=c.gain=c.out.createGain();
@@ -142,51 +180,110 @@
       player.connect(gain);gain.connect(c.out.destination);
       player.onended=()=>{
         player.disconnect();gain.disconnect();if(c.gain===gain)c.gain=null;
-        if(valid(c)&&sequence===c.soundSeq){c.player=null;end();}
+        if(valid(c)&&sequence===c.soundSeq&&c.player===player){
+          c.unwatch?.();c.unwatch=null;c.player=null;c.alternate=null;offer(c);end();
+        }
       };
-      player.start();updateMotion(c,true);
-      if(c.started)status(c,'晏川在说话');
+      player.start();reflectOutput(c);
+      c.unwatch=audio.watchPlayback(c.out,()=>{
+        if(c.player===player)reflectOutput(c,true);
+      });
+    }
+    // A user gesture can play the received MP3 directly even when Web Audio
+    // is interrupted. No URL or audio bytes survive this call in storage.
+    function playMedia(c,clips,finish){
+      if(!valid(c)||c.paused||document.hidden||c.quiet)return;
+      detachPlayer(c);offer(c);cancelGoodbye(c);
+      // Let later segments use the normal graph again. The old source has
+      // already been stopped, so resuming it cannot double-play this segment.
+      if(c.out?.state==='suspended')void c.out.resume().catch(()=>{});
+      c.playing=true;controls(c);updateMotion(c,false);
+      const seq=c.soundSeq,media=c.media=new Audio();
+      const active=()=>valid(c)&&c.media===media&&c.soundSeq===seq&&!c.paused&&!document.hidden;
+      let index=0;
+      function failed(){
+        if(!active())return;
+        detachPlayer(c);updateMotion(c,false);
+        status(c,'原声播放已暂停');
+        offer(c,'播放原声',()=>playMedia(c,clips.slice(index),finish));
+      }
+      function start(){
+        if(c.mediaUrl)URL.revokeObjectURL(c.mediaUrl);
+        c.mediaUrl=URL.createObjectURL(clips[index]);
+        media.src=c.mediaUrl;
+        try{media.volume=(c.soft||c.whisper) ? .65 : 1;}catch{}
+        c.unwatch?.();c.unwatch=audio.watchPlayback(media,failed);
+        void media.play().catch(failed);
+      }
+      media.onerror=failed;
+      media.onpause=()=>{if(!media.ended)failed();};
+      media.onplaying=()=>{if(active()){updateMotion(c,true);status(c,'正在播放原声');}};
+      media.onended=()=>{
+        if(!active())return;
+        if(++index<clips.length)return start();
+        detachPlayer(c);updateMotion(c,false);finish();
+      };
+      start();
     }
     function speak(c,mid,text,mail=false){
       if(!valid(c)||(!mail&&!live(c)))return;
       stopSound(c);
       if(!c.voice||!c.out){
         if(c.voice&&!c.out)say(c,'当前浏览器无法播放语音，已保留文字。');
+        else say(c,notice(Error(c.info?.voice?'changed':'off')));
         if(!mail)afterAnswer(c,text);
         return;
       }
-      const seq=c.soundSeq;
+      const seq=c.soundSeq,clips=[];
       c.playing=true;c.spoken=audio.clean(text);
       if(!mail)status(c,'正在合成语音');
       else status(c,'正在读取留言');
       controls(c);
+      function replay(){
+        if(!live(c)||busy(c)||c.quiet||!c.voice)return;
+        playMedia(c,clips,()=>{stopSound(c);controls(c);offer(c,'重听原声',replay);});
+      }
       function done(){
         if(!valid(c)||c.soundSeq!==seq)return;
         stopSound(c);controls(c);
         if(mail){status(c,'语音通话');void refresh(c);}
-        else afterAnswer(c,text);
+        else{
+          afterAnswer(c,text);
+          if(clips.length&&live(c)&&c.voice)offer(c,'重听原声',replay);
+        }
       }
       async function next(part){
         if(!valid(c)||c.soundSeq!==seq||c.paused||document.hidden)return;
         try{
-          const {bytes,remaining}=await request(c,mail?'voicemail':'speak',mail?{mid}:{mid,key:c.key,part},37000,'sound');
+          const {clip,remaining}=await request(c,mail?'voicemail':'speak',mail?{mid}:{mid,key:c.key,part},37000,'sound');
           if(!valid(c)||c.soundSeq!==seq||document.hidden||c.paused)return;
-          const buffer=await c.out.decodeAudioData(bytes);
-          playBuffer(c,buffer,seq,()=>{
+          clips.push(clip);
+          const end=()=>{
             if(!mail&&remaining>0&&part<2)void next(part+1);
             else done();
-          });
+          };
+          const alternate=()=>playMedia(c,[clip],end);
+          try{
+            const buffer=await c.out.decodeAudioData(await clip.arrayBuffer());
+            if(!valid(c)||c.soundSeq!==seq||document.hidden||c.paused)return;
+            c.alternate=alternate;
+            playBuffer(c,buffer,seq,end);
+          }catch{
+            if(!valid(c)||c.soundSeq!==seq||document.hidden||c.paused)return;
+            detachPlayer(c);status(c,'音频已收到，点「播放原声」');
+            offer(c,'播放原声',alternate);
+          }
         }catch(e){
           if(!valid(c)||seq!==c.soundSeq)return;
-          say(c,mail?notice(e):'语音未能播放，已保留字幕。不会自动重试。');
+          say(c,mail?notice(e):notice(e,'语音未能播放，已保留字幕。不会自动重试。'));
           done();
         }
       }
       void next(0);
     }
-    el('play').onclick=async()=>{
-      const c=current;if(!c?.out)return;
-      try{await c.out.resume();if(valid(c))continueSound(c);}catch{say(c,'请检查浏览器的音频权限。');}
+    el('play').onclick=()=>{
+      const c=current;
+      if(c&&valid(c)&&!c.paused&&!document.hidden)c.manual?.();
     };
     function finalCaption(c,node,text){
       if(!/[a-z]{2}/i.test(text)){node.textContent=text;return;}
@@ -281,7 +378,7 @@
     function pauseCandidate(c){
       if(!live(c))return;
       cancelGoodbye(c);
-      if(!c.playing)return;
+      if(!c.playing||c.media)return;
       c.hold=true;
       if(c.out.state==='running')void c.out.suspend().then(()=>{
         if(valid(c)&&!c.hold&&!c.paused)void c.out.resume().catch(()=>{});
@@ -329,6 +426,7 @@
     }
     function startMic(c){
       stopMic(c);
+      audio.playbackSession(c,!c.paused&&!c.quiet&&!!c.voice&&(c.muted||c.source==='type'));
       if(c.source==='type'||c.paused||c.quiet||c.muted)return;
       const epoch=c.micEpoch;
       const listening=()=>valid(c)&&epoch===c.micEpoch&&!c.muted&&!c.quiet&&!c.paused&&!document.hidden;
@@ -356,19 +454,19 @@
             if(result.text.trim())finalText(c,result.text,facts);
             else continueSound(c);
           }catch(e){
-            if(listening()){c.muted=true;stopMic(c);say(c,notice(e));continueSound(c);}
+            if(listening()){c.muted=true;stopMic(c);audio.playbackSession(c,c.voice);say(c,notice(e));continueSound(c);}
           }finally{if(listening()){c.transcribing=false;controls(c);}}
         },
         onFail(error){
           if(!listening())return;
-          c.muted=true;stopMic(c);continueSound(c);
+          c.muted=true;stopMic(c);audio.playbackSession(c,c.voice);continueSound(c);
           say(c,['not-allowed','NotAllowedError','service-not-allowed'].includes(error)?
             '麦克风或听写权限未开启，可以打字，也可以授权后再开麦。':
             '当前听写不可用，可以打字或重新开麦。');
           controls(c);
         },
         onIdle(){
-          if(listening()){c.muted=true;stopMic(c);continueSound(c);say(c,'听写已休眠，点「开麦」继续。');controls(c);}
+          if(listening()){c.muted=true;stopMic(c);audio.playbackSession(c,c.voice);continueSound(c);say(c,'听写已休眠，点「开麦」继续。');controls(c);}
         }
       });
       void c.mic.connect();
@@ -376,7 +474,7 @@
     function quiet(c,value){
       c.quiet=value;
       if(value){
-        interrupt(c);stopMic(c);
+        interrupt(c);stopMic(c);audio.playbackSession(c,false);
         say(c,'不自动追问，不合成语音。点「继续聊」或打字都能接着说。');
       }else{say(c,'');startMic(c);}
       controls(c);
@@ -391,6 +489,7 @@
         c.review=true;say(c,'上一轮还没结束，文字已保留，稍后点 ↑ 发送。');controls(c);return;
       }
       const cue=c.whisper?'whisper':automatic?c.cue:'typed',cut=!!c.cut;
+      offer(c);
       c.cut=false;c.posting=true;c.cancelPosted=false;c.signoff=audio.goodbye(text);
       cancelGoodbye(c);cancelDraft(c);c.soft=cue==='soft';say(c,'');controls(c);
       try{
@@ -445,7 +544,7 @@
 
     function pause(c,why){
       if(!valid(c)||c.paused)return;
-      c.paused=true;cancelGoodbye(c);stopMic(c);stopSound(c);
+      c.paused=true;cancelGoodbye(c);stopMic(c);stopSound(c);audio.playbackSession(c,false);
       c.turn=null;c.cancelPosted=true;controls(c);say(c,why);
     }
     function tick(c){
@@ -459,7 +558,12 @@
         if(!c.paused&&!c.pinging&&Date.now()-c.pulse>25000){
           c.pinging=true;
           void request(c,'ping',{key:c.key}).then(data=>{
-            c.pulse=Date.now();c.voice=c.voice&&data.voice;
+            if(!valid(c))return;
+            c.pulse=Date.now();
+            if(c.voice&&!data.voice){
+              c.voice=false;stopSound(c);audio.playbackSession(c,false);
+              controls(c);say(c,notice(Error('changed')));
+            }
           }).catch(e=>{if(e.message==='expired')expired(c);else pause(c,notice(e));}).finally(()=>{c.pinging=false;});
         }
       }else if(c.invite&&!c.starting){
@@ -486,6 +590,8 @@
           void post(c,'end',{key:c.key}).catch(()=>{});if(valid(c))close();return;
         }
         c.started=c.pulse=Date.now();c.voice=c.info.voice&&data.voice;c.starting=false;
+        if(!c.voice)audio.playbackSession(c,false);
+        el('stop').before(el('play'));
         dialog.dataset.phase='live';dialog.dataset.busy='true';
         el('preflight').hidden=true;el('live').hidden=false;
         el('timer').textContent='00:00';el('timer').hidden=false;el('close').hidden=true;
@@ -497,7 +603,7 @@
         }
       }catch(e){
         if(!valid(c))return;
-        stopMic(c);c.starting=false;c.voiceprint?.clear();
+        stopMic(c);audio.playbackSession(c,false);c.starting=false;c.voiceprint?.clear();
         if(!e.message||['network','Failed to fetch'].includes(e.message)||e.name==='AbortError')
           void post(c,'end',{key:c.key}).catch(()=>{});
         c.key=null;
@@ -512,7 +618,10 @@
       if(c.key&&(c.started||c.starting))void post(c,'end',{key:c.key}).catch(()=>{});
       clearInterval(c.timer);clearTimeout(c.auto);clearTimeout(c.interimTimer);cancelGoodbye(c);
       stopMic(c);stopSound(c);abort(c);
+      audio.playbackSession(c,false);
+      el('play').hidden=true;el('notice').before(el('play'));
       c.voiceprint?.clear();c.cancelPosted=true;
+      if(c.out)c.out.onstatechange=null;
       if(c.out&&c.out.state!=='closed')void c.out.close().catch(()=>{});
       if(c.started)stopTurn(c);
       for(const node of captions.children)node.translation?.dispose();
@@ -708,6 +817,7 @@
       c.whisper=!c.whisper;
       // The existing clip can be attenuated immediately. Never synthesize it again.
       if(c.gain)c.gain.gain.setTargetAtTime((c.soft||c.whisper) ? .65 : 1,c.out.currentTime,.03);
+      if(c.media)try{c.media.volume=(c.soft||c.whisper) ? .65 : 1;}catch{}
       say(c,c.whisper?'已调低音量，下一句开始轻声回应。':'已关闭耳语。');
       controls(c);
     };
@@ -715,7 +825,7 @@
     el('mute').onclick=()=>{
       const c=current;if(!c)return;
       c.muted=!c.muted;say(c,'');cancelGoodbye(c);
-      if(c.muted){stopMic(c);continueSound(c);}else startMic(c);
+      if(c.muted){stopMic(c);audio.playbackSession(c,c.voice);continueSound(c);}else startMic(c);
       controls(c);
     };
     el('resume').onclick=async()=>{

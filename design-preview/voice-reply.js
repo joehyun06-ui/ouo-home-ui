@@ -43,9 +43,15 @@
     c.toggle.hidden=fallback;
     if(fallback||mode==='retry')transcript(c,true);
   }
+  function endPlayback(player){
+    player.attempt++;
+    player.unwatch?.();player.unwatch=null;
+    window.GuitingCallAudio?.playbackSession(player,false);
+  }
   function release(){
     const old=current;current=null;
     if(!old)return;
+    endPlayback(old);
     old.audio.pause();old.audio.removeAttribute('src');old.audio.load();
     URL.revokeObjectURL(old.url);
     old.card.wave.style.removeProperty('--vr-progress');
@@ -97,12 +103,22 @@
   }
   async function start(player){
     if(current!==player||!valid(player.card))return;
+    const attempt=++player.attempt;
+    function manual(){
+      if(current!==player||attempt!==player.attempt)return;
+      endPlayback(player);
+      player.audio.pause();
+      paint(player.card,'gesture');
+    }
     try{
+      window.GuitingCallAudio?.playbackSession(player,true);
       if(player.audio.ended)player.audio.currentTime=0;
+      player.unwatch?.();
+      player.unwatch=window.GuitingCallAudio?.watchPlayback(player.audio,manual);
       await player.audio.play();
     }catch(e){
-      if(current!==player)return;
-      if(e.name==='NotAllowedError')paint(player.card,'gesture');
+      if(current!==player||attempt!==player.attempt)return;
+      if(e.name==='NotAllowedError')manual();
       else{release();paint(player.card,'retry');}
     }
   }
@@ -123,17 +139,20 @@
     paint(c,'loading');
     const blob=await read(c,'play');
     if(!blob||!valid(c)||selected!==c)return;
-    if(blob.type!=='audio/mpeg'||blob.size<17||blob.size>3145728){paint(c,'retry');return;}
+    if(blob.type.split(';')[0].trim()!=='audio/mpeg'||blob.size<17||blob.size>3145728){paint(c,'retry');return;}
     const audio=new Audio();
-    const player=current={card:c,audio,url:URL.createObjectURL(blob)};
+    const player=current={card:c,audio,url:URL.createObjectURL(blob),attempt:0};
     audio.preload='auto';
-    audio.onplaying=()=>{if(current===player)paint(c,'playing');};
-    audio.onpause=()=>{if(current===player&&!audio.ended)paint(c,'paused');};
+    audio.onplaying=()=>{if(current===player&&!audio.paused)paint(c,'playing');};
+    audio.onpause=()=>{
+      if(current!==player||audio.ended||!audio.paused||c.mode==='gesture')return;
+      endPlayback(player);paint(c,'paused');
+    };
     audio.ontimeupdate=()=>{
       if(current===player&&audio.duration>0)
         c.wave.style.setProperty('--vr-progress',Math.min(100,100*audio.currentTime/audio.duration)+'%');
     };
-    audio.onended=()=>{if(current===player){c.wave.style.removeProperty('--vr-progress');paint(c,'replay');}};
+    audio.onended=()=>{if(current===player){endPlayback(player);c.wave.style.removeProperty('--vr-progress');paint(c,'replay');}};
     audio.onerror=()=>{if(current===player){release();paint(c,'retry');}};
     audio.src=player.url;
     await start(player);

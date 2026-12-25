@@ -505,8 +505,10 @@ for(const engine of [chromium,webkit])test('one requested voice note, transcript
     await page.addInitScript(apiBase=>{
       window.GUITING_CONFIG={apiBase};
       window.playCount=0;window.stopCount=0;
+      Object.defineProperty(navigator,'audioSession',{value:{type:'auto'},configurable:true});
       window.Audio=class{
         paused=true;ended=false;
+        get currentTime(){return playCount===1?0:performance.now()/1000;}
         async play(){this.paused=false;playCount++;this.onplaying?.();}
         pause(){this.paused=true;stopCount++;this.onpause?.();}
         removeAttribute(){this.src='';}
@@ -543,6 +545,11 @@ for(const engine of [chromium,webkit])test('one requested voice note, transcript
     assert.ok(await note.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await translate.tap();
     assert.equal(await note.locator('.vt-panel').isVisible(),false);
+    // The first play event fires, but the simulated playback clock is frozen.
+    await note.locator('[aria-label^="点击播放语音"]').waitFor();
+    assert.equal(await page.evaluate(()=>navigator.audioSession.type),'auto');
+    await player.tap();await note.locator('[aria-label^="暂停语音"]').waitFor();
+    assert.equal(await page.evaluate(()=>navigator.audioSession.type),'playback');
     await player.tap();await note.locator('[aria-label^="继续播放"]').waitFor();
     await player.tap();await note.locator('[aria-label^="暂停语音"]').waitFor();
     assert.equal(calls.filter(c=>c.action==='play').length,1);
@@ -551,7 +558,8 @@ for(const engine of [chromium,webkit])test('one requested voice note, transcript
     assert.equal(await page.locator('.vr-note').count(),1);
     await translate.tap();await note.locator('.vt-confirm').waitFor();
     await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
-    await page.waitForFunction(()=>stopCount>=2);
+    await page.waitForFunction(()=>stopCount>=3);
+    assert.equal(await page.evaluate(()=>navigator.audioSession.type),'auto');
     assert.equal(await note.locator('.vt-panel').textContent(),'');
     await note.locator('[aria-label^="播放语音"]').waitFor();
     emit({...answer,id:6,text:'语音没有生成时仍能看到文字',meta:{...answer.meta,reply_to:'5',generation_id:provider+'-gen-5'}});
@@ -562,7 +570,7 @@ for(const engine of [chromium,webkit])test('one requested voice note, transcript
     assert.ok(held);
     await page.locator('#chat-back').tap();held();held=null;
     await page.locator('#page-list').waitFor();
-    assert.equal(await page.evaluate(()=>playCount),2);
+    assert.equal(await page.evaluate(()=>playCount),3);
     assert.deepEqual(errors,[]);
     assert.ok(calls.every(c=>Object.keys(c).sort().join(',')==='action,message_id,session_id'&&c.session_id===sid&&[2,6].includes(c.message_id)));
   }finally{held?.();await browser?.close();for(const stream of streams)stream.end();server.closeAllConnections();server.close();}

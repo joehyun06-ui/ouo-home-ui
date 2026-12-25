@@ -109,6 +109,31 @@
     return {browser:!!(window.SpeechRecognition||window.webkitSpeechRecognition),
       pcm:!!(navigator.mediaDevices?.getUserMedia&&(window.AudioContext||window.webkitAudioContext)&&window.AudioWorkletNode)};
   }
+  // Use a media session for playback without a microphone. Release only our
+  // own override when the player stops or the call returns to microphone input.
+  function playbackSession(owner,on){
+    try{
+      const session=navigator.audioSession;
+      if(!session)return;
+      if(on&&session.type==='auto'){
+        session.type='playback';owner.playbackSession=true;
+      }else if(!on&&owner.playbackSession){
+        if(session.type==='playback')session.type='auto';
+        owner.playbackSession=false;
+      }
+    }catch{} // Optional browser API.
+  }
+  // Playback can appear active without the media or Web Audio clock moving.
+  // Observe only a local player. Never request a second synthesis.
+  function watchPlayback(media,stalled){
+    let last=media.currentTime;
+    const timer=setInterval(()=>{
+      if(media.ended)return clearInterval(timer);
+      if(media.currentTime!==last){last=media.currentTime;return;}
+      clearInterval(timer);stalled();
+    },3500);
+    return ()=>clearInterval(timer);
+  }
   function capture({source,sense,print,voiceprint,enabled,onStart,onInterim,onResult,onClip,onLevel,onFail,onIdle}){
     let alive=true,stream,rec,node,mic,meter,recognizerTimer,watch,gate;
     let vectors=[],loud=[],background=.002,delay=250,lastFinal=0,failures=0,ctx;
@@ -221,5 +246,5 @@
     }
     return {connect,close};
   }
-  return {intent,goodbye,clock,wave,detector,profile,cepstrum,similarity,support,capture,clean};
+  return {intent,goodbye,clock,wave,detector,profile,cepstrum,similarity,support,capture,clean,playbackSession,watchPlayback};
 });

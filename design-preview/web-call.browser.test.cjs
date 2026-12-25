@@ -62,7 +62,10 @@ async function callPage(t,variant='browser'){
       if(variant==='expired'&&b.action==='ping')return Response.json({error:'expired'},{status:409});
       if(b.action==='speak'||b.action==='voicemail'){
         if(variant==='fail')return new Response('{}',{status:502});
+        if(variant==='denied')return Response.json({error:'tts_denied'},{status:403});
         if(b.action==='voicemail')entries[0].saved=entries[0].attempted=true;
+        if(window.testMP3)return new Response(window.testMP3,{headers:{
+          'Content-Type':'audio/mpeg','X-GT-Remaining':variant==='segments'&&b.part<2?'1':'0'}});
         const seconds=['segments','mail'].includes(variant)?.23:4;
         const clip=GuitingCallAudio.wave([new Float32Array(16000*seconds)],16000);
         return new Response(await clip.arrayBuffer(),{headers:{'Content-Type':'audio/mpeg','X-GT-Remaining':variant==='segments'&&b.part<2?'1':'0'}});
@@ -183,6 +186,63 @@ test('Failed synthesis leaves captions and does not retry or switch voices',asyn
   assert.equal(await page.evaluate(()=>fixture.actions.filter(a=>a.action==='speak').length),1);
   assert.match(await $('#wc-captions').innerText(),/慢慢来/);
   assert.equal(await $('#wc-captions .vt-toggle').count(),0);
+  await $('#wc-hang').tap();assert.deepEqual(errors,[]);
+});
+async function useMP3(page){
+  const clip=require('node:fs').readFileSync(path.join(__dirname,'../send.mp3'));
+  await page.evaluate(bytes=>{
+    window.testMP3=Uint8Array.from(atob(bytes),c=>c.charCodeAt(0));
+    window.mediaStarts=0;
+    const Context=window.AudioContext,AudioElement=window.Audio;
+    window.AudioContext=class extends Context{
+      constructor(){super();window.outputContext=this;}
+    };
+    window.Audio=function(){
+      const el=window.localPlayer=new AudioElement();
+      el.addEventListener('playing',()=>window.mediaStarts++);
+      return el;
+    };
+  },clip.toString('base64'));
+}
+test('An interrupted reply can play the received MP3 without another request',async t=>{
+  const {page,$,go,type,errors}=await callPage(t,'english');
+  await useMP3(page);
+  await go();await type('Hello');
+  await page.getByText('晏川在说话',{exact:true}).waitFor();
+  await page.evaluate(()=>outputContext.suspend());
+  await $('#wc-play:visible').waitFor();
+  assert.match(await $('#wc-state').innerText(),/暂停/);
+  await $('#wc-captions .vt-toggle').tap();
+  await $('#wc-captions .vt-confirm').waitFor();
+  await $('#wc-play').tap();
+  await page.waitForFunction(()=>window.localPlayer?.currentTime>0);
+  await page.getByRole('button',{name:'重听原声'}).waitFor();
+  await $('#wc-play').tap();
+  await page.waitForFunction(()=>mediaStarts===2);
+  await $('#wc-hang').tap();
+  assert.equal(await page.evaluate(()=>fixture.actions.filter(x=>x.action==='speak').length),1);
+  assert.ok(await page.evaluate(()=>localPlayer.paused&&!localPlayer.hasAttribute('src')));
+  assert.deepEqual(errors,[]);
+});
+test('Replay of a multipart reply stays local and is cleared on privacy changes',async t=>{
+  const {page,$,go,type,errors}=await callPage(t,'segments');
+  await useMP3(page);
+  await go();await type('Hello');
+  await page.getByRole('button',{name:'重听原声'}).tap({timeout:10000});
+  await page.waitForFunction(()=>mediaStarts===3,undefined,{timeout:10000});
+  await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
+  await $('#call-dialog').waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>fixture.actions.filter(x=>x.action==='speak').map(x=>x.part)),[0,1,2]);
+  assert.ok(await page.evaluate(()=>localPlayer.paused&&!localPlayer.hasAttribute('src')));
+  assert.deepEqual(errors,[]);
+});
+test('A denied request keeps captions and shows no replay or automatic retry',async t=>{
+  const {page,$,go,type,errors}=await callPage(t,'denied');
+  await go();await type('Hello');
+  await page.getByText(/语音服务拒绝了合成/).waitFor();
+  assert.equal(await $('#wc-play').isVisible(),false);
+  assert.equal(await page.evaluate(()=>fixture.actions.filter(a=>a.action==='speak').length),1);
+  assert.match(await $('#wc-captions').innerText(),/慢慢来/);
   await $('#wc-hang').tap();assert.deepEqual(errors,[]);
 });
 test('Caption translation asks before download and rejects broken assets without replaying',async t=>{
