@@ -1,13 +1,14 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261226-circle-v1';
+const CACHE = 'guiting-preview-shell-20261226-watch-v1';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
 const ASSETS = [
   'voice-translate.js','voice-translate-worker.js','voice-translate-assets.js','vendor/bergamot-translator.js',
   'web-call.js','call-audio.js','call-pcm.js','web-call.css',
+  'watch.js','watch.css',
   'circle.js','circle.css',
   'stickers.js','stickers.css',
   'blackbox.js','blackbox.css','handoff.js','handoff.css','listening.js','listening.css','shared-pages.js','shared-pages.css',
@@ -120,9 +121,42 @@ async function navigation(request){
   }catch(error){if(cached)return cached;throw error;}
   finally{clearTimeout(timer);}
 }
+// Only a controlled player tab can service media ranges. The page holds the
+// login and the source handle. Never put either, or any bytes, into the cache.
+async function watchRange(event, match) {
+  const fail=code=>new Response(null,{status:code,headers:{'Cache-Control':'private, no-store'}});
+  const size=Number(match[2]),range=event.request.headers.get('Range')||'bytes=0-';
+  const parts=/^bytes=(\d+)-(\d*)$/.exec(range);
+  if(!parts||!size||size>16*1024**3||!event.clientId)return fail(416);
+  const start=Number(parts[1]),end=Math.min(size-1,parts[2]?Number(parts[2]):size-1,start+2097151);
+  if(start>end)return fail(416);
+  const client=await self.clients.get(event.clientId);
+  if(!client||!client.url.startsWith(ROOT.href))return fail(403);
+  const ch=new MessageChannel();
+  let timer;
+  try{
+    const answer=new Promise(resolve=>{
+      timer=setTimeout(()=>resolve(null),18000);
+      ch.port1.onmessage=e=>resolve(e.data);
+    });
+    client.postMessage({type:'GUITING_WATCH_RANGE',token:match[1],start,end},[ch.port2]);
+    const bytes=await answer;
+    if(!(bytes instanceof ArrayBuffer)||bytes.byteLength!==end-start+1)return fail(502);
+    return new Response(bytes,{status:206,headers:{
+      'Content-Type':'video/mp4','Content-Length':String(bytes.byteLength),
+      'Accept-Ranges':'bytes','Content-Range':'bytes '+start+'-'+end+'/'+size,
+      'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'
+    }});
+  }finally{clearTimeout(timer);ch.port1.close();}
+}
 self.addEventListener('fetch',event=>{
   const request=event.request,url=new URL(request.url);
   if(request.method!=='GET'||url.origin!==ROOT.origin||request.headers.has('Authorization'))return;
+  if(url.href.startsWith(ROOT.href+'watch-stream/')&&!url.search){
+    const match=/^watch-stream\/([a-f0-9]{32})\/(\d{1,11})\.mp4$/.exec(url.href.slice(ROOT.href.length));
+    if(match&&request.destination==='video')event.respondWith(watchRange(event,match));
+    return;
+  }
   if(request.mode==='navigate'){
     if(navigationAllowed(url))event.respondWith(navigation(request));
     return;

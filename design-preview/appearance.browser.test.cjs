@@ -16,6 +16,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
     allowed.add(asset);
   allowed.add('keepsake-data.js');allowed.add('keepsakes.js');allowed.add('keepsakes.css');
   allowed.add('worldbook.js');allowed.add('worldbook.css');allowed.add('nest.js');allowed.add('nest.css');allowed.add('interaction-mode.js');allowed.add('interaction-mode.css');allowed.add('mirror.js');allowed.add('mirror.css');
+  allowed.add('watch.js');allowed.add('watch.css');
   allowed.add('circle.js');allowed.add('circle.css');
   allowed.add('moment.js');allowed.add('moment.css');
   allowed.add('elevenlabs.js');allowed.add('voice-reply.js');allowed.add('elevenlabs.css');
