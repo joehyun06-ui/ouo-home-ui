@@ -339,7 +339,7 @@
       }
       function caption(t){return cues.find(x=>x[0]<=t&&x[1]>=t)?.[2]||'';}
       async function frame(){
-        if(!native||!clip?.videoWidth||clip.readyState<2)throw Error('frame');
+        if(!native||!clip?.videoWidth||clip.seeking||clip.readyState<2)throw Error('frame');
         try{
           const scale=Math.min(1,720/Math.max(clip.videoWidth,clip.videoHeight));
           const canvas=make('canvas');canvas.width=Math.round(clip.videoWidth*scale);canvas.height=Math.round(clip.videoHeight*scale);

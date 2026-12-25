@@ -11,9 +11,10 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'co-view-'));
 let clip;
 try{
   const filename=path.join(dir,'sample.mp4');
-  execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','testsrc2=duration=14:size=368x208:rate=12',
-  '-an','-c:v','libx264','-preset','veryfast','-crf','33','-movflags','+faststart',filename]);
+  execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','testsrc2=duration=32:size=768x432:rate=18',
+  '-an','-c:v','libx264','-preset','veryfast','-crf','21','-g','18','-movflags','+faststart',filename]);
   clip=fs.readFileSync(filename);
+  assert.ok(clip.length>3145728,'exercise seeking beyond the first relay piece');
 }finally{fs.rmSync(dir,{recursive:true,force:true});}
 for(const engine of [chromium,webkit])for(const proxy of [false,true])
 test('Private co-watching / '+engine.name()+(proxy?' / relay':' / direct'),{timeout:90000},async t=>{
@@ -46,7 +47,7 @@ test('Private co-watching / '+engine.name()+(proxy?' / relay':' / direct'),{time
   const {relay}=await Promise.race([once(lines,'line').then(([s])=>JSON.parse(s)),once(child,'exit').then(()=>{throw Error(err);})]);
   browser=await engine.launch();
   const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:proxy?'allow':'block'});
-  const bv='BV1234Test88',item={bv,part:1,title:'海边的傍晚',up:'镜头笔记',duration:'0:14'};
+  const bv='BV1234Test88',item={bv,part:1,title:'海边的傍晚',up:'镜头笔记',duration:'0:32'};
   await ctx.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url());
     const headers={'Access-Control-Allow-Origin':origin,'Cache-Control':'no-store'};
@@ -62,7 +63,9 @@ test('Private co-watching / '+engine.name()+(proxy?' / relay':' / direct'),{time
   });
   // Stub platform operations before the service worker takes control. All
   // owner writes still go through the authenticated temporary Python relay.
-  await ctx.addInitScript(({apiBase,item,proxy,size,bytes})=>{
+  await ctx.exposeFunction('getTestFragment',(a,b)=>clip.subarray(a,b+1).toString('base64'));
+  await ctx.addInitScript(({apiBase,item,proxy,size})=>{
+
     window.GUITING_CONFIG={apiBase};window.ranges=0;
     let pending='',signed=false;
     const orig=window.fetch;
@@ -84,11 +87,11 @@ test('Private co-watching / '+engine.name()+(proxy?' / relay':' / direct'),{time
       }
       if(d.op==='info'&&d.bv===item.bv)return ok({item,parts:['海风','潮声'],description:'测试片段'});
       if(d.op==='info')return Response.json({ok:false,error:'player'},{status:422});
-      if(d.op==='subtitles')return ok({cues:[[1,8,'风吹过海面']]});
+      if(d.op==='subtitles')return ok({cues:[[25,27,'风吹过海面']]});
       if(d.op==='play')return ok({url:'https://sample.bilivideo.com/test.mp4',size,media:'a'.repeat(32)});
       if(d.op==='piece'){
-        window.ranges++;
-        return new Response(Uint8Array.from(bytes.slice(d.start,d.end+1)),{headers:{'Content-Type':'video/mp4'}});
+        window.ranges++;if(d.end-d.start>=2097152)throw Error('oversize');
+        return new Response(Uint8Array.from(atob(await window.getTestFragment(d.start,d.end)),s=>s.charCodeAt(0)),{headers:{'Content-Type':'video/mp4'}});
       }
       return orig(input,init);
     };
@@ -97,7 +100,7 @@ test('Private co-watching / '+engine.name()+(proxy?' / relay':' / direct'),{time
     Object.defineProperty(HTMLMediaElement.prototype,'src',{...src,set(v){
       src.set.call(this,v==='https://sample.bilivideo.com/test.mp4'?URL.createObjectURL(new Blob([],{type:'video/mp4'})):v);
     }});
-  },{apiBase:relay,item,proxy,size:clip.length,bytes:proxy?[...clip]:[]});
+  },{apiBase:relay,item,proxy,size:clip.length});
   const page=await ctx.newPage(),q=s=>page.locator(s),button=name=>page.getByRole('button',{name,exact:true});
   page.setDefaultTimeout(13000);
   page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
@@ -107,6 +110,7 @@ test('Private co-watching / '+engine.name()+(proxy?' / relay':' / direct'),{time
   };
   await page.goto(origin+'/design-preview/?page=chat');
   await page.evaluate(base=>GuitingLogin.remember(base,'integration-relay-secret'),relay);
+  if(proxy)await page.waitForFunction(()=>navigator.serviceWorker?.controller,{},{timeout:30000});
   await page.reload();await q('#live-toolbar[data-status=online]').waitFor({state:'attached'});
   await q('#chat-back').click();await q('#page-list [data-new-chat]').click();
   await page.waitForFunction(()=>document.querySelector('#chat-name').textContent==='新的日常');
@@ -115,7 +119,6 @@ test('Private co-watching / '+engine.name()+(proxy?' / relay':' / direct'),{time
   await q('[data-shared-page][data-relic-action=us]').tap();await q('.sp-watch-link').waitFor();await shot('us');
   await q('.sp-watch-link').tap();await q('.bw-empty h3').waitFor();await shot('empty');
   if(proxy){
-    await page.waitForFunction(()=>navigator.serviceWorker?.controller);
     await q('.bw-account').tap();await q('.bw-login .sp-primary').tap();
     await q('.bw-code').waitFor();await q('#shared-back').tap();await q('.bw-note').tap();
     await button('继续确认登录').tap();await button('确认绑定').tap();await button('解除连接').waitFor();
@@ -132,10 +135,10 @@ test('Private co-watching / '+engine.name()+(proxy?' / relay':' / direct'),{time
     if(proxy)await button('通过归汀播放').tap();
     await page.waitForFunction(()=>document.querySelector('.bw-surface video')?.readyState>=1);
     if(proxy)assert.ok(await page.evaluate(()=>window.ranges));
-    await q('.bw-surface video').evaluate(async v=>{await v.play();v.pause();v.currentTime=5;});
+    await q('.bw-surface video').evaluate(async v=>{await v.play();v.pause();v.currentTime=26;});
     await page.waitForFunction(()=>{
       const v=document.querySelector('.bw-surface video');
-      return v&&!v.seeking&&v.readyState>=2&&Math.floor(v.currentTime)===5;
+      return v&&!v.seeking&&v.readyState>=2&&Math.floor(v.currentTime)===26;
     });
     await button('加载字幕').tap();await button('关闭字幕').waitFor();
     assert.equal(await q('.bw-sub').textContent(),'风吹过海面');
@@ -148,7 +151,8 @@ test('Private co-watching / '+engine.name()+(proxy?' / relay':' / direct'),{time
     assert.match(JSON.stringify(calls[0].messages),/data:image\/jpeg;base64,/);
     assert.match(JSON.stringify(calls[0].messages),/风吹过海面/);
     const received=JSON.parse(calls[1].messages.at(-1).content);
-    assert.equal(received.seconds,5);assert.equal(received.lines.length,1);
+    if(proxy)assert.ok(await page.evaluate(()=>window.ranges>=2));
+    assert.equal(received.seconds,26);assert.equal(received.lines.length,1);
     assert.doesNotMatch(JSON.stringify(calls[1].messages),/就记在这里/);
     assert.equal(await q('#message-input').inputValue(),'原来没发的草稿');
     await shot('reply');

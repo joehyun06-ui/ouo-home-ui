@@ -1,7 +1,7 @@
 /* This worker owns only /design-preview/. Bump CACHE whenever a shell asset
    changes. Private API/SSE/uploads and token-bearing URLs never enter this cache. */
 'use strict';
-const CACHE = 'guiting-preview-shell-20261226-watch-v1';
+const CACHE = 'guiting-preview-shell-20261226-watch-v2';
 const PREFIX = 'guiting-preview-shell-';
 const ROOT = new URL('./', self.location.href);
 const SHELL = new URL('index.html', ROOT).href;
@@ -125,29 +125,45 @@ async function navigation(request){
 // login and the source handle. Never put either, or any bytes, into the cache.
 async function watchRange(event, match) {
   const fail=code=>new Response(null,{status:code,headers:{'Cache-Control':'private, no-store'}});
-  const size=Number(match[2]),range=event.request.headers.get('Range')||'bytes=0-';
-  const parts=/^bytes=(\d+)-(\d*)$/.exec(range);
+  const size=Number(match[2]),range=event.request.headers.get('Range');
+  const parts=/^bytes=(\d+)-(\d*)$/.exec(range||'bytes=0-');
   if(!parts||!size||size>16*1024**3||!event.clientId)return fail(416);
-  const start=Number(parts[1]),end=Math.min(size-1,parts[2]?Number(parts[2]):size-1,start+2097151);
+  const start=Number(parts[1]),end=Math.min(size-1,parts[2]?Number(parts[2]):size-1);
   if(start>end)return fail(416);
   const client=await self.clients.get(event.clientId);
   if(!client||!client.url.startsWith(ROOT.href))return fail(403);
-  const ch=new MessageChannel();
-  let timer;
-  try{
-    const answer=new Promise(resolve=>{
-      timer=setTimeout(()=>resolve(null),18000);
-      ch.port1.onmessage=e=>resolve(e.data);
-    });
-    client.postMessage({type:'GUITING_WATCH_RANGE',token:match[1],start,end},[ch.port2]);
-    const bytes=await answer;
-    if(!(bytes instanceof ArrayBuffer)||bytes.byteLength!==end-start+1)return fail(502);
-    return new Response(bytes,{status:206,headers:{
-      'Content-Type':'video/mp4','Content-Length':String(bytes.byteLength),
-      'Accept-Ranges':'bytes','Content-Range':'bytes '+start+'-'+end+'/'+size,
-      'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'
-    }});
-  }finally{clearTimeout(timer);ch.port1.close();}
+  // WebKit can treat an artificially shortened 206 as the end of the movie
+  // on an early seek. Stream exactly the requested range, in bounded pulls.
+  let offset=start,stopped=false,cancelPiece;
+  const stream=new ReadableStream({
+    async pull(controller){
+      if(stopped)return;
+      const last=Math.min(end,offset+2097151),ch=new MessageChannel();
+      let timer;
+      try{
+        const answer=new Promise(resolve=>{
+          cancelPiece=()=>resolve(null);
+          timer=setTimeout(cancelPiece,18000);
+          ch.port1.onmessage=e=>resolve(e.data);
+        });
+        client.postMessage({type:'GUITING_WATCH_RANGE',token:match[1],start:offset,end:last},[ch.port2]);
+        const bytes=await answer;
+        if(stopped)return;
+        if(!(bytes instanceof ArrayBuffer)||bytes.byteLength!==last-offset+1){
+          controller.error(new Error('watch_range_unavailable'));return;
+        }
+        offset=last+1;
+        controller.enqueue(new Uint8Array(bytes));
+        if(offset>end)controller.close();
+      }finally{clearTimeout(timer);ch.port1.close();cancelPiece=null;}
+    },
+    cancel(){stopped=true;cancelPiece?.();}
+  },{highWaterMark:0});
+  return new Response(stream,{status:range?206:200,headers:{
+    'Content-Type':'video/mp4','Content-Length':String(end-start+1),'Accept-Ranges':'bytes',
+    ...(range?{'Content-Range':'bytes '+start+'-'+end+'/'+size}:{}),
+    'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'
+  }});
 }
 self.addEventListener('fetch',event=>{
   const request=event.request,url=new URL(request.url);
