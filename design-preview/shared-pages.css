@@ -126,3 +126,41 @@
 #shared-pages #shared-status :is(.sp-undo,.sp-reload),#shared-pages .sp-retry{min-width:48px;padding:0 6px;color:var(--gt-text);font-weight:600}
 #shared-pages #shared-status:has(button){padding:4px var(--gutter);display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--gt-card);text-align:left}
 #shared-pages #shared-status button{flex:none}
+
+/* Engawa: a quiet reading log, with separate lists for chosen and built-in sources. */
+#shared-pages[data-page="engawa"] #shared-content{padding-top:0}
+#shared-pages .eg-tabs{position:sticky;top:0;background:var(--gt-canvas);z-index:1;margin:0;gap:clamp(20px,7vw,40px);padding-bottom:7px;border-bottom:1px solid var(--rule)}
+#shared-pages .eg-tabs button{font-size:15px}
+#shared-pages .eg-refresh{font-size:13px;gap:4px;color:var(--ink)}
+#shared-pages .eg-refresh svg{width:15px}
+#shared-pages .eg-day{font:600 16px/1.6 var(--book);letter-spacing:.04em;padding:23px 0 5px}
+#shared-pages .eg-visit{display:grid;grid-template-columns:48px 1fr;gap:12px}
+#shared-pages .eg-clock,#shared-pages .eg-meta{font:13px/1.65 var(--gt-font-sans);font-variant-numeric:tabular-nums;color:var(--ink)}
+#shared-pages .eg-clock{padding-top:15px;letter-spacing:.02em}
+#shared-pages .eg-item{position:relative;padding:15px 0 14px 17px}
+#shared-pages .eg-item::before{content:"";position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--rule)}
+#shared-pages .eg-day + .eg-visit .eg-item::before{top:25px}
+#shared-pages .eg-visit:not(:has(+ .eg-visit)) .eg-item::before{bottom:calc(100% - 25px)}
+#shared-pages .eg-item::after{content:"";position:absolute;left:-2px;top:23px;width:5px;height:5px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px var(--gt-canvas)}
+#shared-pages .eg-title{font:500 17px/1.62 var(--book);letter-spacing:.01em;color:var(--gt-text);text-decoration:none;display:block}
+#shared-pages .eg-item .eg-title{padding-top:4px}
+#shared-pages .eg-item blockquote{font-size:18px;line-height:1.9}
+#shared-pages .eg-credit{font:14px/1.6 var(--book);color:var(--ink);margin-top:4px}
+#shared-pages .eg-out{display:inline-block;margin-left:5px;color:var(--ink);font:14px/1 var(--gt-font-sans)}
+#shared-pages .eg-page :is(a,summary):focus-visible{outline:2px solid var(--gt-focus);outline-offset:2px}
+#shared-pages .eg-page a:active{opacity:.55}
+#shared-pages .eg-page summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:9px;color:var(--ink);font-size:13px;list-style:none}
+#shared-pages .eg-page summary::-webkit-details-marker{display:none}
+#shared-pages .eg-page summary::after{content:"";border:solid currentColor;border-width:0 1px 1px 0;width:6px;height:6px;transform:rotate(45deg);margin-top:-4px}
+#shared-pages .eg-page details[open] summary::after{transform:rotate(225deg);margin-top:3px}
+#shared-pages .eg-details ul{padding:0;margin:0 0 2px;list-style:none;font-size:14px;line-height:1.7}
+#shared-pages .eg-details li{padding:9px 0;border-top:1px solid var(--rule)}
+#shared-pages .eg-source,#shared-pages .eg-hobby{padding:16px 0;border-bottom:1px solid var(--rule)}
+#shared-pages .eg-source .eg-meta{margin-top:3px}
+#shared-pages .eg-hobby{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+#shared-pages .eg-hobby small{flex:none}
+#shared-pages .eg-note{font-size:14px;color:var(--ink);padding:25px 0 15px}
+#shared-pages .eg-shelf{margin-top:18px}
+#shared-pages .eg-shelf summary{font-size:14px;justify-content:space-between;padding-right:5px}
+#shared-pages .eg-more{width:100%;border-radius:18px;background:var(--gt-card);font-size:14px;margin-top:12px}
+#shared-pages .eg-end{font-size:12px;color:var(--ink);padding:22px 0 8px;text-align:center}

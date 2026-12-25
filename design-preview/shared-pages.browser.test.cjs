@@ -216,3 +216,103 @@ for(const engine of [chromium,webkit])test('Shared desktop pages · '+engine.nam
     console.error('Page errors',f.errors);throw error;
   }finally{await browser?.close();f.server.closeAllConnections();f.server.close();}
 });
+
+for(const engine of [chromium,webkit])test('Engawa desktop · '+engine.name(),{timeout:110000},async()=>{
+  const f=fixture();
+  await new Promise(r=>f.server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+f.server.address().port;
+  const payload={ok:true,contract_version:1,enabled:true,remember:true,next:'1700000000000000',
+    history:[
+      {kind:'poem',at:'2026-12-25T02:38:00Z',title:'终南别业',author:'王维',sentence:'行到水穷处，坐看云起时。'},
+      {kind:'article',at:'2026-12-25T01:22:00Z',title:'An Atlas of Vanishing Gardens',site:'paper.example',url:'https://paper.example/garden'},
+      {kind:'rss_read',at:'2026-12-25T01:21:00Z',title:'The Garden Review',headlines:['An Atlas of Vanishing Gardens','玻璃花房的冬天']},
+      {kind:'sky_tonight',at:'2026-12-24T14:10:00Z',title:'满月'},
+      {kind:'art',at:'2026-12-24T11:34:00Z',title:'The Blue Hour',url:'javascript:alert(1)'}],
+    subscriptions:[{title:'The Garden Review',site:'garden.example',tags:['architecture','longform']}],
+    builtins:[{title:'A Science Journal',site:'science.example',tags:['science']}],
+    hobbies:[{topic:'园林',added:'2026-12-24'},{topic:'天文摄影',added:'2026-12-23'}]};
+  const hits=[],outside=[];
+  let mode='ok',unblock,browser,page;
+  try{
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,
+      reducedMotion:'reduce',serviceWorkers:'block',timezoneId:'Asia/Shanghai'});
+    await ctx.route('**/*',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      if(url.origin!==origin){outside.push(url.hostname);return route.abort();}
+      if(url.pathname!=='/relay/app/engawa')return route.continue();
+      hits.push([req.method(),req.headers().authorization,url.search]);
+      if(mode==='fail')return route.fulfill({status:503,json:{}});
+      if(mode==='late')await new Promise(r=>{unblock=r;});
+      const json=url.search?{...payload,history:[{kind:'apod',title:'Stars <img src=x>',at:'2026-12-20T02:00:00Z'}],next:''}:
+        mode==='empty'?{...payload,next:'',history:[],subscriptions:[],hobbies:[]}:
+        mode==='partial'?{...payload,subscriptions:null,remember:false,history:[],next:''}:payload;
+      return route.fulfill({json}).catch(()=>{});
+    });
+    await ctx.addInitScript(apiBase=>window.GUITING_CONFIG={apiBase},origin+'/relay');
+    page=await ctx.newPage();page.setDefaultTimeout(12000);
+    page.on('pageerror',e=>f.errors.push(e.message));
+    const loc=q=>page.locator(q),panel=loc('#shared-pages');
+    const enter=()=>loc('[data-relic-action="engawa"]').click();
+    const tab=k=>loc('[data-engawa="'+k+'"]').click();
+    const shot=async label=>{
+      await page.waitForTimeout(140);
+      assert.ok(await loc('#shared-content').evaluate(n=>n.scrollWidth<=n.clientWidth+1),label);
+      if(process.env.SHARED_SHOTS)await page.screenshot({path:path.join(process.env.SHARED_SHOTS,engine.name()+'-engawa-'+label+'.png')});
+    };
+    await page.goto(origin+'/design-preview/');
+    await loc('.rd-page-dot').last().click();await enter();
+    await loc('#relic-space-dialog[open]').waitFor();
+    assert.match(await loc('#relic-space-dialog').textContent(),/登录归汀/);
+    await page.evaluate(base=>{
+      localStorage.setItem('guiting_relic_desktop_theme','clean');
+      GuitingLogin.remember(base,'shared-fixture');
+    },origin+'/relay');
+    await page.reload();await page.waitForFunction(()=>window.GuiTingProviderHost.authenticated());
+    await page.evaluate(()=>GuitingPreview.showPage('desktop'));
+    await loc('.rd-page-dot').last().click();await page.waitForTimeout(240);
+    assert.equal(hits.length,0);
+    if(process.env.SHARED_SHOTS)await page.screenshot({path:path.join(process.env.SHARED_SHOTS,engine.name()+'-engawa-home.png')});
+    await enter();await loc('.eg-item').first().waitFor();await shot('history');
+    assert.deepEqual(hits,[['GET','Bearer shared-fixture','']]);
+    assert.equal(await loc('.eg-item a').count(),1);
+    assert.equal(await loc('.eg-item a').getAttribute('rel'),'noopener noreferrer');
+    assert.equal(await loc('.eg-clock').first().textContent(),'10:38');
+    assert.equal(await loc('.eg-day').count(),2);
+    await loc('.eg-details summary').click();await loc('.eg-details li').first().waitFor();
+    await shot('expanded');
+    await loc('.eg-more').click();await loc('.eg-visit').nth(5).waitFor();
+    assert.equal(hits.at(-1)[2],'?before='+payload.next);
+    assert.equal(await loc('.eg-details[open]').count(),1);
+    assert.equal(await loc('.eg-page img').count(),0);
+    assert.match(await panel.textContent(),/Stars <img/);
+    await tab('subscriptions');assert.equal(await loc('.eg-source:visible').count(),1);
+    await loc('.eg-shelf summary').click();assert.equal(await loc('.eg-source:visible').count(),2);
+    await shot('shelf');await tab('hobbies');assert.match(await panel.innerText(),/天文摄影/);
+    await shot('hobbies');assert.equal(hits.length,2);
+    await page.setViewportSize({width:320,height:667});
+    await page.evaluate(()=>document.documentElement.dataset.relicTheme='hannibal');
+    await tab('history');await shot('dark');
+    mode='fail';await loc('.eg-refresh').click();await loc('.sp-retry').waitFor();
+    assert.equal(await loc('.eg-visit').count(),6);
+    mode='empty';await loc('.sp-retry').click();await loc('.sp-empty').filter({hasText:'还没留下足迹'}).waitFor();
+    await tab('subscriptions');assert.match(await panel.innerText(),/还没有自己订阅/);
+    await tab('hobbies');assert.match(await panel.innerText(),/还没有记下新的爱好/);
+    mode='partial';await loc('.eg-refresh').click();await loc('.eg-hobby').first().waitFor();
+    await tab('subscriptions');assert.match(await panel.innerText(),/暂时读不到/);
+    await tab('history');assert.match(await panel.innerText(),/已关闭/);
+    await page.evaluate(()=>dispatchEvent(new Event('guiting:privacy-change')));
+    assert.equal(await panel.isVisible(),false);assert.equal(await loc('#shared-content').textContent(),'');
+    mode='late';await enter();
+    for(let i=0;i<90&&!unblock;i++)await page.waitForTimeout(20);
+    assert.ok(unblock);
+    await page.evaluate(()=>dispatchEvent(new Event('guiting:auth-change')));
+    unblock();await page.waitForTimeout(150);
+    assert.equal(await panel.isVisible(),false);assert.equal(await loc('#shared-content').textContent(),'');
+    assert.equal(outside.some(host=>host.endsWith('.example')),false);
+    assert.deepEqual(f.errors,[]);
+  }catch(error){
+    if(page&&process.env.SHARED_SHOTS)await page.screenshot({path:path.join(process.env.SHARED_SHOTS,engine.name()+'-engawa-failure.png')}).catch(()=>{});
+    console.error('Page errors',f.errors);throw error;
+  }finally{unblock?.();await browser?.close();f.server.closeAllConnections();f.server.close();}
+});

@@ -1,10 +1,10 @@
-/* Three desktop views. Only album labels and removal markers can be changed here. No independent account, index or content cache. */
+/* Shared desktop views. Only album labels and removal markers can be changed here. No independent account, index or content cache. */
 (()=>{
   'use strict';
   const $=id=>document.getElementById('shared-'+id);
   const panel=$('pages'),body=$('content'),title=$('title'),extra=$('extra'),status=$('status');
   const data=window.GuitingHomeData,ui=window.GuitingPreview;
-  const labels={album:'相册',echo:'回响',us:'我们'};
+  const labels={album:'相册',echo:'回响',us:'我们',engawa:'檐廊'};
   const batch=18;
   let owner=null,view=null;
 
@@ -63,7 +63,8 @@
     const v=view={owner,key,life:new AbortController(),urls:new Set(),read:0,page:0,single:null,role:'',query:'',rows:[]};
     panel.dataset.page=key;title.textContent=labels[key];
     panel.showModal();title.focus({preventScroll:true});
-    if(key==='us')us(v);
+    if(key==='engawa')engawa(v);
+    else if(key==='us')us(v);
     else history(v);
     return true;
   }
@@ -421,6 +422,169 @@
     };
     body.replaceChildren(group('sp-search',ui.icon('search'),search),roles,stage,syncControl(v));
     body.scrollTop=0;filter();
+  }
+
+  // The relay returns past visits and current selections. Opening this page
+  // never asks the model to browse or fetches an external image or feed.
+  function engawa(v){
+    const tabs=group('sp-roles eg-tabs'),page=el('div','eg-page');
+    const types={article:'打开文章',poem:'诗词',art:'馆藏',apod:'天文图',sky_tonight:'夜空',
+      rss_read:'翻阅目录',hobby_corner:'浏览资讯',shelf:'查看书架',shelf_suggest:'浏览推荐',
+      arxiv_new:'论文速览',on_this_day:'往年今日'};
+    const tags={architecture:'建筑',longform:'长文',wonder:'奇闻',science:'科学',ocean:'海洋',hobby:'爱好'};
+    const refresh=button('刷新',()=>load(),'eg-refresh','retry');
+    const names=[['history','最近逛过'],['subscriptions','订阅'],['hobbies','爱好']];
+    let key='history',state=null,busy=false;
+    function isHere(){return current(v)&&!document.hidden&&!v.life.signal.aborted;}
+    const dateKey=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].join('-');
+    const digits=n=>String(n).padStart(2,'0');
+    function label(d){
+      const now=new Date(),yesterday=new Date(now);
+      yesterday.setDate(now.getDate()-1);
+      const day=(d.getFullYear()===now.getFullYear()?'':d.getFullYear()+'年')+(d.getMonth()+1)+'月'+d.getDate()+'日';
+      return (dateKey(d)===dateKey(now)?'今天 · ':dateKey(d)===dateKey(yesterday)?'昨天 · ':'')+day;
+    }
+    function link(raw){
+      try{
+        const u=new URL(raw);
+        if(u.protocol!=='https:'||u.port||u.username||u.password||u.search||u.hash||
+          !/^[a-z0-9.-]+\.[a-z]{2,63}$/.test(u.hostname)||/\.(local|localhost|internal|lan)$/.test(u.hostname))return '';
+        return u.href;
+      }catch{return '';}
+    }
+    function visit(row,d){
+      const clock=el('time','eg-clock',digits(d.getHours())+':'+digits(d.getMinutes()));
+      clock.dateTime=d.toISOString();
+      const lead=el('div','eg-meta',[types[row.kind],row.site].filter(Boolean).join(' · '));
+      const item=group('eg-item',lead);
+      if(row.kind==='poem'){
+        item.append(el('blockquote','eg-title',row.sentence),
+          el('p','eg-credit',[row.author,row.title?'《'+row.title+'》':''].filter(Boolean).join(' ')));
+      }else{
+        const href=['article','art','apod'].includes(row.kind)&&row.url&&link(row.url);
+        const title=el(href?'a':'p','eg-title',row.title);
+        if(href){
+          title.href=href;title.target='_blank';title.rel='noopener noreferrer';title.referrerPolicy='no-referrer';
+          const arrow=el('span','eg-out','↗');arrow.setAttribute('aria-hidden','true');title.append(arrow);
+          title.setAttribute('aria-label',row.title+'，在新窗口打开原页');
+        }
+        item.append(title);
+      }
+      if(Array.isArray(row.headlines)&&row.headlines.length){
+        const details=el('details','eg-details'),list=el('ul');
+        const preview={shelf:'书架上的站点',shelf_suggest:'推荐的站点',on_this_day:'当日条目'}[row.kind]||'当时的标题';
+        details.append(el('summary','',preview+' · '+(row.partial?'选列 ':'')+row.headlines.length),list);
+        for(const line of row.headlines)list.append(el('li','',line));
+        item.append(details);
+      }
+      return group('eg-visit',clock,item);
+    }
+    function empty(text,compact=false){page.append(el('p',compact?'eg-note':'sp-empty',text));}
+    function historyList(start=0){
+      if(!state.remember)return empty('檐廊的阅读记录已关闭。');
+      if(!state.history.length)return empty('晏川还没留下足迹。');
+      let day=start?dateKey(new Date(state.history[start-1].at)):'';
+      for(const row of state.history.slice(start)){
+        const d=new Date(row.at);
+        if(!Number.isFinite(+d)||!Object.hasOwn(types,row.kind))continue;
+        if(day!==dateKey(d)){
+          day=dateKey(d);page.append(el('h3','eg-day',label(d)));
+        }
+        page.append(visit(row,d));
+      }
+      if(state.next){
+        const more=button('更早的足迹',()=>load(state.next),'eg-more');
+        more.disabled=busy;page.append(more);
+      }else page.append(el('p','eg-end','保留近 180 天的记录，最多 2,000 条。'));
+    }
+    function source(row){
+      const meta=[row.site,...(row.tags||[]).map(t=>tags[t])].filter(Boolean);
+      return group('eg-source',el('h3','eg-title',row.title),el('div','eg-meta',meta.join(' · ')));
+    }
+    function show(){
+      if(!isHere()||!state)return;
+      for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.engawa===key));
+      page.replaceChildren();
+      if(!state.enabled)empty('檐廊暂时停用，仍可翻看已有记录。',true);
+      const list=state[key];
+      if(list===null){
+        empty('这部分暂时读不到，请刷新再试。',true);
+      }else if(key==='history')historyList();
+      else if(key==='subscriptions'){
+        if(!list.length)empty('晏川还没有自己订阅的站点。',true);
+        else{
+          page.append(el('h3','eg-day','晏川订阅的站点 · '+list.length));
+          for(const row of list)page.append(source(row));
+        }
+      }else{
+        if(!list.length)return empty('晏川还没有记下新的爱好。');
+        page.append(el('h3','eg-day','晏川在关注 · '+list.length));
+        for(const row of list){
+          const added=row.added?row.added.replaceAll('-','.')+' 起':'';
+          page.append(group('eg-hobby',el('h3','eg-title',row.topic),el('small','eg-meta',added)));
+        }
+      }
+      if(key==='subscriptions'&&state.builtins.length){
+        const shelf=el('details','eg-shelf');
+        shelf.append(el('summary','','内置书架 · '+state.builtins.length+' 个站点'));
+        for(const row of state.builtins)shelf.append(source(row));
+        page.append(shelf);
+      }
+    }
+    async function load(cursor=''){
+      if(busy||!isHere())return;
+      busy=refresh.disabled=true;
+      const more=page.querySelector('.eg-more');
+      if(more)more.disabled=true;
+      status.textContent=cursor?'正在翻到更早的足迹…':state?'正在刷新…':'';
+      if(!state)page.replaceChildren(el('p','sp-empty','正在翻开檐廊…'));
+      const ctrl=new AbortController(),abort=()=>ctrl.abort(),timer=setTimeout(abort,15000);
+      v.life.signal.addEventListener('abort',abort,{once:true});
+      try{
+        const r=await v.owner.request('/app/engawa'+(cursor?'?before='+encodeURIComponent(cursor):''),
+          {signal:ctrl.signal,cache:'no-store',redirect:'error'});
+        if(!r.ok)throw Error();
+        const data=await r.json();
+        if(!isHere())return;
+        if(data?.ok!==true||data.contract_version!==1||typeof data.remember!=='boolean'||
+          typeof data.next!=='string'||!/^([1-9]\d{0,17})?$/.test(data.next)||
+          !(data.history===null||Array.isArray(data.history))||
+          (!cursor&&(!Array.isArray(data.builtins)||![data.subscriptions,data.hobbies].every(x=>x===null||Array.isArray(x))))||
+          (cursor&&(data.history===null||data.next===cursor)))throw Error();
+        const size=cursor?state.history.length:0;
+        if(cursor){
+          state.history=data.remember?state.history.concat(data.history):[];
+          state.next=data.next;state.remember=data.remember;
+        }else{state=data;body.scrollTop=0;}
+        status.textContent='';
+        if(cursor&&key==='history'&&data.remember&&size&&page.querySelector('.eg-more')){
+          // Preserve expanded lists and the reader's scroll position when paging.
+          page.querySelector('.eg-more').remove();
+          historyList(size);
+        }else if(!cursor||key==='history')show();
+      }catch{
+        if(!isHere())return;
+        if(!state)page.replaceChildren(el('p','sp-empty','暂时打不开檐廊，联网后再试。'));
+        status.replaceChildren(el('span','',cursor?'更早的记录暂时读不到。':state?'未能刷新，仍显示上次的记录。':'加载失败。'),
+          button('重试',()=>load(cursor),'sp-retry'));
+      }finally{
+        clearTimeout(timer);v.life.signal.removeEventListener('abort',abort);
+        busy=refresh.disabled=false;
+        const button=page.querySelector('.eg-more');
+        if(button)button.disabled=false;
+      }
+    }
+    for(const [id,name] of names){
+      const tab=button(name,()=>{
+        if(key===id)return;
+        key=id;body.scrollTop=0;
+        for(const t of tabs.children)t.setAttribute('aria-pressed',String(t.dataset.engawa===key));
+        show();
+      });
+      tab.setAttribute('aria-pressed',String(id===key));tab.dataset.engawa=id;tabs.append(tab);
+    }
+    extra.replaceChildren(refresh);body.replaceChildren(tabs,page);body.scrollTop=0;
+    void load();
   }
 
   function us(v){

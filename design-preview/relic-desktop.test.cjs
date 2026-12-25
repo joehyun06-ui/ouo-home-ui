@@ -273,11 +273,11 @@ function createHarness(opts = {}) {
   };
 }
 
-test('1. frozen Dock order, unified 11 App icons, native button widgets, and non-interactive pure visuals', () => {
+test('1. frozen Dock order, unified 12 App icons, native button widgets, and non-interactive pure visuals', () => {
   const dockMatches = [...indexHtml.matchAll(/class="rd-dock-item"[^>]*data-relic-action="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(dockMatches, ['chat', 'memory', 'us', 'settings']);
-  assert.equal((indexHtml.match(/class="rd-app-cell"/g) || []).length, 11);
-  assert.equal((indexHtml.match(/class="rd-icon-well"/g) || []).length, 11);
+  assert.equal((indexHtml.match(/class="rd-app-cell"/g) || []).length, 12);
+  assert.equal((indexHtml.match(/class="rd-icon-well"/g) || []).length, 12);
   assert.match(indexHtml, /<button[^>]*type="button"[^>]*id="rd-hero-widget"/);
   assert.match(indexHtml, /<button[^>]*type="button"[^>]*id="rd-us-widget"/);
   assert.match(indexHtml, /<button[^>]*type="button"[^>]*id="rd-music-widget"/);
@@ -484,7 +484,7 @@ test('5. Chat preserves active conversation (zero newChat/createSession) and the
   vm.runInNewContext(`${swJs}\nthis.__nav = navigationAllowed;\nthis.__validAsset = validAsset;\nthis.__CACHE = CACHE;\nthis.__PREFIX = PREFIX;`, swSandbox);
 
   assert.equal(swSandbox.__PREFIX, 'guiting-preview-shell-');
-  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261225-skill-model-v2');
+  assert.equal(swSandbox.__CACHE, 'guiting-preview-shell-20261225-engawa-v1');
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?view=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=desktop')), true);
   assert.equal(swSandbox.__nav(new URL('https://guiting.test/design-preview/?page=chat')), true);
