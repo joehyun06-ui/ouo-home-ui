@@ -8,6 +8,3 @@ android/app/build/
 android/build/
 *.jks
 *.keystore
-
-# Generated from pinned, size-checked translation assets during the web build.
-/design-preview/vendor/en-zh/

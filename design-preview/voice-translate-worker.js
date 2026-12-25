@@ -3,6 +3,7 @@
 'use strict';
 importScripts('./voice-translate-assets.js','./vendor/bergamot-translator.js');
 const assetURL=sha=>new URL('./vendor/en-zh/'+sha+'.bin',self.location.href).href;
+const chunks=([,size,sha,parts])=>parts||[[size,sha]];
 const storage='guiting-en-zh-v1';
 let translate,cache,ephemeral=false;
 // Store only hash-keyed ArrayBuffers. WebKit may discard Cache API responses
@@ -45,8 +46,8 @@ async function downloadBody(response,size){
   return bytes.buffer;
 }
 
-async function readFile(key,permitted){
-  const [,size,sha]=files[key],url=assetURL(sha);
+async function readChunk([size,sha],permitted){
+  const url=assetURL(sha);
   const cached=cache&&await asset('get',sha).catch(()=>null);
   if(!cached&&!permitted)throw Error('consent');
   let body=cached;
@@ -62,8 +63,8 @@ async function readFile(key,permitted){
     }finally{clearTimeout(timeout);}
   }
   const digest=body instanceof ArrayBuffer&&body.byteLength===size?await crypto.subtle.digest('SHA-256',body):null;
-  const actual=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
-  if(body.byteLength!==size||sha!==actual){
+  const actual=digest?Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join(''):'';
+  if(sha!==actual){
     if(cached)await asset('delete',sha).catch(()=>{});
     throw Error('integrity');
   }
@@ -82,9 +83,15 @@ async function createEngine(wasmBinary,read){
     });
   });
   async function buffer(name){
-    const bytes=await read(name);
-    const block=new engine.AlignedMemory(bytes.byteLength,name==='model'?256:64);
-    block.getByteArrayView().set(new Uint8Array(bytes));
+    const file=files[name],block=new engine.AlignedMemory(file[1],name==='model'?256:64);
+    let offset=0;
+    // Place verified chunks directly in model memory. No second 44 MB copy.
+    for(const part of chunks(file)){
+      const bytes=await read(part);
+      block.getByteArrayView().set(new Uint8Array(bytes),offset);
+      offset+=bytes.byteLength;
+    }
+    if(offset!==file[1])throw Error('integrity');
     return block;
   }
   const dict=new engine.AlignedMemoryList();
@@ -146,12 +153,12 @@ self.onmessage=async({data})=>{
       try{cache=await openCache();}catch{ephemeral=true;}
       if(!data.download){
         const keys=new Set(cache?await asset('getAllKeys').catch(()=>[]):[]);
-        if(Object.values(files).some(([,,sha])=>!keys.has(sha))){
+        if(Object.values(files).flatMap(chunks).some(([,sha])=>!keys.has(sha))){
           postMessage({phase:'consent'});return;
         }
       }
-      const read=name=>readFile(name,data.download===true);
-      translate=await createEngine(await read('wasm'),read);
+      const read=part=>readChunk(part,data.download===true);
+      translate=await createEngine(await read(chunks(files.wasm)[0]),read);
       cache?.close();cache=null;
       postMessage({phase:'ready',ephemeral});return;
     }

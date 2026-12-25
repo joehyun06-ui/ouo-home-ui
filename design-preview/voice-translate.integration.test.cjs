@@ -1,10 +1,24 @@
-// Run node scripts/prepare-voice-translation.mjs before this suite.
 // Exercise the actual first-party binaries with external requests blocked.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 const files=require('./voice-translate-assets.js');
+const chunks=([,size,sha,parts])=>parts||[[size,sha]];
+const assets=Object.values(files).flatMap(chunks);
+test('Published chunks reconstruct each pinned Mozilla release byte for byte',()=>{
+  for(const file of Object.values(files)){
+    const digest=require('node:crypto').createHash('sha256');
+    let size=0;
+    for(const [length,sha] of chunks(file)){
+      const name=require('node:path').join(__dirname,'vendor','en-zh',sha+'.bin');
+      const bytes=require('node:fs').readFileSync(name);
+      assert.equal(bytes.length,length);
+      size+=bytes.length;digest.update(bytes);
+    }
+    assert.equal(size,file[1]);assert.equal(digest.digest('hex'),file[2]);
+  }
+});
 
 for(const engine of [chromium,webkit])test('On-device English, word lookup and warm restart / '+engine.name(),{timeout:60000},async t=>{
   const server=createPreview({fixture:false}),requests=[];
@@ -34,8 +48,8 @@ for(const engine of [chromium,webkit])test('On-device English, word lookup and w
   await panel.locator('.vt-confirm').tap();
   const chinese=panel.locator('.vt-zh');
   assert.match(await chinese.innerText(),/^我在。.*担心/u);
-  assert.equal(requests.length,5);
-  assert.deepEqual(requests.map(r=>r[1]).sort(),Object.values(files).map(([,,sha])=>'/design-preview/vendor/en-zh/'+sha+'.bin').sort());
+  assert.equal(requests.length,assets.length);
+  assert.deepEqual(requests.map(r=>r[1]).sort(),assets.map(([,sha])=>'/design-preview/vendor/en-zh/'+sha+'.bin').sort());
   assert.ok(requests.every(([method,,auth,cookie])=>method==='GET'&&!auth&&!cookie));
   const point=await panel.locator('span').first().evaluate(source=>{
     const text=source.firstChild,start=text.data.indexOf('overwhelmed');
@@ -47,5 +61,5 @@ for(const engine of [chromium,webkit])test('On-device English, word lookup and w
   await mount();
   await panel.locator('.vt-toggle').tap();
   assert.match(await chinese.innerText(),/^我在。.*担心/u);
-  assert.equal(requests.length,5);
+  assert.equal(requests.length,assets.length);
 });
