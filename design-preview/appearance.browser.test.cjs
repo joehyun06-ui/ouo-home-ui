@@ -23,6 +23,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
   allowed.add('privacy.js');allowed.add('privacy-core.js');allowed.add('privacy.css');allowed.add('notification-policy.js');
   allowed.add('public-process.js');allowed.add('public-process.css');
   allowed.add('inner-trace.js');allowed.add('inner-trace.css');
+  allowed.add('stickers.js');allowed.add('stickers.css');
   allowed.add('usage-ledger-data.js');allowed.add('usage-ledger.js');allowed.add('usage-ledger.css');
   allowed.add('message-rewrite.js');allowed.add('voice-question.js');
   allowed.add('continuation-editor.js');allowed.add('continuation-links.js');allowed.add('continuation-outcomes.js');allowed.add('continuation-history.js');allowed.add('continuation-search.js');allowed.add('context-copy.js');allowed.add('context-stages.js');allowed.add('continuous-chat.js');

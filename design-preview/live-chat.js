@@ -12,6 +12,25 @@
   const processUI=window.GuitingProcess.create(document,()=>render(),
     ()=>client&&token&&!privacy.locked?relay:null);
   const nodes=new Map();let lastReplyId=0,displayEnd=null,referenceNavigation=0,searchJob=null,searchQuery='',searchLimit=50;
+  const stickers=window.GuitingStickers?.create({
+    session:()=>client && token && active && !currentBlocked() && !privacy.busy &&
+      ['api','codex'].includes(client.activeProvider()) ? client.state.active : null,
+    request:(...args)=>relay.request(...args),
+    draft:()=>input.value,
+    post(id,sid,previous){
+      const view=client?.view();
+      if(!view || sid!==shownSession || sid!==client.state.active || !token || currentBlocked() ||
+         privacy.busy || !liveChatVisible() || !view.canSend || view.generationActive || view.outbox || view.queueBusy ||
+         input.value!==previous)return '请等当前对话就绪后再发。';
+      if(view.file || view.retainedAttachments?.length)return '请先发送或移除输入框中的附件。';
+      const text=(previous.trim()?previous.trim()+'\n':'')+'[sticker:'+id+']';
+      if(text.length>input.maxLength)return '文字太长了，请先发送文字。';
+      input.value=text;
+      inputChanged();
+      void send();
+      return '';
+    }
+  });
   let continuationReturn=null;
   function updateContinuationReturn(){
     if(continuationReturn&&(continuationReturn.owner!==client||!token||!client.state.sessions.some(s=>s.id===continuationReturn.id)))continuationReturn=null;
@@ -381,10 +400,15 @@
     parts.push(...article.attachmentNodes);
     let text=bubble.querySelector('.message-content');
     if(!text){text=document.createElement(m.from==='human'?'span':'div');text.className='message-content live-message-text';}
-    if(m.from==='ai' && window.GuitingMarkdown)window.GuitingMarkdown.render(text,m.text,{
+    const visibleText=stickers?.display(m)??m.text;
+    if(m.from==='ai' && window.GuitingMarkdown)window.GuitingMarkdown.render(text,visibleText,{
       reply:m.kind==='reply', streaming:!!m.streaming&&!m.incomplete
     });
-    else {text.classList.add('live-message-text');text.textContent=m.text;}
+    else {
+      text.classList.add('live-message-text');
+      if(text.stickerSource!==visibleText || !text.querySelector('img.gt-sticker'))text.textContent=visibleText;
+      text.stickerSource=visibleText;
+    }
     if(m.kind==='thinking') {
       let details=bubble.querySelector('.live-thinking');
       if(!details){details=document.createElement('details');details.className='live-thinking';const summary=document.createElement('summary');summary.textContent='公开摘要';details.append(summary,text);}
@@ -403,6 +427,7 @@
     // and horizontal code/table scroll positions survive each delta.
     for(const node of [...bubble.childNodes])if(!parts.includes(node))node.remove();
     parts.forEach((node,i)=>{if(bubble.childNodes[i]!==node)bubble.insertBefore(node,bubble.childNodes[i] || null);});
+    stickers?.decorate(text,m);
     if(m.kind==='thinking')return article;
     const info=window.GuitingUsage.messageUsageInfo(m);
     let usage=article.querySelector('.message-usage');
@@ -732,6 +757,7 @@
     }
     sequence.forEach((node,index)=>{const expected=$('#messages').childNodes[index];if(node!==expected)$('#messages').insertBefore(node,expected||null);});
     window.GuitingVoiceReply?.update();
+    stickers?.sync();
     ui.checkMessageOptions();
     const pending=client.pendingVersion();if(pending){const recovery=document.createElement('div');recovery.id='message-version-recovery';recovery.className='message-version-recovery';recovery.append(document.createTextNode('新版本尚未完成 '),versionNav(pending));$('#messages').append(recovery);}
     const branches=client.conversationBranches();
@@ -799,7 +825,7 @@
     if(client.state.legacyAvailable)rows.push({id:window.GuitingChat.LEGACY,title:'旧主线记录',provider:'invalid',delete_allowed:client.state.legacyDeleteAllowed});
     $('#sidebar-conversations').replaceChildren();$('#conversation-list').replaceChildren();let count=0;
     for(const session of rows) {
-      const view=client.view(client.selectedVersion(client.displayTarget(session.id))), last=view.messages.filter(m=>!m.streaming).at(-1), detail=last?.text || (document.documentElement.dataset.nest==='on'?'还没有消息':session.provider==='codex'?'Codex CLI':session.provider==='api'?'API':'仅查看历史');
+      const view=client.view(client.selectedVersion(client.displayTarget(session.id))), last=view.messages.filter(m=>!m.streaming).at(-1), detail=stickers?.summary(last?.text) || last?.text || (document.documentElement.dataset.nest==='on'?'还没有消息':session.provider==='codex'?'Codex CLI':session.provider==='api'?'API':'仅查看历史');
       const confidential=hiddenSession(session.id),label=confidential?'敏感会话':session.title||'新的日常';
       function button(side) {
         const grouped=!!client.continuityInfo(session.id),b=document.createElement('button');b.type='button';b.dataset.sessionId=session.id;b.setAttribute('aria-current',String(session.id===(client.continuityInfo()?.anchor_id||client.conversationOf())));
@@ -830,7 +856,7 @@
       const avatar=document.createElement('span');avatar.className='list-avatar';avatar.append(ui.icon('search'));
       const title=document.createElement('strong');title.textContent=result.title;
       const date=document.createElement('time');date.textContent=window.GuitingHomeData.messageTime(result.message?.ts);
-      const snippet=document.createElement('small'),text=result.message?.text||'会话名称匹配';
+      const snippet=document.createElement('small'),text=stickers?.summary(result.message?.text)||result.message?.text||'会话名称匹配';
       const index=Math.max(0,text.toLocaleLowerCase().indexOf(query.split(/\s+/)[0])),start=Math.max(0,index-28);
       snippet.textContent=(result.message?`${result.message.from==='human'?'你':'晏川'}${result.sessionId!==owner.selectedVersion(result.conversationId)?' · 其他版本':''} · `:'')+(start?'…':'')+text.slice(start,start+150).replace(/\s+/g,' ');
       button.append(avatar,title,date,snippet);button.onclick=async()=>{
