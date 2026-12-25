@@ -121,7 +121,7 @@ for(const engine of [chromium,webkit])test(`MCP server revision, explicit import
   }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
 
-test('MCP drafts persist and edit safely; call information is in chat tools; sample deletion requires confirmation',{timeout:60000},async()=>{
+test('MCP drafts persist and edit safely; opening the call sheet never starts translation or recording; sample deletion requires confirmation',{timeout:60000},async()=>{
   const server=createPreview({fixture:false});let browser;
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
   try {
@@ -130,19 +130,33 @@ test('MCP drafts persist and edit safely; call information is in chat tools; sam
     await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();external.push(route.request().url());return route.abort();});
     await context.addInitScript(()=>{window.micRequests=0;Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>{window.micRequests++;throw Error('unexpected microphone request');}});});
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/design-preview/index.html?page=chat');
+    const packs=[];
+    page.on('request',req=>{if(req.url().includes('/vendor/en-zh/'))packs.push(req.url());});
     for(const width of [320,390,1440]){
       await page.setViewportSize({width,height:844});
+      assert.equal(await page.locator('#web-call-tool').isVisible(),false);
+      assert.equal(await page.locator('#composer #web-call-tool').count(),0);
       assert.equal(await page.locator('#call-button').isVisible(),false);
       assert.equal(await page.locator('#composer #call-button').count(),0);
       await page.locator('#chat-tools-button').click();
-      const call=await page.locator('#call-button').boundingBox();
+      // The separate recorded-question tool stays hidden without a connected session.
+      assert.equal(await page.locator('#call-button').isVisible(),false);
+      const call=await page.locator('#web-call-tool').boundingBox();
+      assert.ok(call);
       assert.ok(call.x>=0 && call.x+call.width<=width && call.height>=44);
-      assert.match(await page.locator('#call-button').innerText(),/尚未接入/);
+      assert.match(await page.locator('#web-call-tool').innerText(),/语音通话/);
       await page.getByRole('button',{name:'关闭聊天工具'}).click();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     }
-    await page.locator('#message-input').fill('保留通话前的草稿');await chooseChatTool(page,'#call-button');await page.getByText('实时通话尚未开放。可在「设置 → 声音与试听」开启按需语音回复，然后在聊天里说「我想听语音」。').waitFor();
-    await page.getByRole('button',{name:'知道了',exact:true}).click();assert.equal(await page.locator('#message-input').inputValue(),'保留通话前的草稿');assert.equal(await page.evaluate(()=>window.micRequests),0);
+    await page.locator('#message-input').fill('保留通话前的草稿');
+    await chooseChatTool(page,'#web-call-tool');
+    await page.locator('#call-dialog[open]').waitFor();
+    assert.match(await page.locator('#wc-state').innerText(),/请先打开已连接的普通对话/);
+    assert.equal(await page.locator('#wc-dial').isDisabled(),true);
+    assert.equal(await page.locator('#wc-captions .vt-toggle').count(),0);
+    await page.locator('#wc-close').click();
+    assert.deepEqual(packs,[]);
+    assert.equal(await page.locator('#message-input').inputValue(),'保留通话前的草稿');assert.equal(await page.evaluate(()=>window.micRequests),0);
     await page.locator('#chat-more').click();await page.locator('#session-settings').click();await page.locator('[data-open-mcp]').click();
     await page.locator('#mcp-name').fill('阅读小窝');await page.locator('#mcp-url').fill('https://reading.example/mcp?token=do-not-save');await page.locator('#mcp-save').click();
     await page.waitForFunction(()=>document.querySelector('#mcp-feedback').textContent.includes('不能包含'));assert.equal(await page.locator('.mcp-card').count(),0);
