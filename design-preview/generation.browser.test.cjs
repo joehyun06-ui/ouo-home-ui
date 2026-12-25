@@ -306,20 +306,24 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
         const title=heading.getBoundingClientRect();
         const preview=card.querySelector('.trace-preview').getBoundingClientRect();
         const spoken=body.querySelector('.message-content').getBoundingClientRect();
+        const style=getComputedStyle(prose),size=parseFloat(style.fontSize);
+        const inkStart=text.left+parseFloat(style.borderLeftWidth)+parseFloat(style.paddingLeft);
         return {
           titled:heading.textContent==='❥心迹：'&&card.querySelectorAll('.trace-heading').length===1&&
-            title.height>0&&title.bottom<=preview.top+1&&preview.height>0&&(!open||preview.bottom<text.top),
+            getComputedStyle(heading,'::after').content!=='none'&&title.height>0&&
+            Math.abs(title.bottom-text.top)<1&&text.height>0&&(open?preview.height===0:preview.height>0),
           separate:card.parentElement===article&&!body.contains(card)&&text.bottom+16<=reply.top&&
             !card.querySelector('.bubble,.message-avatar,.message-body,.reply-process,.message-timestamp'),
-          aligned:avatar.top>text.bottom&&Math.abs(avatar.top-reply.top)<2&&
-            [title,preview,text].every(r=>Math.abs(r.left-spoken.left)<1),
+          aligned:Math.abs(avatar.top-text.top)<2&&Math.abs(title.left-text.left)<1&&
+            Math.abs(text.left-reply.left)<1&&Math.abs(inkStart-spoken.left)<1,
           clear:[card,heading,prose,card.querySelector('.trace-sheet'),card.querySelector('summary')].every(node=>{
             const style=getComputedStyle(node);
             return style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.boxShadow==='none'&&style.borderTopWidth==='0px'&&
               style.borderTopLeftRadius==='0px'&&(style.backdropFilter||style.webkitBackdropFilter||'none')==='none';
           }),
           readable:text.right<=innerWidth&&summary.width>=44&&summary.height>=44&&
-            parseFloat(getComputedStyle(prose).lineHeight)>parseFloat(getComputedStyle(body.querySelector('.bubble')).lineHeight),
+            style.borderLeftWidth==='2px'&&style.fontStyle==='italic'&&size===12&&
+            parseFloat(style.lineHeight)/size>=1.65&&getComputedStyle(body.querySelector('.bubble')).fontSize==='15px',
           plain:!body.innerText.includes('❥心迹')&&!body.innerText.includes('停顿')&&
             body.querySelector('.message-timestamp').getBoundingClientRect().top>=reply.bottom
         };
@@ -330,18 +334,19 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await chinese.locator('.trace-preview').click();
     await chinese.locator('.trace-original').getByText('那一小段停顿，我还记得。').waitFor();
     await separateRow(true);
-    assert.equal(await chinese.locator('.trace-preview').innerText(),'我记得短暂的停顿。');
+    assert.equal(await chinese.locator('.trace-preview').textContent(),'我记得短暂的停顿。');
+    assert.equal(await chinese.locator('.trace-preview').isVisible(),false);
     assert.equal(await chinese.locator('summary').getAttribute('aria-label'),'收起心迹');
     assert.equal(await chinese.locator('button').count(),0);
     assert.equal(await chinese.locator('.trace-translation').isVisible(),false);
     await chinese.locator('.trace-heading').click();
     await chinese.locator('.trace-preview').getByText('我记得短暂的停顿。').waitFor();
     await separateRow(false);
-    // Reading a cached trace adds prose while the synopsis stays in place.
+    // The full text takes the synopsis's place without shifting the first line.
     assert.equal(await chinese.evaluate(card=>{
       const y=card.querySelector('.trace-preview').getBoundingClientRect().top;
       card.querySelector('.trace-heading').click();
-      return card.open && card.querySelector('.trace-preview').getBoundingClientRect().top===y;
+      return card.open && card.querySelector('.trace-original').getBoundingClientRect().top===y;
     }),true);
     await chinese.locator('.trace-original').waitFor();
     assert.deepEqual(reads,[['GET','codex-chat']]);assert.deepEqual(translations,[]);
@@ -355,6 +360,10 @@ for(const provider of ['codex','api'])for(const engine of [chromium,webkit])test
     await card.getByText('翻译失败，重试').click();
     await card.getByText('停了一下。').waitFor();
     assert.equal(await card.locator('.trace-original').isVisible(),true);
+    assert.equal(await card.locator('.trace-value').evaluate(node=>{
+      const style=getComputedStyle(node);
+      return style.fontStyle==='italic'&&style.fontSize==='12px'&&style.borderLeftWidth==='2px';
+    }),true);
     await card.getByText('收起译文').click();
     assert.equal(await card.locator('.trace-value').isVisible(),false);
     await card.getByText('展开译文').click();

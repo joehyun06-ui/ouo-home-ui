@@ -1,10 +1,14 @@
-/* Only replies with a trace use two rows. The first track takes the
-   existing avatar width. The second is shared by the trace and reply. */
+/* One avatar per message, level with the first line below the trace title. */
 #messages .message.ai:has(> .inner-trace) {
+  --trace-title-height: 44px;
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   width: 100%;
   row-gap: 0;
+}
+#messages .inner-trace + .message-avatar {
+  grid-area: 1 / 1;
+  margin-block-start: calc(var(--trace-title-height) - 1px);
 }
 #messages .inner-trace ~ .message-body {
   grid-area: 2 / 2;
@@ -15,18 +19,17 @@
 html[data-ai-avatar="off"] #messages .message.ai:has(> .inner-trace) { max-width: 100% }
 html[data-ai-avatar="off"] #messages .inner-trace ~ .message-body { max-width: 84% }
 html[data-ai-avatar="off"] #messages .inner-trace { max-width: 86% }
-/* Match the text inset of the existing bubble at each preview.css breakpoint.
-   The glass border consumes one extra pixel. No change to the bubble. */
+/* Align the rule with the bubble edge and the prose with the reply text. */
 #messages .inner-trace {
   --trace-inset: 14px;
+  --trace-indent: calc(var(--trace-inset) + var(--trace-edge, 0px));
   grid-column: 2;
   min-width: 0;
-  padding-inline-start: calc(var(--trace-inset) + var(--trace-edge, 0px));
-  padding-bottom: 1.4em;
+  padding-bottom: 16px;
   color: var(--ink);
-  font-size: var(--font-size);
+  font-size: max(12px, calc(var(--font-size) - 3px));
   font-weight: 400;
-  line-height: 1.83;
+  line-height: var(--gt-leading-body, 1.68);
   text-align: start;
   overflow-wrap: anywhere;
 }
@@ -43,49 +46,49 @@ html[data-material="glass"] #messages .inner-trace { --trace-edge: 1px }
 #messages .inner-trace ~ .message-body::before { height: .35em }
 .inner-trace summary {
   display: block;
-  min-height: 44px;
   list-style: none;
   cursor: pointer;
 }
 .inner-trace summary::-webkit-details-marker { display: none }
 .inner-trace .trace-heading {
-  display: block;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 550;
-  letter-spacing: .035em;
-  margin-block: .35em .22em;
+  display: flex;
+  align-items: center;
+  height: var(--trace-title-height);
+  padding-block-start: 10px;
+  font-size: calc(1em + 1px);
+  font-weight: 400;
+  line-height: 1.4;
 }
-.inner-trace .trace-preview {
-  display: block;
-  position: relative;
-  white-space: pre-wrap;
-  padding-inline-end: 1.65em;
-  min-height: 1.83em;
-}
-.inner-trace .trace-preview::after {
+.inner-trace .trace-heading::after {
   content: '';
-  position: absolute;
-  inset-inline-end: .55em;
-  top: .62em;
-  width: .48em;
-  height: .48em;
-  border-inline-end: 1.4px solid var(--muted);
-  border-bottom: 1.4px solid var(--muted);
-  transform: rotate(45deg);
+  width: .4em;
+  height: .4em;
+  border-inline-end: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: translateY(-.1em) rotate(45deg);
 }
-.inner-trace[open] .trace-preview::after { transform: translateY(.2em) rotate(225deg) }
+.inner-trace[open] .trace-heading::after { transform: translateY(.1em) rotate(225deg) }
+/* The synopsis stays visible during loading and for short, self-summarising
+   traces. Replace it in place only when there is a distinct full text. */
+.inner-trace .trace-preview { display: block }
+.inner-trace[open]:has(.trace-original:not(:empty)) .trace-preview { display: none }
+.inner-trace :is(.trace-preview, .trace-original, .trace-value):not(:empty) {
+  border-inline-start: 2px solid color-mix(in srgb, currentColor 36%, transparent);
+  padding-inline: calc(var(--trace-indent) - 2px) .3em;
+  padding-block: .16em;
+  font-style: italic;
+  white-space: pre-wrap;
+}
 .inner-trace .trace-original,
 .inner-trace .trace-value {
-  white-space: pre-wrap;
   -webkit-user-select: text;
   user-select: text;
 }
-.inner-trace .trace-original:not(:empty) { margin-top: .55em }
 html[data-wallpaper="custom"] .inner-trace {
   text-shadow: 0 0 3px var(--page), 0 1px 4px var(--page);
 }
 .inner-trace .trace-translation { margin-top: .8em }
+.inner-trace :is(.trace-label, .trace-controls) { padding-inline-start: var(--trace-indent) }
 .inner-trace .trace-label { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: .15em }
 .inner-trace .trace-controls { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted) }
 .inner-trace .trace-action { color: var(--ink); background: transparent; border: 0; min-height: 40px; min-width: 44px; padding: 0; font-size: inherit; cursor: pointer }
