@@ -1,21 +1,22 @@
 /* Replace only the call adapter, speech service and mic. Real dialog, audio graph and buttons. */
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {chromium}=require('playwright');
+const {chromium,webkit}=require('playwright');
 const {createPreview}=require('../scripts/provider-settings-preview.cjs');
 const {chooseChatTool}=require('./chat-controls.browser.cjs');
 const path=require('node:path');
 
-async function callPage(t,variant='browser'){
+async function callPage(t,variant='browser',engine=chromium){
   const server=createPreview({fixture:false,transform:(p,html)=>['/design-preview/','/design-preview/index.html'].includes(p)?
     html.toString().replace('<script src="web-call.js" defer></script>',''):html});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
-  const browser=await chromium.launch({headless:true});
+  const browser=await engine.launch({headless:true});
   t.after(async()=>{await browser.close();server.closeAllConnections();server.close();});
   const context=await browser.newContext({viewport:{width:390,height:812},deviceScaleFactor:2,hasTouch:true,isMobile:true,serviceWorkers:'block'});
   await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-  const page=await context.newPage();page.setDefaultTimeout(5000);
+  const page=await context.newPage();page.setDefaultTimeout(variant==='scene'?10000:5000);
+  page.setDefaultNavigationTimeout(35000);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin+'/design-preview/?page=chat');
@@ -39,7 +40,7 @@ async function callPage(t,variant='browser'){
     const sent=[],actions=[],history=[];
     const view=()=>({loaded:true,canSend:true,messages:history});
     const owner={state:{status:'online'},view,send:async({question,call})=>{
-      sent.push({question,cut:call.cut,cue:call.cue});
+      sent.push({question,cut:call.cut,cue:call.cue,...(call.scene?{scene:call.scene}:{})});
       const id=next++;
       history.push({id:next++,from:'ai',kind:'reply',text:variant==='english'?'Please take your time.':question.includes('写作业')?'好，你安心写。我就在这儿。':question.includes('一遍')?'好，再说给你听。慢慢来，我在呢。':'慢慢来，我在这儿听着。',meta:{
         api_session:sid,source:'codex_generation',provider:'codex',reply_to:String(id),finish_reason:'completed'}});
@@ -52,6 +53,10 @@ async function callPage(t,variant='browser'){
         return new Response(JSON.stringify({ok:true,text:'转写完成，请帮我确认。'}));
       }
       const b=JSON.parse(req.body);actions.push(b);
+      if(b.action==='sound'){
+        if(window.holdDecision)await new Promise(resolve=>window.releaseDecision=resolve);
+        return Response.json({ok:true,session_id:sid,pending:false,command:window.proposal||null});
+      }
       if(b.action==='end')window.hangupKeepalive=req.keepalive;
       if(variant==='orphan'&&b.action==='start'&&actions.filter(x=>x.action==='start').length===1)
         return Response.json({error:'busy'},{status:409});
@@ -398,3 +403,121 @@ for(const [action,variant] of [['stop','lookahead-slow'],['hang','lookahead-slow
     assert.deepEqual(errors,[]);
   });
 }
+
+for(const engine of [chromium,webkit])test('Soundscape · manual mix, quiet, timer and hangup · '+engine.name(),async t=>{
+  const {page,$,go,snap,errors}=await callPage(t,'scene',engine);
+  await go();await $('#wc-scene').tap();
+  assert.equal(await $('#ws-auto').isChecked(),false);
+  await $('#ws-main').tap();
+  await $('#ws-beds [value=rain]').tap();
+  await snap('opening-'+engine.name());
+  await page.waitForFunction(()=>document.querySelector('#ws-now').textContent==='窗边微光  /  窗雨');
+  await $('#ws-timer').selectOption('20');
+  await snap('scene-'+engine.name());
+  for(const [width,height] of [[320,568],[390,812]]){
+    await page.setViewportSize({width,height});
+    assert.ok(await $('#wc-landscape').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.ok(await $('#wc-hang').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight+1));
+  }
+  await $('#ws-back').tap();await $('#wc-quiet').tap();
+  await snap('strip-'+engine.name());
+  assert.equal(await page.evaluate(()=>mics),0);
+  assert.match(await $('#ws-info').textContent(),/^窗边微光 +\/ +窗雨$/);
+  await $('#ws-toggle').tap();assert.equal(await $('#ws-toggle').textContent(),'继续');
+  await $('#ws-toggle').tap();await $('#ws-info').tap();
+  await page.waitForFunction(()=>document.querySelector('#ws-now').textContent==='窗边微光  /  窗雨');
+  await $('#ws-auto').check();
+  await $('#ws-timer').selectOption('1');
+  await page.evaluate(()=>{
+    const now=performance.now.bind(performance);
+    Object.defineProperty(performance,'now',{value:()=>now()+60500});
+  });
+  await page.waitForFunction(()=>document.querySelector('#ws-timer').value==='0');
+  assert.equal(await $('#ws-main').textContent(),'播放');
+  assert.equal(await $('#ws-bed').isDisabled(),true);
+  assert.equal(await $('#ws-auto').isChecked(),false);
+  await $('#wc-hang').tap();
+  assert.equal(await page.evaluate(()=>fixture.actions.some(a=>a.action==='sound')),false);
+  assert.deepEqual(errors,[]);
+});
+
+test('Soundscape · opt in, duck for both speakers, interrupt only speech and keep manual priority',async t=>{
+  const {page,$,go,type,say,errors}=await callPage(t,'scene');
+  await go();
+  await page.evaluate(()=>{
+    window.proposal={main:['piano'],bed:'rain',minutes:15};
+    window.ramps=[];
+    const proto=AudioParam.prototype,start=proto.setTargetAtTime;
+    proto.setTargetAtTime=function(...args){ramps.push(Math.round(args[0]*1000));return start.apply(this,args);};
+  });
+  await type('说句话。');
+  await page.getByText('晏川在说话',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>fixture.sent[0].scene),undefined);
+  assert.equal(await page.evaluate(()=>fixture.actions.some(a=>a.action==='sound')),false);
+  await say('停一下');
+  await $('#wc-scene').tap();await $('#ws-auto').check();await $('#ws-back').tap();
+  await type('帮我挑个音景。');
+  await page.waitForFunction(()=>ramps.includes(135)&&ramps.includes(210));
+  assert.equal(await page.evaluate(()=>fixture.sent[1].scene.main.state),'stopped');
+  assert.equal(await page.evaluate(()=>fixture.actions.find(a=>a.action==='sound').mid),8);
+  await say('停一下');
+  await page.waitForFunction(()=>ramps.includes(90)&&ramps.includes(450)&&ramps.includes(350));
+  assert.match(await $('#ws-info').textContent(),/窗边微光.*窗雨/);
+  await say('停雨声');assert.equal(await $('#ws-info').textContent(),'窗边微光');
+  await page.evaluate(()=>{window.holdDecision=true;window.proposal={bed:'wind'};});
+  await type('好。');await page.waitForFunction(()=>window.releaseDecision);
+  const report=await page.evaluate(()=>fixture.sent[2].scene);
+  assert.equal(report.main.state,'playing');assert.equal(report.bed.state,'stopped');
+  assert.ok(report.remaining>840&&report.remaining<=900);
+  await $('#ws-stop').tap();await page.evaluate(()=>window.releaseDecision());
+  await page.waitForTimeout(250);
+  assert.equal(await $('#ws-strip').isVisible(),false);
+  await $('#wc-hang').tap();await go();await $('#wc-scene').tap();
+  assert.equal(await $('#ws-auto').isChecked(),false);
+  assert.equal(await $('#ws-main').textContent(),'播放');
+  await $('#wc-hang').tap();assert.deepEqual(errors,[]);
+});
+
+test('Soundscape · local playlist stays on the phone, disconnect requires a gesture',async t=>{
+  const {page,$,go,type,errors}=await callPage(t,'scene');
+  await go();await $('#wc-scene').tap();
+  const buffer=require('node:fs').readFileSync(path.join(__dirname,'window-light.mp3'));
+  await $('#ws-files').setInputFiles(['local-hidden-one','local-hidden-two'].map(s=>({name:s+'.mp3',mimeType:'audio/mpeg',buffer})));
+  assert.equal(await $('#ws-track option').count(),3);
+  await $('#ws-main').tap();
+  await page.waitForFunction(()=>document.querySelector('#ws-now').textContent==='local-hidden-one');
+  await $('#ws-main').tap();assert.match(await $('#ws-now').textContent(),/已暂停/);
+  await $('#ws-main').tap();await $('#ws-next').tap();
+  await page.waitForFunction(()=>document.querySelector('#ws-now').textContent==='local-hidden-two');
+  await $('#ws-auto').check();await $('#ws-back').tap();
+  await type('喜欢这首吗？');await page.waitForFunction(()=>fixture.actions.some(a=>a.action==='sound'));
+  const data=await page.evaluate(()=>({sent:fixture.sent,actions:fixture.actions}));
+  assert.doesNotMatch(JSON.stringify(data),/local-hidden|blob:|\.mp3/);
+  assert.deepEqual(data.sent[0].scene.main,{id:'2',state:'playing'});
+  assert.equal(data.sent[0].scene.count,2);
+  await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+  await $('#wc-resume').waitFor();assert.equal(await $('#ws-strip').isVisible(),false);
+  await $('#wc-resume').tap();await $('#wc-scene:enabled').tap();
+  assert.equal(await $('#ws-auto').isChecked(),false);
+  assert.match(await $('#ws-now').textContent(),/已暂停/);
+  await $('#ws-main').tap();
+  await page.waitForFunction(()=>document.querySelector('#ws-now').textContent==='local-hidden-two');
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await $('#wc-resume').waitFor();
+  await $('#ws-files').setInputFiles({name:'local-hidden-return.mp3',mimeType:'audio/mpeg',buffer});
+  await page.evaluate(()=>{
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await $('#wc-resume').tap();await $('#wc-scene:enabled').tap();
+  assert.equal(await $('#ws-main').textContent(),'播放');
+  assert.match(await $('#ws-track').textContent(),/local-hidden-return/);
+  await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
+  await $('#call-dialog').waitFor({state:'hidden'});
+  assert.equal(await $('#ws-track option').count(),0);
+  assert.doesNotMatch(await $('#wc-landscape').textContent(),/local-hidden/);
+  assert.deepEqual(errors,[]);
+});

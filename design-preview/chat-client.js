@@ -1493,7 +1493,7 @@
         state.sessions.filter(s=>!isSensitive(s.id)).map(s=>s.id):null;
       return request('/app/send',{text:item.text,session_id:id,client_request_id:item.request_id,
         ...(item.burst&&item.count>1?{chat_batch:true}:{}),
-        ...(call?{call:{key:call.key,cue:call.cue,cut:call.cut}}:{}),...(handoff?{handoff}:{}),...(ordinary?{pending_windows:ordinary}:{}),
+        ...(call?{call:{key:call.key,cue:call.cue,cut:call.cut,...(call.scene?{scene:call.scene}:{})}}:{}),...(handoff?{handoff}:{}),...(ordinary?{pending_windows:ordinary}:{}),
         timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(item.attachments.length?{attachments:item.attachments}:{})},'POST',!!item.burst);
     }
     function acceptSend(id,r,item,result,edit,recording){

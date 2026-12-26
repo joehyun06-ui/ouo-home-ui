@@ -28,7 +28,9 @@
     const hasAttachment=v=>v.file||v.fileMissing||v.retainedAttachments?.length;
     const ready=v=>v.canSend&&!hasAttachment(v)&&!v.generationActive&&!v.queueBusy&&!v.outbox;
     const busy=c=>c.turn||c.posting||c.playing;
-    const updateMotion=(c,on)=>{if(valid(c))dialog.dataset.motion=on?'on':'off';};
+    const updateMotion=(c,on)=>{
+      if(valid(c)){dialog.dataset.motion=on?'on':'off';c.scene?.speaking(on&&c.playing);}
+    };
     const label=c=>c.provider==='codex'?'Codex':'API';
     const notice=(err,fallback='连接暂时不可用，请检查网络或返回聊天。')=>({
       busy:'上一通还没结束，正在检查通话状态。',
@@ -398,7 +400,7 @@
     function interrupt(c){
       if(!valid(c))return;
       if(busy(c))c.cut=true;
-      cancelGoodbye(c);stopSound(c);stopTurn(c);
+      c.scene?.invalidate();cancelGoodbye(c);stopSound(c);stopTurn(c);
       if(c.posting)c.cancelPosted=true;
       controls(c);
     }
@@ -416,6 +418,7 @@
     function voiceStart(c){
       if(!live(c))return;
       if(c.auto){clearTimeout(c.auto);c.auto=null;}
+      c.scene?.hearing();
       c.overlap=!!busy(c);
       pauseCandidate(c);
     }
@@ -425,6 +428,9 @@
       const overlap=c.overlap||!!busy(c);
       c.overlap=false;
       const kind=audio.intent(text,overlap),simple=audio.clean(text);
+      if(match!=='review'&&match!=='short'&&c.scene?.voice(simple,overlap)){
+        continueSound(c);controls(c);return;
+      }
       if(kind==='ack'||kind==='empty'||(c.playing&&simple.length>=3&&c.spoken.includes(simple))){
         continueSound(c);controls(c);return;
       }
@@ -461,7 +467,7 @@
       c.mic=audio.capture({
         source:c.source,sense:c.sense,print:c.print,voiceprint:c.voiceprint,enabled,
         onStart:()=>voiceStart(c),
-        onLevel:rms=>{if(!c.playing)updateMotion(c,rms>.008);},
+        onLevel:rms=>{if(rms>.008)c.scene?.hearing();if(!c.playing)updateMotion(c,rms>.008);},
         onInterim:text=>{
           if(!live(c)||c.review)return;
           voiceStart(c);status(c,text.slice(-52));
@@ -509,8 +515,11 @@
     async function submit(c,automatic){
       if(!live(c)||c.posting||c.transcribing||!input.value.trim())return;
       clearTimeout(c.auto);c.auto=null;
-      if(c.quiet)quiet(c,false);
       const text=input.value.trim();
+      if(!automatic&&c.scene?.voice(audio.clean(text),!!busy(c))){
+        cancelDraft(c);controls(c);return;
+      }
+      if(c.quiet)quiet(c,false);
       if(busy(c))interrupt(c);
       if(!ready(c.owner.view())){
         c.review=true;say(c,'上一轮还没结束，文字已保留，稍后点 ↑ 发送。');controls(c);return;
@@ -520,10 +529,11 @@
       c.cut=false;c.posting=true;c.cancelPosted=false;c.signoff=audio.goodbye(text);
       cancelGoodbye(c);cancelDraft(c);c.soft=cue==='soft';say(c,'');controls(c);
       try{
-        const ack=await c.owner.send({question:text,call:{key:c.key,cue,cut,valid:()=>live(c)&&!c.cancelPosted}});
+        const marker=c.scene?.capture();
+        const ack=await c.owner.send({question:text,call:{key:c.key,cue,cut,...(marker?{scene:marker.report}:{}),valid:()=>live(c)&&!c.cancelPosted}});
         if(!valid(c)||!ack)return;
         const id=Number(ack.id||ack.canonical_message_id);
-        c.turn={id,gen:c.provider+'-gen-'+id,ts:Date.now()};
+        c.turn={id,gen:c.provider+'-gen-'+id,ts:Date.now(),marker};
         caption(c,text,'me');
         if(c.cancelPosted||c.paused)stopTurn(c);
       }catch(e){
@@ -554,6 +564,7 @@
         else caption(c,answer.text,'ai');
         captions.scrollTop=captions.scrollHeight;
         if(answer.meta.finish_reason==='completed'&&!answer.incomplete&&!c.quiet){
+          if(turn.marker)void c.scene?.receive(turn.marker,answer.id);
           speak(c,answer.id,answer.text);
         }else{controls(c);say(c,'上一句已停止。');}
         return;
@@ -571,7 +582,7 @@
 
     function pause(c,why){
       if(!valid(c)||c.paused)return;
-      c.paused=true;cancelGoodbye(c);stopMic(c);stopSound(c);audio.playbackSession(c,false);
+      c.paused=true;c.scene?.suspend();cancelGoodbye(c);stopMic(c);stopSound(c);audio.playbackSession(c,false);
       c.turn=null;c.cancelPosted=true;controls(c);say(c,why);
     }
     function tick(c){
@@ -623,6 +634,11 @@
         el('preflight').hidden=true;el('live').hidden=false;
         el('timer').textContent='00:00';el('timer').hidden=false;el('close').hidden=true;
         el('route').textContent=label(c)+' · 网页通话';
+        c.scene=window.GuitingCallScene?.mount({
+          live:()=>live(c),
+          collect:mid=>request(c,'sound',{key:c.key,mid},3500,'scene'),
+          cancel:()=>abort(c,'scene')
+        });
         el('hang').focus({preventScroll:true});controls(c);
         if(c.invite){
           caption(c,c.invite.text,'ai');
@@ -640,7 +656,7 @@
     }
     function finish(c){
       if(current!==c||!c)return;
-      stopRinging(c);current=null;inspection++;
+      stopRinging(c);c.scene?.dispose();current=null;inspection++;
       // Submit the authenticated hangup before tearing down media on pagehide.
       if(c.key&&(c.started||c.starting))void post(c,'end',{key:c.key}).catch(()=>{});
       clearInterval(c.timer);clearTimeout(c.auto);clearTimeout(c.interimTimer);cancelGoodbye(c);
@@ -864,7 +880,7 @@
         const data=await request(c,'ping',{key:c.key});
         if(!valid(c)||document.hidden)return;
         if(c.owner.view().outbox){say(c,'请返回聊天核对上次发送结果。');return;}
-        c.paused=false;c.voice=c.voice&&data.voice;c.pulse=Date.now();say(c,'');startMic(c);controls(c);
+        c.paused=false;c.scene?.unblock();c.voice=c.voice&&data.voice;c.pulse=Date.now();say(c,'');startMic(c);controls(c);
       }catch(e){if(e.message==='expired')expired(c);else say(c,notice(e));}finally{el('resume').disabled=false;}
     };
     el('compose').onsubmit=e=>{
@@ -878,7 +894,7 @@
     }
     input.onfocus=edit;input.oninput=edit;
     el('discard').onclick=()=>{if(current){cancelDraft(current);controls(current);say(current,'');}};
-    dialog.addEventListener('cancel',event=>{event.preventDefault();if(current?.invite&&!current.started)el('decline').click();else close();});
+    dialog.addEventListener('cancel',event=>{event.preventDefault();if(current?.scene?.collapse())return;if(current?.invite&&!current.started)el('decline').click();else close();});
     dialog.addEventListener('close',()=>{if(!dialog.open&&current)close();});
     for(const name of ['guiting:auth-change','guiting:page-change','guiting:privacy-change','guiting:voice-change','pagehide']){
       window.addEventListener(name,()=>{inspection++;close();},true);

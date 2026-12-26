@@ -92,6 +92,7 @@
   <script src="stickers.js" defer></script>
   <link rel="stylesheet" href="web-call.css">
   <script src="call-audio.js" defer></script>
+  <script src="call-scene.js" defer></script>
   <script src="web-call.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
@@ -1363,6 +1364,7 @@
     <div class="wc-shell">
       <header class="wc-top">
         <span id="wc-route">语音通话</span><time id="wc-timer" hidden>00:00</time>
+        <button id="wc-scene" type="button" aria-controls="wc-landscape" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v3m4-8v12m4-15v18m4-14v10m4-6v2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>陪伴音景</button>
         <button id="wc-close" type="button" class="icon-button" aria-label="关闭通话面板"><svg><use href="#i-close"/></svg></button>
       </header>
       <div class="wc-person">
@@ -1407,6 +1409,51 @@
         </div>
       </div>
       <div id="wc-live" hidden>
+        <section id="wc-landscape" aria-label="陪伴音景" hidden>
+          <div class="ws-top">
+            <div><h3>陪伴音景</h3><p id="ws-now" role="status">选一首歌，或留一点雨声。</p></div>
+            <button type="button" id="ws-off" aria-label="停止全部音景">停止</button>
+            <button type="button" id="ws-back">收起</button>
+          </div>
+          <div class="ws-controls">
+            <label class="wc-line" for="ws-auto"><span>允许晏川主动播放</span><input id="ws-auto" type="checkbox" role="switch" autocomplete="off"></label>
+            <p>仅本次通话。共享曲目编号、数量、状态和剩余时间。</p>
+            <div class="ws-heading">
+              <h4>音乐</h4><button type="button" id="ws-pick">＋ 从手机选曲</button>
+              <input id="ws-files" type="file" multiple hidden accept="audio/*">
+            </div>
+            <p id="ws-privacy">最多选 12 首你有权播放的音频。曲名和音频留在本机，挂断后清空歌单。</p>
+            <div class="ws-row">
+              <select id="ws-track" aria-label="选择音乐" aria-describedby="ws-privacy"></select>
+              <button type="button" id="ws-main">播放</button>
+              <button type="button" id="ws-next">下一首</button>
+            </div>
+            <p id="ws-queue" hidden></p>
+            <div class="ws-row ws-volume">
+              <input id="ws-main-level" type="range" min="0" max="100" value="45" aria-label="音乐音量">
+              <output for="ws-main-level" id="ws-main-value">45%</output>
+              <button type="button" id="ws-loop" aria-pressed="true">循环</button>
+            </div>
+            <div class="ws-heading">
+              <h4>环境音</h4><button type="button" id="ws-bed" disabled>暂停</button>
+            </div>
+            <div id="ws-beds" role="group" aria-label="选择环境音"></div>
+            <div class="ws-row ws-volume">
+              <input id="ws-bed-level" type="range" min="0" max="100" value="35" aria-label="环境音音量">
+              <output for="ws-bed-level" id="ws-bed-value">35%</output>
+            </div>
+            <div class="ws-row ws-alarm">
+              <label for="ws-timer">定时淡出</label><span id="ws-left"></span>
+              <select id="ws-timer"></select>
+            </div>
+            <p>可说「暂停音乐」「停雨声」「停止音景」。切后台暂停，停止全部或到时会关闭主动播放。</p>
+          </div>
+        </section>
+        <div id="ws-strip" hidden>
+          <button type="button" id="ws-info" aria-label="查看当前音景"></button>
+          <button type="button" id="ws-toggle">暂停</button>
+          <button type="button" id="ws-stop">停止</button>
+        </div>
         <div class="wc-caption" tabindex="0" aria-label="本次通话字幕" id="wc-captions"></div>
         <div class="wc-assist">
           <button type="button" id="wc-whisper" aria-pressed="false" hidden>耳语</button>

@@ -113,3 +113,57 @@ html.keyboard-open .gt-call[data-phase="live"] .wc-person {margin:0}
 .gt-call[data-phase="ring"] #wc-reason {margin-top:0;max-height:13dvh}
 .gt-call[data-phase="ring"] #wc-source-note {font-size:12px}
 @media(max-height:690px){.gt-call[data-phase="ring"] .wc-person{margin-top:14px}}
+
+/* In-call soundscape. Keep the hang-up control outside the scrollable music sheet. */
+#call-dialog #wc-scene,#call-dialog #ws-strip,#call-dialog .ws-row,
+#call-dialog .ws-top,#call-dialog .ws-heading{display:flex;align-items:center;gap:9px}
+#call-dialog :is(#wc-scene,#wc-landscape,#ws-strip,#ws-files,#ws-toggle,#ws-queue)[hidden]{display:none}
+#call-dialog #wc-scene{min-height:38px;padding-inline:8px;color:var(--gt-text);background:transparent;font-size:13px;gap:6px}
+#call-dialog #wc-scene svg{width:17px;height:17px}
+#call-dialog #wc-scene[data-on=true]:after{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}
+#call-dialog #wc-scene:disabled{opacity:.45}
+#call-dialog[data-scene=open]{height:min(820px,calc(var(--visible-height,100dvh) - 26px))}
+#call-dialog[data-scene=open] .wc-shell{height:100%;min-height:0;box-sizing:border-box}
+#call-dialog[data-scene=open] :is(.wc-person,#wc-captions,#wc-compose,.wc-assist,#wc-scene){display:none}
+#call-dialog[data-scene=open] #wc-live{min-height:0;flex:1}
+#call-dialog[data-scene=open] :is(.wc-top,.wc-dock){flex-shrink:0}
+#call-dialog[data-scene=open] .wc-dock{margin-top:12px}
+#call-dialog[data-scene=open] #wc-notice:not(:empty){margin-top:5px;font-size:12px}
+#call-dialog #wc-landscape{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;flex:1;min-height:0}
+#call-dialog #wc-landscape *{box-sizing:border-box;min-inline-size:0}
+#call-dialog :is(#wc-landscape,#ws-strip) button{min-height:38px;padding:6px 12px;font-size:13px;font-weight:400;line-height:1.4;border-radius:24px;background:var(--wc-faint);color:var(--gt-text)}
+#call-dialog #wc-landscape button:disabled{opacity:.42}
+#call-dialog #wc-landscape button[aria-pressed=true],#call-dialog #ws-main{background:var(--wc-accent);color:var(--gt-on-action)}
+#call-dialog .ws-top,#call-dialog .ws-heading{justify-content:space-between}
+#call-dialog .ws-top{margin:6px 0}
+#call-dialog .ws-top h3{font:500 23px/1.5 var(--gt-font-serif);letter-spacing:.09em;margin:0}
+#call-dialog .ws-top #ws-now{margin:5px 0;line-height:1.6;overflow-wrap:anywhere}
+#call-dialog #wc-landscape .wc-line{font-size:15px;gap:12px}
+#call-dialog #wc-landscape p{line-height:1.55}
+#call-dialog #wc-landscape #ws-auto{min-width:40px}
+#call-dialog .ws-heading{padding-top:7px;margin:8px 0 4px;border-top:1px solid var(--wc-faint)}
+#call-dialog .ws-heading h4{font:500 16px/1.5 var(--gt-font-serif);margin:0;letter-spacing:.13em}
+#call-dialog #ws-pick{background:none;padding-inline-end:1px}
+#call-dialog .ws-row{margin:6px 0}
+#call-dialog .ws-row button,#call-dialog #ws-back{flex:none;white-space:nowrap}
+#call-dialog #ws-track{min-height:39px;max-width:none;flex:1;text-overflow:ellipsis;font-size:14px}
+#call-dialog .ws-volume{min-height:36px}
+#call-dialog .ws-volume input{flex:1;height:32px;padding:0;margin:0;background:none;accent-color:var(--gt-text);cursor:pointer}
+#call-dialog .ws-volume output{width:3.2em;font-size:12px;text-align:center;font-variant-numeric:tabular-nums}
+#call-dialog #ws-beds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+#call-dialog #ws-beds button{padding:7px 1px;font-size:13px;white-space:nowrap}
+#call-dialog .ws-alarm{border-top:1px solid var(--wc-faint);padding-top:12px;font-size:14px;justify-content:space-between}
+#call-dialog #ws-left{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums}
+#call-dialog .ws-top>div{flex:1}
+#call-dialog .ws-top button{flex:none}
+#call-dialog #ws-queue{overflow-wrap:anywhere;max-height:4.8em;overflow:auto}
+#call-dialog #ws-strip{margin:7px 0;gap:7px}
+#call-dialog #ws-strip button{flex:none;min-height:34px;padding:5px 11px}
+#call-dialog #ws-info{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;text-align:left;padding-left:0}
+@media(max-width:540px){
+  #call-dialog[data-scene=open].gt-call[data-phase=live]{height:var(--visible-height,100dvh)}
+}
+@media(max-width:350px){
+  #call-dialog .wc-shell{padding-inline:16px}
+  #call-dialog #ws-beds button{font-size:12px}
+}
