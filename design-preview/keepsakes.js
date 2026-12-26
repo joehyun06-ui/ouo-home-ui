@@ -189,7 +189,7 @@
   function description(item) {
     const ref = item.source.reference;
     if (!ref) return item.source.kind === 'memory' ? '对话记忆 · ' + item.source.asOf : '手写';
-    if (ref.version === 3) return '世界书 · ' + ref.title;
+    if (ref.version === 3) return '别处的我们 · ' + ref.title;
     return (ref.role === 'ai' ? '晏川' : '你') + ' · ' +
       ({snippet:'聊天片段',images:'图片消息',message:'聊天原文',long:'长消息'})[home.category(ref)];
   }
@@ -248,7 +248,7 @@
       }
     } else candidates = rows.filter(item => item.space === 'deep');
     if (!candidates.length) {
-      page.append(muted(source === 'saved' ? '这里还没有可选的收藏。在聊天消息菜单里点「收藏消息」，或在世界书里收藏长文。' : '还没有可以选取的深度收藏。'));
+      page.append(muted(source === 'saved' ? '这里还没有可选的收藏。在聊天消息菜单里点「收藏消息」，或在「别处的我们」里收藏长文。' : '还没有可以选取的深度收藏。'));
       return;
     }
     search(candidates,item => line(item,() => offer(item,() => picker(source)),

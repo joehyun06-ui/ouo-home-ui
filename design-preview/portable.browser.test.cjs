@@ -125,7 +125,7 @@ for(const engine of [chromium,webkit])test('AU favorite opens only its saved edi
   await p.locator('#page-profile [data-open-worlds]').click();
   await press('翻开书页');await press('长文');await press('收藏此版');
   await au.locator('.au-bookmark[aria-pressed=true]').waitFor();
-  await press('关闭世界书');
+  await press('关闭别处的我们');
   routes.book={...first,n:2,total:2,text:'后续的正文不应替代收藏版本',versions:[...first.versions,{n:2,title:'新篇',size:20,kind:'append',parent:1}]};
   await p.reload();
   await p.waitForFunction(()=>window.GuitingLive.active&&document.getElementById('live-login').hidden);

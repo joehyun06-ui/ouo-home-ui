@@ -7,7 +7,7 @@
 })(globalThis,()=>{
   'use strict';
   const labels=Object.freeze({chats:'聊天记录',versions:'消息版本',branches:'分支关系',
-    memories:'长期记忆',worlds:'世界书与长文',settings:'本机设置',attachments:'附件索引',
+    memories:'长期记忆',worlds:'别处的我们与长文',settings:'本机设置',attachments:'附件索引',
     favorites:'收藏',timeline:'时间线'});
   const fields={setting:'世界设定',first:'人物一',second:'人物二',bond:'关系',powers:'能力',events:'事件',
     places:'地点',timeline:'时间线',items:'道具',rules:'边界与规则',threads:'未完情节'};
@@ -198,16 +198,17 @@
       }while(after);
     });
     if(selected('worlds'))await attempt(['worlds'],async()=>{
-      step('正在打开世界书');
+      step('正在打开别处的我们');
       const shelf=await read('/app/au');
       ensure(Array.isArray(shelf.books));
       for(const [i,b] of shelf.books.entries())await attempt(['worlds'],async()=>{
         ensure(/^[a-f0-9]{32}$/.test(b.id)&&Number.isInteger(b.total)&&b.total>=0&&b.total<=500);
         const path='/app/au/'+b.id;
-        step('正在整理世界书 '+(i+1)+' / '+shelf.books.length);
+        step('正在整理别处的我们 '+(i+1)+' / '+shelf.books.length);
         const latest=await read(path);
         ensure(latest.id===b.id&&latest.rev===b.rev&&latest.n===b.total&&latest.fields&&Array.isArray(latest.versions)&&latest.versions.length===b.total);
         const book={...pick(latest,'id title cover rev updated'),fields:pick(latest.fields,Object.keys(fields).join(' ')),versions:[]};
+        if(latest.profile)book.profile=pick(latest.profile,'mode meeting opening lore');
         for(const [j,v] of latest.versions.entries()){
           ensure(v.n===j+1);
           step('正在整理长文版本 '+v.n+' / '+b.total);
@@ -308,6 +309,9 @@
         case 'worlds':
           out.push('### '+f(row.title)+' · R'+f(row.rev));
           for(const [key,name] of Object.entries(fields))if(row.fields[key])out.push('**'+name+'**',body(row.fields[key]));
+          if(row.profile)for(const [key,label] of Object.entries({meeting:'相遇',opening:'开场',lore:'按需设定'})){
+            if(row.profile[key])out.push('**'+label+'**',body(row.profile[key]));
+          }
           for(const v of row.versions)out.push('#### V'+v.n+' '+f(v.title),f(v.kind)+' · 基于 V'+f(v.parent||0)+' · '+f(v.created),body(v.text));
           break;
         case 'settings':out.push(Object.entries(row).map(([key,value])=>'- '+names[key]+'　'+f(value)).join('\n'));break;
@@ -317,7 +321,7 @@
         default:
           if(row.type==='au'){
             out.push('### '+f(row.title)+' · V'+row.source.n+' '+f(row.chapter),f(row.savedAt),
-              '世界书 '+f(row.source.bookId)+' · 仅保存版本位置，正文见「世界书与长文」。');
+              '别处的我们 '+f(row.source.bookId)+' · 仅保存版本位置，正文见「别处的我们与长文」。');
             break;
           }
           out.push('### '+f(row.title||row.tag||'未命名'),f(row.day||row.savedAt||row.created),body(row.text||row.attachmentName||'图片收藏'));

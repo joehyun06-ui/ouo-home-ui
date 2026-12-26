@@ -1548,8 +1548,9 @@
     window.GuitingBlackbox?.check();
     if(!client || !active)return;
     privacy.guard();
-    if(privacy.locked)return;
+    if(privacy.locked){window.GuitingElsewhere?.clear();return;}
     if(privacy.blocked(client.state.active)){
+      window.GuitingElsewhere?.clear();
       mountSteer(null);
       if(shownSession){window.GuitingMarkdown?.settleInk();rememberDraft();shownSession='';nodes.clear();input.value='';renderAttachment(null);}
       $('#messages').replaceChildren();$('#chat-name').textContent='敏感会话';
@@ -1614,6 +1615,7 @@
     $('#live-toolbar').hidden=false;$('#live-toolbar').dataset.status=client.state.status;$('#live-toolbar').dataset.error=String(!!view.error||client.state.storageError);$('#live-status').textContent=status;
     $('#live-toolbar').dataset.idle=String(status===labels.online);
     $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'晏川';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
+    window.GuitingElsewhere?.paint(client.state.active,client.conversationOf(),view.session.title||'',view.messages);
     $('#message-input').readOnly=view.queueBusy||view.sending||!!view.reconciling;
     const draftChanged=input.value!==view.draft;
     if(draftChanged)input.value=view.draft;
@@ -1814,6 +1816,8 @@
     provider:()=>client?.activeProvider()==='codex'?'codex':'api',
     request:(...args)=>relay.request(...args),
     list:()=>ui.showPage('list'),
+    available:id=>Boolean(client?.state.sessions.some(s=>s.id===id&&s.provider!=='invalid')&&!privacy.blocked(id)),
+    toast:t=>ui.toast(t),
     async select(id,from,exact=false){
       const owner=client;
       const available=()=>{
@@ -1824,7 +1828,7 @@
       if(!available())throw Error('busy');
       rememberDraft();
       await owner.refreshSessions();
-      if(!available()||!owner.state.sessions.some(s=>s.id===id))throw Error('busy');
+      if(!available()||privacy.blocked(id)||!owner.state.sessions.some(s=>s.id===id))throw Error('busy');
       await owner.select(id,{exact});
       if(owner!==client||!token)throw Error('changed');
       displayEnd=null;

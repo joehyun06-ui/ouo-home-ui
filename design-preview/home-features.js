@@ -196,8 +196,8 @@
       (!query||`${titleOf(item)} ${favoriteLabel(item)}`.toLocaleLowerCase().includes(query)));
     $('#saved-count').textContent=ready?`${shown.length} / ${visible.length} 条`:'';
     $('#saved-feedback').textContent=loadError||(!ready?'正在读取收藏…':shown.length?'':query?'没有找到匹配的收藏。':
-      filter==='long'?'在世界书的「长文」里收藏当前版本。整条收藏的长消息也会出现在这里。':
-      filter!=='all'?'还没有这类收藏。':'从消息菜单收藏整条或片段，也可以在世界书里收藏长文。');
+      filter==='long'?'在「别处的我们」的「长文」里收藏当前版本。整条收藏的长消息也会出现在这里。':
+      filter!=='all'?'还没有这类收藏。':'从消息菜单收藏整条或片段，也可以在「别处的我们」里收藏长文。');
     for(const item of shown){
       const card=document.createElement('article');card.className='saved-note real-favorite';card.dataset.favoriteId=item.id;
       const edition=item.version===3,images=item.version===2,kind=data.category(item);
@@ -233,7 +233,7 @@
           ui.toast(({reference_busy:'请等当前操作结束后再定位原文',reference_missing:'原消息已不可用，收藏文字仍保留',reference_offline:'这条原文尚未缓存，请联网后再打开',reference_changed:'页面或原文已变化，收藏版本仍保留'})[error.message]||'暂时无法定位原文，请同步后重试');
         }finally{open.disabled=false;open.textContent=caption;}
       });
-      const remove=action('取消收藏',()=>window.GuitingDialogs.askDelete({title:'取消这条收藏？',description:edition?'只移除本机书签，世界书和所有长文版本都会保留。':images?'仅移除本机收藏，原图片消息不会改变。':'将移除当前设备保存的这份文字。聊天原文不会改变。',onDelete:async()=>{
+      const remove=action('取消收藏',()=>window.GuitingDialogs.askDelete({title:'取消这条收藏？',description:edition?'只移除本机书签，别处的我们和所有长文版本都会保留。':images?'仅移除本机收藏，原图片消息不会改变。':'将移除当前设备保存的这份文字。聊天原文不会改变。',onDelete:async()=>{
         try{await track(write(own,()=>own.storage.removeFavorite(item.id)));}catch{throw new Error('未能移除收藏，请稍后重试。');}
       }}));
       actions.append(open);

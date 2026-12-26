@@ -70,7 +70,7 @@
     if(!id)throw Error('invalid_edition');
     const v=book.versions[book.n-1];
     const entry={id,version:3,source:{bookId:book.id,n:book.n,textHash:await hashText(book.text)},
-      title:String(book.title||'世界书').slice(0,240),chapter:String(v.title||'未命名长文').slice(0,240),
+      title:String(book.title||'别处的我们').slice(0,240),chapter:String(v.title||'未命名长文').slice(0,240),
       savedAt:new Date().toISOString()};
     if(origin){
       entry.source.sessionId=origin.sessionId;
