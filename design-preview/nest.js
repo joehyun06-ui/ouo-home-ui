@@ -726,7 +726,8 @@
       !p?.sensitive(own.client.conversationOf(sid));
   }
   async function chatSettings(own,sid,op='get',value,rev){
-    const data=await request(own,'/chat-choices',{sid,op,value,rev});
+    const data=op==='get'?await request(own,'/chat-choices?sid='+encodeURIComponent(sid)):
+      await request(own,'/chat-choices',{sid,op,value,rev});
     if(!permitted(own,sid)||!Number.isSafeInteger(data.rev)||
         !['muted','follow','pending','allow'].every(k=>typeof data[k]==='boolean'))throw Error('unavailable');
     return {...data,sid};
@@ -741,18 +742,24 @@
     if(!permitted(own,sid)||own.client!==client||!['api','codex'].includes(view?.session?.provider)||
         client.state.status!=='online'||$('#app-shell').dataset.page!=='chat')return forgetChoices();
     if(choiceState?.sid!==sid&&choiceState)forgetChoices();
-    const tail=view.messages.findLast(m=>!m.streaming);
-    const key=[sid,tail?.id,view.generationActive].join('|');
+    if(view.chatChoices)rememberChoices(own,view.chatChoices);
+    const latest=view.messages.findLast(m=>m.from==='ai'&&m.kind==='reply'&&!m.streaming);
+    const key=[sid,latest?.id].join('|');
     if(!force&&key===choiceKey)return;
+    const previous=choiceKey;
     choiceKey=key;clearTimeout(refresh);
     const ticket=++generation;
+    // Opening a conversation uses the existing history response. Only a new
+    // assistant turn with permission to change mute can need a fresh read.
+    if(!choiceState||(!choiceState.muted&&!choiceState.allow))return;
+    if(!force&&(!latest||!previous.startsWith(sid+'|')||view.loading))return;
     refresh=setTimeout(async()=>{
       if(ticket!==generation||!permitted(own,sid))return;
       try{
         const v=await chatSettings(own,sid);
         if(ticket===generation)rememberChoices(own,v);
       }catch{if(ticket===generation)choiceKey='';}
-    },tail?.from==='ai'?360:80);
+    },350);
   }
   async function releaseMute(){
     const v=choiceState,own=owner;
@@ -774,7 +781,7 @@
   }
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)forgetChoices();
-    else if(owner)syncChoices(owner.client,owner.client.view(),true);
+    else if(owner)syncChoices(owner.client,owner.client.view());
   });
   function choiceMenu(own,session){
     $('#session-choices')?.remove();

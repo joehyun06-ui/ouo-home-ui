@@ -183,6 +183,11 @@
               cursor=0;continue;
             }
             if(change)r.messageDeletion=change;
+            // Runtime-only controls, deliberately excluded from saved rooms.
+            const mode=data.chat_choices;
+            if(mode&&Number.isSafeInteger(mode.rev)&&mode.rev>0&&typeof mode.muted==='boolean'&&typeof mode.allow==='boolean'){
+              r.chatChoices={sid:id,rev:mode.rev,allow:mode.allow,muted:mode.muted};
+            }
             const rows=data.messages;
             // Reject a mixed/malformed page rather than skipping messages forever.
             if(rows.some(m=>!validMessage(m)||sessionOf(m)!==id||Number(m.id)<=cursor))throw new Error('invalid_history');
