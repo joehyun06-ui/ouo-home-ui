@@ -227,7 +227,17 @@
 #private-room[data-view=reader]:not([data-cover]) .pr-cover::before { aspect-ratio: 21 / 8; }
 #private-room .pr-day-link{display:flex;justify-content:space-between;align-items:center;width:100%;padding:14px 0;margin:2px 0 14px;border-block:1px solid var(--pr-rule);border-radius:0;font-size:17px}
 #private-room .pr-day-link::after{content:'›';font-size:20px}
-#private-room .pr-day-note{font-size:13px;line-height:1.8;color:var(--pr-muted)}
+#private-room[data-view=day] nav {flex-wrap:wrap;gap:0 12px;padding:10px 0 4px}
+#private-room[data-view=day] nav h3 {flex:none;white-space:nowrap;font-size:17px;letter-spacing:.04em}
+#private-room[data-view=day] .pr-choice-switch {
+  width:auto;min-height:44px;margin:0 0 0 auto;padding:0;gap:8px;white-space:nowrap;
+  font:500 13px/1.5 var(--gt-font-sans);color:var(--pr-muted);
+}
+#private-room[data-view=day] .pr-notice {padding:20px 0}
+#private-room[data-view=day] .pr-notice h3 {font-size:15px;margin-bottom:5px}
+#private-room[data-view=day] .pr-notice p,
+#private-room .pr-day-note {font-size:13px;line-height:1.7;color:var(--pr-muted)}
+#private-room .pr-day-note {white-space:pre-line}
 #private-room .pr-day-date{font-size:17px;margin:28px 0 4px}
 #private-room .pr-day-list{padding:0;margin:0 0 18px;list-style:none}
 #private-room .pr-day-list li{display:grid;grid-template-columns:48px 1fr;gap:12px;border-bottom:1px solid var(--pr-rule);padding:15px 0;overflow-wrap:anywhere}

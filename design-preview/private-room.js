@@ -245,8 +245,8 @@
       const nav=node('nav'),sw=button(data.enabled?'记录中':'已关闭',()=>days(data.enabled?'stop':'start',data.rev),'pr-choice-switch');
       sw.setAttribute('role','switch');sw.setAttribute('aria-checked',String(data.enabled));sw.setAttribute('aria-label','记录晏川的一天');
       nav.append(node('h3','晏川的一天'),sw);body.append(nav);
-      body.append(node('p','开启后只记成功的浏览、收藏、留言和留条。最多保留最近 300 条，关闭后旧记录仍可看。','pr-day-note'));
-      if(!data.entries.length)notice(data.enabled?'今天还没有记录':'从开启那一刻算起','这里不补写过去，也不摘录对话和日记。');
+      body.append(node('p','只记成功的浏览、收藏、留言和留条。\n保留最近 300 条，关闭后仍可查看。','pr-day-note'));
+      if(!data.entries.length)notice(data.enabled?'今天还没有记录':'从开启那一刻算起','不补记过去，不摘录对话和日记。');
       let day='',list;
       for(const entry of data.entries){
         if(!Number.isSafeInteger(entry.at)||typeof entry.event!=='string'||typeof entry.detail!=='string')throw Error();

@@ -74,7 +74,17 @@ for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow 
     await see('还没有留下日记');
     await click('晏川的一天');await see('从开启那一刻算起');
     const record=room.getByRole('switch',{name:'记录晏川的一天'});
+    async function checkDayHeader(){
+      const title=room.getByRole('heading',{name:'晏川的一天',exact:true});
+      const h=await title.boundingBox(),s=await record.boundingBox();
+      assert.ok(h.height<=await title.evaluate(el=>parseFloat(getComputedStyle(el).lineHeight)+1),'one-line title');
+      assert.ok(h.x+h.width+6<=s.x,'room between title and switch');
+      assert.ok(Math.abs(h.y+h.height/2-s.y-s.height/2)<2,'vertically aligned');
+      assert.ok(s.height>=44,'touch target');
+    }
+    await checkDayHeader();
     await record.click();await see('一只纸鸢');await see('读了网页 · 自唤醒');
+    await checkDayHeader();
     assert.equal(await room.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
     p.once('dialog',d=>d.accept());await click('清空一天记录');await see('从开启那一刻算起');
     await room.locator('#pr-back').click();await see('还没有留下日记');
