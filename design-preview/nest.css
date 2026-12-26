@@ -209,3 +209,8 @@ html[data-nest="on"] :is(#model-button,#chat-route,#mcp-chat-button,#session-bud
   display:block;width:fit-content;margin:0 auto 6px;min-height:36px;padding:6px 16px;border:0;
   color:var(--ink);font-size:13px;border-radius:24px;background:color-mix(in srgb,var(--ink) 8%,var(--gt-canvas));
 }
+
+#nest-dialog .nest-wake-attention .nest-giving{margin-bottom:0;min-height:44px}
+#nest-dialog .nest-wake-detail{margin:0 2px 14px;font-size:13px;color:var(--muted)}
+#nest-dialog .nest-wake-detail summary{cursor:pointer;line-height:42px;color:var(--gt-link)}
+#nest-dialog .nest-wake-detail p{font-size:13px;line-height:1.7;margin:0 0 8px}

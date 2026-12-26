@@ -840,7 +840,7 @@
         if(payload?.mode==='codex'&&!lookup(session.id))return status('请重新打开可用的 Codex 会话。');
         if(payload)busy(true);else status('正在读取…');
         try{
-          const {target,enabled,surf,surf_rev,surf_ready}=await request(own,'/wake',payload);
+          const {target,enabled,surf,surf_rev,surf_ready,attention,attention_rev}=await request(own,'/wake',payload);
           if(!valid())return;
           if(!target||!['codex','paused','api'].includes(target.mode)||typeof enabled!=='boolean')throw Error('load');
           busy(false);status('');
@@ -863,13 +863,25 @@
           choice('api','','原有 API 会话','沿用原来的会话，消耗 API 额度。');
           choice('paused','','暂停自唤醒','停止后续唤醒，保留正常聊天和信箱。');
           body.replaceChildren(currentChoice,actions,el('p','wake-help','主动消息沿用原有通知渠道。想让晏川安静地留纸条，可以在「信箱」开启「允许晏川主动留东西」。'));
+          if(typeof attention==='boolean'&&Number.isSafeInteger(attention_rev)){
+            const control=toggleRow('持续情境与字条',attention,()=>{
+              if(attention&&!window.confirm('关闭并清空 API 和 Codex 的短期情境与字条？原有自唤醒、泡泡和信件会保留。'))return;
+              load({attention:!attention,attention_rev});
+            },'仅限选中的会话。API 和 Codex 分开存，各留 3 条，最长 24 小时。关闭即清空。','wake-attention-help');
+            const detail=el('details','wake-detail');
+            detail.append(el('summary','','醒来可以做什么'),el('p','',
+              '字条和发给晏川的泡泡邀请可以让他提前醒来。他可以接着聊、回泡泡，也可以休息。选看一条邀请时会额外调用一次当前模型。只留在这里的留言不会发给他。'),
+              el('p','','珍藏、冲浪和留信各用原来的开关。连续两次安静后，第三次仍会准备一条消息，发送受冷却限制。'));
+            body.insertBefore(row('wake-attention',control,detail),body.lastChild);
+          }
           if(typeof surf==='boolean'&&Number.isSafeInteger(surf_rev)){
             const description='随当前唤醒目标生效。晏川偶尔会到檐廊浏览公开网页，有趣时可以带回来聊。使用所选模型的额度。';
             const control=toggleRow('主动冲浪',surf,()=>load({surf:!surf,surf_rev}),
               description+(surf_ready?'':' 檐廊暂不可用，恢复后再浏览。'),'wake-surf-help');
             body.insertBefore(control,body.lastChild);
           }
-          if(payload&&'surf' in payload)status(surf?'冲浪偏好已保存，随自唤醒生效。':'已关闭主动冲浪。');
+          if(payload&&'attention' in payload)status(attention?'已开启，随自唤醒生效。':'已关闭并清空短期情境与字条。');
+          else if(payload&&'surf' in payload)status(surf?'冲浪偏好已保存，随自唤醒生效。':'已关闭主动冲浪。');
           else if(payload)status(enabled?'选择已保存。':'选择已保存，服务器总开关仍未开启。');
         }catch(e){
           if(!valid())return;

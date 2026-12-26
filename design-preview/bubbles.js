@@ -223,7 +223,7 @@
       const container=group('bb-mode'),session=owner.client.state.sessions.find(x=>x.id===owner.client.conversationOf(sid));
       const info=group('',el('strong','','晏川主动珍藏'),hint(session?.title||'当前对话'));
       const toggle=button('读取中',null,'bb-toggle');toggle.disabled=true;
-      const note=hint('仅此对话。开启后，晏川可以挑几句刚聊过的原话，写下理由，选好分类放进秘密抽屉。');
+      const note=hint('仅此对话。晏川可以挑几句原话，写下理由放进秘密抽屉。若开启持续情境，醒来时也能珍藏。');
       const render=value=>{
         if(!current(signal))return;
         toggle.disabled=false;toggle.textContent=value.enabled?'已开启':'已关闭';
@@ -409,7 +409,7 @@
               });
               for(const f of [label.input,preface.input,invite.input])f.oninput=update;
               page.append(label.wrap,notes.wrap,preface.wrap,picker,previews,invite.wrap,
-                hint('勾选后，原对话下次聊天时会把原话摘录交给晏川。照片、分类、理由和我的前情只留在这里。'));
+                hint('勾选后，原对话下次聊天或开启持续情境后的唤醒可以递交原话摘录。照片、分类、理由和我的前情只留在这里。'));
             }else if(existing.ask||existing.comments.some(c=>c.pending)){
               page.append(hint('追加后会取消未完成的邀请，之前的留言不会带着新原话发出。'));
             }
@@ -495,7 +495,7 @@
       function update(){
         submit.disabled=!input.input.value.trim();
         dirty=!!input.input.value||share.input.checked;
-        privacy.textContent=share.input.checked?'在原对话聊天时，只递一次这条留言和原话摘录。照片、前情和其他留言不会一起带去。':'只留在这里。';
+        privacy.textContent=share.input.checked?'只递一次这条留言和原话摘录。开启持续情境后，晏川也能在唤醒时看。照片、前情和其他留言不会带去。':'只留在这里。';
       }
       input.input.oninput=share.input.onchange=update;update();
       const tree=group('bb-thread');
@@ -548,12 +548,12 @@
       const tools=row(button('编辑分类、理由和前情',()=>{if(abandon())edit(b);}));
       if(b.ask||available(owner,b.sid)&&!preface){
         tools.append(button(b.ask?'取消邀请':'请晏川补写前情',()=>{
-          if(b.ask||window.confirm('原对话下次聊天时，把这段原话的摘录交给晏川写前情？照片和你的前情只留在这里。'))
+          if(b.ask||window.confirm('请晏川在原对话聊天时或开启持续情境后的唤醒中补写前情？只递交原话摘录。照片和你的前情只留在这里。'))
             act(b,'ask',{value:!b.ask});
         }));
       }
       page.append(tools);
-      if(b.ask)page.append(hint('已邀请晏川，下次在原对话聊天时可以补写。'));
+      if(b.ask)page.append(hint('已邀请晏川补写前情。'));
       const transcript=group('bb-transcript');
       for(const line of b.lines)transcript.append(group('',hint(author(line.role)+(line.excerpt?' · 片段':'')),el('p','bb-text',line.text)));
       page.append(transcript);

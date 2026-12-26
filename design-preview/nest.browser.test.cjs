@@ -392,7 +392,7 @@ for(const engine of [chromium,webkit]) test('A quiet envelope is opened only on 
 for(const engine of [chromium,webkit])test('Select exactly one wake target from the signed-in chat in '+engine.name(),{timeout:45000},async()=>{
   const server=createPreview({fixture:false}),serve=server.listeners('request')[0],errors=[],writes=[];
   const sessions=[{id:'native',provider:'codex',title:'夜读'},{id:'ordinary',provider:'api',title:'日常'}];
-  let target={mode:'api',sid:'',rev:0},enabled=false,problem='',browser,surf=false,surf_rev=0;
+  let target={mode:'api',sid:'',rev:0},enabled=false,problem='',browser,surf=false,surf_rev=0,attention=false,attention_rev=0;
   let choiceReads=0;
   const permissions={muted:false,allow:false,follow:false,pending:false,rev:0};
   server.removeAllListeners('request');server.on('request',async(req,res)=>{
@@ -425,9 +425,10 @@ for(const engine of [chromium,webkit])test('Select exactly one wake target from 
         const bytes=[];for await(const chunk of req)bytes.push(chunk);
         const data=JSON.parse(Buffer.concat(bytes));writes.push(data);
         if(problem)return json({ok:false,error:problem},409);
-        if('surf' in data){surf=data.surf;surf_rev++;}else target={...data,rev:data.rev+1};
+        if('attention' in data){attention=data.attention;attention_rev++;}
+        else if('surf' in data){surf=data.surf;surf_rev++;}else target={...data,rev:data.rev+1};
       }
-      return json({ok:true,contract_version:1,target,enabled,surf,surf_rev,surf_ready:true});
+      return json({ok:true,contract_version:1,target,enabled,surf,surf_rev,surf_ready:true,attention,attention_rev});
     }
     if(p==='/app/brain')return json({target:'loop'});
     if(p==='/provider/status')return json({connected:false});
@@ -475,6 +476,18 @@ for(const engine of [chromium,webkit])test('Select exactly one wake target from 
     assert.deepEqual(writes.at(-1),{mode:'paused',sid:'',rev:1});
     await choice('原有 API 会话').tap();await loc('.nest-wake-current h3').getByText('原有 API 会话').waitFor();
     assert.deepEqual(writes.at(-1),{mode:'api',sid:'',rev:2});
+    const cues=dlg.getByRole('switch',{name:'持续情境与字条'});
+    assert.equal(await cues.getAttribute('aria-checked'),'false');
+    await dlg.getByText('醒来可以做什么').tap();
+    assert.equal(await loc('#nest-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    await cues.tap();await status.getByText(/已开启，随自唤醒/).waitFor();
+    assert.deepEqual(writes.at(-1),{attention:true,attention_rev:0});
+    assert.equal(await cues.getAttribute('aria-checked'),'true');
+    page.once('dialog',d=>d.dismiss());await cues.tap();
+    assert.equal(await cues.getAttribute('aria-checked'),'true');
+    page.once('dialog',d=>d.accept());await cues.tap();await status.getByText(/已关闭并清空/).waitFor();
+    assert.deepEqual(writes.at(-1),{attention:false,attention_rev:1});
+    assert.equal(await choice('原有 API 会话').isDisabled(),true);
     const surfSwitch=dlg.getByRole('switch',{name:'主动冲浪'});
     assert.equal(await surfSwitch.getAttribute('aria-checked'),'false');
     await surfSwitch.tap();await status.getByText(/冲浪偏好已保存/).waitFor();
