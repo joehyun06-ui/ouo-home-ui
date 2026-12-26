@@ -809,6 +809,20 @@
             '你们只能发表情、表情包和颜文字。双方都能解除，期间暂停本窗的主动消息。','mute-help'),
             toggleRow('允许晏川主动开启禁言',v.allow,change('allow'),
             '开启后，晏川也能在聊天中发起。你随时可以解除。','allow-mute-help'));
+          const t=v.time_sense;
+          if(t&&Number.isSafeInteger(t.rev)&&typeof t.editing==='boolean'&&typeof t.life==='boolean'){
+            const rows=[
+              toggleRow('编辑时间',t.editing,()=>load('editing',!t.editing,t.rev),
+                '发送文字时，随消息保存从动笔到发送的总时长和活跃编辑估时。停顿超过 5 秒或切到后台只计入总时长。不会上传未发送的内容。','time-editing'),
+              toggleRow('生活时间',t.life,()=>load('life',!t.life,t.rev),
+                '你说要去做什么，晏川可以记下大约要多久。只在聊天和原有自唤醒时看一眼，不额外唤醒。最多同时三件，超过预计时长两倍就忘记，关闭即清空。','time-life')
+            ];
+            if(t.life&&Array.isArray(t.activities)&&t.activities.length){
+              for(const a of t.activities)rows.push(el('small','',a.what+' · 已过'+a.elapsed+' · 估计'+a.minutes+'分钟'));
+              rows.push(btn('清空生活时间',()=>load('clear_life',false,t.rev),'wake-option'));
+            }
+            panel.prepend(...rows);
+          }
           const pace=v.rhythm;
           if(pace&&Number.isSafeInteger(pace.rev)){
             const option=(key,label,hint)=>toggleRow(label,pace[key]===true,

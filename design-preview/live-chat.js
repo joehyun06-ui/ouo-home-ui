@@ -139,6 +139,27 @@
   // Textarea ownership follows the rendered session, including the frame between
   // selecting another row and rendering it. Never write the old text to a new ID.
   function rememberDraft(){if(client&&shownSession)client.draft(input.value,file,shownSession);}
+  const editTimer=window.GuitingChat.createEditTimer();
+  let startedEmpty=false;
+  function editScope(){
+    const revision=client?.editRevision(shownSession);
+    if(revision&&token&&!file&&!privacy.busy&&!currentBlocked()&&liveChatVisible())
+      return shownSession+'#'+revision;
+  }
+  input.addEventListener('beforeinput',event=>{startedEmpty=event.isTrusted&&!!client?.editRevision(shownSession)&&!input.value.trim();});
+  input.addEventListener('input',event=>{
+    if(!event.isTrusted||document.hidden)editTimer.reset();
+    else {
+      const scope=editScope();
+      if(scope)editTimer.input(scope,!input.value.trim(),startedEmpty);
+      else editTimer.reset();
+    }
+    startedEmpty=false;
+  });
+  for(const name of ['blur','pagehide','guiting:page-change'])window.addEventListener(name,editTimer.pause);
+  input.addEventListener('blur',editTimer.pause);
+  document.addEventListener('visibilitychange',editTimer.pause);
+  for(const name of ['guiting:auth-change','guiting:privacy-change'])window.addEventListener(name,editTimer.reset);
   // Draft content stays in the composer. This timer holds only an enum,
   // a local peak, and the identity of the last already delivered turn.
   let episode=null,signalStamp=0;
@@ -1589,7 +1610,7 @@
       $('#live-login').hidden=true;$('#live-settings').hidden=false;
       if(!loginSaved)rememberLogin();
     }
-    if(changedSession){window.GuitingMarkdown?.settleInk();forgetEpisode();resetTraceInput();shownSession=client.state.active;displayCount=100;displayEnd=null;nodes.clear();$('#messages').replaceChildren();}
+    if(changedSession){editTimer.reset();window.GuitingMarkdown?.settleInk();forgetEpisode();resetTraceInput();shownSession=client.state.active;displayCount=100;displayEnd=null;nodes.clear();$('#messages').replaceChildren();}
     const labels={connecting:'正在连接…',online:'已连接',reconnecting:'连接中断，正在恢复…',offline:'离线 · 已保留草稿'};
     let status=labels[client.state.status] || '正在连接…';
     if(view.loading)status='正在同步聊天记录…';
@@ -1689,10 +1710,12 @@
     if(privacy.busy||currentBlocked()||!client||shownSession!==client.state.active||client.view().generationActive||
        client.view().queueBusy||window.GuitingNest?.preventWords?.(client,input.value,file))return;
     rememberDraft();displayEnd=null;forgetEpisode(true);resetTraceInput();
-    const collected=client.collectBurst();
-    if(collected===true){input.value='';resize();scheduleRender();return;}
+    const timing=editTimer.sample(editScope());
+    const collected=client.collectBurst(timing);
+    if(collected===true){editTimer.reset();input.value='';resize();scheduleRender();return;}
     if(collected==='wait'){ui.toast('正在送出前面的消息，这条还在输入框里。');return;}
-    try{await client.send();}catch(error){ui.toast(errorText(error));}
+    editTimer.reset();
+    try{await client.send({timing});}catch(error){ui.toast(errorText(error));}
   }
   function attach(next){if(!next || !client)return;if(!client.view().canAttachImage){ui.toast('此连接尚未启用图片，请刷新连接后重试');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}

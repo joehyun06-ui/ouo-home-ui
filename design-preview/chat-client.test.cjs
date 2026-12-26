@@ -1052,3 +1052,48 @@ test('a burst waits for a draft but its first submission has a fixed twenty seco
     assert.equal(c.view().draft,'还没有发送');
   }finally{await c.close();}
 });
+
+test('edit clock ignores restored text, idle gaps, background and different owners',()=>{
+  let elapsed=0;
+  const t=require('./chat-client.js').createEditTimer(()=>elapsed,()=>elapsed);
+  t.input(undefined,false,true);
+  t.input('a#1',false,false);
+  assert.equal(t.sample('a#1'),undefined);
+  t.input('a#1',false,true);elapsed=400;t.input('a#1',false,false);
+  elapsed+=8000;t.input('a#1',false,false);
+  t.pause();elapsed+=1200;t.input('a#1',false,false);
+  elapsed+=900;t.input('a#1',false,false);elapsed+=2500;
+  assert.deepEqual(t.sample('a#1'),{draft_wall_ms:13000,active_typing_ms:1300});
+  for(const key of ['a#2','b#1',undefined])assert.equal(t.sample(key),undefined);
+  t.input('a#1',true,false);assert.equal(t.sample('a#1'),undefined);
+  t.input('a#1',false,true);elapsed+=86400001;assert.equal(t.sample('a#1'),undefined);
+  t.reset();assert.equal(t.sample('a#1'),undefined);
+});
+
+test('only submitted durations are aggregated under a current opt-in, outside the journal',async()=>{
+  const sends=[],time_sense={rev:2,editing:true,life:true,activities:[{what:'transient'}]};
+  const f=fixture((path,opts)=>{
+    if(path.startsWith('/app/history'))return {messages:[],chat_rhythm:rhythm,time_sense};
+    if(path==='/app/send'){sends.push(JSON.parse(opts.body));return {id:18+sends.length};}
+  });
+  const c=f.client;
+  f.storage.journal=v=>{f.storage.receipt=structuredClone(v);};
+  try{
+    await c.start();f.streams.at(-1).onopen();
+    assert.equal(c.view().timeSense.activities,undefined);
+    for(const text of ['one','two']){
+      c.draft(text);
+      assert.equal(c.collectBurst({draft_wall_ms:4800,active_typing_ms:3000,unknown:'drop'}),true);
+    }
+    c.draft('private');
+    assert.equal(sends.length,0);
+    assert.doesNotMatch(JSON.stringify(f.storage.receipt),/active_typing|draft_wall_ms|transient/);
+    await c.flushBurst(c.state.active);
+    assert.deepEqual(sends[0].time_sense,{rev:2,parts:2,draft_wall_ms:9600,active_typing_ms:6000});
+    assert.doesNotMatch(JSON.stringify(sends),/private|unknown/);
+    c.draft('three');c.collectBurst({draft_wall_ms:1200,active_typing_ms:111});
+    c.rememberRhythm(c.state.active,null,{time_sense:{rev:3,editing:false,life:false}});
+    await c.flushBurst(c.state.active);
+    assert.equal(sends[1].time_sense,undefined);
+  }finally{await c.close();}
+});

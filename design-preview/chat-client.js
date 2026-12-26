@@ -7,6 +7,32 @@
   else root.GuitingChat=exported;
 })(globalThis,(contextCopy,contextStages,continuousChat,continuationLinks,hashText) => {
   'use strict';
+  // Memory only. Count gaps between nearby edits, never an idle tail,
+  // focus loss, a submit delay or any text. Wall time includes interruptions.
+  function createEditTimer(wall=()=>Date.now(),tick=()=>performance.now()){
+    let draft;
+    const reset=()=>{draft=undefined;};
+    const pause=()=>{if(draft)draft.last=null;};
+    function input(scope,empty,wasEmpty){
+      if(!scope||empty){reset();return;}
+      const t=tick();
+      if(wasEmpty){
+        draft={scope,start:wall(),last:t,active:0};
+        return;
+      }
+      if(draft?.scope!==scope){reset();return;}
+      const delta=t-draft.last;
+      if(draft.last!==null&&delta>0&&delta<=5000)draft.active+=delta;
+      draft.last=t;
+    }
+    function sample(scope){
+      if(!scope||scope!==draft?.scope)return;
+      const elapsed=wall()-draft.start;
+      if(!Number.isSafeInteger(elapsed)||elapsed<0||elapsed>86400000)return;
+      return {draft_wall_ms:elapsed,active_typing_ms:Math.min(elapsed,Math.round(draft.active))};
+    }
+    return {input,pause,reset,sample};
+  }
   const LEGACY='__legacy__', PAGE=500;
   const sessionOf=m=>String(m?.meta?.api_session || LEGACY);
   const providerOf=s=>s && ['api','codex'].includes(s.provider) ? s.provider : 'invalid';
@@ -185,6 +211,7 @@
             }
             if(change)r.messageDeletion=change;
             // Runtime-only controls, deliberately excluded from saved rooms.
+            rememberTime(id,data.time_sense);
             rememberRhythm(id,data.chat_rhythm);
             const mode=data.chat_choices;
             if(mode&&Number.isSafeInteger(mode.rev)&&mode.rev>0&&mode.rev>=(r.chatChoices?.rev||0)&&typeof mode.muted==='boolean'&&typeof mode.allow==='boolean'){
@@ -1422,7 +1449,34 @@
       if(typeof uploaded.url!=='string')throw Error('upload_failed');
       return uploaded;
     }
+    function editRevision(id){
+      const r=rooms.get(id);
+      if(id===state.active&&r?.timeSense?.editing&&!r.chatChoices?.muted&&!r.file&&!r.fileMissing&&
+          !r.retainedAttachments.length&&!isSensitive(id)&&!isSensitive(conversationOf(id)))return r.timeSense.rev;
+    }
+    function rememberTime(id,opts){
+      if(!opts||!Number.isSafeInteger(opts.rev)||opts.rev<1||
+         typeof opts.life!=='boolean'||typeof opts.editing!=='boolean')return;
+      const r=room(id);
+      if(opts.rev>=(r.timeSense?.rev||0))r.timeSense={rev:opts.rev,life:opts.life,editing:opts.editing};
+    }
+    // Submitted lines only. Never journal timings, or attach them to retries.
+    const submittedTimes=new WeakMap();
+    function submission(id,timing,prior){
+      const r=room(id),opts=r.timeSense;
+      if(!(opts?.life||opts?.editing)||r.chatChoices?.muted||isSensitive(id)||isSensitive(conversationOf(id)))return;
+      const rev=opts.rev;
+      if(prior&&prior.rev!==rev)return;
+      const wall=timing?.draft_wall_ms,active=timing?.active_typing_ms;
+      if(opts.editing&&(!prior||prior.parts)&&Number.isSafeInteger(wall)&&Number.isSafeInteger(active)&&
+          active>=0&&active<=wall&&wall+(prior?.draft_wall_ms||0)<=86400000){
+        return {rev,parts:(prior?.parts||0)+1,draft_wall_ms:(prior?.draft_wall_ms||0)+wall,
+          active_typing_ms:(prior?.active_typing_ms||0)+active};
+      }
+      if(opts.life)return {rev};
+    }
     function rememberRhythm(id,opts,mode){
+      rememberTime(id,mode?.time_sense);
       const r=room(id);
       if(mode&&Number.isSafeInteger(mode.rev)&&mode.rev>=(r.chatChoices?.rev||0)){
         r.chatChoices={sid:id,rev:mode.rev,muted:mode.muted,allow:mode.allow};
@@ -1434,7 +1488,7 @@
     }
     // Keep submitted lines in the regular receipt journal, separate from
     // the editable draft. A reload never replays a possible delivery.
-    function collectBurst(){
+    function collectBurst(timing){
       const id=state.active,r=room(id),v=view(id),line=r.draft.trim();
       const prior=v.collecting?r.outbox:null;
       const text=prior?prior.text+'|||'+line:line;
@@ -1446,6 +1500,8 @@
       }
       const item=r.outbox=prior||{burst:true,phase:'buffered',request_id:crypto.randomUUID(),file:null,attachments:[],
         since:r.cursor,ts:new Date(now()).toISOString(),deadline:now()+20000,count:0};
+      const earlier=submittedTimes.get(item);
+      submittedTimes.set(item,prior&&!earlier?undefined:submission(id,timing,earlier));
       item.text=text;item.count++;r.draft='';
       persist();notify();
       clearTimeout(burstTimers.get(id));
@@ -1475,7 +1531,7 @@
         }
         if(closed||rooms.get(id)!==r||r.outbox!==item)return;
         posted=true;
-        const delivery=sendPost(id,item);
+        const delivery=sendPost(id,item,null,null,null,submittedTimes.get(item));
         notify();
         const result=await delivery;
         if(closed||rooms.get(id)!==r||r.outbox!==item)return;
@@ -1487,11 +1543,15 @@
       persist(true);notify();
       if(posted&&!paused)void sync(id).catch(()=>{});
     }
-    function sendPost(id,item,handoff,call,record){
+    function sendPost(id,item,handoff,call,record,submitted){
+      const r=room(id);
+      const timing=submitted&&submitted.rev===r.timeSense?.rev&&!r.chatChoices?.muted&&
+        !isSensitive(id)&&!isSensitive(conversationOf(id))&&!item.attachments.length&&!handoff&&!call&&!record;
       // Limit this turn to ordinary windows without sending any locked window IDs.
       const ordinary=isSensitive(id)?[]:state.sessions.some(s=>isSensitive(s.id))?
         state.sessions.filter(s=>!isSensitive(s.id)).map(s=>s.id):null;
       return request('/app/send',{text:item.text,session_id:id,client_request_id:item.request_id,
+        ...(timing?{time_sense:submitted}:{}),
         ...(item.burst&&item.count>1?{chat_batch:true}:{}),
         ...(record?.gift?{song_gift:record.gift}:{}),
         ...(call?{call:{key:call.key,cue:call.cue,cut:call.cut,...(call.scene?{scene:call.scene}:{})}}:{}),...(handoff?{handoff}:{}),...(ordinary?{pending_windows:ordinary}:{}),
@@ -1546,7 +1606,8 @@
       if(!current())throw new Error('send_reconcile_changed');
       return candidate;
     }
-    async function send({retainedAttachments,edit,handoff,question,call,watch,record}={}) {
+    async function send({retainedAttachments,edit,handoff,question,call,watch,record,timing}={}) {
+      const submitted=!(edit||handoff||question||call||watch||record||retainedAttachments)&&submission(state.active,timing);
       const id=state.active,r=room(id), text=(handoff||call||watch||record)?String(question||'').trim():r.draft.trim(), file=watch?watch.frame:r.file;
       if(r.outbox?.phase==='buffered'){void flushBurst(id);throw Error('send_unavailable');}
       if(record&&(call||handoff||watch||edit||retainedAttachments||file||r.fileMissing||r.retainedAttachments.length||
@@ -1597,7 +1658,7 @@
         const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
         const result=recording
           ? await request(`/app/sessions/${encodeURIComponent(id)}/voice/reuse`,{text,request_id:item.request_id,timezone,attachment:attachments[0]})
-          : await sendPost(id,item,handoff,call,record);
+          : await sendPost(id,item,handoff,call,record,submitted);
         if(closed)return;
         acceptSend(id,r,item,result,edit,recording);
         r.outbox=null;
@@ -1669,8 +1730,8 @@
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,rememberRhythm,collectBurst,flushBurst,privacyFamily,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,enqueue,pendingAction,reloadPending,queueSignal:storage?.queueSignal,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,sharedHistory,
+    return {state,start,sync,editRevision,rememberRhythm,collectBurst,flushBurst,privacyFamily,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,enqueue,pendingAction,reloadPending,queueSignal:storage?.queueSignal,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,sharedHistory,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,steerGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
-  return {create,LEGACY,providerOf,isRecording,transcriptOf};
+  return {create,createEditTimer,LEGACY,providerOf,isRecording,transcriptOf};
 });
