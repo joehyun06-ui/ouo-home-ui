@@ -17,7 +17,8 @@ for(const engine of [chromium,webkit])test('blackbox · '+engine.name(),{timeout
   const session={id:'a',title:'庭院方案 · 第二页',provider:engine===webkit?'codex':'api',delete_allowed:engine!==webkit};
   const v={ok:true,enabled:false,revision:0,remaining_ms:0};
   const why='迟到的白纸船';
-  let delay=0;
+  const tone={mood:'慵懒',desire:82,restraint:94,focus:'靠近',afterglow:true,baseline:false};
+  let delay=0,toneDelay=0;
   let browser,page;
   try{
     browser=await engine.launch({headless:true});
@@ -37,6 +38,12 @@ for(const engine of [chromium,webkit])test('blackbox · '+engine.name(),{timeout
         const q=req.postDataJSON();
         assert.equal(req.headers().authorization,'Bearer browser-fixture-secret');
         assert.equal(q.session,'a');posts.push(q);
+        if(q.op==='tone'){
+          assert.deepEqual(q,{op:'tone',session:'a'});
+          assert.ok(v.enabled);
+          if(toneDelay)await new Promise(ok=>setTimeout(ok,toneDelay));
+          return json({ok:true,tone});
+        }
         if(q.op!=='state')assert.equal(q.revision,v.revision++);
         if(q.op==='enable')v.enabled=true;
         if(q.op==='disable')v.enabled=false;
@@ -66,13 +73,33 @@ for(const engine of [chromium,webkit])test('blackbox · '+engine.name(),{timeout
     await msg.waitFor();await p.waitForFunction(()=>document.querySelector('#live-toolbar').dataset.status==='online');
     assert.equal(posts.length,0);
     await open();await button('在本窗口开启').waitFor();await fit('off');
+    const toggle=button('此刻的我'),details=panel.locator('#blackbox-readings');
+    assert.equal(await toggle.isVisible(),false);
     await button('在本窗口开启').click();await button('放进输入框').waitFor();await fit('closed');
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+    assert.equal(posts.some(x=>x.op==='tone'),false);
+    await toggle.click();await details.getByText('慵懒').waitFor();await fit('summary');
+    assert.deepEqual(await details.locator('strong').allTextContents(),['慵懒','82','94','想靠近你','仍在']);
+    assert.deepEqual(await details.locator('i').evaluateAll(nodes=>nodes.map(n=>n.style.width)),['82%','94%']);
+    assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+    assert.ok(!(await panel.textContent()).includes(why));
+    assert.ok(!await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('慵懒')));
+    assert.equal(sent.length,0);
+    await toggle.click();assert.equal(await details.textContent(),'');
+    toneDelay=800;
+    await toggle.click();await toggle.click();await p.waitForTimeout(900);
+    assert.equal(await details.textContent(),'');
+    toneDelay=0;
+    tone.baseline=true;tone.mood='平静';tone.desire=35;tone.restraint=55;tone.focus='无';tone.afterglow=false;
+    await toggle.click();await details.getByText(/初始值/).waitFor();await fit('initial');
     await button('放进输入框').click();await panel.waitFor({state:'hidden'});
+    assert.equal(await details.textContent(),'');
     const field=p.locator('#message-input');
     const draft=await field.inputValue();
     assert.ok(draft.includes('黑箱'));
     await field.fill('保留的草稿');
-    await open();await button('放进输入框').click();
+    await open();await toggle.waitFor();assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+    await button('放进输入框').click();
     await panel.getByText(/请先处理输入框/).waitFor();
     assert.equal(await field.inputValue(),'保留的草稿');
     assert.equal(sent.length,0);await click('#blackbox-dismiss');
@@ -84,12 +111,17 @@ for(const engine of [chromium,webkit])test('blackbox · '+engine.name(),{timeout
     grant();await open();await button('提前结束查看').waitFor();
     assert.equal(await panel.locator('li').count(),2);
     await fit('open');
+    await toggle.click();await details.getByText('平静').waitFor();
+    assert.ok(!(await details.textContent()).includes(why));
+    assert.equal(await panel.locator('li').count(),2);
+    await fit('together');
     assert.ok(!await p.evaluate(str=>JSON.stringify([localStorage,sessionStorage]).includes(str),why));
     await button('提前结束查看').click();await button('放进输入框').waitFor();
     assert.ok(!(await panel.textContent()).includes(why));
     grant(1700);await button('刷新').click();await panel.getByText(why,{exact:true}).waitFor();
     await panel.getByText('查看时间已结束。').waitFor();
     assert.ok(!(await panel.textContent()).includes(why));
+    assert.ok(await details.getByText('平静').isVisible());
     grant();await button('刷新状态').click();await button('提前结束查看').waitFor();
     await button('清空黑箱').click();assert.ok(!(await panel.textContent()).includes(why));
     await button('确认清空').click();await button('暂停').click();

@@ -15,6 +15,24 @@
   display:flex;align-items:baseline;justify-content:space-between;gap:8px;
 }
 #blackbox-dialog .sheet-header{align-items:flex-start;border-bottom:1px solid var(--line);margin:0 0 19px;padding-bottom:12px}
+#blackbox-dialog .bb-now{margin:-10px 0 17px;border-bottom:1px solid var(--line);padding-bottom:7px}
+#blackbox-dialog .bb-now>button{
+  display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;
+  width:100%;min-height:46px;padding:6px 5px 6px 0;margin:0;border:0;border-radius:0;
+  font:inherit;font-size:16px;font-weight:600;letter-spacing:.035em;color:inherit;
+  cursor:pointer;background:transparent;box-shadow:none;touch-action:manipulation;
+}
+#blackbox-dialog .bb-now>button::after{
+  content:"";width:8px;height:8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg);opacity:.76;
+}
+#blackbox-dialog .bb-now>button[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+#blackbox-dialog .bb-readings{padding:0 0 7px}
+#blackbox-dialog .bb-reading{display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:33px;font-size:14px}
+#blackbox-dialog .bb-reading strong{font-size:inherit;font-weight:500;font-variant-numeric:tabular-nums;min-width:3ch;text-align:right}
+#blackbox-dialog .bb-track{height:4px;flex:1;overflow:hidden;background:var(--line);border-radius:3px}
+#blackbox-dialog .bb-track i{height:100%;display:block;background:currentColor;border-radius:inherit;opacity:.82}
+#blackbox-dialog .bb-readings .bb-detail{margin:5px 0 0}
 #blackbox-dialog .sheet-header>div{min-width:0}
 #blackbox-dialog h2,#blackbox-dialog h3{color:inherit;margin:0;line-height:1.4}
 #blackbox-dialog h2{font-size:20px;letter-spacing:.05em}
