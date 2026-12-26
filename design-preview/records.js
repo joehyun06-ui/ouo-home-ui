@@ -75,7 +75,7 @@
   }
   function clearFeed(){
     if(feed){clearTimeout(feed.timer);feed.life.abort();feed=null;}
-    document.querySelectorAll('#messages .rec-card').forEach(n=>n.remove());
+    document.querySelectorAll('#messages .rec-entry').forEach(n=>n.remove());
   }
   function reset(){close();clearFeed();}
   function page(b,title,back,children){
@@ -279,19 +279,69 @@
     for(const c of visible)body.append(row(c,()=>detail(b,c.id)));
     if(cards.length)body.append(hint('歌单随当前对话同步。删除或改写原消息时，对应的卡片也会移除。'));
   }
+  const players=new WeakMap();
+  const normal=s=>String(s||'').normalize('NFKC').trim().toLowerCase();
+  function labelColor(node,title){
+    const hue=Array.from(normal(title)).reduce((h,c)=>(h*31+c.codePointAt(0))%360,0);
+    const tint='hue-rotate('+hue+'deg)';
+    if(node.style.filter!==tint)node.style.filter=tint;
+  }
+  function paintPlayer(tile,now){
+    const player=players.get(tile);
+    if(!player)return;
+    const {card,link,toggle,fill}=player;
+    // An explicit edition must match by ID, even for identical song names.
+    const match=!!now&&now.sid===player.sid&&(card.song?card.song===now.id:
+      !!card.artist&&normal(card.title)===normal(now.title)&&normal(card.artist)===normal(now.artist));
+    const state=match?(now.playing?'playing':'paused'):'idle';
+    if(tile.dataset.playback!==state){
+      tile.dataset.playback=state;
+      link.hidden=match;toggle.hidden=!match;
+      toggle.setAttribute('aria-label',(state==='playing'?'暂停':'继续播放')+'《'+card.title+'》');
+    }
+    toggle.disabled=!match||now.busy;
+    toggle.onclick=match?now.toggle:null;
+    const width=(match?now.fraction*100:0).toFixed(3)+'%';
+    if(player.width!==width){player.width=width;fill.style.width=width;}
+  }
+  function playback(now){
+    const art=by('ls-current')?.querySelector('.rec-art');
+    if(art)labelColor(art,now?.title);
+    for(const tile of document.querySelectorAll('#messages .rec-card'))paintPlayer(tile,now);
+  }
   function mount(node,m,c){
-    const box=node.querySelector('.message-body'),old=box.querySelector('.rec-card');
+    const box=node.querySelector('.message-body'),old=box.querySelector('.rec-entry');
     if(!c){old?.remove();return;}
     if(old?.dataset.songMid===String(c.id))return;
     old?.remove();
-    const tile=btn('',()=>open(c.id),'rec-card');
-    tile.dataset.songMid=String(c.id);
-    if(c.by==='me'&&caption(c)===m.text)tile.dataset.standalone='true';
-    tile.append(group('rec-song',vinyl(c.title),group('rec-copy',word('small',who(c)),word('strong',c.title),word('span',c.artist))));
-    if(c.note)tile.append(word('span',c.note));
-    tile.append(word('small','查看音乐卡片  ›'));
-    const anchor=box.querySelector('.bubble');
-    if(anchor)anchor.after(tile);else box.prepend(tile);
+    const entry=el('div','rec-entry'),tile=el('div','rec-card');
+    entry.dataset.songMid=String(c.id);
+    if(c.by==='me'&&caption(c)===m.text)entry.dataset.standalone='true';
+    const face=btn('',()=>open(c.id),'rec-face');
+    face.setAttribute('aria-label',who(c)+'《'+c.title+'》'+c.artist+'，查看音乐卡片和附言');
+    face.setAttribute('aria-haspopup','dialog');
+    const copy=el('span','rec-byline');
+    copy.append(word('small',c.by==='me'?'♫  送给晏川':'♫  为你点播'),word('strong',c.title));
+    if(c.artist)copy.append(word('span',c.artist));
+    const disc=el('span','rec-disc');
+    const art=el('span','rec-art');labelColor(art,c.title);
+    disc.setAttribute('aria-hidden','true');disc.append(art);
+    face.append(copy,disc);
+    const link=outbound(c);
+    link.className='rec-switch-play rec-outbound';
+    link.title=link.textContent+'《'+c.title+'》';
+    link.setAttribute('aria-label',link.title);
+    link.textContent='';
+    const toggle=btn('',null,'rec-switch-play rec-toggle');
+    const fill=el('span'),track=el('span','rec-progress');
+    track.setAttribute('aria-hidden','true');track.append(fill);
+    tile.append(face,link,toggle,track);entry.append(tile);
+    players.set(tile,{card:c,link,toggle,fill,sid:m.meta.api_session});
+    paintPlayer(tile,window.GuitingListening?.playback());
+    // Join the content row ahead of the timestamp divider. A split reply
+    // already has a stack. Never insert a song inside its individual bubbles.
+    const anchor=box.querySelector(':scope > .rhythm-stack, :scope > .bubble');
+    if(anchor)anchor.after(entry);else box.prepend(entry);
   }
   // A completed trace, an imported reply, or a reply copied into a branch
   // cannot own a song. Require the original Web turn before asking for cards.
@@ -324,7 +374,7 @@
     if(feed){
       clearTimeout(feed.timer);feed.life.abort();
       for(const [id,text] of feed.texts){
-        if(!texts.has(id)||text!==texts.get(id))nodes.get(String(id))?.querySelector('.rec-card')?.remove();
+        if(!texts.has(id)||text!==texts.get(id))nodes.get(String(id))?.querySelector('.rec-entry')?.remove();
       }
     }
     const f=feed={...context(link),key,texts};
@@ -363,5 +413,5 @@
     window.addEventListener('online',()=>{clearFeed();paint();});
     return {sync};
   }
-  window.GuitingRecords=Object.freeze({install,open});
+  window.GuitingRecords=Object.freeze({install,open,playback});
 })();

@@ -12,6 +12,7 @@ for(const engine of [chromium,webkit])test('Song gifts · private messages, opt-
   const root=process.env.GUITING_BACKEND_ROOT;assert.ok(root,'set GUITING_BACKEND_ROOT');
   let browser,python,lines,stderr='',page;
   const errors=[],traffic=[],models=[];
+  const songTitle='Letters from the Quiet Harbor',artist='测试乐团';
   const upstream=http.createServer(async(req,res)=>{
     if(req.url==='/v1/models'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'integration-model-a'}]}));return;}
     if(req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
@@ -22,8 +23,10 @@ for(const engine of [chromium,webkit])test('Song gifts · private messages, opt-
     }
     models.push(body);res.writeHead(200,{'Content-Type':'text/event-stream'});
     const token=JSON.stringify(body.messages).replaceAll(String.fromCharCode(92),'').match(/"gt_song":"([0-9a-f]+)"/)?.[1];
-    const extra=token?['\n<gt-s','ong>'+JSON.stringify({gt_song:token,title:'风中来信',artist:'测试乐团',note:'听着这首慢慢走，路灯刚刚亮起来。'})+'</gt-song>']:[];
-    for(const content of ['我在，','你接着说。',...extra])res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\n');
+    const extra=token?['\n<gt-s','ong>'+JSON.stringify({gt_song:token,title:songTitle,artist,note:'听着这首慢慢走，路灯刚刚亮起来。'})+'</gt-song>']:[];
+    const reply=token?['我给你选了一首歌，留给你慢慢走回家的这段路。','路灯亮起来的时候，可以一起听。']:['我在，','你接着说。'];
+    if(token&&models.length===3)reply.splice(1,0,'|||');
+    for(const content of [...reply,...extra])res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason:null}]})+'\n\n');
     res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
   });
   const server=createPreview({fixture:false});
@@ -45,7 +48,7 @@ for(const engine of [chromium,webkit])test('Song gifts · private messages, opt-
     page.on('request',r=>{if(r.method()==='POST'&&/\/app\/(records|send)(\/.*)?$/.test(r.url()))traffic.push(r.postDataJSON());});
     const $=s=>page.locator(s);
     const snap=async name=>{
-      if(name!=='cards'){
+      if(!['cards','playing','narrow'].includes(name)){
         assert.ok(await $('#record-book').evaluate(d=>{
           const rect=d.getBoundingClientRect(),body=d.querySelector('#rec-content');
           return Math.abs(rect.left)<1&&Math.abs(rect.right-innerWidth)<1&&rect.bottom<=innerHeight+1&&body.scrollWidth<=body.clientWidth+1;
@@ -79,11 +82,88 @@ for(const engine of [chromium,webkit])test('Song gifts · private messages, opt-
     assert.match(JSON.stringify(models[0]),/晚风经过/);
     await open();await button('请晏川选一首').click();
     await $('#messages .ai .rec-card').waitFor();
-    assert.match(await $('#messages .ai .rec-card').innerText(),/风中来信/);
+    assert.match(await $('#messages .ai .rec-card').innerText(),/Letters from the Quiet Harbor/);
     assert.doesNotMatch(await $('#messages').innerText(),/gt[_-]song/);
     assert.equal(await $('#message-input').inputValue(),'原来的文字草稿');
-    await snap('cards');await $('#messages .ai .rec-card').click();
+    const card=$('#messages .ai .rec-card');
+    const fit=async width=>{
+      await page.setViewportSize({width,height:812});
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      const metrics=await card.evaluate(n=>{
+        const b=n.closest('.message-body'),box=q=>b.querySelector(q).getBoundingClientRect();
+        const rect=n.getBoundingClientRect(),t=box('time'),p=box('.reply-process summary'),a=box('.message-actions');
+        const bubble=[...b.querySelectorAll('.bubble')].at(-1).getBoundingClientRect();
+        return {gap:rect.top-bubble.bottom,offset:rect.left-bubble.left,
+          below:Math.min(t.top,p.top,a.top)-rect.bottom,
+          row:Math.abs(t.top+t.height/2-p.top-p.height/2),overflow:rect.right-innerWidth,
+          ratio:rect.width/rect.height};
+      });
+      assert.ok(metrics.gap>=0&&Math.abs(metrics.offset)<2&&metrics.below>=-1&&metrics.overflow<1&&metrics.ratio>2,
+        width+' '+JSON.stringify(metrics));
+      assert.ok(metrics.row<3,width+' '+JSON.stringify(metrics));
+      if(width===320){
+        const inline=await $('#messages .ai .message-body').evaluateAll(rows=>rows.length>=2&&rows.every(b=>{
+          const summary=b.querySelector('.reply-process summary');
+          const prev=summary.textContent,time=b.querySelector('time').getBoundingClientRect();
+          summary.textContent='回复过程 · 888 毫秒';
+          const rect=summary.getBoundingClientRect();
+          summary.textContent=prev;
+          return Math.abs(time.top+time.height/2-rect.top-rect.height/2)<3;
+        }));
+        assert.ok(inline,'the millisecond label stays next to the timestamp');
+      }
+      assert.ok(await $('#messages .human .rec-card').evaluate(n=>{
+        const b=n.closest('.message-body');
+        return b.querySelector('time').getBoundingClientRect().top>=n.getBoundingClientRect().bottom-1;
+      }));
+    };
+    await fit(440);await snap('cards');await fit(320);await fit(820);await fit(390);
+    assert.equal(await card.getAttribute('data-playback'),'idle');
+    assert.match(await card.locator('a').getAttribute('href'),/^https:\/\/music\.163\.com\//);
+    const controls=[];
+    const playing={song_id:'321',title:songTitle,artist,status:'PLAY',frame:'frame-1',
+      duration:180000,ms:60000,lyric:{},can_next:true,ordered:true};
+    const room={ok:true,version:1,rev:'room',account:{id:'9',name:'fixture'},phase:'live',issue:'',
+      session:traffic.find(t=>t.op==='library').sid,playing};
+    const listen=async route=>{
+      const req=route.request();
+      if(req.method()==='OPTIONS')return route.continue();
+      if(req.method()==='POST'){
+        const body=req.postDataJSON();controls.push(body);
+        playing.status=body.op==='pause'?'PAUSE':'PLAY';
+      }
+      return route.fulfill({headers:{'Access-Control-Allow-Origin':origin},json:room});
+    };
+    await page.route('**/app/listening',listen);
+    await chooseChatTool(page,'#listen-tool');
+    await $('#ls-player').waitFor();await $('#listen-close').click();
+    await $('#ls-bar').waitFor();
+    await $('#messages .rec-card[data-playback="playing"]').waitFor();
+    await page.waitForFunction(()=>parseFloat(document.querySelector('.ai .rec-progress>span').style.width)>32);
+    assert.equal(await $('#messages .human .rec-card').getAttribute('data-playback'),'idle');
+    assert.ok(await $('#ls-bar').evaluate(e=>e.getBoundingClientRect().bottom<=document.querySelector('.composer-area').getBoundingClientRect().top+1&&
+      e.getBoundingClientRect().top>=document.querySelector('#message-scroll').getBoundingClientRect().bottom-1));
+    assert.equal(await $('#ls-bar-name').textContent(),songTitle);
+    assert.deepEqual(controls,[]);
+    await fit(320);await snap('narrow');
+    await fit(440);await snap('playing');
+    await card.locator('.rec-toggle').click();
+    await $('#messages .rec-card[data-playback="paused"]').waitFor();
+    await $('#ls-quick[aria-label="继续一起听"]').click();
+    await $('#messages .rec-card[data-playback="playing"]').waitFor();
+    assert.deepEqual(controls,['pause','resume'].map(op=>({op,rev:'room',frame:'frame-1'})));
+    playing.artist='另一位';playing.frame='frame-2';
+    await $('#ls-current').click();
+    await $('#ls-artist').filter({hasText:'另一位'}).waitFor();
+    assert.equal(await card.getAttribute('data-playback'),'idle');
+    assert.equal(await card.locator('.rec-progress>span').evaluate(n=>parseFloat(n.style.width)),0);
+    Object.assign(room,{phase:'idle',session:'',playing:null});
+    await $('#listen-refresh').click();await $('#ls-bar').waitFor({state:'hidden'});
+    await $('#listen-close').click();await page.unroute('**/app/listening',listen);
+    await fit(390);
+    await card.click();
     await button('加入歌单').waitFor();await snap('detail');
+    assert.match(await $('#record-book blockquote').innerText(),/路灯刚刚亮起来/);
     const url=new URL(await $('#record-book a').getAttribute('href'));
     assert.equal(url.hostname,'music.163.com');
     assert.doesNotMatch(decodeURIComponent(url.href),/路灯/);
@@ -99,9 +179,22 @@ for(const engine of [chromium,webkit])test('Song gifts · private messages, opt-
     await sw.click();await $('#record-book .rec-switch[aria-checked=true]').waitFor();
     await snap('shelf');
     await $('#rec-close').click();
+    const split=await page.evaluate(async()=>{
+      const host=window.GuiTingProviderHost;
+      const res=await host.request('/app/nest/chat-choices',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({op:'split',sid:host.sessionId(),rev:0,value:true})});
+      return res.ok;
+    });
+    assert.ok(split);
     await $('#message-input').fill('今天很好。');await $('#send-button').click();
     await page.waitForFunction(()=>document.querySelectorAll('#messages .ai .rec-card').length===2);
     assert.match(JSON.stringify(models.at(-1)),/gt_song/);
+    assert.ok(await card.last().evaluate(n=>{
+      const body=n.closest('.message-body'),stack=body.querySelector(':scope > .rhythm-stack');
+      return stack?.querySelectorAll('.bubble').length===2&&stack.nextElementSibling===n.parentElement&&
+        stack.getBoundingClientRect().bottom<=n.getBoundingClientRect().top&&
+        n.getBoundingClientRect().bottom<=body.querySelector('time').getBoundingClientRect().top;
+    }),'card belongs after every part of a split reply');
     await open();await sw.click();await $('#record-book .rec-switch[aria-checked=false]').waitFor();
     await $('#rec-close').click();
     await page.evaluate(()=>window.GuitingPreview.showPage('desktop'));
@@ -136,7 +229,7 @@ for(const engine of [chromium,webkit])test('Song gifts · private messages, opt-
     await $('#conversation-list [data-session-id="'+codexSession+'"]').click();
     await open();
     assert.equal(await sw.getAttribute('aria-checked'),'false');
-    assert.doesNotMatch(await $('#rec-content').innerText(),/晚风经过|风中来信|回家路上/);
+    assert.doesNotMatch(await $('#rec-content').innerText(),/晚风经过|Quiet Harbor|回家路上/);
     await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
     await $('#record-book').waitFor({state:'hidden'});
     assert.equal(await $('#rec-content').innerText(),'');

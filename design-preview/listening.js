@@ -83,8 +83,9 @@
   function shellsClear() {
     el('bar').hidden=el('widget').hidden=true;
     byId('rd-music-widget').hidden=false;
-    for(const n of ['widget-state','widget-title','widget-artist','widget-time','bar-name','bar-time']) put(n,'');
+    for(const n of ['widget-state','widget-title','widget-artist','widget-time','bar-name','bar-artist','bar-time']) put(n,'');
     for(const n of [dialog,el('bar'),el('widget')]) delete n.dataset.lsPlay;
+    inlinePlayer(null);
   }
   function stopRequests() {
     ++epoch;
@@ -148,8 +149,42 @@
     put('widget-state','一起听');
     put('widget-title',title+'…');
     put('bar-name','一起听 · '+title+'…');
-    for(const key of ['widget-artist','widget-time','bar-time'])put(key,'');
+    for(const key of ['widget-artist','widget-time','bar-time','bar-artist'])put(key,'');
     el('widget-position').style.width='0%';
+    inlinePlayer(null);
+  }
+  // A card can only mirror or pause/resume a fresh, already shared room.
+  // It never grants sharing, starts a room, or requests a stream.
+  function positionMs(song){
+    return Math.min(song.duration || Infinity,song.ms+(song.status==='PLAY'?Math.max(0,performance.now()-latest):0));
+  }
+  function sharedTrack(){
+    const song=current();
+    if(!song || state.phase!=='live' || !state.session || state.session!==session() ||
+       document.hidden || !chat() || transition())return null;
+    return song;
+  }
+  function playback(){
+    const song=sharedTrack();
+    if(!song)return null;
+    const sid=state.session,frame=song.frame,playing=song.status==='PLAY';
+    return {sid, id:String(song.song_id||''), title:song.title, artist:song.artist,
+      playing, busy:blocked, fraction:song.duration?Math.max(0,positionMs(song)/song.duration):0,
+      toggle(){
+        const fresh=sharedTrack();
+        if(!fresh||!frame||fresh.frame!==frame||state.session!==sid||
+            (fresh.status==='PLAY')!==playing||dialog.open||blocked)return;
+        call(playing?'pause':'resume',{frame});
+      }
+    };
+  }
+  function inlinePlayer(now){
+    const button=el('quick');
+    button.hidden=!now;
+    button.disabled=!now||now.busy;
+    if(now)button.setAttribute('aria-label',now.playing?'暂停一起听':'继续一起听');
+    button.onclick=now?.toggle||null;
+    window.GuitingRecords?.playback?.(now);
   }
   function timing() {
     const song=current();
@@ -158,11 +193,12 @@
       if (dialog.open && state?.phase==='live' && !el('player').hidden) paintRoom();
       return;
     }
-    const ms=Math.min(song.duration || Infinity,song.ms+(song.status==='PLAY'?Math.max(0,performance.now()-latest):0));
+    const ms=positionMs(song);
     const position=(song.duration?100*ms/song.duration:0)+'%';
     for (const n of ['position','widget-position']) el(n).style.width=position;
     for (const n of ['widget-time','at','bar-time']) put(n,at(ms));
     el('bar').hidden = !chat() || !state.session || state.session!==session();
+    inlinePlayer(playback());
   }
   function mini() {
     const song=current();
@@ -174,7 +210,8 @@
     put('widget-title',song.title);
     put('widget-artist',song.artist);
     put('widget-state',playing?'正在一起听':'一起听 · 已暂停');
-    put('bar-name',(playing?'一起听':'已暂停')+' · '+song.title);
+    put('bar-name',song.title);
+    put('bar-artist',song.artist || (playing?'正在一起听':'已暂停'));
     timing();
   }
   function paintReceipt(receipt=current() && state.last_enqueue) {
@@ -309,7 +346,11 @@
     } else if (op==='bind'||op==='cancel') cleanPair();
   }
   async function call(op=null,args={},quiet=false) {
-    if (blocked || !allowed() || owner!==host() || (!dialog.open && op)) return;
+    if (blocked || !allowed() || owner!==host()) return;
+    if (!dialog.open && op) {
+      const song=sharedTrack();
+      if(!song||op!==(song.status==='PLAY'?'pause':'resume')||!args.frame||args.frame!==song.frame)return;
+    }
     if (controller) {
       if(!reading) return;
       controller.abort();
@@ -323,6 +364,7 @@
       byId('listen-scroll').inert=el('shelf').inert=refresh.disabled=true;
       dialog.setAttribute('aria-busy','true');
       tell(op?'正在处理…':'正在读取…');
+      if(!dialog.open)inlinePlayer(playback());
     }
     let again=0;
     try {
@@ -402,6 +444,7 @@
         blocked=reading=false;
         byId('listen-scroll').inert=el('shelf').inert=refresh.disabled=false;
         dialog.removeAttribute('aria-busy');
+        if(!dialog.open)inlinePlayer(playback());
         // A room write can originate in chat while the queue is open. Read the
         // new page once, keeping its offset. Never replay the action itself.
         if(!op && dialog.open && shelf==='queue' && queue && current() && queue.frame!==current().frame){
@@ -617,9 +660,9 @@
   refresh.onclick=()=>shelf==='queue'?loadQueue():shelf==='search'&&window.GuitingFeel.searchValue(el('keywords')).trim()?search():call();
   byId('listen-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',finished);
-  el('bar').onclick=el('widget').onclick=open;
+  el('current').onclick=el('widget').onclick=open;
   byId('listen-tool').onclick=()=>{byId('chat-tools-dialog').close();open();};
-  window.GuitingListening={open};
+  window.GuitingListening={open,playback};
   const restore=()=>{
     if(!resume || !allowed() || dialog.open || document.hidden) return;
     owner=host();
@@ -639,7 +682,7 @@
     if(active()) mini();
   });
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden) clearTimeout(watch);
+    if(document.hidden){clearTimeout(watch);inlinePlayer(null);}
     else if(pairing==='check') schedule(80);
     else if(!pairing && active()) call(null,{},true);
     else if(!dialog.open) restore();

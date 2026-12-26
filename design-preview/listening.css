@@ -26,7 +26,7 @@
 #listen-dialog::backdrop{background:var(--gt-backdrop)}
 #listen-dialog *{box-sizing:border-box}
 #listen-dialog :is(p,h2,h3){margin:0;color:inherit}
-#listen-dialog :where(button,input[type=text]),#ls-bar{
+#listen-dialog :where(button,input[type=text]),#ls-bar button{
   border:0;background:transparent;color:inherit;font:inherit;appearance:none;padding:0;margin:0;
   letter-spacing:normal;min-width:0;min-height:44px;touch-action:manipulation;cursor:pointer;
   -webkit-tap-highlight-color:transparent;border-radius:22px
@@ -96,12 +96,23 @@
 #listen-dialog .ls-controls button:not(.ls-round){font-size:14px;padding:0 10px}
 #listen-note{flex:none;font-size:13px;padding:10px var(--pad) calc(14px + env(safe-area-inset-bottom,0px));color:var(--soft);min-height:40px}
 #listen-note[data-warn="true"]{color:var(--gt-danger)}
-#ls-bar:not([hidden]){display:flex;align-items:center;gap:10px;margin:1px auto 5px;padding:4px 12px;background:var(--gt-hover);
-  max-width:calc(100% - 40px);width:min(92%,420px);min-height:39px;color:var(--gt-text);flex:none;font-size:13px;text-align:left}
-#ls-bar-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:auto}
-#ls-bar-time{font:11px var(--gt-font-mono)}
-#ls-bar svg{width:14px;height:14px;flex:none}
-#ls-bar .ls-record{width:24px;height:24px;box-shadow:none}
+#ls-bar:not([hidden]){
+  flex:none;display:flex;align-items:center;gap:8px;min-width:0;
+  background:var(--gt-raised);color:var(--gt-text);border-top:1px solid var(--gt-hairline);
+  padding:4px max(13px,env(safe-area-inset-right)) 4px max(17px,env(safe-area-inset-left))
+}
+#ls-bar #ls-current{
+  flex:1;display:flex;align-items:center;gap:11px;min-width:0;min-height:46px;
+  color:inherit;text-align:start;padding:0;background:transparent;border:none
+}
+#ls-current .rec-art{width:36px;height:36px;border-radius:50%;flex:none}
+#ls-bar .ls-song-info{min-width:0;flex:1;display:grid;gap:1px;line-height:1.35;font-size:14px}
+#ls-bar .ls-song-info>*{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500}
+#ls-bar #ls-bar-artist{font-size:12px;font-weight:400;color:var(--gt-secondary)}
+#ls-bar-time{font:11px var(--gt-font-mono);color:var(--gt-secondary)}
+#ls-bar #ls-quick{width:44px;min-height:44px;color:inherit;background:none;border:none}
+#ls-bar button:focus-visible{outline:2px solid var(--gt-focus);outline-offset:-2px}
+#ls-bar button:active{opacity:.68}
 #ls-widget .ls-record{width:40px;height:40px}
 #ls-widget-state{font-size:11px;letter-spacing:.07em;color:var(--rd-parchment)}
 #ls-widget .ls-time{font-size:10px;color:var(--rd-muted)}
