@@ -119,17 +119,12 @@
     // Dragging a collage uses paper coordinates, never a tilted bounding box.
     node.addEventListener('pointerdown',()=>stop(node),{capture:true,passive:true});
   }
-  function slide(dialog,out=false){
-    // Keep the native modal, focus bounds and scrollport inside the visual
-    // viewport throughout. Reveal its surface in sync with the controls.
-    const ms=out?155:225,curve=out?'ease-in':ease;
-    const frames=(a,b)=>out?[b,a]:[a,b];
+  function slide(dialog){
+    // Reveal the sheet without ever moving its scrollport or hit targets.
     const dy=small.matches?Math.min(320,dialog.clientHeight*.7):14;
     const radius=getComputedStyle(dialog).borderTopLeftRadius;
     const surface=(y,opacity)=>({clipPath:'inset('+y+'px 0 0 0 round '+radius+' '+radius+' 0 0)',opacity});
-    // The clipping edge travels, the touch targets do not. This also avoids
-    // transient overflow while a short screen is showing a scrollable menu.
-    return play(dialog,frames(surface(dy,out?0:.38),surface(0,1)),ms,curve);
+    play(dialog,[surface(dy,.38),surface(0,1)],225);
   }
   function enter(dialog){
     if(!enabled()||finishing)return;
@@ -138,25 +133,29 @@
     }else if(dialog.matches('#message-action-dialog,#message-rewrite-dialog,#delete-dialog,#rename-dialog,#favorite-dialog,#share-dialog')){
       play(dialog,[{scale:.976,opacity:.45},{scale:1,opacity:1}],150);
     }else if(small.matches&&dialog.matches('#shared-pages,#nest-dialog,#keepsake-dialog,#moment-dialog,#mirror-dialog,#core-dialog,#appearance-dialog')){
-      play(dialog,[{translate:'12% 0',opacity:.64},{translate:'0 0',opacity:1}],225);
+      play(dialog,[{clipPath:'inset(0 0 0 16%)',opacity:.64},{clipPath:'inset(0 0 0 0)',opacity:1}],225);
     }
   }
-  // A dismiss gesture may animate. Opening another tool, locking, and actions
-  // that need the original tap (clipboard, media, share) always close directly.
-  const closing=new Set();
+  // Restore focus and close the native modal immediately. Animate only
+  // an empty surface, never a duplicate of the controls or message excerpt.
   function dismiss(dialog){
-    if(!dialog.open||closing.has(dialog))return;
+    if(!dialog.open)return;
     if(!enabled()||!dialog.matches(panels)){dialog.close();return;}
-    closing.add(dialog);
-    slide(dialog,true)
-      .then(done=>{
-        if(!closing.delete(dialog))return;
-        if(done&&dialog.open&&dialog.dataset.busy!=='true')dialog.close();
-      });
+    const card=document.createElement('div'),rect=dialog.getBoundingClientRect(),style=getComputedStyle(dialog);
+    card.inert=true;card.setAttribute('aria-hidden','true');
+    Object.assign(card.style,{
+      position:'fixed',zIndex:'70',pointerEvents:'none',left:rect.left+'px',top:rect.top+'px',
+      width:rect.width+'px',height:rect.height+'px',backgroundColor:style.backgroundColor,
+      boxShadow:style.boxShadow,borderRadius:style.borderRadius,clipPath:style.clipPath
+    });
+    dialog.close();
+    document.body.append(card);
+    play(card,[{translate:'0 0',opacity:.84},{translate:small.matches?'0 100%':'0 14px',opacity:0}],155,'ease-in')
+      .finally(()=>card.remove());
   }
   const observer=new MutationObserver(records=>{
     for(const dialog of new Set(records.map(r=>r.target))){
-      stop(dialog);closing.delete(dialog);
+      stop(dialog);
       if(dialog.open)enter(dialog);
       if(gesture?.panel===dialog)reset();
     }
@@ -164,7 +163,6 @@
   document.querySelectorAll('dialog').forEach(d=>observer.observe(d,{attributes:true,attributeFilter:['open']}));
   for(const dialog of document.querySelectorAll('.chat-sheet')){
     dialog.addEventListener('cancel',e=>{if(enabled()){e.preventDefault();dismiss(dialog);}});
-    dialog.addEventListener('click',e=>{if(closing.has(dialog))e.stopImmediatePropagation();},true);
   }
 
   const backs={
@@ -183,7 +181,7 @@
     if(!target?.closest||target.closest('input,select,textarea,button,a,video,audio,label,[contenteditable],summary,[role=slider],.md-code,.md-table,.jr-piece,[inert]'))return;
     if(!window.getSelection()?.isCollapsed)return;
     const dialogs=panelsOpen(),panel=target.closest('dialog[open]');
-    if(dialogs.length>(panel?1:0)||panel?.dataset.busy==='true'||closing.has(panel))return;
+    if(dialogs.length>(panel?1:0)||panel?.dataset.busy==='true')return;
     const page=panel||target.closest('.page');
     if(!page||page.hidden)return;
     // The finger can arrive before the push transition finishes.
@@ -334,8 +332,6 @@
   function release(){
     reset();blockClick=null;
     for(const node of effects.keys())stop(node);
-    for(const dialog of closing)if(dialog.open)dialog.close();
-    closing.clear();
   }
   for(const event of ['pagehide','guiting:auth-change','guiting:privacy-change'])window.addEventListener(event,release);
   window.addEventListener('blur',reset);
