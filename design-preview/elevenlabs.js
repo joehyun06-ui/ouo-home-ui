@@ -30,8 +30,10 @@
   const allowed=()=>!document.hidden&&!window.GuitingPrivacy?.locked&&!window.GuitingPrivacy?.busy;
   const signedIn=()=>allowed()&&owner&&owner===host()&&owner.authenticated();
   const goodId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{8,80}$/.test(id)&&!/^sk_/i.test(id);
-  const config=()=>({voice_id:$('id').value.trim(),model_id:$('model').value,
-    ...Object.fromEntries(sliders.map(k=>[k,Number($(k).value)]))});
+  const languages=['en','zh'];
+  const config=(preview=false)=>({voice_id:$('id').value.trim(),model_id:$('model').value,
+    ...Object.fromEntries(sliders.map(k=>[k,Number($(k).value)])),
+    ...(!preview&&state?.language_voices?Object.fromEntries(languages.map(k=>['voice_'+k,$(k).value])):{})});
   function checked(data){
     const p=data?.profile;
     if(data?.ok!==true||data.contract_version!==1||!Number.isSafeInteger(data.revision)||data.revision<0||
@@ -41,6 +43,8 @@
         !Number.isSafeInteger(data.verified)||data.verified<0||data.verified>8640000000000||
         data.connected!==(data.verified>0)||!p||!models.includes(p.model_id)||
         !(p.voice_id===''||goodId(p.voice_id))||
+        (data.language_voices!==undefined&&typeof data.language_voices!=='boolean')||
+        languages.some(k=>p['voice_'+k]!=null&&p['voice_'+k]!==''&&!goodId(p['voice_'+k]))||
         !sliders.every(k=>Number.isInteger(p[k])&&p[k]>=Number($(k).min)&&p[k]<=Number($(k).max)))throw Error('response');
     return data;
   }
@@ -63,6 +67,8 @@
     active?.abort();active=owner=state=null;
     dropAudio();cursor='';
     $('voices').replaceChildren();
+    $('routing').open=false;$('routing').hidden=true;
+    for(const k of languages)$(k).replaceChildren();
     for(const k of ['key','id','sample'])$(k).value='';
     $('model').selectedIndex=0;
     for(const k of sliders)$(k).value=defaults[k];
@@ -95,7 +101,7 @@
       $(k).previousElementSibling.querySelector('output').value=k==='speed'?(v/100).toFixed(2)+'×':v+'%';
     }
     const p=config(), text=$('sample').value;
-    const dirty=Object.keys(p).some(k=>state.profile[k]!==p[k]);
+    const dirty=Object.keys(p).some(k=>(state.profile[k]??'')!==p[k]);
     $('count').textContent=[...text].length+' / 120';
     const v4=p.model_id==='eleven_v4';
     $('speed-row').hidden=v4;
@@ -113,6 +119,25 @@
     $('hint').textContent=!valid?'请先选择声音或填写 Voice ID。':!state.enabled?'打开上方「启用试听」即可试音。':
       !text.trim()||/[\r\n<>]/.test(text)?errors.text:dirty?'试听使用当前参数，保存后下次继续使用。':'当前声音已保存。';
   }
+  function languageChoices(reload){
+    $('routing').hidden=!state.language_voices;
+    if(!state.language_voices)return;
+    const options=new Map();
+    for(const k of languages){
+      const key='voice_'+k,id=state.profile[key],label=state.voice_labels?.[key];
+      if(id)options.set(id,typeof label==='string'&&label?label:'已保存 · '+id.slice(-5));
+    }
+    for(const option of $('voices').options)if(option.value)options.set(option.value,option.textContent);
+    const base=$('id').value.trim();
+    if(goodId(base)&&!options.has(base))options.set(base,'当前试听 · '+base.slice(-5));
+    for(const k of languages){
+      const field=$(k),value=reload?state.profile['voice_'+k]||'':field.value;
+      if(value&&!options.has(value))options.set(value,'已选择 · '+value.slice(-5));
+      field.replaceChildren(new Option('跟随试听声音',''));
+      for(const [id,name] of options)field.add(new Option(name,id));
+      field.value=value;
+    }
+  }
   function render(value,reload){
     state=value;
     $('connect').hidden=value.connected;
@@ -128,6 +153,7 @@
       if(reload){
         $('sample').value=initial;
         $('id').value=value.profile.voice_id;
+        languageChoices(true);
         $('model').value=value.profile.model_id;
         for(const k of sliders)$(k).value=value.profile[k];
       }
@@ -147,6 +173,7 @@
     cursor=data.cursor;$('more').hidden=!cursor;
     $('picker').hidden=ids.size===1&&!cursor;
     $('voices').value=ids.has($('id').value)?$('id').value:'';
+    languageChoices(false);
     if($('picker').hidden)say('账号里没有可显示的声音，也可以手填 Voice ID。');
   }
   async function play(){
@@ -248,7 +275,8 @@
   $('more').onclick=()=>request('voices',{cursor});
   function edit(){dropAudio();say();sync();}
   $('voices').onchange=()=>{if($('voices').value){$('id').value=$('voices').value;edit();}};
-  $('id').oninput=()=>{$('voices').value='';edit();};
+  $('id').oninput=()=>{$('voices').value='';languageChoices(false);edit();};
+  for(const k of languages)$(k).onchange=()=>{say();sync();};
   $('sample').oninput=edit;
   $('model').onchange=edit;
   for(const k of sliders)$(k).oninput=edit;
@@ -258,7 +286,7 @@
     if(media)return play();
     const bytes=crypto.getRandomValues(new Uint8Array(16));
     const attempt=[...bytes].map(n=>n.toString(16).padStart(2,'0')).join('');
-    void request('preview',{profile:config(),text:$('sample').value.trim(),attempt});
+    void request('preview',{profile:config(true),text:$('sample').value.trim(),attempt});
   };
   for(const type of ['play','pause','ended'])audio.addEventListener(type,()=>{
     if(!media)return;

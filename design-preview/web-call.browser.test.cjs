@@ -61,14 +61,22 @@ async function callPage(t,variant='browser'){
         return Response.json({ok:true,session_id:sid,voice:true,entries:[],ongoing:{ticket:'b'.repeat(64),same_session:false,remaining:1}});
       if(variant==='expired'&&b.action==='ping')return Response.json({error:'expired'},{status:409});
       if(b.action==='speak'||b.action==='voicemail'){
+        if(variant.startsWith('lookahead')&&b.part===1){
+          if(variant==='lookahead-slow'){
+            req.signal.addEventListener('abort',()=>{window.requestCancelled=true;});
+            // Even a non-cooperative transport can deliver a reply after teardown.
+            await new Promise(resolve=>{window.finishNext=resolve;});
+          }
+          window.nextReady=true;
+        }
         if(variant==='fail')return new Response('{}',{status:502});
         if(variant==='denied')return Response.json({error:'tts_denied'},{status:403});
         if(b.action==='voicemail')entries[0].saved=entries[0].attempted=true;
         if(window.testMP3)return new Response(window.testMP3,{headers:{
-          'Content-Type':'audio/mpeg','X-GT-Remaining':variant==='segments'&&b.part<2?'1':'0'}});
-        const seconds=['segments','mail'].includes(variant)?.23:4;
+          'Content-Type':'audio/mpeg','X-GT-Remaining':(variant==='segments'||variant.startsWith('lookahead'))&&b.part<2?'1':'0'}});
+        const seconds=variant.startsWith('lookahead')?8:['segments','mail'].includes(variant)?.23:4;
         const clip=GuitingCallAudio.wave([new Float32Array(16000*seconds)],16000);
-        return new Response(await clip.arrayBuffer(),{headers:{'Content-Type':'audio/mpeg','X-GT-Remaining':variant==='segments'&&b.part<2?'1':'0'}});
+        return new Response(await clip.arrayBuffer(),{headers:{'Content-Type':'audio/mpeg','X-GT-Remaining':(variant==='segments'||variant.startsWith('lookahead'))&&b.part<2?'1':'0'}});
       }
       return new Response(JSON.stringify({ok:true,voice:variant!=='silent'||b.action!=='info',session_id:sid,entries,incoming:entries.length>0}));
     }};
@@ -361,3 +369,32 @@ test('Whisper · applies to next turn only while selected, never regenerates aud
   assert.equal(await $('#wc-whisper').getAttribute('aria-pressed'),'false');
   await $('#wc-hang').tap();assert.deepEqual(errors,[]);
 });
+
+for(const [action,variant] of [['stop','lookahead-slow'],['hang','lookahead-slow'],['stop','lookahead-ready']]){
+  test('One clip ahead during speech, no late audio after '+action+' / '+variant,async t=>{
+    const {page,$,go,type,errors}=await callPage(t,variant);
+    await go();
+    await page.evaluate(()=>{
+      const start=AudioBufferSourceNode.prototype.start;
+      window.starts=0;
+      AudioBufferSourceNode.prototype.start=function(...args){window.starts++;return start.apply(this,args);};
+    });
+    await type('请继续说。');
+    await page.waitForFunction(()=>window.finishNext||window.nextReady);
+    await page.waitForTimeout(160);
+    const parts=()=>page.evaluate(()=>fixture.actions.filter(x=>x.action==='speak').map(x=>x.part));
+    assert.equal(await $('#wc-state').textContent(),'晏川在说话');
+    assert.deepEqual(await parts(),[0,1]);
+    await $('#wc-'+action).click();
+    if(variant==='lookahead-slow'){
+      assert.equal(await page.evaluate(()=>window.requestCancelled),true);
+      await page.evaluate(()=>window.finishNext());
+      await page.waitForFunction(()=>window.nextReady);
+    }
+    await page.waitForTimeout(200);
+    assert.deepEqual(await parts(),[0,1]);
+    assert.equal(await page.evaluate(()=>window.starts),1);
+    if(action==='stop')await $('#wc-hang').tap();
+    assert.deepEqual(errors,[]);
+  });
+}

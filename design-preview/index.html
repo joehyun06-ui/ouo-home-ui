@@ -1289,7 +1289,7 @@
       </section>
       <section id="el-config">
         <div class="el-line">
-          <label for="el-id">声音 · Voice ID</label>
+          <label for="el-id">试听与备用声音</label>
           <button type="button" class="el-link" id="el-list">从账号选择</button>
         </div>
         <div id="el-picker" hidden>
@@ -1297,6 +1297,15 @@
           <button type="button" id="el-more" class="el-link" hidden>加载更多声音</button>
         </div>
         <input type="text" id="el-id" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" placeholder="也可以直接粘贴 Voice ID">
+        <details id="el-routing" hidden>
+          <summary>聊天与通话音色</summary>
+          <label for="el-en">英文与默认语音</label>
+          <select id="el-en"></select>
+          <label for="el-zh">中文语音</label>
+          <select id="el-zh"></select>
+          <p>按回复原文选声，英文里的简短中文称呼和翻译字幕不会切换音色。点上方「从账号选择」可加载更多声音。</p>
+          <p>通话最多提前合成下一段。打断后不再继续请求，已提交的部分可能消耗额度。</p>
+        </details>
         <label for="el-model" id="el-model-label">试听模型</label>
         <select id="el-model">
           <option value="eleven_multilingual_v2">Multilingual v2 · 自然</option>

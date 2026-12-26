@@ -28,18 +28,142 @@
     let pos=0;
     for(const frame of frames){joined.set(frame,pos);pos+=frame.length;}
     const count=Math.min(480000,Math.floor(n*16000/rate));
-    const bytes=new ArrayBuffer(44+count*2), v=new DataView(bytes);
-    const put=(at,s)=>[...s].forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
-    const u32=(i,x)=>v.setUint32(i,x,true),u16=(i,x)=>v.setUint16(i,x,true);
-    put(0,'RIFF');u32(4,bytes.byteLength-8);put(8,'WAVEfmt ');u32(16,16);u16(20,1);u16(22,1);
-    u32(24,16000);u32(28,32000);u16(32,2);u16(34,16);put(36,'data');u32(40,2*count);
+    const mono=new Float32Array(count);
     for(let i=0;i<count;i++){
       const start=Math.floor(i*rate/16000),end=Math.max(start+1,Math.floor((i+1)*rate/16000));
       let x=0;
       for(let j=start;j<end;j++)x+=joined[j];
-      v.setInt16(44+2*i,Math.round(32767*Math.min(1,Math.max(-1,x/(end-start)))),true);
+      mono[i]=x/(end-start);
+    }
+    return pcm(mono,16000);
+  }
+
+  function pcm(mono,rate){
+    const count=mono.length;
+    const bytes=new ArrayBuffer(44+count*2), v=new DataView(bytes);
+    const put=(at,s)=>[...s].forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
+    const u32=(i,x)=>v.setUint32(i,x,true),u16=(i,x)=>v.setUint16(i,x,true);
+    put(0,'RIFF');u32(4,bytes.byteLength-8);put(8,'WAVEfmt ');u32(16,16);u16(20,1);u16(22,1);
+    u32(24,rate);u32(28,2*rate);u16(32,2);u16(34,16);put(36,'data');u32(40,2*count);
+    for(let i=0;i<count;i++){
+      v.setInt16(44+2*i,Math.round(32767*Math.min(1,Math.max(-1,mono[i]))),true);
     }
     return new Blob([bytes],{type:'audio/wav'});
+  }
+
+  // Delivery analysis uses a local copy, never the microphone or the saved recording.
+  // Each 10 ms frame contributes energy and zero crossings. Use a voiced percentile
+  // rather than the length of pauses when matching adjacent pieces of a single turn.
+  function speechPlan(samples,rate,source,reference=0){
+    const step=Math.round(rate/100),levels=[],crossings=[];
+    let peak=0;
+    for(let i=0;i<samples.length;i+=step){
+      let energy=0,changes=0;
+      const end=Math.min(samples.length,i+step);
+      for(let j=i;j<end;j++){
+        const x=samples[j];
+        peak=Math.max(peak,Math.abs(x));energy+=x*x;
+        if(j>i&&(x>=0)!==(samples[j-1]>=0))changes++;
+      }
+      levels.push(Math.sqrt(energy/(end-i)));crossings.push(changes*rate/(end-i));
+    }
+    const audible=levels.filter(x=>x>Math.max(.0008,peak*.025)).sort((a,b)=>a-b);
+    const plan={reference,gain:1,move:null,cut:null};
+    if(audible.length<10||!Number.isFinite(peak))return plan;
+    const level=audible[Math.floor(.72*audible.length)];
+    if(reference>0){
+      const db=20*Math.log10(reference/level);
+      if(db < -1.5||db > 3){
+        const gain=10**(Math.max(-7,Math.min(3,db))/20);
+        plan.gain=Math.min(gain,Math.max(1,.96/peak));
+      }
+    }
+    plan.reference=reference||level;
+    const spans=[],floor=Math.max(.00035,level*.022);
+    for(let i=0;i<levels.length;i++){
+      if(levels[i]<floor)continue;
+      const last=spans.at(-1);
+      if(!last||i-last.end>=9)spans.push({start:i,end:i+1});
+      else last.end=i+1;
+    }
+    // Move only isolated low-energy, unvoiced air through silence. Never stretch
+    // a word or fabricate breath audio. Keep a guard at both ends of the gap.
+    for(let i=0;i<spans.length;i++){
+      const {start,end}=spans[i],n=end-start;
+      if(!start||n<10||n>42||Math.max(...levels.slice(start,end))>level*.34)continue;
+      if(crossings.slice(start,end).filter(x=>x>4200).length<n*.72)continue;
+      const prev=spans[i-1],next=spans[i+1];
+      const before=prev?start-prev.end:Infinity,after=next?next.start-end:Infinity;
+      const towardNext=after<=before;
+      const gap=Math.min(before,after);
+      if(gap<12||gap>65)continue;
+      const target=towardNext?next.start-4-n:prev.end+4;
+      plan.move=[(start-1)*step,Math.min(samples.length,(end+1)*step),(target-1)*step];
+      break;
+    }
+    // Only cut a high-confidence duplicated waveform at a silent seam.
+    // Written repeats, counting, names, short acknowledgements and ambiguous
+    // performances always win over the detector.
+    if(plan.move||spans.length<2||!source||/(?:重复|再说|两遍|repeat|twice|again|\d)/iu.test(source))return plan;
+    const words=clean(source);
+    if(words.length<6||/(.{2,20})\1/u.test(words)||/([\p{Script=Han}])\1/u.test(words))return plan;
+    const same=(a,b)=>{
+      const size=a.end-a.start;
+      if(size<16||size>850||b.start-a.end>85||Math.abs(size-(b.end-b.start))>1)return false;
+      const envelope=levels.slice(a.start,a.end);
+      if(Math.max(...envelope)<level*.55||Math.min(...envelope)>.85*Math.max(...envelope))return false;
+      const firstOnset=span=>{
+        const limit=Math.min(samples.length,(span.start+2)*step);
+        for(let i=span.start*step;i<limit;i++)if(Math.abs(samples[i])>=level*.08)return i;
+        return span.start*step;
+      };
+      const x=firstOnset(a),y=firstOnset(b);
+      const length=Math.min(a.end*step-x,b.end*step-y,samples.length-y);
+      let xy=0,xx=0,yy=0;
+      for(let j=0;j<length;j+=3){
+        const u=samples[x+j],v=samples[y+j];
+        xy+=u*v;xx+=u*u;yy+=v*v;
+      }
+      return xx>0&&yy>0&&xy/Math.sqrt(xx*yy)>.975;
+    };
+    // An initial laugh may precede the repeated phrase.
+    for(let i=0;i<spans.length-1;i++){
+      const a=spans[i],b=spans[i+1];
+      if(i>0&&a.end-a.start<65&&a.start>450)continue;
+      if(same(a,b)){
+        plan.cut=[Math.max(0,a.start-2)*step,(b.start-2)*step];
+        break;
+      }
+    }
+    return plan;
+  }
+
+  function prepareSpeech(buffer,source,reference=0){
+    if(buffer.numberOfChannels!==1||buffer.duration>60)return {buffer,reference};
+    const raw=buffer.getChannelData(0);
+    const plan=speechPlan(raw,buffer.sampleRate,source,reference);
+    if(!plan.cut&&!plan.move&&plan.gain===1)return {buffer,reference:plan.reference};
+    const [from,to]=plan.cut||[0,0];
+    const copy=new AudioBuffer({length:raw.length-(to-from),numberOfChannels:1,sampleRate:buffer.sampleRate});
+    const data=copy.getChannelData(0);
+    data.set(raw.subarray(0,from));data.set(raw.subarray(to),from);
+    if(plan.move){
+      const [start,end,target]=plan.move;
+      data.fill(0,start,end);data.set(raw.subarray(start,end),target);
+    }
+    if(plan.gain!==1)for(let i=0;i<data.length;i++)data[i]*=plan.gain;
+    return {buffer:copy,reference:plan.reference,changed:true};
+  }
+
+  async function noteAudio(blob,source){
+    if(blob.size>800000||typeof OfflineAudioContext!=='function')return blob;
+    try{
+      const ctx=new OfflineAudioContext(1,1,44100);
+      const buffer=await ctx.decodeAudioData(await blob.arrayBuffer());
+      const shaped=prepareSpeech(buffer,source);
+      if(shaped.changed)return pcm(shaped.buffer.getChannelData(0),shaped.buffer.sampleRate);
+    }catch{/* Manual playback of the original remains available. */}
+    return blob;
   }
 
   // Simple local spectral-envelope comparison. It can only request review, never identify
@@ -246,5 +370,5 @@
     }
     return {connect,close};
   }
-  return {intent,goodbye,clock,wave,detector,profile,cepstrum,similarity,support,capture,clean,playbackSession,watchPlayback};
+  return {intent,goodbye,clock,wave,speechPlan,prepareSpeech,noteAudio,detector,profile,cepstrum,similarity,support,capture,clean,playbackSession,watchPlayback};
 });

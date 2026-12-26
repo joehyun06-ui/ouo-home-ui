@@ -58,6 +58,7 @@
     paint(old.card,'ready');
   }
   function cancel(c){
+    c.playToken=null;
     clearTimeout(c.timer);c.timer=null;
     c.job?.abort();c.job=null;
     if(current?.card===c)release();
@@ -136,12 +137,15 @@
     }
     if(!c.known)return check(c,true);
     release();
+    const token=c.playToken=Symbol();
     paint(c,'loading');
     const blob=await read(c,'play');
     if(!blob||!valid(c)||selected!==c)return;
     if(blob.type.split(';')[0].trim()!=='audio/mpeg'||blob.size<17||blob.size>3145728){paint(c,'retry');return;}
+    const playable=await window.GuitingCallAudio?.noteAudio?.(blob,c.source)||blob;
+    if(c.playToken!==token||selected!==c||!valid(c)||c.mode!=='loading')return;
     const audio=new Audio();
-    const player=current={card:c,audio,url:URL.createObjectURL(blob),attempt:0};
+    const player=current={card:c,audio,url:URL.createObjectURL(playable),attempt:0};
     audio.preload='auto';
     audio.onplaying=()=>{if(current===player&&!audio.paused)paint(c,'playing');};
     audio.onpause=()=>{
@@ -153,7 +157,15 @@
         c.wave.style.setProperty('--vr-progress',Math.min(100,100*audio.currentTime/audio.duration)+'%');
     };
     audio.onended=()=>{if(current===player){endPlayback(player);c.wave.style.removeProperty('--vr-progress');paint(c,'replay');}};
-    audio.onerror=()=>{if(current===player){release();paint(c,'retry');}};
+    let fallback=playable!==blob;
+    audio.onerror=()=>{
+      if(current!==player)return;
+      if(fallback&&valid(c)){
+        fallback=false;endPlayback(player);URL.revokeObjectURL(player.url);
+        audio.src=player.url=URL.createObjectURL(blob);void start(player);return;
+      }
+      release();paint(c,'retry');
+    };
     audio.src=player.url;
     await start(player);
   }
@@ -202,5 +214,11 @@
   document.addEventListener('visibilitychange',()=>{if(document.hidden)leave();else update();});
   window.addEventListener('pageshow',update);
   window.addEventListener('online',update);
-  window.GuitingVoiceReply=Object.freeze({mount,update,stop:release});
+  function stop(){
+    if(selected?.mode==='loading'){
+      cancel(selected);paint(selected,'ready');
+    }
+    selected=null;release();
+  }
+  window.GuitingVoiceReply=Object.freeze({mount,update,stop});
 })();

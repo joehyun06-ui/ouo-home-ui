@@ -165,10 +165,10 @@
         if(c.out.state!=='running')void c.out.resume().then(()=>reflectOutput(c)).catch(()=>{});
       }
     }
-    function playBuffer(c,buffer,sequence,end){
+    function playBuffer(c,buffer,sequence,end,started){
       if(!valid(c)||sequence!==c.soundSeq||document.hidden||c.paused)return;
       if(c.hold||c.out.state!=='running'){
-        c.pendingAudio=()=>playBuffer(c,buffer,sequence,end);
+        c.pendingAudio=()=>playBuffer(c,buffer,sequence,end,started);
         reflectOutput(c);
         return;
       }
@@ -184,14 +184,14 @@
           c.unwatch?.();c.unwatch=null;c.player=null;c.alternate=null;offer(c);end();
         }
       };
-      player.start();reflectOutput(c);
+      player.start();reflectOutput(c);started();
       c.unwatch=audio.watchPlayback(c.out,()=>{
         if(c.player===player)reflectOutput(c,true);
       });
     }
     // A user gesture can play the received MP3 directly even when Web Audio
     // is interrupted. No URL or audio bytes survive this call in storage.
-    function playMedia(c,clips,finish){
+    function playMedia(c,clips,finish,started){
       if(!valid(c)||c.paused||document.hidden||c.quiet)return;
       detachPlayer(c);offer(c);cancelGoodbye(c);
       // Let later segments use the normal graph again. The old source has
@@ -205,7 +205,7 @@
         if(!active())return;
         detachPlayer(c);updateMotion(c,false);
         status(c,'原声播放已暂停');
-        offer(c,'播放原声',()=>playMedia(c,clips.slice(index),finish));
+        offer(c,'播放原声',()=>playMedia(c,clips.slice(index),finish,started));
       }
       function start(){
         if(c.mediaUrl)URL.revokeObjectURL(c.mediaUrl);
@@ -217,7 +217,7 @@
       }
       media.onerror=failed;
       media.onpause=()=>{if(!media.ended)failed();};
-      media.onplaying=()=>{if(active()){updateMotion(c,true);status(c,'正在播放原声');}};
+      media.onplaying=()=>{if(active()){updateMotion(c,true);status(c,'正在播放原声');started?.();}};
       media.onended=()=>{
         if(!active())return;
         if(++index<clips.length)return start();
@@ -252,29 +252,56 @@
           if(clips.length&&live(c)&&c.voice)offer(c,'重听原声',replay);
         }
       }
-      async function next(part){
-        if(!valid(c)||c.soundSeq!==seq||c.paused||document.hidden)return;
+      const active=()=>valid(c)&&c.soundSeq===seq&&!c.paused&&!document.hidden&&!c.quiet;
+      let reference=0;
+      async function prepare(part){
+        // Resolve failures as values: the current clip must finish before any
+        // error from a speculative request is shown. Never submit a part twice.
         try{
+          if(!active())return null;
           const {clip,remaining}=await request(c,mail?'voicemail':'speak',mail?{mid}:{mid,key:c.key,part},37000,'sound');
-          if(!valid(c)||c.soundSeq!==seq||document.hidden||c.paused)return;
-          clips.push(clip);
-          const end=()=>{
-            if(!mail&&remaining>0&&part<2)void next(part+1);
-            else done();
-          };
-          const alternate=()=>playMedia(c,[clip],end);
+          if(!active())return null;
+          let buffer;
+          try{buffer=await c.out.decodeAudioData(await clip.arrayBuffer());}
+          catch{return active()?{clip,remaining}:null;}
+          if(!active())return null;
           try{
-            const buffer=await c.out.decodeAudioData(await clip.arrayBuffer());
-            if(!valid(c)||c.soundSeq!==seq||document.hidden||c.paused)return;
+            const result=audio.prepareSpeech(buffer,text,reference);
+            reference=result.reference;buffer=result.buffer;
+          }catch{/* Keep the decoded original if local analysis is unavailable. */}
+          return {clip,remaining,buffer};
+        }catch(error){return {error};}
+      }
+      async function next(part,ready=prepare(part)){
+        if(!active())return;
+        try{
+          const item=await ready;
+          if(!active()||!item)return;
+          if(item.error)throw item.error;
+          const {clip,remaining,buffer}=item;
+          clips.push(clip);
+          let upcoming;
+          const started=()=>{
+            if(!mail&&remaining>0&&part<2&&active()&&!c.hold&&!upcoming)
+              upcoming=prepare(part+1);
+          };
+          const end=()=>{
+            if(!active())return;
+            if(!mail&&remaining>0&&part<2){
+              updateMotion(c,false);status(c,'正在接续语音');
+              void next(part+1,upcoming);
+            }else done();
+          };
+          const alternate=()=>playMedia(c,[clip],end,started);
+          if(buffer){
             c.alternate=alternate;
-            playBuffer(c,buffer,seq,end);
-          }catch{
-            if(!valid(c)||c.soundSeq!==seq||document.hidden||c.paused)return;
-            detachPlayer(c);status(c,'音频已收到，点「播放原声」');
-            offer(c,'播放原声',alternate);
+            try{playBuffer(c,buffer,seq,end,started);return;}
+            catch{detachPlayer(c);}
           }
+          status(c,'音频已收到，点「播放原声」');
+          offer(c,'播放原声',alternate);
         }catch(e){
-          if(!valid(c)||seq!==c.soundSeq)return;
+          if(!active())return;
           say(c,mail?notice(e):notice(e,'语音未能播放，已保留字幕。不会自动重试。'));
           done();
         }
