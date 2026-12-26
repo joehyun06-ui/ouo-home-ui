@@ -110,9 +110,174 @@
     for(const node of segments)node.dataset.segment=open && node===content.lastElementChild?'streaming':'complete';
     return true;
   }
-  function render(container, value, {reply=true,streaming=false}={}) {
+  // The source and the parser are authoritative. Only a live, on-screen prose
+  // reply may be paced. Never split raw Markdown or put unrevealed lines in
+  // the layout. Keep the last safe fragment for immediate completion.
+  const wet=new Map(), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
+  function planProse(fragment){
+    const ops=[];
+    let length=0;
+    function visit(parent){
+      for(const n of parent.childNodes){
+        if(n.nodeType===3){
+          if(n.length){ops.push({value:n.data});length+=n.length;}
+        }else if(n.tagName==='BR')ops.push('BR');
+        else if(parent===fragment?n.tagName==='P':['STRONG','EM','S'].includes(n.tagName)){
+          ops.push(n.tagName);
+          if(!visit(n))return false;
+          ops.push('/');
+        }else return false;
+      }
+      return true;
+    }
+    if(!visit(fragment)||!length)return null;
+    while(ops.at(-1)==='/')ops.pop();
+    return {ops,length};
+  }
+  function continues(job,plan){
+    // A snapshot can correct words, whitespace or emphasis. Only continue
+    // when every already displayed run has exactly the same meaning.
+    for(let i=0;i<=job.index;i++){
+      const a=job.ops[i],b=plan.ops[i];
+      if(typeof a==='string'){if(a!==b)return false;}
+      else if(!b?.value || (i===job.index?
+          !b.value.startsWith(a.value.slice(0,job.offset)):a.value!==b.value))return false;
+    }
+    return true;
+  }
+  function clearInk(job,complete){
+    const {root,article}=job;
+    if(!wet.delete(root))return;
+    cancelAnimationFrame(job.frame);
+    for(const animation of job.fades)animation.cancel();
+    job.fades.clear();
+    job.events.abort();
+    if(article)delete article.dataset.ink;
+    if(complete)reconcile(root,job.fragment);
+    root.removeAttribute('aria-busy');
+  }
+  function settleInk(){
+    for(const job of wet.values())clearInk(job,true);
+  }
+  function finishIfReady(job){
+    // Pauses between packets should not make the footer blink on and off.
+    if(job.final&&job.shown===job.length&&!job.fades.size)clearInk(job,true);
+  }
+  function writeRun(job,value){
+    const node=element('span','reply-ink');
+    node.textContent=value;job.parent.append(node);
+    const fade=node.animate([{opacity:.28},{opacity:1}],{duration:job.final?340:470,easing:'ease-out'});
+    job.fades.add(fade);
+    const dry=()=>{
+      if(!job.fades.delete(fade))return;
+      // Fold dry ink into the adjacent text. A long reply must not leave a
+      // permanent span for every character or disturb earlier paragraphs.
+      const before=node.previousSibling;
+      if(before?.nodeType===3){before.appendData(value);node.remove();}
+      else node.replaceWith(document.createTextNode(value));
+      finishIfReady(job);
+    };
+    fade.finished.then(dry,dry);
+  }
+  function nextInk(job,now){
+    job.frame=0;
+    if(!wet.has(job.root))return;
+    if(document.hidden||reduced.matches||now-job.last>700||job.final&&now>=job.deadline){
+      clearInk(job,true);return;
+    }
+    const pending=job.length-job.shown;
+    const elapsed=Math.min(75,Math.max(0,now-job.last));job.last=now;
+    // Keep short messages legible, then catch up to bursts. A completed
+    // response can never be held for the duration of a slow typewriter.
+    const pace=Math.max(32+Math.max(0,pending-14)*2.3,
+      job.final?pending*1000/Math.max(16,job.deadline-now):0);
+    job.credit+=elapsed*pace/1000;
+    while(job.credit>=1&&job.shown<job.length){
+      const part=job.ops[job.index];
+      if(typeof part==='string'){
+        job.index++;
+        if(part==='/')job.parent=job.parent.parentNode;
+        else{
+          const el=element(part.toLowerCase());
+          if(part==='P'&&job.conversational){
+            if(job.root.lastElementChild)job.root.lastElementChild.dataset.segment='complete';
+            el.dataset.segment='streaming';
+          }
+          job.parent.append(el);
+          if(part!=='BR')job.parent=el;
+        }
+        continue;
+      }
+      if(job.offset===part.value.length){job.index++;job.offset=0;continue;}
+      const start=job.offset;
+      const limit=Math.min(part.value.length,start+Math.floor(job.credit));
+      // The unit of display is a grapheme, including combining accents,
+      // variation selectors and joined emoji, never a UTF-16 code unit.
+      part.units??=segmenter.segment(part.value);
+      const last=part.units.containing(limit-1);
+      job.offset=last.index+last.segment.length;
+      const piece=part.value.slice(start,job.offset);
+      job.shown+=piece.length;job.credit-=Math.min(piece.length,Math.floor(job.credit));
+      if(!job.final&&pending<40){
+        if(/[。！？!?…]$/.test(piece))job.credit-=1.6;
+        else if(/[，、,；;]$/.test(piece))job.credit-=.7;
+      }
+      writeRun(job,piece);
+    }
+    if(job.shown<job.length)job.frame=requestAnimationFrame(t=>nextInk(job,t));
+    else{
+      if(job.conversational&&job.root.lastElementChild)
+        job.root.lastElementChild.dataset.segment=job.fragment.lastElementChild.dataset.segment;
+      finishIfReady(job);
+    }
+  }
+  function reveal(root,fragment,plan,streaming,conversational){
+    let job=wet.get(root);
+    const now=performance.now();
+    if(job){
+      if(!continues(job,plan))return false;
+      const current=plan.ops[job.index];
+      if(job.offset&&current?.value.length>job.offset){
+        // A later packet can add an accent or join an emoji to the last
+        // glyph. Do not leave the two halves in different spans.
+        current.units=segmenter.segment(current.value);
+        if(current.units.containing(job.offset).index!==job.offset)return false;
+      }
+      if(job.conversational&&!conversational){
+        job.conversational=false;
+        for(const p of root.children)delete p.dataset.segment;
+      }
+      if(!job.frame)job.last=now;
+    }else{
+      const article=root.closest('.message'),events=new AbortController();
+      job={root,article,events,parent:root,frame:0,index:0,offset:0,shown:0,
+        credit:1,last:now,conversational,fades:new Set()};
+      wet.set(root,job);root.setAttribute('aria-busy','true');
+      const skip=event=>{
+        if(event.target.closest('a,button,summary,input,textarea,select,audio,video')||getSelection()?.isCollapsed===false)return;
+        clearInk(job,true);
+      };
+      (root.closest('.bubble')||root).addEventListener('click',skip,{signal:events.signal});
+    }
+    Object.assign(job,plan,{fragment,final:!streaming});
+    if(job.final)job.deadline=now+550;
+    if(job.article)job.article.dataset.ink='writing';
+    if(!job.frame)nextInk(job,now);
+    return true;
+  }
+  for(const name of ['pagehide','offline','guiting:auth-change','guiting:privacy-change','guiting:page-change'])
+    window.addEventListener(name,settleInk);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)settleInk();});
+  reduced.addEventListener('change',settleInk);
+
+  function render(container, value, {reply=true,streaming=false,ink}={}) {
     const source = String(value ?? ''), previous = states.get(container);
-    if(previous?.source===source && previous.reply===reply && previous.streaming===streaming)return;
+    const running=wet.get(container);
+    if(previous?.source===source && previous.reply===reply && previous.streaming===streaming){
+      if(running&&!ink)clearInk(running,true);
+      return;
+    }
     if(!previous){container.classList.add('message-markdown');container.addEventListener('click',copyCode);}
     const existing=container.childElementCount;
     let content, format = 'markdown', conversational=false;
@@ -125,10 +290,20 @@
     }catch {
       content = document.createDocumentFragment();content.append(document.createTextNode(source));format = 'plain';
     }
-    reconcile(container,content);
     container.dataset.format=format;
     container.dataset.renderMode=conversational?'conversational':'document';
     states.set(container,{source,reply,streaming});
+    // A newly mounted final reply, a snapshot correction, or a stream that
+    // the reader skipped must always show the source immediately.
+    if(ink&&reply&&format==='markdown'&&source.length<=12000&&segmenter&&
+       !document.hidden&&!reduced.matches&&typeof container.animate==='function'&&
+       (running?source.startsWith(previous.source):streaming&&(!previous||previous.streaming&&!previous.source))){
+      const plan=planProse(content);
+      if(plan&&reveal(container,content,plan,streaming,conversational))return;
+    }
+    if(running)clearInk(running,false);
+    reconcile(container,content);
+    if(ink!==undefined)return;
     // Animate only newly appended paragraphs. Edits to the tail, stream
     // completion and history hydration must not restart the entrance.
     if(conversational && streaming && container.childElementCount>existing &&
@@ -140,5 +315,9 @@
       }
     }
   }
-  window.GuitingMarkdown = Object.freeze({render});
+  function detach(article){
+    const job=wet.get(article.querySelector('.message-content'));
+    if(job)clearInk(job,false);
+  }
+  window.GuitingMarkdown = Object.freeze({render,settleInk,detach});
 })();

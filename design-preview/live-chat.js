@@ -417,9 +417,13 @@
     let text=bubble.querySelector('.message-content');
     if(!text){text=document.createElement(m.from==='human'?'span':'div');text.className='message-content live-message-text';}
     const visibleText=stickers?.display(m)??m.text;
-    if(m.from==='ai' && window.GuitingMarkdown)window.GuitingMarkdown.render(text,visibleText,{
-      reply:m.kind==='reply', streaming:!!m.streaming&&!m.incomplete
-    });
+    if(m.from==='ai' && window.GuitingMarkdown){
+      const ink=m.kind==='reply'&&!!m.meta?.stream_id&&!m.incomplete&&!note&&!voicing&&!attachments.length&&
+        !m.text?.includes('[sticker:')&&liveChatVisible()&&client.state.status==='online'&&
+        !['stopping','stop_uncertain'].includes(turnStatus)&&!['failed','interrupted'].includes(m.meta?.finish_reason);
+      if(ink&&m.streaming&&!text.parentNode)bubble.append(text);
+      window.GuitingMarkdown.render(text,visibleText,{reply:m.kind==='reply',streaming:!!m.streaming&&!m.incomplete,ink});
+    }
     else {
       text.classList.add('live-message-text');
       if(text.stickerSource!==visibleText || !text.querySelector('img.gt-sticker'))text.textContent=visibleText;
@@ -771,7 +775,19 @@
       }
     }
     const messages=view.messages.slice(start,end), wanted=new Set(messages.map(m=>String(m.id)));
-    for(const [id,node] of nodes){if(!wanted.has(id)){node.remove();nodes.delete(id);}}
+    // The relay replaces a provisional stream id with a permanent message id.
+    // Keep only that exact session's matching reply. Never identify by prose.
+    for(const m of messages){
+      if(m.streaming||m.from!=='ai'||m.kind!=='reply'||!m.meta?.stream_id||nodes.has(String(m.id)))continue;
+      const key='stream:'+m.meta.stream_id+':reply',article=nodes.get(key);
+      if(!article||wanted.has(key)||article.readingKey!==readingKey(m))continue;
+      nodes.delete(key);nodes.set(String(m.id),article);
+      article.dataset.messageId=String(m.id);article.signature=null;
+    }
+    for(const [id,node] of nodes){
+      if(wanted.has(id))continue;
+      window.GuitingMarkdown?.detach(node);node.remove();nodes.delete(id);
+    }
     let previous=null;const sequence=[];
     for(const message of messages) {
       const node=makeMessage(message,view);node.classList.toggle('continued',previous?.from===message.from);sequence.push(node);
@@ -1402,7 +1418,7 @@
     if(privacy.locked)return;
     if(privacy.blocked(client.state.active)){
       mountSteer(null);
-      if(shownSession){rememberDraft();shownSession='';nodes.clear();input.value='';renderAttachment(null);}
+      if(shownSession){window.GuitingMarkdown?.settleInk();rememberDraft();shownSession='';nodes.clear();input.value='';renderAttachment(null);}
       $('#messages').replaceChildren();$('#chat-name').textContent='敏感会话';
       $('#pending-bar').hidden=true;$('#send-recovery').hidden=true;
       $('#send-button').disabled=true;$('#add-image').disabled=true;
@@ -1438,7 +1454,7 @@
       $('#live-login').hidden=true;$('#live-settings').hidden=false;
       if(!loginSaved)rememberLogin();
     }
-    if(changedSession){resetTraceInput();shownSession=client.state.active;displayCount=100;displayEnd=null;nodes.clear();$('#messages').replaceChildren();}
+    if(changedSession){window.GuitingMarkdown?.settleInk();resetTraceInput();shownSession=client.state.active;displayCount=100;displayEnd=null;nodes.clear();$('#messages').replaceChildren();}
     const labels={connecting:'正在连接…',online:'已连接',reconnecting:'连接中断，正在恢复…',offline:'离线 · 已保留草稿'};
     let status=labels[client.state.status] || '正在连接…';
     if(view.loading)status='正在同步聊天记录…';

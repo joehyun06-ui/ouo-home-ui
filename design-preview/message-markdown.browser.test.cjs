@@ -142,6 +142,7 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     const talk=page.locator('[data-message-id="stream:talk:reply"]');
     append(first+'\r\n');
     await talk.locator('p[data-segment="streaming"]').waitFor();
+    assert.equal(await talk.getAttribute('data-ink'),'writing');
     await talk.evaluate(el=>{window.firstParagraph=el.querySelector('p');});
     append('\r\n');
     await talk.locator('p[data-segment="complete"]').waitFor();
@@ -153,6 +154,7 @@ for(const provider of ['api','codex'])test(`Markdown and reply versions with ${p
     const rewriteRow=row(4,rewriteSource,'ai','reply',{stream_id:'talk'});messages.push(rewriteRow);emit(rewriteRow);
     await talk.waitFor({state:'detached'});
     const complete=page.locator('[data-message-id="4"]');
+    assert.ok(await complete.evaluate(el=>el.querySelector('p')===window.firstParagraph),'finalization preserves the streamed paragraph');
     assert.equal(await complete.locator('p[data-segment="complete"]').count(),2);
     await chooseMessageAction(complete,'分享');assert.equal(await page.locator('#share-text').inputValue(),rewriteSource.replaceAll('\r\n','\n'));
     await page.getByRole('button',{name:'关闭分享',exact:true}).click();
@@ -321,5 +323,74 @@ for(const engine of [chromium,webkit])test('Reply segments, corrected snapshots 
       GuitingMarkdown.render(el,'慢慢来\n\n不着急',{streaming:true});
       return el.querySelectorAll('[data-segment]').length===2 && !el.getAnimations({subtree:true}).length;
     }),true);
+  }finally{await browser.close();}
+});
+
+for(const engine of [chromium,webkit])test('Live prose ink, fast reveal, corrections and suspension in '+engine.name(),{timeout:45000},async()=>{
+  const browser=await engine.launch();
+  try{
+    const page=await browser.newPage({viewport:{width:360,height:724},isMobile:true,hasTouch:true,reducedMotion:'no-preference'});
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.setContent('<meta name="viewport" content="width=device-width"><main id="messages"></main>');
+    await page.addStyleTag({path:__dirname+'/message-markdown.css'});
+    await page.addScriptTag({path:__dirname+'/vendor/markdown-it-15.0.2.min.js'});
+    await page.addScriptTag({path:__dirname+'/message-markdown.js'});
+    await page.evaluate(()=>{
+      window.fresh=()=>{
+        GuitingMarkdown.settleInk();
+        document.querySelector('#messages').innerHTML='<article class="message"><div class="bubble"><div class="message-content"></div></div><time class="message-timestamp">12:00</time></article>';
+        window.root=document.querySelector('.message-content');
+      };
+      window.showInk=(s,streaming=true,ink=true)=>GuitingMarkdown.render(root,s,{streaming,ink});
+      window.readInk=()=>[root.textContent,root.querySelectorAll('.reply-ink').length,
+        getComputedStyle(document.querySelector('time')).visibility];
+      fresh();
+    });
+    const long='🌤️'+'小路通往河边。'.repeat(96);
+    assert.deepEqual(await page.evaluate(s=>{showInk(s);return readInk();},long),['🌤️',1,'hidden']);
+    await page.locator('.bubble').tap();
+    assert.deepEqual(await page.evaluate(()=>readInk()),[long,0,'visible']);
+    assert.deepEqual(await page.evaluate(s=>{
+      showInk(s+'下一行');showInk(s+'下一行',false);return readInk();
+    },long),[long+'下一行',0,'visible']);
+    const before=await page.evaluate(s=>{
+      fresh();showInk(s);showInk(s+'晚安。',false);return readInk();
+    },long);
+    assert.ok(before[0].length<long.length,'the permanent row inherits the current reveal');
+    await page.waitForFunction(()=>!document.querySelector('[data-ink]'),null,{timeout:5000});
+    assert.deepEqual(await page.evaluate(()=>readInk()),[long+'晚安。',0,'visible']);
+    assert.deepEqual(await page.evaluate(()=>{
+      fresh();showInk('');showInk('你');showInk('你好，很高兴见到你。');
+      const short=readInk();root.click();return [short,readInk()];
+    }),[['你',1,'hidden'],['你好，很高兴见到你。',0,'visible']]);
+    assert.deepEqual(await page.evaluate(()=>{
+      fresh();showInk('e');showInk('éclair');return readInk();
+    }),['éclair',0,'visible']);
+    const result=await page.evaluate(s=>{
+      const cases=[];
+      for(const ev of ['guiting:page-change','guiting:privacy-change','guiting:auth-change','offline','pagehide']){
+        fresh();showInk(s);dispatchEvent(new Event(ev));showInk(s+'回到这里');
+        cases.push(readInk());
+      }
+      fresh();showInk(s);showInk('修正后的回复。');cases.push(readInk());
+      fresh();showInk(s);showInk(s,true,false);cases.push(readInk());
+      fresh();showInk(s,false);cases.push(readInk());
+      fresh();showInk('👩‍🚀看星星');cases.push(root.textContent);
+      fresh();showInk('éclair');cases.push(root.textContent);
+      fresh();showInk('给你一张[地图](https://example.org)');cases.push(root.querySelector('a').textContent);
+      fresh();showInk('甲\n\n**乙**\n丙');root.click();
+      cases.push([root.querySelectorAll('p').length,root.querySelector('strong').textContent,root.querySelectorAll('br').length]);
+      return cases;
+    },long);
+    assert.deepEqual(result,[
+      ...Array.from({length:5},()=>[long+'回到这里',0,'visible']),
+      ['修正后的回复。',0,'visible'],[long,0,'visible'],[long,0,'visible'],
+      '👩‍🚀','é','地图',[2,'乙',1]
+    ]);
+    await page.evaluate(s=>{fresh();showInk(s);},long);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(()=>!document.querySelector('[data-ink]'),null,{timeout:5000});
+    assert.deepEqual(await page.evaluate(s=>{fresh();showInk(s);return readInk();},long),[long,0,'visible']);
+    assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 });

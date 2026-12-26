@@ -43,3 +43,9 @@
 .message-markdown :is(a,button,pre,.md-table):focus-visible {outline:2px solid var(--pink-deep,var(--gt-link));outline-offset:-2px}
 .live-thinking .message-markdown {margin-top:8px}
 @media(pointer:coarse){.message-markdown .md-copy-code {min-height:44px}}
+
+/* Only the incoming text changes opacity. Keep the footer's layout stable
+   until the last stroke settles, including in Clean and technical modes. */
+#messages .message[data-ink] :is(.message-timestamp,.message-usage,.message-model-cost){visibility:hidden}
+#messages .message[data-ink] .bubble{cursor:pointer}
+#messages .message[data-ink] .live-message-state::after{content:" · 轻点即显"}
