@@ -1,0 +1,20 @@
+/* DOM anchors in chat are maintained by the message renderer. */
+#message-scroll,#message-action-dialog,#message-rewrite-dialog{overflow-anchor:none}
+#message-action-text,#message-rewrite-source,#message-rewrite-replacement{overscroll-behavior:contain}
+@media(max-width:760px){
+  .main-area > .page[data-feel-under]{position:absolute;inset:0;pointer-events:none;z-index:1;filter:brightness(.94)}
+  #page-desktop[data-feel-under]{z-index:1}
+  .workspace-page h1[data-feel-return]:focus{outline:none}
+  .main-area > .page[data-feel-drag="back"]{position:relative;z-index:2;background:var(--shell)}
+  [data-feel-drag="back"]{box-shadow:-8px 0 22px #1d161618;will-change:translate}
+  [data-feel-drag]{user-select:none;-webkit-user-select:none}
+  [data-feel-book]{touch-action:pan-y pinch-zoom}
+  [data-feel-drag="paper"]{will-change:transform;backface-visibility:hidden}
+}
+#nest-dialog .nest-reader{margin-left:auto;padding-inline:10px;white-space:nowrap}
+.nest-turns{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 12px}
+.nest-turns .nest-count{font-size:13px;font-variant-numeric:tabular-nums}
+#nest-dialog .nest-turns button{min-height:40px;padding-inline:10px}
+#nest-dialog .nest-turns button:disabled{opacity:.36}
+.nest-entries[data-reading] .nest-clamp{display:block;-webkit-line-clamp:unset;overflow:visible}
+#nest-dialog .nest-entries[data-reading] .nest-expand{display:none}

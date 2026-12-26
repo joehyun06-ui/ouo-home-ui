@@ -74,10 +74,10 @@
   function mount({owner,signal,active,extra,title,status,body,leave}){
     const names=window.GuitingMirror.names(),who={user:names.human||'我',ai:names.ai||'晏川',auto:'自动'};
     let today=iso(new Date(Date.now()+28800000)),day=today,mode='month',pane='',writing=false,dirty=false;
-    let prefs,kit,details,token=0,loader,offset=0,at=540,zoom=false,focus=0,dragging=false;
+    let prefs,kit,details,token=0,loader,offset=0,at=540,zoom=false,focus=0,dragging=false,turning=false;
     const live=()=>active()&&!signal.aborted&&!document.hidden&&!window.GuitingPrivacy?.busy;
-    const busy=()=>dirty||writing||dragging;
-    signal.addEventListener('abort',()=>{token++;loader?.abort();body.onscroll=null;body.inert=false;details=kit=prefs=null;},{once:true});
+    const busy=()=>dirty||writing||dragging||turning;
+    signal.addEventListener('abort',()=>{token++;loader?.abort();body.onscroll=null;body.inert=extra.inert=false;details=kit=prefs=null;},{once:true});
     const fail=e=>{if(live())status.textContent=msg[e.message]||'没能连上手帐，稍后再试。';};
     function head(text,...buttons){
       body.onscroll=null;title.textContent=text;status.textContent='';extra.replaceChildren(...buttons);
@@ -102,6 +102,7 @@
     }
     function back(){
       if(writing||dragging)return;
+      if(turning){loader?.abort();token++;turning=false;body.inert=extra.inert=false;status.textContent='';}
       if(pane){
         if(dirty&&!confirm('放弃这次还没保存的修改？'))return;
         dirty=false;pane='';return show();
@@ -113,6 +114,24 @@
     function show(){
       if(!live()||!details)return;
       if(mode==='day')showDay();else showMonth();
+    }
+    const readable=()=>live()&&!busy()&&!pane&&mode==='day';
+    // Keep the current sheet visible while the requested day loads. No
+    // speculative day reads or retained copies of previous photographs.
+    async function turnTo(when){
+      if(!readable()||!valid(when)||day===when)return;
+      const seq=++token,direction=when>day?1:-1;
+      turning=true;body.inert=extra.inert=true;status.textContent='正在翻页…';
+      try{
+        const next=await request({op:'day',day:when});
+        const base=image(next.paper.base,'','','jpeg');
+        await base.decode().catch(()=>{});
+        if(!live()||token!==seq)return;
+        day=when;details=next;offset=-1;focus=0;at=540;
+        showDay(base);
+        window.GuitingFeel.paper(body.querySelector('.jr-sheet'),direction);
+      }catch(e){if(token===seq)fail(e);}
+      finally{if(token===seq){turning=false;body.inert=extra.inert=false;}}
     }
     async function load(next,when,keep=false){
       if(!live()||writing||!valid(when))return;
@@ -127,7 +146,10 @@
           prefs=details.prefs;today=details.today;
           if(!kit)kit=(await request({op:'kit'})).kit;
         }
-        if(seq===token)show();
+        if(seq===token&&live()){
+          show();
+          if(mode==='day'&&!keep)window.GuitingFeel.paper(body.querySelector('.jr-sheet'));
+        }
       }catch(e){
         if(!live()||seq!==token)return;
         fail(e);body.replaceChildren(btn('重新打开',()=>load(mode,day),'jr-retry'));
@@ -142,10 +164,18 @@
         if(!live())return;
         const result=await request(data.op==='settings'?data:{...data,request:crypto.randomUUID().replaceAll('-','')},blob);
         if(!live())return;
+        if(data.op==='remove'){
+          await window.GuitingFeel.collapse(body.querySelector('.jr-form'),true);
+          if(!live())return;
+        }
         writing=false;dirty=false;pane='';
         if(data.op==='settings'){prefs=result.prefs;show();return;}
         if(follow)focus=result.id;
         await load('day',go,go===day);
+        if(live()&&follow&&data.op==='place'){
+          const placed=[...body.querySelectorAll('.jr-piece')].find(b=>b.dataset.piece===String(result.id));
+          if(placed)window.GuitingFeel.stick(placed);
+        }
       }catch(e){
         if(!live())return;
         writing=false;
@@ -219,19 +249,21 @@
       const span=e.day===e.end?'':md(e.day)+' – '+md(e.end)+' · ';
       return span+(e.start<0?'全天':clock(e.start)+' – '+clock(e.finish))+' · '+who[e.author]+(e.yearly?' · 每年':'');
     }
-    function showDay(){
+    function showDay(decoded){
       const p=details.paper;
       const zoomBtn=btn(zoom?'放大':'整页',()=>{if(!zoom)offset=body.scrollTop;zoom=!zoom;showDay();},'jr-zoom');
       head(md(day),zoomBtn);
       const strip=group('jr-strip');
       for(let i=-3;i<=3;i++){
         const d=add(day,i);
-        const b=btn('',()=>load('day',d),'',d);b.disabled=!valid(d);
+        const b=btn('',()=>turnTo(d),'',d);b.disabled=!valid(d);
         b.append(el('small','','一二三四五六日'[weekday(d)]),el('span','',Number(d.slice(-2))));
         if(i===0)b.setAttribute('aria-current','date');
         strip.append(b);
       }
-      const screen=group('jr-sheet'),base=image(p.base,day+' 的手帐','jr-base','jpeg');
+      const screen=group('jr-sheet'),base=decoded||image(p.base,'','','jpeg');
+      base.className='jr-base';base.alt=day+' 的手帐';
+      window.GuitingFeel.book(screen,dir=>turnTo(add(day,dir)),readable);
       screen.style.aspectRatio=p.width+' / '+p.height;
       screen.append(base);
       const rule=()=>screen.getBoundingClientRect().width/p.width;
@@ -255,7 +287,7 @@
         row.append(el('small','','查看列表'));list.append(row);
         for(const e of details.events)list.append(itemButton(e.title,summary(e),e.author,()=>eventEditor(e)));
         for(const r of p.pieces)list.append(itemButton(label(r),who[r.author]+' · '+r.time,r.author,()=>pieceEditor(r)));
-        nav.append(list);body.append(nav,screen,el('p','jr-help jr-tip','点空白处加日程，拖动拼贴换位置。点一下可以调整大小和角度。'));
+        nav.append(list);body.append(nav,screen,el('p','jr-help jr-tip','左右滑动空白处翻页，轻点添加日程。拼贴可拖动，轻点可调整大小和角度。'));
         base.onclick=e=>{at=Math.min(1410,Math.round(pick(e.clientY)/15)*15);eventEditor(null,at);};
       }
       for(const box of p.boxes){
@@ -269,6 +301,7 @@
         const b=zoom?el('span','jr-piece'):btn('',null,'jr-piece',label(r));
         const style=(x,y)=>Object.assign(b.style,{left:pct(x,p.width),top:pct(y,p.height),width:pct(r.w,p.width),
           height:pct(r.h,p.height),transform:'translate(-50%,-50%) rotate('+r.angle+'deg)'});
+        b.dataset.piece=String(r.id);
         style(r.cx,r.cy);b.append(image(r.image,''));screen.append(b);
         if(zoom)continue;
         let moving,changed=false;

@@ -83,9 +83,26 @@ for (const engine of [chromium,webkit]) test('Nest paper, archive, exact sources
     }
     await loc('#profile-shared').click();
     await dlg.locator('.nest-card').waitFor();
+    await press('翻阅');
+    assert.equal(await loc('.nest-card:visible').count(),1);
+    assert.equal(await loc('.nest-count').innerText(),'1 / 1');
+    await press('返回列表');
+    const posts=await page.evaluate(()=>{
+      for(let i=0;i<2;i++)fixture.values.push({kind:'diary',tag:'日记',id:String(i+1).repeat(32),title:'手记 '+i,text:'读到这里。'.repeat(48),day:'2026-01-10',rev:1});
+      return fixture.posts.length;
+    });
     for(const [label,key] of [['时间线','timeline'],['媒体柜','media'],['素材库','material'],['日记','diary']]){
       await press(label);assert.equal(await loc('#nest-body').getAttribute('data-shelf'),key);
     }
+    await press('翻阅');
+    assert.equal(await loc('.nest-card:visible h4').innerText(),'手记 0');
+    assert.ok(await loc('.nest-card:visible .nest-copy').evaluate(n=>n.scrollHeight<=n.clientHeight+1));
+    await press('下一篇');
+    assert.equal(await loc('.nest-card:visible h4').innerText(),'手记 1');
+    await press('上一篇');await press('返回列表');
+    assert.equal(await loc('.nest-card:visible').count(),2);
+    assert.equal(await page.evaluate(()=>fixture.posts.length),posts);
+    await page.evaluate(()=>fixture.values.splice(1));
     await close();
     assert.equal(await loc('#page-profile').isVisible(),true);
     await page.evaluate(()=>GuitingPreview.showPage('list'));

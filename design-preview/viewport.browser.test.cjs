@@ -78,8 +78,31 @@ for (const [name, engine] of Object.entries({chromium, webkit})) {
       g = await geometry(); fits(g, 844);
       assert.equal(g.keyboard, false);
       assert.ok(g.latestGap < 2, 'latest message follows keyboard dismissal');
+      // The OS may resize both viewports in a single frame.
+      await page.evaluate(async () => {
+        for(const height of [798,750,700,650,600,550,500]){
+          Object.defineProperty(window,'innerHeight',{value:height,configurable:true});
+          Object.defineProperty(document.documentElement,'clientHeight',{value:height,configurable:true});
+          await window.setKeyboardViewport({height,offsetTop:0});
+        }
+      });
+      assert.equal((await geometry()).keyboard,true);
+      const field=page.locator('#message-input'),longDraft='长草稿\n'.repeat(14);
+      await field.fill(longDraft);
+      assert.ok(await field.evaluate(n=>n.clientHeight>85&&n.clientHeight<=126));
+      assert.ok(Math.abs((await geometry()).latestGap)<2, 'growing a draft at the end keeps the last line in view');
+      await page.evaluate(() => {
+        delete window.innerHeight;
+        delete document.documentElement.clientHeight;
+        return window.setKeyboardViewport({height:844,offsetTop:0});
+      });
+      await field.fill('键盘切换时保留的草稿');
+      assert.ok(Math.abs((await geometry()).latestGap)<2);
       // Reading history must not jump to the latest message on keyboard open.
       await page.evaluate(() => { document.querySelector('#message-scroll').scrollTop = 120; });
+      await field.fill(longDraft);
+      assert.ok(Math.abs((await geometry()).scrollTop-120)<2);
+      await field.fill('键盘切换时保留的草稿');
       await page.evaluate(() => window.setKeyboardViewport({height:420, offsetTop:170}));
       assert.ok(Math.abs((await geometry()).scrollTop - 120) < 2, 'older reading position retained');
       // Ignore transient zero sizes during PWA suspension, then recover on
@@ -100,6 +123,39 @@ for (const [name, engine] of Object.entries({chromium, webkit})) {
       await page.locator('#conversation-list .conversation-item').first().click();
       fits(await geometry(), 844);
       assert.equal(await page.locator('#message-input').inputValue(), '键盘切换时保留的草稿');
+      // The previous screen may be exposed only as an inert preview. A
+      // cancelled gesture must not navigate, lose the draft or keep it visible.
+      await page.evaluate(()=>Promise.all(document.querySelector('#page-chat').getAnimations().map(a=>a.finished)));
+      const edge=(distance,end='touchend')=>page.evaluate(({distance,end})=>{
+        const target=document.querySelector('#message-scroll');
+        function send(type,x){
+          const e=new Event(type,{cancelable:true,bubbles:true});
+          const p={identifier:1,clientX:x,clientY:265};
+          Object.assign(e,{touches:type===end?[]:[p],changedTouches:[p]});
+          target.dispatchEvent(e);
+        }
+        send('touchstart',12);send('touchmove',12+distance);
+        const visible=document.querySelector('#page-list').matches('[data-feel-under][inert]:not([hidden])');
+        send(end,12+distance);
+        return visible;
+      },{distance,end});
+      assert.ok(await edge(210,'touchcancel'));
+      assert.equal(await page.locator('[data-feel-under]').count(),0);
+      assert.ok(await edge(25));
+      await page.locator('[data-feel-drag]').waitFor({state:'detached'});
+      assert.ok(await page.locator('#page-chat').isVisible());
+      assert.ok(await edge(210));
+      await page.waitForFunction(()=>document.querySelector('#app-shell').dataset.page==='list');
+      assert.equal(await page.locator('[data-feel-under],#page-list[inert]').count(),0);
+      await page.locator('#conversation-list .conversation-item').first().click();
+      assert.equal(await field.inputValue(),'键盘切换时保留的草稿');
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await page.waitForFunction(()=>matchMedia('(prefers-reduced-motion: reduce)').matches&&
+        !document.querySelector('#page-chat').getAnimations().length);
+      assert.equal(await edge(220),false);
+      assert.ok(await page.locator('#page-list').isVisible());
+      await page.locator('#conversation-list .conversation-item').first().click();
+      await page.emulateMedia({reducedMotion:'no-preference'});
       // The desktop card must retain its normal margins and full height.
       await page.setViewportSize({width:1440,height:960});
       g = await geometry();

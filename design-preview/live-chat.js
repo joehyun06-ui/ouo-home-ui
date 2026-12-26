@@ -91,7 +91,7 @@
       revision:isApi?view.generation.steer_revision:undefined};
     $('#live-steer-api-note').hidden=!isApi;
     steerInput.value='';steerInput.readOnly=false;steerFeedback.textContent='';
-    steerDialog.showModal();steerInput.focus();updateSteer(view);
+    steerDialog.showModal();steerInput.focus({preventScroll:true});updateSteer(view);
   };
   steerInput.addEventListener('input',()=>{if(client)updateSteer(client.view());});
   $('#live-steer-form').onsubmit=async event=>{
@@ -301,10 +301,15 @@
     return {paint};
   })();
   function inputChanged(){rememberDraft();resize();paintPriority();routePanel.preview();}
-  function resize(){
-    input.style.height='auto';if(input.offsetParent!==null)input.style.height=`${Math.min(input.scrollHeight,126)}px`;
+  let measuredWidth=0;
+  function resize(changed=true){
+    const restore=window.GuitingFeel.holdChat();
+    const width=input.offsetWidth;
+    if(width&&(changed||measuredWidth!==width))window.GuitingFeel.sizeInput(input);
+    measuredWidth=width;
     const view=client?.view(),button=$('#send-button'),stop=!!view?.generationActive;
     pendingUI.paint(view);
+    restore?.();
     button.dataset.turn=stop?view.generation.id:'';button.dataset.action=stop?'stop':'send';button.type=stop?'button':'submit';
     button.setAttribute('aria-label',stop?'停止生成':'发送消息');button.title=stop?'停止本次回复':'发送消息';
     button.querySelector('use').setAttribute('href',stop?'#i-stop':'#i-arrow');
@@ -331,6 +336,9 @@
   function alignLatest(){
     scroll.scrollTop=scroll.scrollHeight;
     latestTop=displayEnd===null && liveChatVisible()?scroll.scrollTop:null;
+  }
+  function followLayout(){
+    if(displayEnd===null&&liveChatVisible())latestTop=scroll.scrollTop;
   }
   function followingLatest(){
     return latestTop!==null && Math.abs(scroll.scrollTop-latestTop)<=1 && liveChatVisible();
@@ -569,9 +577,12 @@
     window.GuitingDialogs.askDelete({title:'删除消息？',description,
       onDelete:async()=>{
         if(owner!==client||source!==owner.state.active)throw Error('会话已切换，请重新选择要删除的消息。');
-        try{await owner.deleteMessage(plan,requestId);}
-        catch(error){throw Error(messageDeleteError(error,'删除结果尚未确认，请同步聊天后再查看。'));}
-        if(owner===client&&source===owner.state.active){displayEnd=null;render();ui.toast('已删除消息');}
+        const done=window.GuitingFeel.rows($('#messages'),'data-message-id',message.id);
+        try{
+          await owner.deleteMessage(plan,requestId);
+          if(owner===client&&source===owner.state.active){displayEnd=null;render();ui.toast('已删除消息');}
+        }catch(error){throw Error(messageDeleteError(error,'删除结果尚未确认，请同步聊天后再查看。'));}
+        finally{done();}
       }});
   }
   function messageDeleteError(error,fallback){
@@ -737,7 +748,10 @@
       }
       finally{dialog.dataset.busy='false';cancel.disabled=false;field.readOnly=mode!=='edit';}
     };
-    dialog.showModal();if(mode==='edit')field.focus();else cancel.focus();
+    const restore=window.GuitingFeel.holdChat();
+    dialog.showModal();
+    (mode==='edit'?field:cancel).focus({preventScroll:true});
+    restore?.();
   }
   function renderMessages(view,changedSession,resetHistory=false) {
     $('#message-version-recovery')?.remove();
@@ -1181,6 +1195,7 @@
     const owner=client;rememberDraft();
     window.GuitingDialogs.askDelete({description:`${owner.continuityInfo(session.id)?'这里只删除当前底层窗口；本机连续对话分组将撤下，其他窗口保留。\n':''}确定删除“${session.title || '新的日常'}”吗？\n本会话的聊天记录、所有消息版本和本机草稿将永久删除，无法恢复。独立分支及其草稿引用的附件、收藏的文字副本和已保存的记忆会保留。`,onDelete:async()=>{
       if(!owner || owner!==client)throw new Error('登录状态已变化，请重新打开会话后操作。');
+      const done=window.GuitingFeel.rows($('#conversation-list'),'data-session-id',session.id);
       try {const deleted=await owner.deleteSession(session.id);render();ui.toast(deleted.attachment_cleanup_failed>0?'会话已删除，部分附件尚未清理':'会话已删除');}
       catch(error){
         const category=String(error.message || '');
@@ -1192,7 +1207,7 @@
         else if(category==='delete_offline')message='当前处于离线状态，请联网后再删除。';
         else if(category==='session_missing')message='此会话已经变化或不存在，请取消并重新同步。';
         throw new Error(message);
-      }
+      }finally{done();}
     }});
   }
   // Keep one in-memory view, scoped to the authorized session version. Do not cache a draft or key here.
@@ -1449,7 +1464,9 @@
     $('#live-toolbar').dataset.idle=String(status===labels.online);
     $('#chat-name').textContent=client.displayTitle(view.session.id)||view.session.title||'晏川';$('#model-label').textContent=view.session.provider==='codex'?'Codex CLI':view.session.provider==='api'?'API':'历史记录';
     $('#message-input').readOnly=view.queueBusy||view.sending||!!view.reconciling;
-    input.value=view.draft;renderAttachment(view.file,view.fileMissing,view.retainedAttachments);routePanel.paint(view);resize();renderMessages(view,changedSession,resetHistory);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
+    const draftChanged=input.value!==view.draft;
+    if(draftChanged)input.value=view.draft;
+    renderAttachment(view.file,view.fileMissing,view.retainedAttachments);routePanel.paint(view);resize(draftChanged);renderMessages(view,changedSession,resetHistory);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
     $('#add-image').disabled=view.queueBusy||view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
     const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
     if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'未确认送达。请先核对收件记录，归汀不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
@@ -1627,7 +1644,7 @@
       return result;
     }
   });
-  window.GuitingLive={openMemorySpace,openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,renderNavigation,send,attach,newChat,sessionActions,
+  window.GuitingLive={openMemorySpace,openVoiceQuestion,get active(){return active;},rememberDraft,inputChanged,followLayout,renderNavigation,send,attach,newChat,sessionActions,
     prepareUpdate:async()=>{if(calls?.busy())throw Error("update_busy");window.GuitingMoment?.prepareUpdate();window.GuitingMirror?.prepareUpdate();interactionMode?.prepareUpdate();if(connecting)throw new Error('update_busy');rememberDraft();await window.GuitingHome.prepareUpdate();await client?.prepareUpdate();}};
   window.GuiTingProviderHost={hasModelRouting:()=>client?.state.capabilities?.model_routing===1,request:(...args)=>relay.request(...args),authenticated:()=>!!token&&!!client,sessionId:()=>client?.state.active};
   window.GuiTingSessionProvider={activeProvider:()=>client?.activeProvider() || 'invalid',refreshCapabilities:()=>client?.refreshCapabilities(),canCreate:p=>client?.canCreate(p)};

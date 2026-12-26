@@ -45,7 +45,7 @@
       feedback.textContent='';
       replacement.value=preview.value='';
       useSelection.disabled=source.selectionStart===source.selectionEnd;
-      source.focus();
+      source.focus({preventScroll:true});
     }
     function replacementText(){
       const {generated,initialValue,parts}=editor;
@@ -86,7 +86,7 @@
       editor.initialValue=replacement.value;
       selectionStep.hidden=true;editStep.hidden=false;
       update();
-      replacement.focus();replacement.select();
+      replacement.focus({preventScroll:true});replacement.select();
     };
     reselect.onclick=choose;
     replacement.addEventListener('input',()=>{
@@ -157,7 +157,7 @@
       }catch{
         if(editor!==current||current.output!==output)return;
         feedback.textContent='复制受浏览器限制，请手动选择预览文字。';
-        preview.focus();preview.select();
+        preview.focus({preventScroll:true});preview.select();
       }
     };
     dialog.addEventListener('close',()=>{if(!dialog.open)reset();});
@@ -169,7 +169,7 @@
       source.setSelectionRange(0,0);
       selectionStep.hidden=false;editStep.hidden=true;useSelection.disabled=true;feedback.textContent='';
       dialog.showModal();
-      source.focus();
+      source.focus({preventScroll:true});
     },close,reconcile};
   }
   return {selectionParts,create};

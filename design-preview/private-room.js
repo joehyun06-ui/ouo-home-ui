@@ -186,6 +186,7 @@
     page.append(node('small', item.access === 'excerpt' ? '这次只公开了这些段落。' : '这一篇到这里。'),
       button('合上这篇', list, 'pr-main'));
     body.append(page);
+    window.GuitingFeel.paper(page);
   }
   function confirm(item) {
     position = dialog.scrollTop;

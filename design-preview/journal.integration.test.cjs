@@ -113,7 +113,26 @@ test('Private journal with the real relay / '+engine.name(),{timeout:100000},asy
   const write=page.waitForResponse(r=>r.url().endsWith('/app/journal')&&r.request().postData()?.includes('"op":"arrange"'));
   await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+(x<190?45:-45),y+25,{steps:6});await page.mouse.up();await write;
   await page.waitForFunction(v=>{const n=document.querySelector('.jr-piece[aria-label="照片"]');return n&&n.style.left!==v;},before);
-  await button('整页').tap();await q('.jr-mini').waitFor();await shot('page');await button('放大').tap();
+  await button('整页').tap();await q('.jr-mini').waitFor();await shot('page');
+  const current=()=>q('.jr-strip [aria-current]').getAttribute('aria-label');
+  const original=await current(),nextDate=await q('.jr-strip button').nth(4).getAttribute('aria-label');
+  const swipe=async(dx,expected)=>{
+    await q('.jr-mini .jr-base').evaluate((node,dx)=>{
+      const box=node.getBoundingClientRect();
+      const start=box.x+box.width/2;
+      for(const type of ['touchstart','touchmove','touchend']){
+        const e=new Event(type,{cancelable:true,bubbles:true});
+        const p={clientX:start+(type==='touchstart'?0:dx),clientY:box.top+60,identifier:7};
+        Object.assign(e,{touches:type==='touchend'?[]:[p],changedTouches:[p]});
+        node.dispatchEvent(e);
+      }
+    },dx);
+    await page.waitForFunction(day=>document.querySelector('.jr-strip [aria-current]')?.getAttribute('aria-label')===day,expected);
+    assert.equal(await q('.jr-mini').count(),1);
+    assert.equal(await q('.jr-form').count(),0);
+  };
+  await swipe(-165,nextDate);await swipe(165,original);await pieces(4);
+  await button('放大').tap();
   await q('.jr-index summary').tap();await q('.jr-item.jr-ai').tap();await q('.jr-like').tap();await pieces(4);
   await back();await date.locator('img[alt=照片]').waitFor();await shot('filled');await button('设置').tap();
   await q('#shared-pages').getByRole('switch',{name:'自动记日程'}).tap();

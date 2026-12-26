@@ -4,10 +4,11 @@
   const $ = selector => document.querySelector(selector);
   const $$ = selector => [...document.querySelectorAll(selector)];
   const root = document.documentElement;
+  const feel=window.GuitingFeel;
   $$('[data-open-appearance]').forEach(b => b.addEventListener('click',() => $('#appearance-dialog').showModal()));
   $$('[data-open-connection]').forEach(b => b.addEventListener('click',() => $('#connection-dialog').showModal()));
-  $$('[data-close-dialog]').forEach(b => b.addEventListener('click',() => b.closest('dialog').close()));
-  $$('dialog').forEach(dialog => dialog.addEventListener('click',e => { const r = dialog.getBoundingClientRect(); if (dialog.dataset.busy !== 'true' && e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close(); }));
+  $$('[data-close-dialog]').forEach(b => b.addEventListener('click',() => feel.dismiss(b.closest('dialog'))));
+  $$('dialog').forEach(dialog => dialog.addEventListener('click',e => { const r = dialog.getBoundingClientRect(); if (dialog.dataset.busy !== 'true' && e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) feel.dismiss(dialog); }));
 
   const tools = $('#chat-tools-dialog'), options = $('#message-options-dialog');
   const optionList = $('#message-options-list'), details = $('#message-details-content');
@@ -155,6 +156,7 @@
   function rememberDraft() { if(window.GuitingLive?.active){window.GuitingLive.rememberDraft();return;} conversations[current].draft = input.value; conversations[current].attachment = attachment; }
   function showPage(next,{focus=true,openLatest=true}={}) {
     if (!['desktop','chat','list','profile','saved'].includes(next)) return;
+    feel.reset();
     const previous=page;
     if(next==='saved'&&previous!=='saved'){
       const fromProfile=previous==='profile';
@@ -168,6 +170,7 @@
     if (page === 'chat') { $('#conversation-search').value=''; $('#search-navigation').hidden=true; $('#search-more').hidden=true; resizeInput(); }
     if (page === 'list' || page === 'chat') renderNavigation();
     window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page,openLatest:page==='chat'&&openLatest}}));
+    if(focus)feel.pageIn(previous,page);
     if (focus && previous==='saved' && next==='profile') $('#profile-saved').focus({preventScroll:true});
     else if (focus) { const heading = $(`#page-${page} h1`); if (heading) { heading.tabIndex = -1; heading.focus({preventScroll:true}); } }
   }
@@ -232,11 +235,13 @@
         $('#message-action-confirm').textContent = '保存';
         $('#message-action-feedback').textContent = '';
         $('#message-action-cancel').onclick = () => dialog.close();
+        const keep=$('#message-scroll').scrollTop;
         $('#message-action-form').onsubmit = event => {
           event.preventDefault();
           message.text = $('#message-action-text').value;
           renderConversation();
           dialog.close();
+          $('#message-scroll').scrollTop=keep;
         };
         dialog.showModal();
       }
@@ -256,7 +261,13 @@
   $$('[data-new-chat]').forEach(b => b.addEventListener('click',newChat));
   $('[data-open-first]').addEventListener('click',() => {const index=conversations.findIndex(c => c.id === 'daily');if(index>=0)openConversation(index);else toast('这条示例会话已删除');});
   $('[data-open-weekend]').addEventListener('click',() => {const index=conversations.findIndex(c => c.id === 'weekend');if(index>=0)openConversation(index);else toast('这条示例会话已删除');});
-  function resizeInput() { if(window.GuitingLive?.active){window.GuitingLive.inputChanged();return;} input.style.height = 'auto'; if (input.offsetParent !== null) input.style.height = `${Math.min(input.scrollHeight,126)}px`; $('#send-button').disabled = !input.value.trim() && !attachment; }
+  function resizeInput() {
+    if(window.GuitingLive?.active){window.GuitingLive.inputChanged();return;}
+    const restore=feel.holdChat();
+    feel.sizeInput(input);
+    $('#send-button').disabled=!input.value.trim()&&!attachment;
+    restore?.();
+  }
   input.addEventListener('input',resizeInput);
   input.addEventListener('keydown',e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!$('#send-button').disabled) $('#composer').requestSubmit(); } });
   $('#composer').addEventListener('submit',e => {
@@ -287,7 +298,9 @@
   // shell alone lets focus scrolling push the whole conversation off screen.
   const viewport = window.visualViewport;
   const mobileLayout = matchMedia('(max-width:760px)');
-  let viewportFrame = 0, viewportSettleTimer;
+  let viewportFrame = 0, viewportSettleTimer, fullHeight=0, lastWidth=0;
+  function resetKeyboardBase(){fullHeight=0;lastWidth=0;settleViewport();}
+  window.addEventListener('orientationchange', resetKeyboardBase);
   function updateViewport() {
     viewportFrame = 0;
     if (document.visibilityState === 'hidden') return;
@@ -297,19 +310,23 @@
     // A backgrounded/restoring PWA can briefly report a zero-sized viewport.
     if (!Number.isFinite(height) || height <= 0) return;
     const top = Math.max(0, viewport?.offsetTop || 0);
-    const scroll = $('#message-scroll'), previousTop = scroll.scrollTop;
-    const atLatest = scroll.scrollHeight - previousTop - scroll.clientHeight < 48;
+    // The layout and visual heights can temporarily shrink together in WebKit.
+    // Use the last unobstructed height only for keyboard detection. Always use
+    // the measured rectangle for positioning, including split view and panning.
+    const width=viewport?.width||window.innerWidth;
+    const layoutHeight=Math.max(root.clientHeight,window.innerHeight);
+    const typing=document.activeElement?.matches('textarea,input,[contenteditable=true]');
+    if(!fullHeight||Math.abs(width-lastWidth)>40)fullHeight=layoutHeight;
+    // Small, consecutive animation frames must not erode the baseline.
+    fullHeight=Math.max(typing?fullHeight:0,height,layoutHeight);
+    lastWidth=width;
+    const keyboard=mobileLayout.matches&&Math.max(layoutHeight,fullHeight)-height>120;
+    const restore=mobileLayout.matches&&page==='chat'?feel.holdChat():null;
     root.style.setProperty('--visible-height', `${height}px`);
     root.style.setProperty('--viewport-top', `${top}px`);
-    const layoutHeight = Math.max(root.clientHeight, window.innerHeight);
     root.style.setProperty('--viewport-bottom', `${Math.max(0, layoutHeight - top - height)}px`);
-    root.classList.toggle('keyboard-open', mobileLayout.matches &&
-      layoutHeight - height > 120);
-    if (mobileLayout.matches && page === 'chat') {
-      // Keep the latest reply above the composer, but never pull a reader
-      // away from older messages just because the keyboard changed size.
-      scroll.scrollTop = atLatest ? scroll.scrollHeight : previousTop;
-    }
+    root.classList.toggle('keyboard-open',keyboard);
+    restore?.();
   }
   function scheduleViewport() {
     if (!viewportFrame) viewportFrame = requestAnimationFrame(updateViewport);

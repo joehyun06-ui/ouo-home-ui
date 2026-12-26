@@ -212,6 +212,7 @@
       else{
         const opened=card(item,true);
         opened.tabIndex=-1;x.replaceWith(opened);opened.focus({preventScroll:true});
+        window.GuitingFeel.unfold(opened);
       }
     }catch(e){
       if(!current(own)||n!==page)return;
@@ -248,6 +249,11 @@
           const {rev,pinned,starred,on_line}=res.item;
           home=pinned?{...home,rev,starred,on_line}:null;
         }
+      }
+      if(payload.op==='delete'&&dialog.open){
+        const deleted=[...body.querySelectorAll('.nest-card')].find(x=>x.dataset.entry===String(payload.id));
+        await window.GuitingFeel.collapse(deleted);
+        if(!current(own)||n!==page)return;
       }
       paintHome();busy(false);
       if(dialog.open){
@@ -315,6 +321,49 @@
     }
     const list=el('div','entries'),more=btn('查看更多',()=>load(next),'more');
     let next='';
+    const book=which==='diary'||which==='note';
+    const cards=()=>[...list.querySelectorAll('.nest-card')];
+    let reading=false,index=0,top=0;
+    const canRead=()=>n===page&&current(own)&&!writing&&!editing&&dialog.open;
+    const unit=which==='diary'?'篇':'封';
+    const toggle=btn('翻阅',()=>{
+      if(!canRead())return;
+      if(!reading)top=body.scrollTop;
+      reading=!reading;
+      toggle.setAttribute('aria-pressed',String(reading));
+      toggle.textContent=reading?'返回列表':'翻阅';
+      if(reading)turn(0);
+      else{refresh();body.scrollTop=top;}
+    },'reader');
+    const previous=btn('上一'+unit,()=>turn(-1)),following=btn('下一'+unit,()=>turn(1));
+    const count=el('span','count');
+    count.setAttribute('aria-live','polite');
+    const nav=row('turns',previous,count,following);
+    function refresh(){
+      const items=cards();
+      toggle.hidden=!items.length;nav.hidden=!reading;
+      list.toggleAttribute('data-reading',reading);
+      items.forEach((item,i)=>{item.hidden=reading&&index!==i;});
+      previous.disabled=index===0;following.disabled=index>=items.length-1;
+      count.textContent=(index+1)+' / '+items.length;
+    }
+    function turn(delta){
+      if(!reading||!canRead())return;
+      const target=cards()[index+delta];
+      if(!target)return;
+      index+=delta;refresh();
+      body.scrollTop=0;
+      if(nav.getBoundingClientRect().bottom>body.getBoundingClientRect().top+body.clientHeight*.45){
+        body.scrollTop=Math.max(0,nav.getBoundingClientRect().top-body.getBoundingClientRect().top-6);
+      }
+      window.GuitingFeel.paper(target,delta||1);
+    }
+    if(book){
+      toggle.hidden=nav.hidden=true;toggle.setAttribute('aria-pressed','false');
+      heading.insertBefore(toggle,heading.lastChild);
+      body.append(nav);
+      window.GuitingFeel.book(list,turn,()=>reading&&canRead());
+    }
     // A paper can be repinned from years ago, outside the first page of the inbox.
     const priority=which==='note'?refreshHome():null;
     const displayed=new Set();
@@ -333,7 +382,7 @@
         if(!Array.isArray(v.items)||typeof v.next!=='string')throw Error('load');
         status(cursor?'':feedback);
         if(!cursor&&which==='note'){
-          if(v.giving)list.before(preference(v.giving));
+          if(v.giving)nav.before(preference(v.giving));
           if(v.giving?.enabled)append(v.left);
           append(Object.hasOwn(v,'pinned_note')?v.pinned_note:v.items.find(r=>r.pinned)||home,true);
         }
@@ -344,6 +393,7 @@
           list.append(row('empty',img,el('p','',hints[tab])));
         }
         next=v.next;more.hidden=!next;more.textContent='查看更多';
+        if(book)refresh();
       }catch{
         if(n!==page||!current(own))return;
         status('暂时无法读取，请联网后重试。');more.textContent='重试';more.hidden=false;
@@ -487,7 +537,7 @@
       if(!full&&r.text.length>160){
         text.classList.add('nest-clamp');
         const toggle=btn('展开全文',()=>{toggle.textContent=text.classList.toggle('nest-clamp')?'展开全文':'收起全文';},'source');
-        x.append(toggle);
+        toggle.classList.add('nest-expand');x.append(toggle);
       }
     }
     if(safeUrl(r.url)){
