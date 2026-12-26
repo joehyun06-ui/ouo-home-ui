@@ -4,7 +4,7 @@
   const $=id=>document.getElementById('shared-'+id);
   const panel=$('pages'),body=$('content'),title=$('title'),extra=$('extra'),status=$('status');
   const data=window.GuitingHomeData,ui=window.GuitingPreview;
-  const labels={album:'相册',echo:'回响',us:'我们',circle:'双人朋友圈',watch:'一起看',engawa:'檐廊'};
+  const labels={album:'相册',echo:'回响',us:'我们',circle:'双人朋友圈',watch:'一起看',journal:'手帐日历',engawa:'檐廊'};
   const batch=18;
   let owner=null,view=null;
 
@@ -45,6 +45,7 @@
   function close(){release();panel.close();}
   function bind(next){close();owner=next;}
   function back(){
+    if(view?.journal)return view.journal.back();
     if(view?.watch)return view.watch.back();
     if(view?.circle)return view.circle.back();
     if(view?.writing)return;
@@ -67,6 +68,8 @@
     panel.showModal();title.focus({preventScroll:true});
     if(key==='engawa')engawa(v);
     else if(key==='us')us(v);
+    else if(key==='journal')v.journal=window.GuitingJournal.mount({body,extra,status,title,owner,
+      signal:v.life.signal,active:()=>current(v),leave:()=>open('us')});
     else if(key==='watch')v.watch=window.GuitingWatch.mount({body,extra,status,title,owner,
       signal:v.life.signal,active:()=>current(v),leave:()=>open('us')});
     else if(key==='circle')v.circle=window.GuitingCircle.mount({body,extra,status,title,owner,
@@ -611,7 +614,9 @@
     circle.append(window.GuitingCircle.icon('circle'),el('span','','双人朋友圈'),el('small','','仅彼此可见'),ui.icon('next'));
     const watch=button('',()=>open('watch'),'sp-watch-link');
     watch.append(window.GuitingWatch.icon(),el('span','','一起看'),el('small','','B 站 · 私人弹幕'),ui.icon('next'));
-    body.replaceChildren(identity,shortcuts,circle,watch);
+    const journal=button('',()=>open('journal'),'sp-journal-link');
+    journal.append(window.GuitingJournal.icon(),el('span','','手帐日历'),el('small','','日程 · 便签 · 拼贴'),ui.icon('next'));
+    body.replaceChildren(identity,shortcuts,circle,watch,journal);
     body.scrollTop=0;
     function section(tab,label,empty){
       const home=tab==='home',key=home?'note':tab,list=el('div',home?'sp-paper':'sp-timeline');
@@ -645,6 +650,6 @@
     section('timeline','时间线','去时间线记下第一件事');
   }
   window.GuitingSharedPages=Object.freeze({bind,open,prepareUpdate(){
-    if(view?.writing||view?.form?.dirty()||view?.circle?.busy()||view?.watch?.busy())throw Error('album_busy');
+    if(view?.writing||view?.form?.dirty()||view?.circle?.busy()||view?.watch?.busy()||view?.journal?.busy())throw Error('album_busy');
   }});
 })();
