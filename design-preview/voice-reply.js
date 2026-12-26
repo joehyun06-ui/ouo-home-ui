@@ -2,7 +2,25 @@
 (() => {
   'use strict';
   const clips=new Map(), host=()=>window.GuiTingProviderHost;
-  let current=null;
+  const space=window.GuitingVoiceSpace;
+  let current=null,seat=null;
+  function direction(c){
+    const previous=seat?.sid===c.sid&&seat.owner===c.owner&&seat.id<c.id?seat.pose:null;
+    return c.route??=space.route(c.scene,previous);
+  }
+  function showSpace(c){
+    c.space.hidden=!space?.enabled||!c.known||['off','failed','lost','unsupported'].includes(c.mode);
+    const rendering=c.mode==='loading'&&!!c.renderJob;
+    c.space.disabled=(c.mode==='loading'&&!rendering)||c.mode==='pending';
+    c.space.textContent=rendering?'用原声':c.wet?'双耳':'原声';
+    c.space.setAttribute('aria-pressed',String(!!c.wet));
+    c.space.title=rendering?'跳过双耳处理，使用原声':c.wet?'当前双耳，切换到原声':'当前原声，切换到双耳';
+    c.space.setAttribute('aria-label',c.space.title);
+    c.alt.hidden=c.space.hidden||!c.fallback;
+  }
+  function dry(c){
+    c.wet=false;c.fallback=true;showSpace(c);
+  }
   const visible=()=>!document.hidden&&!window.GuitingPrivacy?.locked&&!window.GuitingPrivacy?.busy&&
     document.getElementById('app-shell').dataset.page==='chat';
   const valid=c=>c.node.isConnected&&visible()&&c.owner===host()&&
@@ -40,7 +58,7 @@
     c.button.setAttribute('aria-label',label);c.button.title=label;
     const fallback=['failed','lost','off','unsupported'].includes(mode);
     c.button.disabled=fallback||mode==='loading'||mode==='pending';
-    c.toggle.hidden=fallback;
+    c.toggle.hidden=fallback;showSpace(c);
     if(fallback||mode==='retry')transcript(c,true);
   }
   function endPlayback(player){
@@ -52,20 +70,24 @@
     const old=current;current=null;
     if(!old)return;
     endPlayback(old);
+    old.audio.onloadedmetadata=old.audio.onplaying=old.audio.onpause=null;
+    old.audio.ontimeupdate=old.audio.onended=old.audio.onerror=null;
     old.audio.pause();old.audio.removeAttribute('src');old.audio.load();
     URL.revokeObjectURL(old.url);
     old.card.wave.style.removeProperty('--vr-progress');
     paint(old.card,'ready');
   }
   function cancel(c){
-    c.playToken=null;
+    c.playToken=null;c.renderJob?.abort();c.renderJob=null;
     clearTimeout(c.timer);c.timer=null;
     c.job?.abort();c.job=null;
     if(current?.card===c)release();
   }
   function reset(){
+    seat=null;
     for(const c of clips.values()){
       cancel(c);c.known=false;c.seconds=0;
+      c.scene=c.route=null;c.fallback=c.wet=false;
       c.translation?.close();
       transcript(c,false);paint(c,'pending');
     }
@@ -96,6 +118,8 @@
     const data=await read(c,'status');
     if(!data||!valid(c))return;
     if(data.ok===true&&data.status==='ready'&&Number.isSafeInteger(data.seconds)&&data.seconds>0){
+      c.scene=space?.scene(data.scene);
+      c.wet=!!(space?.enabled&&c.scene);
       c.seconds=data.seconds;c.known=true;paint(c,'ready');
       if(manual)void play(c);
     }else if(data.ok===true&&data.status==='pending'){
@@ -120,6 +144,7 @@
     }catch(e){
       if(current!==player||attempt!==player.attempt)return;
       if(e.name==='NotAllowedError')manual();
+      else if(e.name==='NotSupportedError'&&player.audio.onerror)player.audio.onerror();
       else{release();paint(player.card,'retry');}
     }
   }
@@ -142,10 +167,29 @@
     const blob=await read(c,'play');
     if(!blob||!valid(c)||selected!==c)return;
     if(blob.type.split(';')[0].trim()!=='audio/mpeg'||blob.size<17||blob.size>3145728){paint(c,'retry');return;}
-    const playable=await window.GuitingCallAudio?.noteAudio?.(blob,c.source)||blob;
+    await output(c,token,{blob},0,true);
+  }
+  async function output(c,token,data,offset,autoplay){
+    const {blob}=data;
+    let playable=blob;
+    if(space?.enabled&&c.wet){
+      if(!data.mix){
+        const job=c.renderJob=new AbortController();
+        showSpace(c);
+        data.mix=await space.render(blob,direction(c),job.signal).catch(()=>null);
+        if(c.renderJob!==job||!valid(c))return;
+        c.renderJob=null;
+        if(job.signal.aborted){c.wet=false;data.mix=null;}
+        else if(!data.mix)dry(c);
+        showSpace(c);
+      }
+      if(data.mix)playable=data.mix.blob;
+    }else if(!space?.enabled){
+      playable=await window.GuitingCallAudio?.noteAudio?.(blob,c.source)||blob;
+    }
     if(c.playToken!==token||selected!==c||!valid(c)||c.mode!=='loading')return;
     const audio=new Audio();
-    const player=current={card:c,audio,url:URL.createObjectURL(playable),attempt:0};
+    const player=current={card:c,audio,data,url:URL.createObjectURL(playable),attempt:0};
     audio.preload='auto';
     audio.onplaying=()=>{if(current===player&&!audio.paused)paint(c,'playing');};
     audio.onpause=()=>{
@@ -156,18 +200,47 @@
       if(current===player&&audio.duration>0)
         c.wave.style.setProperty('--vr-progress',Math.min(100,100*audio.currentTime/audio.duration)+'%');
     };
-    audio.onended=()=>{if(current===player){endPlayback(player);c.wave.style.removeProperty('--vr-progress');paint(c,'replay');}};
+    audio.onended=()=>{
+      if(current!==player)return;
+      if(c.wet&&data.mix&&valid(c))
+        seat={sid:c.sid,id:c.id,owner:c.owner,pose:data.mix.end};
+      endPlayback(player);c.wave.style.removeProperty('--vr-progress');paint(c,'replay');
+    };
     let fallback=playable!==blob;
     audio.onerror=()=>{
       if(current!==player)return;
       if(fallback&&valid(c)){
         fallback=false;endPlayback(player);URL.revokeObjectURL(player.url);
-        audio.src=player.url=URL.createObjectURL(blob);void start(player);return;
+        if(c.wet){dry(c);data.mix=null;}
+        audio.src=player.url=URL.createObjectURL(blob);
+        if(autoplay)void start(player);
+        else paint(c,'paused');
+        return;
       }
       release();paint(c,'retry');
     };
+    if(offset>0)audio.onloadedmetadata=()=>{
+      if(current!==player)return;
+      audio.onloadedmetadata=null;
+      try{audio.currentTime=Math.min(offset,Math.max(0,audio.duration-.03));}catch{}
+    };
     audio.src=player.url;
-    await start(player);
+    if(autoplay)await start(player);
+    else paint(c,offset?'paused':'ready');
+  }
+  function switchSpace(c){
+    if(!space?.enabled||!valid(c)||c.space.disabled||!c.known)return;
+    // Explicit bypass retains this authorized play. Teardown instead invalidates
+    // the job and token before its asynchronous continuation can start playback.
+    if(c.renderJob){c.renderJob.abort();return;}
+    c.wet=!c.wet;c.fallback=false;showSpace(c);
+    if(current?.card!==c)return;
+    // Swap from the already authorized bytes, never refetch or start synthesis.
+    const {audio,data}=current;
+    const offset=audio.ended?0:audio.currentTime||0,autoplay=!audio.paused&&!audio.ended;
+    release();paint(c,'loading');
+    const token=c.playToken=Symbol();
+    void output(c,token,data,offset,autoplay);
   }
   function card(m,text,sid){
     const node=element('div','vr-note'),button=element('button','vr-play'),glyph=element('span','vr-glyph');
@@ -176,8 +249,11 @@
     for(const h of [6,13,9,17,24,14,8,14,21,12,6,11,18,24,13,9,17,12,6,11,19,22,13,8,12,6]){
       const bar=document.createElement('i');bar.style.height=h+'px';wave.append(bar);
     }
-    button.append(glyph,wave,label);node.append(button,toggle);
+    const headset=element('button','vr-space'),alt=element('span','vr-space-alt');
+    alt.setAttribute('role','status');alt.textContent='双耳处理暂不可用，已保留原声。';
+    button.append(glyph,wave,label);node.append(button,headset,toggle,alt);
     const c={node,button,wave,label,toggle,text,sid,id:m.id,owner:host(),seconds:0,known:false,near:!observe};
+    c.space=headset;c.alt=alt;headset.onclick=()=>switchSpace(c);
     clips.set(node,c);
     text.id='vr-transcript-'+m.id;toggle.setAttribute('aria-controls',text.id);
     button.onclick=()=>void play(c);
@@ -211,6 +287,12 @@
   }
   for(const event of ['guiting:page-change','guiting:privacy-change','guiting:auth-change','guiting:voice-change','pagehide'])
     window.addEventListener(event,()=>{leave();queueMicrotask(update);},true);
+  window.addEventListener('guiting:headphones',()=>{
+    stop();seat=null;
+    for(const c of clips.values()){
+      c.route=null;c.fallback=false;c.wet=!!(space?.enabled&&c.scene);showSpace(c);
+    }
+  });
   document.addEventListener('visibilitychange',()=>{if(document.hidden)leave();else update();});
   window.addEventListener('pageshow',update);
   window.addEventListener('online',update);

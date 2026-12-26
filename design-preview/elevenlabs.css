@@ -54,16 +54,16 @@
 #el-panel .el-link {background:transparent;color:var(--el-accent);font-size:14px;padding-inline:0}
 #el-panel #el-disconnect,#el-panel #el-remove {color:var(--gt-danger)}
 #el-panel #el-retry {margin:12px var(--el-pad)}
-#el-panel :is(#el-switch,#el-chat) {
+#el-panel :is(#el-switch,#el-chat,#el-immersive) {
   display:flex;align-items:center;gap:10px;justify-content:space-between;width:100%;
   text-align:left;background:transparent;padding:0;color:inherit;font-size:17px;
 }
-#el-panel :is(#el-switch,#el-chat)::after {
+#el-panel :is(#el-switch,#el-chat,#el-immersive)::after {
   content:"";flex:none;width:45px;height:26px;border-radius:16px;
   background:radial-gradient(circle at 13px center,var(--gt-card) 9px,transparent 10px),
     color-mix(in srgb,var(--gt-secondary) 55%,transparent);
 }
-#el-panel :is(#el-switch,#el-chat)[aria-checked=true]::after {
+#el-panel :is(#el-switch,#el-chat,#el-immersive)[aria-checked=true]::after {
   background:radial-gradient(circle at 32px center,var(--gt-card) 9px,transparent 10px),var(--el-accent);
 }
 #el-panel input:not([type=range]),#el-panel select,#el-panel textarea {
@@ -154,3 +154,12 @@
   color:var(--gt-on-action);background:var(--gt-action);font:500 14px/1.5 var(--gt-font-sans);
   touch-action:manipulation;cursor:pointer;
 }
+
+/* Same line and tap target as transcript / translation, only in headphone mode. */
+#messages .vr-note .vr-space[hidden] {display:none}
+#messages .vr-note:has(.vr-space:not([hidden])) {width:min(73vw,282px);gap:4px;flex-wrap:wrap;row-gap:0}
+#messages .vr-note:has(.vr-space:not([hidden])) .vr-play {min-width:61px;gap:5px}
+#messages .vr-note .vr-space {flex:none;padding:0 3px;color:var(--gt-secondary);font-size:12px}
+#messages .vr-note .vr-space[aria-pressed=true] {color:var(--vr-accent);font-weight:550}
+#messages .vr-note .vr-space:disabled {opacity:.58}
+#messages .vr-note .vr-space-alt {flex:1 0 100%;color:var(--gt-secondary);font-size:12px;line-height:1.5}

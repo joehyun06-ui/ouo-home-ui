@@ -77,6 +77,7 @@
   <script src="moment.js" defer></script>
   <script src="elevenlabs.js" defer></script>
   <script src="voice-translate.js" defer></script>
+  <script src="voice-space.js" defer></script>
   <script src="voice-reply.js" defer></script>
   <script src="private-room.js" defer></script>
   <script src="watch.js" defer></script>
@@ -1286,6 +1287,11 @@
         <p id="el-chat-hint"></p>
         <p id="el-chat-info">说「我想听语音」或「用语音回我」，只有下一条回复会变成语音条，点开才播放。支持 API 和 Codex。</p>
         <p id="el-chat-model">生成时会把这条回复的正文发给 ElevenLabs 并消耗额度。</p>
+      </section>
+      <section>
+        <button type="button" id="el-immersive" role="switch" aria-checked="false" aria-describedby="el-immersive-hint">耳机沉浸</button>
+        <p id="el-immersive-hint">戴上双耳耳机再开启。耳语和晚安语音会靠近耳边，日常聊天保留原声。点语音条上的「原声」或「双耳」随时切换。</p>
+        <p>只在这台设备上处理已收到的语音，不额外合成。通话和试听保持原样。</p>
       </section>
       <section id="el-config">
         <div class="el-line">
