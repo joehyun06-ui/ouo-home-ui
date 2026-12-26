@@ -205,3 +205,7 @@ html[data-nest="on"] :is(#model-button,#chat-route,#mcp-chat-button,#session-bud
 }
 #nest-dialog .nest-memo-info span{flex:none;font-variant-numeric:tabular-nums}
 #nest-dialog .nest-options .nest-danger{color:var(--gt-danger)}
+.composer-area .nest-chat-mute-badge:not([hidden]){
+  display:block;width:fit-content;margin:0 auto 6px;min-height:36px;padding:6px 16px;border:0;
+  color:var(--ink);font-size:13px;border-radius:24px;background:color-mix(in srgb,var(--ink) 8%,var(--gt-canvas));
+}

@@ -88,7 +88,7 @@
     notice.replaceChildren();notice.hidden=true;
     if(!dialog.open)undo=null;
     body.replaceChildren();body.scrollTop=0;status('');
-    if(['wake','later'].includes(body.dataset.shelf)){
+    if(['wake','later','choices'].includes(body.dataset.shelf)){
       delete body.dataset.shelf;
       $('#nest-close').setAttribute('aria-label','关闭小窝');
     }
@@ -108,7 +108,7 @@
   dialog.addEventListener('close',()=>{if(!dialog.open)release();});
   function clear(){
     owner=null;home=null;left=null;undo=null;homeTicket++;
-    $('#session-wake')?.remove();
+    $('#session-wake')?.remove();$('#session-choices')?.remove();forgetChoices();
     for(const c of active)c.abort();
     release();busy(false);dialog.close();paintHome();mode();
     $('#nest-home').hidden=true;$('#chat-tools-dialog [data-nest-open]').hidden=true;
@@ -134,9 +134,9 @@
   const concealed=r=>r?.source&&(window.GuitingPrivacy?.sensitive(r.source.sessionId)||window.GuitingPrivacy?.sensitive(r.source.conversationId));
   window.addEventListener('guiting:privacy-change',()=>{
     if(!owner)return;
-    undo=null;notice.hidden=true;notice.replaceChildren();
+    forgetChoices();undo=null;notice.hidden=true;notice.replaceChildren();
     paintHome();
-    if(dialog.open&&(['wake','later','home'].includes(body.dataset.shelf)||concealed(editingSource)||window.GuitingPrivacy?.locked)){
+    if(dialog.open&&(['wake','later','choices','home'].includes(body.dataset.shelf)||concealed(editingSource)||window.GuitingPrivacy?.locked)){
       dialog.close();release();busy(false);return;
     }
     if(dialog.open&&!editing&&!writing)showList(tab);
@@ -711,6 +711,109 @@
       edit(images.length||url?'media':text.length<=500?'note':'timeline',null,{source,text,url});
     }catch{if(current(own))ui.toast('暂时无法保存原文位置，请稍后再试。');}
   }
+  // Permissions follow the selected conversation version. Only status lives
+  // in this tab, and the relay makes the final decision on each send.
+  let choiceState=null,choiceKey='',generation=0,refresh;
+  const quiet=btn('禁言中 · 点此解除',()=>releaseMute(),'chat-mute-badge');
+  quiet.hidden=true;
+  $('#message-input')?.closest('.composer-line')?.before(quiet);
+  function forgetChoices(){
+    generation++;clearTimeout(refresh);choiceState=null;choiceKey='';quiet.hidden=true;
+  }
+  function permitted(own,sid){
+    const p=window.GuitingPrivacy;
+    return current(own)&&sid&&sid!==window.GuitingChat.LEGACY&&!p?.locked&&!p?.sensitive(sid)&&
+      !p?.sensitive(own.client.conversationOf(sid));
+  }
+  async function chatSettings(own,sid,op='get',value,rev){
+    const data=await request(own,'/chat-choices',{sid,op,value,rev});
+    if(!permitted(own,sid)||!Number.isSafeInteger(data.rev)||
+        !['muted','follow','pending','allow'].every(k=>typeof data[k]==='boolean'))throw Error('unavailable');
+    return {...data,sid};
+  }
+  function rememberChoices(own,v){
+    if(!permitted(own,v.sid)||own.client.state.active!==v.sid||
+        choiceState?.sid===v.sid&&v.rev<choiceState.rev)return;
+    choiceState=v;quiet.hidden=!v.muted;
+  }
+  function syncChoices(client,view,force=false){
+    const own=owner,sid=client?.state.active;
+    if(!permitted(own,sid)||own.client!==client||!['api','codex'].includes(view?.session?.provider)||
+        client.state.status!=='online'||$('#app-shell').dataset.page!=='chat')return forgetChoices();
+    if(choiceState?.sid!==sid&&choiceState)forgetChoices();
+    const tail=view.messages.findLast(m=>!m.streaming);
+    const key=[sid,tail?.id,view.generationActive].join('|');
+    if(!force&&key===choiceKey)return;
+    choiceKey=key;clearTimeout(refresh);
+    const ticket=++generation;
+    refresh=setTimeout(async()=>{
+      if(ticket!==generation||!permitted(own,sid))return;
+      try{
+        const v=await chatSettings(own,sid);
+        if(ticket===generation)rememberChoices(own,v);
+      }catch{if(ticket===generation)choiceKey='';}
+    },tail?.from==='ai'?360:80);
+  }
+  async function releaseMute(){
+    const v=choiceState,own=owner;
+    if(!v?.muted||!permitted(own,v.sid)||own.client.state.active!==v.sid)return;
+    quiet.disabled=true;
+    try{
+      const updated=await chatSettings(own,v.sid,'muted',false,v.rev);
+      rememberChoices(own,updated);
+      if(current(own))ui.toast('禁言已解除。');
+    }catch{
+      if(current(own)){ui.toast('状态已变化，请重新核对。');syncChoices(own.client,own.client.view(),true);}
+    }finally{quiet.disabled=false;}
+  }
+  function preventWords(client,text,file){
+    const v=choiceState;
+    if(!v?.muted||owner?.client!==client||client.state.active!==v.sid)return false;
+    if(!file&&!/[\p{Script=Han}]|[a-z]{4}|https?:/iu.test(text.replace(/\[sticker:[1-9][0-9]{7}\]/g,'')))return false;
+    ui.toast('禁言中，只能发表情、表情包或颜文字。点输入框上方即可解除。');return true;
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)forgetChoices();
+    else if(owner)syncChoices(owner.client,owner.client.view(),true);
+  });
+  function choiceMenu(own,session){
+    $('#session-choices')?.remove();
+    const sid=own.client.selectedVersion?.(session.id)||session.id;
+    if(!permitted(own,sid)||!['api','codex'].includes(session.provider))return;
+    const trigger=btn('续话与禁言',()=>{
+      if(!permitted(own,sid)||writing||dialog.open)return;
+      $('#session-actions-dialog').close();dialog.showModal();head('续话与禁言');
+      body.dataset.shelf='choices';$('#nest-switch').hidden=true;
+      $('#nest-close').setAttribute('aria-label','关闭续话与禁言');
+      const n=page,valid=()=>permitted(own,sid)&&dialog.open&&page===n;
+      async function load(op='get',value,rev){
+        if(!valid()||writing)return;
+        if(op==='get')status('正在读取…');else busy(true);
+        try{
+          const v=await chatSettings(own,sid,op,value,rev);
+          if(!valid())return;
+          busy(false);rememberChoices(own,v);
+          const change=key=>()=>load(key,!v[key],v.rev);
+          const panel=row('wake-actions',toggleRow('续话标记',v.follow,change('follow'),
+            '还有话想说时，晏川可以做个标记。这个窗口轮到自唤醒时可以回来接着说，你先回复就取消。','follow-help'));
+          if(v.pending)panel.append(btn('有一句待续 · 取消标记',()=>load('cancel',false,v.rev),'wake-option'));
+          panel.append(toggleRow('禁言模式',v.muted,change('muted'),
+            '你们只能发表情、表情包和颜文字。双方都能解除，期间暂停本窗的主动消息。','mute-help'),
+            toggleRow('允许晏川主动开启禁言',v.allow,change('allow'),
+            '开启后，晏川也能在聊天中发起。你随时可以解除。','allow-mute-help'));
+          body.replaceChildren(row('wake-current',el('small','','仅此对话'),el('h3','',session.title||'当前对话')),panel);
+          status(op==='get'?'':op==='cancel'?'已取消这次续话。':'已保存。');
+        }catch{
+          if(!valid())return;
+          busy(false);status('暂时无法确认设置，请重新读取。');
+          body.replaceChildren(btn('重新读取',()=>load()));
+        }
+      }
+      void load();
+    });
+    trigger.id='session-choices';trigger.setAttribute('aria-haspopup','dialog');
+    $('#session-wake').after(trigger);
+  }
   function wakeMenu(client,session){
     $('#session-wake')?.remove();
     const own=owner;
@@ -771,7 +874,7 @@
       void load();
     });
     trigger.id='session-wake';trigger.setAttribute('aria-haspopup','dialog');
-    $('#session-context').after(trigger);
+    $('#session-context').after(trigger);choiceMenu(own,session);
   }
   async function overview(tab,signal){
     if(!owner||!['home','timeline'].includes(tab))throw Error('unavailable');
@@ -780,7 +883,7 @@
     return result.items.filter(item=>item&&!concealed(item)&&!concealed({source:item.mentioned})&&
       !(item.creator==='ai'&&item.proactive&&!item.viewed)).slice(0,tab==='home'?1:3);
   }
-  window.GuitingNest=Object.freeze({bind,clear,open,collect,wakeMenu,overview,prepareUpdate(){
+  window.GuitingNest=Object.freeze({bind,clear,open,collect,wakeMenu,syncChoices,preventWords,overview,prepareUpdate(){
     if(writing||dirty)throw Error('nest_busy');
   }});
 })();

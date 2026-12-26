@@ -393,6 +393,7 @@ for(const engine of [chromium,webkit])test('Select exactly one wake target from 
   const server=createPreview({fixture:false}),serve=server.listeners('request')[0],errors=[],writes=[];
   const sessions=[{id:'native',provider:'codex',title:'夜读'},{id:'ordinary',provider:'api',title:'日常'}];
   let target={mode:'api',sid:'',rev:0},enabled=false,problem='',browser,surf=false,surf_rev=0;
+  const permissions={muted:false,allow:false,follow:false,pending:false,rev:0};
   server.removeAllListeners('request');server.on('request',async(req,res)=>{
     const u=new URL(req.url,'http://localhost');
     if(!u.pathname.startsWith('/relay/'))return serve(req,res);
@@ -404,6 +405,15 @@ for(const engine of [chromium,webkit])test('Select exactly one wake target from 
     if(p==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.write(': ready\n\n');return;}
     if(p==='/app/history')return json({messages:[]});
     if(p==='/app/nest')return json({ok:true,contract_version:1,items:[],next:''});
+    if(p==='/app/nest/chat-choices'){
+      const bytes=[];for await(const chunk of req)bytes.push(chunk);
+      const q=JSON.parse(Buffer.concat(bytes));
+      if(q.op!=='get'){
+        if(q.rev!==permissions.rev)return json({ok:false,error:'changed'},409);
+        permissions[q.op]=q.value;permissions.rev++;
+      }
+      return json({ok:true,contract_version:1,...permissions});
+    }
     if(p==='/app/nest/wake'){
       if(req.method==='POST'){
         const bytes=[];for await(const chunk of req)bytes.push(chunk);
@@ -466,6 +476,20 @@ for(const engine of [chromium,webkit])test('Select exactly one wake target from 
     assert.equal(await surfSwitch.getAttribute('aria-checked'),'true');
     assert.equal(await choice('原有 API 会话').isDisabled(),true);
     await surfSwitch.tap();await status.getByText(/已关闭主动冲浪/).waitFor();
+    await loc('#nest-close').tap();await loc('#chat-more').tap();await loc('#session-choices').tap();
+    for(const name of ['续话标记','允许晏川主动开启禁言','禁言模式']){
+      const sw=dlg.getByRole('switch',{name,exact:true});
+      await sw.waitFor();assert.equal(await sw.getAttribute('aria-checked'),'false');
+      await sw.tap();await dlg.getByRole('switch',{name,exact:true,checked:true}).waitFor();
+    }
+    await loc('#nest-close').tap();
+    await loc('.nest-chat-mute-badge').waitFor();
+    await loc('#message-input').fill('文字留在这里');
+    await loc('#send-button').tap();
+    assert.equal(await loc('#message-input').inputValue(),'文字留在这里');
+    await loc('.nest-chat-mute-badge').tap();await loc('.nest-chat-mute-badge').waitFor({state:'hidden'});
+    assert.equal(permissions.muted,false);
+    await open();
     await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
     await dlg.waitFor({state:'hidden'});
     assert.equal(await loc('.nest-wake-option').count(),0);

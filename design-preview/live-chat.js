@@ -117,6 +117,7 @@
   };
   const errorText=error=>{
     const message=String(error?.message || error || '');
+    if(message==='emoji_only')return '禁言中，只能发表情、表情包或颜文字。';
     if(message==='401')return '通行密钥无效或已过期，请重新登录。';
     if(message==='chat_ui_load_failed')return '聊天界面加载失败，请更新或重新打开归汀。';
     if(message==='voice_transcript_required')return '请填写录音的转写文字。';
@@ -1437,6 +1438,7 @@
     updatePreparation();updatePriority();
     updateContinuousChat();
     const view=client.view(), changedSession=shownSession!==client.state.active;
+    window.GuitingNest?.syncChoices?.(client,view);
     const voiceEnabled=client.activeProvider()==='codex'&&client.state.capabilities?.web_sessions?.providers?.codex?.recorded_questions===true;
     updateVoiceButton(voiceEnabled);
     calls?.sync(view);
@@ -1548,7 +1550,7 @@
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
   }
-  async function send(){if(privacy.busy||currentBlocked()||!client || shownSession!==client.state.active||client.view().generationActive||client.view().queueBusy)return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
+  async function send(){if(privacy.busy||currentBlocked()||!client || shownSession!==client.state.active||client.view().generationActive||client.view().queueBusy||window.GuitingNest?.preventWords?.(client,input.value,file))return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
   function attach(next){if(!next || !client)return;if(!client.view().canAttachImage){ui.toast('此连接尚未启用图片，请刷新连接后重试');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
   function clearSavedRange(){
