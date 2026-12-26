@@ -146,7 +146,15 @@
     }
     return true;
   }
-  function clearInk(job,complete){
+  function revealDetails(article){
+    if(!article?.isConnected||article.closest('[hidden]')||document.hidden||reduced.matches)return;
+    for(const node of article.querySelectorAll('.message-timestamp,.message-usage,.message-model-cost')){
+      if(!node.textContent||node.hidden||!node.getClientRects().length)continue;
+      const opacity=getComputedStyle(node).opacity;
+      node.animate([{opacity:0},{opacity}],{duration:180,easing:'ease-out'});
+    }
+  }
+  function clearInk(job,complete,soft=false){
     const {root,article}=job;
     if(!wet.delete(root))return;
     cancelAnimationFrame(job.frame);
@@ -156,13 +164,17 @@
     if(article)delete article.dataset.ink;
     if(complete)reconcile(root,job.fragment);
     root.removeAttribute('aria-busy');
+    // The final render can attach usage just after the prose settles.
+    if(soft)queueMicrotask(()=>{
+      if(article?.contains(root)&&!wet.has(root))revealDetails(article);
+    });
   }
   function settleInk(){
     for(const job of wet.values())clearInk(job,true);
   }
   function finishIfReady(job){
     // Pauses between packets should not make the footer blink on and off.
-    if(job.final&&job.shown===job.length&&!job.fades.size)clearInk(job,true);
+    if(job.final&&job.shown===job.length&&!job.fades.size)clearInk(job,true,true);
   }
   function writeRun(job,value){
     const node=element('span','reply-ink');
@@ -183,9 +195,8 @@
   function nextInk(job,now){
     job.frame=0;
     if(!wet.has(job.root))return;
-    if(document.hidden||reduced.matches||now-job.last>700||job.final&&now>=job.deadline){
-      clearInk(job,true);return;
-    }
+    if(document.hidden||reduced.matches||now-job.last>700){clearInk(job,true);return;}
+    if(job.final&&now>=job.deadline){clearInk(job,true,true);return;}
     const pending=job.length-job.shown;
     const elapsed=Math.min(75,Math.max(0,now-job.last));job.last=now;
     // Keep short messages legible, then catch up to bursts. A completed

@@ -212,7 +212,7 @@
         sync();
       }
       ['全部','晏川可用','仅我'].forEach((name,i)=>tabs.append(button(name,()=>{filter=i;results();})));
-      search.oninput=()=>{query=search.value;results();};
+      window.GuitingFeel.bindSearch(search,value=>{query=value;results();});
       const used=state.used/1048576;
       const info=state.items.length+' / '+state.maxItems+' 张 · '+(used<.1?'不足 0.1':used.toFixed(1))+' / '+Math.round(state.limit/1048576)+' MB';
       main.append(row(search,upload),tabs,box,note(info));results();

@@ -336,9 +336,16 @@ for(const engine of [chromium,webkit])test('Live prose ink, fast reveal, correct
     await page.addScriptTag({path:__dirname+'/vendor/markdown-it-15.0.2.min.js'});
     await page.addScriptTag({path:__dirname+'/message-markdown.js'});
     await page.evaluate(()=>{
+      const animate=Element.prototype.animate;
+      window.details=[];
+      Element.prototype.animate=function(frames,options){
+        if(this.matches('.message-timestamp,.message-usage,.message-model-cost'))
+          details.push([this.className,options.duration,!!this.closest('[data-ink]')]);
+        return animate.call(this,frames,options);
+      };
       window.fresh=()=>{
         GuitingMarkdown.settleInk();
-        document.querySelector('#messages').innerHTML='<article class="message"><div class="bubble"><div class="message-content"></div></div><time class="message-timestamp">12:00</time></article>';
+        document.querySelector('#messages').innerHTML='<article class="message"><div class="bubble"><div class="message-content"></div></div><time class="message-timestamp">12:00</time><small class="message-usage">20 tokens</small><small class="message-model-cost">0.01</small></article>';
         window.root=document.querySelector('.message-content');
       };
       window.showInk=(s,streaming=true,ink=true)=>GuitingMarkdown.render(root,s,{streaming,ink});
@@ -353,12 +360,16 @@ for(const engine of [chromium,webkit])test('Live prose ink, fast reveal, correct
     assert.deepEqual(await page.evaluate(s=>{
       showInk(s+'下一行');showInk(s+'下一行',false);return readInk();
     },long),[long+'下一行',0,'visible']);
+    assert.deepEqual(await page.evaluate(()=>details),[]);
     const before=await page.evaluate(s=>{
       fresh();showInk(s);showInk(s+'晚安。',false);return readInk();
     },long);
     assert.ok(before[0].length<long.length,'the permanent row inherits the current reveal');
     await page.waitForFunction(()=>!document.querySelector('[data-ink]'),null,{timeout:5000});
     assert.deepEqual(await page.evaluate(()=>readInk()),[long+'晚安。',0,'visible']);
+    const expected=['message-timestamp','message-usage','message-model-cost'].map(cls=>[cls,180,false]);
+    assert.deepEqual(await page.evaluate(()=>details),expected);
+    await page.evaluate(s=>showInk(s+'晚安。',false),long);
     assert.deepEqual(await page.evaluate(()=>{
       fresh();showInk('');showInk('你');showInk('你好，很高兴见到你。');
       const short=readInk();root.click();return [short,readInk()];
@@ -391,6 +402,7 @@ for(const engine of [chromium,webkit])test('Live prose ink, fast reveal, correct
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(()=>!document.querySelector('[data-ink]'),null,{timeout:5000});
     assert.deepEqual(await page.evaluate(s=>{fresh();showInk(s);return readInk();},long),[long,0,'visible']);
+    assert.deepEqual(await page.evaluate(()=>details),expected);
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 });

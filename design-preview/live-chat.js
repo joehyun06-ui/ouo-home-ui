@@ -857,7 +857,7 @@
   window.addEventListener('guiting:nest-mode',()=>{if(client)scheduleRender();});
   function renderNavigation() {
     if(!client)return;
-    const query=$('#conversation-search').value.trim().toLocaleLowerCase(), rows=client.displaySessions();
+    const query=window.GuitingFeel.searchValue($('#conversation-search')).trim().toLocaleLowerCase(), rows=client.displaySessions();
     if(query!==searchQuery){searchQuery=query;searchLimit=50;if(!query)searchJob=null;}
     $('#search-navigation').hidden=!query;$('#search-more').hidden=true;
     if(client.state.legacyAvailable)rows.push({id:window.GuitingChat.LEGACY,title:'旧主线记录',provider:'invalid',delete_allowed:client.state.legacyDeleteAllowed});
@@ -910,7 +910,7 @@
     $('#search-more').hidden=results.length<=searchLimit;
     if(!searchJob&&$('#app-shell').dataset.page==='list'){
       const job={owner,pending:true,done:0,total:0,failed:0,offline:false};searchJob=job;
-      const isCurrent=()=>searchJob===job&&client===owner&&!!$('#conversation-search').value.trim();
+      const isCurrent=()=>searchJob===job&&client===owner&&!!window.GuitingFeel.searchValue($('#conversation-search')).trim();
       setTimeout(async()=>{
         if(!isCurrent())return;
         try{Object.assign(job,await owner.prepareSearch({isCurrent,onProgress:value=>{if(isCurrent()){Object.assign(job,value);scheduleRender();}}}));}

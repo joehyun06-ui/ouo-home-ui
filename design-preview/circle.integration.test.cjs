@@ -84,3 +84,126 @@ for(const engine of [chromium,webkit])test('Two-person feed and private media / 
   assert.ok(calls.length>=10&&calls.every(([method,search,auth])=>method==='POST'&&!search&&auth));
   assert.deepEqual(traffic,[]);assert.deepEqual(errors,[]);
 });
+
+for(const engine of [chromium,webkit])test('Feed refresh, independent likes and rollback / '+engine.name(),{timeout:35000},async t=>{
+  const browser=await engine.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  page.setDefaultTimeout(5000);
+  await page.setContent('<meta name="viewport" content="width=device-width"><style>svg{width:20px;height:20px}.ci-post{min-height:220px}.ci-thumb{width:74px;height:60px}img{width:100%}</style><main style="height:320px;overflow:auto"></main><output></output>');
+  await page.addScriptTag({path:path.join(__dirname,'circle.js')});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.evaluate(()=>{
+    const body=document.querySelector('main'),status=document.querySelector('output');
+    const el=()=>document.createElement('div');
+    window.GuitingMirror={names:()=>({human:'我',ai:'对方'})};
+    window.GuitingPreview={icon:el};
+    window.GuitingAppearance={attachAvatar(){}};
+    const life=new AbortController(),requests=[];
+    const row=id=>({id,at:1000+id,text:'动态 '+id,author:'ai',photos:id===2?1:0,likes:['ai'],comments:[]});
+    const reply=(data,code=200)=>new Response(JSON.stringify({contract_version:1,ok:true,...data}),{status:code});
+    const f=window.feedTest={life,requests,row,body,photos:0,revoked:[],reply};
+    const revoke=URL.revokeObjectURL.bind(URL);
+    URL.revokeObjectURL=url=>{f.revoked.push(url);revoke(url);};
+    const owner={request:async(_url,init)=>{
+      const data=JSON.parse(init.body);
+      if(init.cache!=='no-store')throw Error('cache');
+      if(data.op==='photo'){
+        f.photos++;
+        const image=await new Promise(r=>document.createElement('canvas').toBlob(r,'image/jpeg'));
+        return new Response(image);
+      }
+      if(data.op==='feed'&&!f.started){f.started=true;return reply({posts:[row(2),row(1)],before:0});}
+      return new Promise(resolve=>requests.push({data,resolve}));
+    }};
+    f.panel=GuitingCircle.mount({body,extra:el(),title:el(),status,owner,signal:life.signal,
+      active:()=>!life.signal.aborted,leave:()=>{life.abort();body.replaceChildren();}});
+    f.respond=(op,data,code=200)=>{
+      const i=requests.findIndex(r=>r.data.op===op);
+      if(i<0)throw Error('unexpected operation: '+op);
+      requests.splice(i,1)[0].resolve(reply(data,code));
+    };
+    f.tap=id=>body.querySelector('[data-post="'+id+'"] .ci-like').click();
+    f.pressed=id=>body.querySelector('[data-post="'+id+'"] .ci-like').getAttribute('aria-pressed');
+    f.refresh=()=>body.querySelector('.ci-refresh').click();
+  });
+  await page.locator('.ci-thumb img').waitFor();
+  assert.deepEqual(await page.evaluate(()=>{
+    const f=feedTest;
+    f.img=document.querySelector('.ci-thumb img');f.refresh();f.tap(2);f.tap(1);
+    return [f.pressed(2),f.pressed(1),f.body.inert,f.panel.busy(),f.img.isConnected,
+      f.requests.map(r=>r.data.op)];
+  }),['true','true',false,true,true,['feed','like','like']]);
+  await page.evaluate(()=>{
+    feedTest.respond('like',{liked:true});
+    feedTest.respond('like',{ok:false},503);
+  });
+  await page.waitForFunction(()=>!feedTest.panel.busy());
+  assert.deepEqual(await page.evaluate(()=>[feedTest.pressed(2),feedTest.pressed(1)]),['true','false']);
+  await page.evaluate(()=>{
+    const f=feedTest,p=f.row(2);
+    p.comments=[{id:3,author:'ai',at:2000,text:'一条评论',parent:null}];
+    f.respond('feed',{posts:[f.row(3),p,f.row(1)],before:0});
+  });
+  await page.locator('.ci-thread').waitFor();
+  assert.deepEqual(await page.evaluate(()=>{
+    const f=feedTest;
+    return [f.pressed(2),f.pressed(1),f.img===document.querySelector('.ci-thumb img'),f.photos];
+  }),['true','false',true,1]);
+  assert.deepEqual(await page.evaluate(()=>{
+    const f=feedTest;f.tap(2);f.tap(2);
+    return [f.pressed(2),f.requests.map(r=>r.data.liked)];
+  }),['true',[false]]);
+  await page.evaluate(()=>feedTest.respond('like',{liked:false}));
+  await page.waitForFunction(()=>feedTest.requests[0]?.data.liked===true);
+  await page.evaluate(()=>feedTest.respond('like',{liked:true}));
+  await page.waitForFunction(()=>!feedTest.panel.busy());
+  await page.evaluate(()=>{
+    const f=feedTest;
+    f.body.scrollTop=70;f.y=f.body.scrollTop;f.refresh();f.respond('feed',{ok:false},502);
+  });
+  await page.locator('output').filter({hasText:'已保留'}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>{
+    const f=feedTest;
+    return [f.pressed(2),f.img.isConnected,f.photos,f.y>0&&f.body.scrollTop===f.y];
+  }),['true',true,1,true]);
+  await page.evaluate(()=>{
+    const f=feedTest;f.refresh();f.respond('feed',{posts:[f.row(1)],before:0});
+  });
+  await page.locator('.ci-thumb').waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>feedTest.revoked.includes(feedTest.img.src)),true);
+  page.on('dialog',d=>d.accept());
+  const remove=page.locator('[aria-label="删除动态"]');
+  await remove.click();
+  assert.equal(await page.locator('.ci-post').count(),1);
+  await page.evaluate(()=>feedTest.respond('remove',{ok:false},503));
+  await page.waitForFunction(()=>!feedTest.panel.busy());
+  assert.equal(await page.locator('.ci-post').count(),1);
+  await remove.click();
+  assert.equal(await page.locator('.ci-post').count(),1);
+  await page.evaluate(()=>feedTest.respond('remove',{}));
+  await page.locator('.ci-empty').waitFor();
+  await page.evaluate(()=>{
+    const f=feedTest;f.refresh();f.respond('feed',{posts:[f.row(5)],before:5});
+  });
+  await page.locator('.ci-more').click();
+  await page.evaluate(()=>{
+    const f=feedTest;f.respond('feed',{posts:[f.row(4)],before:0});
+  });
+  await page.locator('[data-post="4"]').waitFor();
+  await page.evaluate(()=>{
+    const f=feedTest;f.refresh();f.respond('feed',{posts:[f.row(6)],before:6});
+  });
+  await page.waitForFunction(()=>feedTest.requests[0]?.data.before===6);
+  assert.equal(await page.locator('[data-post="5"]').count(),1);
+  await page.evaluate(()=>feedTest.respond('feed',{ok:false},503));
+  await page.locator('output').filter({hasText:'已保留'}).waitFor();
+  assert.deepEqual(await page.locator('.ci-post').evaluateAll(els=>els.map(n=>n.dataset.post)),['5','4']);
+  await page.evaluate(()=>{
+    const f=feedTest;f.refresh();f.respond('feed',{ok:false},401);
+  });
+  await page.waitForFunction(()=>feedTest.life.signal.aborted);
+  assert.equal(await page.locator('.ci-post').count(),0);
+  assert.deepEqual(errors,[]);
+});

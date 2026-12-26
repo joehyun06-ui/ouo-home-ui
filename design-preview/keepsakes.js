@@ -194,20 +194,20 @@
     field.setAttribute('aria-label',placeholder); field.value = initial;
     const list = node('ol','keep-list'), result = muted('');
     function filter() {
-      const q = field.value.trim().toLocaleLowerCase();
+      const q = window.GuitingFeel.searchValue(field).trim().toLocaleLowerCase();
       const shown = items.filter(item => !q || [item.title,item.note,data.content(item),description(item)]
         .some(part => part?.toLocaleLowerCase().includes(q)));
       result.textContent = shown.length ? '' : '没有找到匹配的内容。';
       list.replaceChildren(...shown.map(render));
     }
-    field.oninput = filter; filter();
+    window.GuitingFeel.bindSearch(field,filter); filter();
     page.append(field,result,list);
     return field;
   }
   function deepList(items) {
     const field = search(items,item => line(item,() => {
       const top = page.scrollTop;
-      query = field.value;
+      query = window.GuitingFeel.searchValue(field);
       detail(item,() => { homePage(); page.scrollTop = top; });
     },date(item.createdAt) + '   ·   ' + description(item)), '搜索题名、正文或附注', query);
   }

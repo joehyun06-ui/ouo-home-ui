@@ -129,6 +129,15 @@ for(const engine of [chromium,webkit])test('Shared desktop pages · '+engine.nam
     assert.equal(await loc('.sp-thumb').count(),5);
     assert.ok(f.images.every(i=>i>=0&&i<5));
     assert.ok(await loc('.sp-thumb img').evaluateAll(items=>items.every(img=>img.src.startsWith('blob:'))));
+    const first=await loc('.sp-thumb img').first().elementHandle();
+    const reads=f.images.length;
+    f.failAlbum=true;await loc('.sp-sync').click();
+    await loc('#shared-status').filter({hasText:'仍显示上次的相册'}).waitFor();
+    assert.ok(await first.evaluate(img=>img.isConnected));
+    f.failAlbum=false;await loc('.sp-sync').click();
+    await loc('#shared-status').filter({hasText:'已同步'}).waitFor();
+    assert.ok(await first.evaluate(img=>img.isConnected));
+    assert.equal(f.images.length,reads);
     await snap('album');await loc('.sp-thumb').first().click();
     await loc('.sp-photo img').waitFor();await snap('viewer');
     // Labels and removal belong to the album, never to the source message.

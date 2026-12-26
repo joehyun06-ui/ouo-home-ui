@@ -25,6 +25,41 @@
     });
   }
 
+  // Leave the input and selection to the IME. Even a background render
+  // (e.g. arriving chat history) should filter by the last committed text.
+  const searches=new WeakMap();
+  function searchValue(field){
+    const s=searches.get(field);
+    return s?.composing?s.value:field.value;
+  }
+  function clearSearch(field){
+    const s=searches.get(field);
+    if(s){s.value='';s.composing=s.started=false;}
+    field.value='';
+  }
+  function bindSearch(field,apply){
+    const s={value:field.value,composing:false,started:false};
+    searches.set(field,s);
+    const commit=()=>{
+      s.composing=s.started=false;
+      if(s.value===field.value)return;
+      s.value=field.value;apply(s.value);
+    };
+    field.addEventListener('compositionstart',()=>{
+      if(!s.composing)s.value=field.value;
+      s.composing=s.started=true;
+    });
+    field.addEventListener('compositionend',commit);
+    field.addEventListener('input',event=>{
+      if(event.isComposing)s.composing=true;
+      else if(!s.started)commit();
+    });
+    field.addEventListener('blur',()=>{if(s.composing)commit();});
+    field.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&(s.composing||event.isComposing))event.stopImmediatePropagation();
+    });
+  }
+
   // Never shrink the focused field to zero just to measure a shorter line.
   // The measuring field has no id, name, events or lifetime outside this call.
   function sizeInput(field){
@@ -176,6 +211,13 @@
   function canBack(button){
     return button?.isConnected&&!button.disabled&&button.offsetWidth>0&&!button.closest('[inert],[hidden]');
   }
+  function panelBack(panel){
+    if(panel.id==='nest-dialog'){
+      const reader=panel.querySelector('.nest-reader[aria-pressed="true"],#nest-body[data-shelf="home"] > .nest-source');
+      if(reader)return reader;
+    }
+    return el(backs[panel.id])||panel.querySelector('[data-close-dialog]');
+  }
   function start(target,x,y,id,touch){
     if(gesture||!small.matches||locked()||Math.abs((window.visualViewport?.scale||1)-1)>.01)return;
     if(!target?.closest||target.closest('input,select,textarea,button,a,video,audio,label,[contenteditable],summary,[role=slider],.md-code,.md-table,.jr-piece,[inert]'))return;
@@ -196,7 +238,8 @@
     }else{
       if(panel){
         if(!Object.hasOwn(backs,panel.id)||panel.dataset.viewer)return;
-        button=el(backs[panel.id])||panel.querySelector('[data-close-dialog]');
+        button=panelBack(panel);
+        if(button?.matches('.nest-reader'))node=panel.querySelector('.nest-entries[data-reading]')||panel;
         if(panel.id==='shared-pages'&&panel.dataset.page==='journal'&&panel.querySelector('.jr-form'))return;
       }else{
         button=page.querySelector('#chat-back, .workspace-header .workspace-back[data-page]');
@@ -212,7 +255,7 @@
     if(locked()||!small.matches||!g.node.isConnected||g.node.hidden||g.panel?.dataset.busy==='true')return false;
     if(g.panel?!g.panel.open||panelsOpen().length!==1:panelsOpen().length!==0)return false;
     if(g.binding)return g.binding.canTurn();
-    return canBack(g.button);
+    return canBack(g.button)&&(!g.panel||panelBack(g.panel)===g.button);
   }
   function reset(){
     const g=gesture;if(!g)return;
@@ -338,5 +381,5 @@
   window.addEventListener('orientationchange',reset);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
   quiet.addEventListener('change',release);
-  window.GuitingFeel=Object.freeze({sizeInput,holdChat,pageIn,reset,dismiss,book,unfold,paper,stick,collapse,rows});
+  window.GuitingFeel=Object.freeze({bindSearch,searchValue,clearSearch,sizeInput,holdChat,pageIn,reset,dismiss,book,unfold,paper,stick,collapse,rows});
 })();

@@ -57,7 +57,7 @@
     window.GuitingKeepsakes?.bind(null);
     window.GuitingSharedPages?.bind(null);
     window.GuitingPortable?.bind(null);window.GuitingNest?.clear();epoch++;context=null;items=[];ready=false;loadError='';editor=null;signature='';revision++;
-    setFilter('all');$('#favorite-dialog').close();$('#favorite-text').value='';$('#saved-items').replaceChildren();$('#saved-search').value='';
+    setFilter('all');$('#favorite-dialog').close();$('#favorite-text').value='';$('#saved-items').replaceChildren();window.GuitingFeel.clearSearch($('#saved-search'));
     $('#saved-feedback').textContent='连接归汀后查看当前设备的收藏。';$('#saved-count').textContent='';
   }
   async function bind(next){
@@ -173,7 +173,7 @@
   function action(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b;}
   function renderSaved(){
     if(!context)return;
-    const query=$('#saved-search').value.trim().toLocaleLowerCase();
+    const query=window.GuitingFeel.searchValue($('#saved-search')).trim().toLocaleLowerCase();
     const visible=items.filter(visibleToOwner);
     const nextSignature=JSON.stringify([revision,filter,visible.map(item=>item.id),query,data.dayKey(new Date().toISOString()),context.client.state.sessions.map(s=>[s.id,s.title]),context.client.state.legacyAvailable,context.client.state.status]);
     if(signature===nextSignature)return;signature=nextSignature;
@@ -234,7 +234,7 @@
       card.append(deep);list.append(card);
     }
   }
-  $('#saved-search').addEventListener('input',renderSaved);$('#saved-refresh').onclick=()=>void refresh();
+  window.GuitingFeel.bindSearch($('#saved-search'),renderSaved);$('#saved-refresh').onclick=()=>void refresh();
   window.addEventListener('guiting:page-change',event=>{if(event.detail.page==='saved')void refresh();});
   window.addEventListener('storage',event=>{if(!event.key||event.key===MODE)applyMode();if(context&&(!event.key||event.key===context.storage.favoritesSignal))void refresh();});
   window.addEventListener('focus',()=>void refresh());

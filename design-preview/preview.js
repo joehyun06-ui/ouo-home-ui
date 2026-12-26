@@ -167,7 +167,7 @@
     if (page === 'chat') rememberDraft(); page = next; $('#app-shell').dataset.page = page;
     $$('.page').forEach(el => { el.hidden = el.id !== `page-${page}`; });
     $('.desktop-sidebar').hidden = page !== 'chat';
-    if (page === 'chat') { $('#conversation-search').value=''; $('#search-navigation').hidden=true; $('#search-more').hidden=true; resizeInput(); }
+    if (page === 'chat') { feel.clearSearch($('#conversation-search')); $('#search-navigation').hidden=true; $('#search-more').hidden=true; resizeInput(); }
     if (page === 'list' || page === 'chat') renderNavigation();
     window.dispatchEvent(new CustomEvent('guiting:page-change',{detail:{page,openLatest:page==='chat'&&openLatest}}));
     if(focus)feel.pageIn(previous,page);
@@ -190,8 +190,8 @@
   $('#chat-more').onclick=()=>{if(window.GuitingLive?.active){window.GuitingLive.sessionActions();return;}const conversation=conversations[current];window.GuitingDialogs.sessionActions({rename:()=>renameSample(conversation),remove:()=>$('#sidebar-conversations .session-row [aria-current="true"]').closest('.session-row').querySelector('.session-delete').click()});};
   function renderNavigation() {
     if(window.GuitingLive?.active){window.GuitingLive.renderNavigation();return;}
-    $('#search-navigation').hidden=!$('#conversation-search').value.trim(); $('#search-status').textContent='示例回忆';
-    $('#sidebar-conversations').replaceChildren(); $('#conversation-list').replaceChildren(); const query = $('#conversation-search').value.trim().toLocaleLowerCase(); let found = 0;
+    $('#search-navigation').hidden=!feel.searchValue($('#conversation-search')).trim(); $('#search-status').textContent='示例回忆';
+    $('#sidebar-conversations').replaceChildren(); $('#conversation-list').replaceChildren(); const query = feel.searchValue($('#conversation-search')).trim().toLocaleLowerCase(); let found = 0;
     conversations.forEach((conversation,index) => {
       const side = document.createElement('button'); side.type = 'button'; side.setAttribute('aria-current',String(index === current));
       const sideText = document.createElement('span'), sideTitle = document.createElement('strong'), sideDetail = document.createElement('small');
@@ -204,9 +204,9 @@
       row.append(avatar,title,time,detail); row.addEventListener('click',() => openConversation(index)); $('#conversation-list').append(conversationRow(row,conversation));
     }); $('#search-empty').hidden = found !== 0;
   }
-  $('#conversation-search').addEventListener('input',renderNavigation);
+  feel.bindSearch($('#conversation-search'),renderNavigation);
   $('#search-return').onclick=()=>showPage('chat');
-  $('#search-cancel').onclick=()=>{$('#conversation-search').value='';$('#conversation-search').blur();renderNavigation();};
+  $('#search-cancel').onclick=()=>{feel.clearSearch($('#conversation-search'));$('#conversation-search').blur();renderNavigation();};
   $('#conversation-search').addEventListener('keydown',event=>{if(event.key==='Escape')$('#search-cancel').click();});
   function makeMessage(message,previous) {
     const article = document.createElement('article'); article.className = `message ${message.role}`; if (previous?.role === message.role) article.classList.add('continued');
@@ -256,7 +256,7 @@
   function newChat() {
     if(window.GuitingLive?.active){void window.GuitingLive.newChat();return;}
     rememberDraft(); conversations.unshift({id:`new-${++newCounter}`,title:'新的一封日常',subtitle:'想说什么，都可以。',time:'刚刚',messages:[{role:'ai',text:'新的一页。想从哪里开始？',time:'示例'}]});
-    current = 0; $('#conversation-search').value = ''; renderConversation(); showPage('chat'); input.focus();
+    current = 0; feel.clearSearch($('#conversation-search')); renderConversation(); showPage('chat'); input.focus();
   }
   $$('[data-new-chat]').forEach(b => b.addEventListener('click',newChat));
   $('[data-open-first]').addEventListener('click',() => {const index=conversations.findIndex(c => c.id === 'daily');if(index>=0)openConversation(index);else toast('这条示例会话已删除');});

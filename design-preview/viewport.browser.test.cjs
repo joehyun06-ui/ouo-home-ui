@@ -377,3 +377,46 @@ for (const [name,engine] of Object.entries({chromium,webkit})) {
     }
   });
 }
+
+for(const engine of [chromium,webkit])test('Committed search survives IME composition / '+engine.name(),{timeout:30000},async t=>{
+  const server=createPreview({fixture:false});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let browser;
+  t.after(async()=>{await browser?.close();server.closeAllConnections();server.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  browser=await engine.launch();
+  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+  await page.goto(origin+'/design-preview/?page=list');
+  const values=await page.evaluate(()=>{
+    const field=document.querySelector('#conversation-search'),list=document.querySelector('#conversation-list');
+    const input=(value,isComposing=false)=>{
+      field.value=value;
+      field.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing}));
+    };
+    const titles=()=>[...list.querySelectorAll('.conversation-item strong')].map(n=>n.textContent);
+    const results=[];
+    input('周末');results.push(titles());
+    const row=list.firstElementChild;
+    field.dispatchEvent(new CompositionEvent('compositionstart'));
+    input('hua',true);input('huad');
+    results.push([field.value,GuitingFeel.searchValue(field),row===list.firstElementChild]);
+    input('花店',true);field.dispatchEvent(new CompositionEvent('compositionend',{data:'花店'}));
+    results.push(titles());
+    const committed=list.firstElementChild;
+    input('花店');results.push(committed===list.firstElementChild);
+    field.dispatchEvent(new CompositionEvent('compositionstart'));
+    input('kou',true);input('花店',true);field.dispatchEvent(new CompositionEvent('compositionend'));
+    results.push(committed===list.firstElementChild);
+    // Some keyboards provide only the InputEvent flag, without compositionstart.
+    input('kou',true);results.push(committed===list.firstElementChild);
+    input('口袋');results.push(titles());
+    field.dispatchEvent(new CompositionEvent('compositionstart'));input('zhou',true);
+    document.querySelector('#search-cancel').click();
+    results.push([GuitingFeel.searchValue(field),titles().length>1]);
+    input('周末');results.push(titles());
+    return results;
+  });
+  assert.deepEqual(values,[['周末的小计划'],['huad','周末',true],['写给彼此的小事'],true,true,true,
+    ['口袋里的小确幸'],['',true],['周末的小计划']]);
+});

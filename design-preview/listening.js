@@ -408,7 +408,7 @@
           const last=Math.max(0,Math.floor((current().queue_size-1)/20)*20);
           loadQueue(Math.min(queue.offset,last));
         }else if(again && dialog.open) watch=setTimeout(()=>{
-          if(op==='search' && (shelf!=='search' || el('keywords').value.trim()!==args.keywords))return schedule();
+          if(op==='search' && (shelf!=='search' || window.GuitingFeel.searchValue(el('keywords')).trim()!==args.keywords))return schedule();
           call(op,args,true);
         },again);
         else schedule(pairing?2500:active()&&state.phase==='waiting'?3000:2100);
@@ -476,7 +476,7 @@
   };
   function clearShelf() {
     shelf=rendered=resultRevision='';results=queue=null;
-    el('keywords').value='';
+    window.GuitingFeel.clearSearch(el('keywords'));
     el('results').replaceChildren();
     put('help','');put('count','');
     el('shelf').hidden=el('back').hidden=true;
@@ -495,7 +495,7 @@
     if(!results)el('keywords').focus({preventScroll:true});
   }
   function search() {
-    const keywords=el('keywords').value.trim();
+    const keywords=window.GuitingFeel.searchValue(el('keywords')).trim();
     if(!keywords)return tell('请输入歌名、歌手或专辑。',true);
     el('keywords').blur();results=null;rendered='';paintShelf();
     return call('search',{keywords});
@@ -574,7 +574,7 @@
     el('results').replaceChildren(...(items || []).map((item,i)=>trackRow(item,(listing?queue.offset:0)+i,listing,song)));
   }
   el('search-form').onsubmit=e=>{e.preventDefault();search();};
-  el('keywords').oninput=()=>{results=null;rendered='';paintShelf();tell();};
+  window.GuitingFeel.bindSearch(el('keywords'),()=>{results=null;rendered='';paintShelf();tell();});
   el('browse').onclick=el('search').onclick=el('find-tab').onclick=()=>browse('search');
   el('queue').onclick=el('list-tab').onclick=()=>browse('queue');
   el('locate').onclick=async()=>{
@@ -614,7 +614,7 @@
     field.focus();
     field.setSelectionRange(text.length,text.length);
   };
-  refresh.onclick=()=>shelf==='queue'?loadQueue():shelf==='search'&&el('keywords').value.trim()?search():call();
+  refresh.onclick=()=>shelf==='queue'?loadQueue():shelf==='search'&&window.GuitingFeel.searchValue(el('keywords')).trim()?search():call();
   byId('listen-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',finished);
   el('bar').onclick=el('widget').onclick=open;
