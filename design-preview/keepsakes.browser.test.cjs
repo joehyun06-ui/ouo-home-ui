@@ -347,7 +347,7 @@ for(const engine of [chromium,webkit]){
           assert.deepEqual(q.picks.map(x=>x.id),[1,2]);
           assert.equal(q.ask,false);
           item={id:q.id,sid:q.sid,title:q.title,rev:1,touched:now,created:now,author:'user',ask:false,
-            lines,photos:[],comments:[],mine:q.mine,theirs:''};
+            lines,photos:[],comments:[],mine:q.mine,theirs:'',category:q.category,my_reason:q.my_reason};
           return send({item});
         }
         if(q.op==='comment'){
@@ -362,9 +362,16 @@ for(const engine of [chromium,webkit]){
       await click('泡泡');await click('存第一颗泡泡');
       for(const i of [0,1])await panel.locator('.bb-choice').nth(i).click();
       await panel.getByLabel('题名').fill('那条小溪');
+      await click('日常');
+      await panel.getByLabel('我的珍藏理由').fill('折纸船的那双手');
       await click('珍藏 2 句');await fit('two lines');
+      await panel.getByText('折纸船的那双手').waitFor();
       await panel.getByLabel('留一句话').fill('留在这里的留言');
       await click('留言');await panel.getByText('留在这里的留言').waitFor();
+      await back();await click('秘密抽屉');await click('日常 · 1');
+      await click('晏川存的');await panel.getByText('没有找到匹配的泡泡。').waitFor();
+      await click('我存的');await panel.locator('.keep-list button').click();
+      await panel.getByText('折纸船的那双手').waitFor();await back();await fit('drawer');
       await back();await panel.locator('.bb-orb').click();
       await panel.getByText('留在这里的留言').waitFor();
       await back();await click('列表');
@@ -375,7 +382,7 @@ for(const engine of [chromium,webkit]){
       await show('chapel');await btn('写下第一句约定').waitFor();
       assert.equal(await panel.locator('.bb-tabs').count(),0);
       assert.equal(requests.length,count);
-      assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/留在这里的留言/);
+      assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/留在这里的留言|折纸船的那双手/);
       await back();
       await show('chat');
       // A textarea normalizes CRLF to LF. Only the selected emoji and word

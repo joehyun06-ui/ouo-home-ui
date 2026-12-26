@@ -43,9 +43,29 @@
   };
   const explain=e=>messages[e.message]||'暂时没能确认结果，请检查连接后重新打开。';
   const stamp=b=>author(b.author)+'珍藏 · '+date(b.created)+' · '+b.lines.length+' 句';
+  const categories=['日常','心动','想念','约定','玩笑','纪念'];
+  function annotations(b,changed){
+    const category=field('分类',20,b.category||'');
+    category.input.placeholder='选择下方分类，或自己取名';
+    const reason=field('我的珍藏理由 · 选填',600,b.my_reason||'',2);
+    reason.input.placeholder='为什么想留住这一刻？';
+    const choices=group('bb-labels');
+    const update=()=>{
+      for(const n of choices.children)n.setAttribute('aria-pressed',String(n.textContent===category.input.value.trim()));
+    };
+    for(const name of categories)choices.append(button(name,()=>{
+      category.input.value=category.input.value.trim()===name?'':name;update();changed();
+    }));
+    category.input.oninput=()=>{update();changed();};
+    reason.input.oninput=changed;update();
+    return {wrap:group('bb-notes',category.wrap,choices,reason.wrap),
+      values:()=>({category:category.input.value.trim(),my_reason:reason.input.value}),
+      dirty:()=>category.input.value!==(b.category||'')||reason.input.value!==(b.my_reason||'')};
+  }
   function mount({owner,page,heading,status,home,close,seed,active,sid:chosen}){
     let life,previous=home,dirty=false,saving=false,closed=false,zoom;
     let items=[],oldest=[],cursor='',now=0,batch=0,query='',catalog=false,filter='';
+    let drawer=false,category=null;
     const urls=new Set();
     const current=s=>!closed&&active()&&s&&!s.aborted;
     function release(){
@@ -166,20 +186,33 @@
     function index(){
       const input=el('input','keep-search');input.type='search';input.autocomplete='off';
       input.placeholder='搜索题名或开头';input.setAttribute('aria-label',input.placeholder);input.value=query;
-      const list=el('ol','keep-list'),options=row();
+      const list=el('ol','keep-list'),options=row(),labels=group('bb-labels bb-groups');
+      if(drawer){
+        const counts=new Map([[null,items.length]]);
+        for(const b of items)counts.set(b.category||'',(counts.get(b.category||'')||0)+1);
+        if(!counts.has(category))category=null;
+        for(const [name,count] of counts){
+          const n=button((name===null?'全部分类':name||'未分类')+' · '+count,()=>{category=name;draw();});
+          n.value=name??'';labels.append(n);
+        }
+        page.append(labels);
+      }
       function draw(){
         query=window.GuitingFeel.searchValue(input);
         const match=query.trim().toLowerCase();
         list.replaceChildren();
         for(const b of items){
+          if(drawer&&category!==null&&category!==(b.category||''))continue;
           if(filter&&filter!==b.author||!(b.title+' '+b.excerpt).toLowerCase().includes(match))continue;
           const li=el('li'),n=button('',()=>open(b.id));
-          n.append(hint(author(b.author)+' · '+date(b.created)+' · '+b.lines+' 句'+(b.photos?' · 有照片':'')),
+          const tag=drawer?' · '+(b.category||'未分类')+(b.has_reason?' · 有理由':''):'';
+          n.append(hint(author(b.author)+' · '+date(b.created)+' · '+b.lines+' 句'+(b.photos?' · 有照片':'')+tag),
             el('strong','',b.title),el('span','keep-excerpt',b.excerpt));
           li.append(n);list.append(li);
         }
         if(!list.children.length)list.append(el('li','keep-caption',cursor?'这批里没有找到，点「查看更多」继续查找。':'没有找到匹配的泡泡。'));
         for(const b of options.children)b.setAttribute('aria-pressed',String(b.value===filter));
+        for(const n of labels.children)n.setAttribute('aria-pressed',String(category===(n===labels.firstChild?null:n.value)));
       }
       for(const [value,label] of [['','全部'],['user','我存的'],['ai','晏川存的']]){
         const b=button(label,()=>{filter=value;draw();});b.value=value;options.append(b);
@@ -190,7 +223,7 @@
       const container=group('bb-mode'),session=owner.client.state.sessions.find(x=>x.id===owner.client.conversationOf(sid));
       const info=group('',el('strong','','晏川主动珍藏'),hint(session?.title||'当前对话'));
       const toggle=button('读取中',null,'bb-toggle');toggle.disabled=true;
-      const note=hint('仅此对话。打开后，晏川偶尔会把当下和紧邻的几句原话留成泡泡，写下缘由。');
+      const note=hint('仅此对话。开启后，晏川可以挑几句刚聊过的原话，写下理由，选好分类放进秘密抽屉。');
       const render=value=>{
         if(!current(signal))return;
         toggle.disabled=false;toggle.textContent=value.enabled?'已开启':'已关闭';
@@ -206,17 +239,38 @@
     async function gallery(){
       const source=chosen??owner.client.state.active;
       const sid=owner.client.state.versionSelections?.[source]||source;
-      const signal=enter('深度收藏'),can=available(owner,sid);
+      const signal=drawer?enter('秘密抽屉',()=>{drawer=false;query=filter='';gallery();}):enter('深度收藏');
+      const can=available(owner,sid);
       const add=()=>compose({sessionId:sid});
-      page.append(tabs(true,home,()=>{}));
+      const showDrawer=()=>{drawer=true;query=filter='';category=null;gallery();};
+      if(!drawer)page.append(tabs(true,home,()=>{}));
       const loading=hint('正在读取…');page.append(loading);
       try{
         const data=await request({op:'list',cursor:''});
         if(!current(signal))return;
-        loading.remove();items=data.items.filter(b=>allowed(owner,b.sid));cursor=data.cursor;now=data.now;
+        items=data.items.filter(b=>allowed(owner,b.sid));cursor=data.cursor;now=data.now;
         oldest=(data.oldest||[]).filter(b=>allowed(owner,b.sid)).reverse();
-        if(items.length||oldest.length||cursor){
+        if(drawer){
+          const known=new Set(items.map(x=>x.id)),seen=new Set();
+          while(cursor){
+            if(seen.size>=34||seen.has(cursor))throw Error('stale');
+            seen.add(cursor);
+            loading.textContent='整理分类中 · '+items.length;
+            const next=await request({op:'list',cursor});
+            if(!current(signal))return;
+            for(const b of next.items)if(!known.has(b.id)&&allowed(owner,b.sid)){items.push(b);known.add(b.id);}
+            cursor=next.cursor;
+          }
+        }
+        loading.remove();
+        if(drawer){
+          const nav=group('bb-nav',hint(items.length?'按分类翻看我们存下的泡泡。':'第一颗泡泡会出现在这里。'));
+          if(can)nav.append(button('＋ 存一段',add));
+          page.append(nav);
+          if(items.length)index();
+        }else if(items.length||oldest.length||cursor){
           const nav=group('bb-nav',button(catalog?'看泡泡':'查找泡泡',()=>{catalog=!catalog;gallery();}));
+          nav.append(button('秘密抽屉',showDrawer));
           if(can)nav.append(button('＋ 存一段',add));
           page.append(nav);
           if(catalog||!items.length&&!oldest.length)index();else floatView();
@@ -224,7 +278,7 @@
           const cover=group('keep-cover',el('h3','','留住一段对话'),hint('从一两句原话开始，写下那时的事。以后翻开，还能在下面接着聊。'));
           if(can)cover.append(row(button('存第一颗泡泡',add,'keep-primary')));
           else cover.append(hint('在普通聊天的消息菜单里，点「收藏消息」就能开始。'));
-          page.append(cover);
+          page.append(cover,row(button('秘密抽屉',showDrawer)));
         }
         if(cursor){
           const more=button('查看更多',async()=>{
@@ -249,7 +303,7 @@
           });
           page.append(more);
         }
-        if(can)mode(sid,signal);
+        if(can&&!drawer)mode(sid,signal);
         page.append(el('p','keep-local','对话和照片加密保存在归汀，登录后可查看。'));
       }catch(e){
         if(current(signal))loading.replaceWith(hint(explain(e)),button('重试',gallery));
@@ -288,6 +342,7 @@
       const picked=new Map(),saved=new Map((existing?.lines||[]).map(x=>[x.id,x]));
       const lines=new Map(),bid=key(),max=32-saved.size;
       const label=field('题名',80),preface=field('我的前情 · 选填',2000,'',3);
+      const notes=annotations({},update);
       const invite=check('请晏川补写前情');
       const list=group('bb-choices'),earlier=button('更早的对话',()=>load(-1)),later=button('更晚的对话',()=>load(1));
       const saveBtn=button('',submit,'keep-primary'),files=[],previews=group('bb-previews');
@@ -296,7 +351,7 @@
       function update(){
         saveBtn.disabled=!picked.size;
         saveBtn.textContent=(existing?'追加':'珍藏')+' '+picked.size+' 句';
-        dirty=!!(picked.size||files.length||label.input.value||preface.input.value||invite.input.checked);
+        dirty=!!(picked.size||files.length||label.input.value||preface.input.value||invite.input.checked||notes.dirty());
       }
       function render(line){
         const n=button('',()=>{
@@ -353,8 +408,8 @@
                 picker.lastChild.textContent='重新选照片';update();
               });
               for(const f of [label.input,preface.input,invite.input])f.oninput=update;
-              page.append(label.wrap,preface.wrap,picker,previews,invite.wrap,
-                hint('勾选后，原对话下次正常聊天时会把所选原话的摘录交给晏川。照片和我的前情只留在这里。'));
+              page.append(label.wrap,notes.wrap,preface.wrap,picker,previews,invite.wrap,
+                hint('勾选后，原对话下次聊天时会把原话摘录交给晏川。照片、分类、理由和我的前情只留在这里。'));
             }else if(existing.ask||existing.comments.some(c=>c.pending)){
               page.append(hint('追加后会取消未完成的邀请，之前的留言不会带着新原话发出。'));
             }
@@ -377,19 +432,20 @@
         if(existing)return save({op:'extend',id:existing.id,rev:existing.rev,picks});
         const first=lines.get(Math.min(...picked.keys()));
         const name=label.input.value.trim()||Array.from(first.text.trim().split('\n')[0]).slice(0,16).join('');
-        save({op:'create',sid,id:bid,picks,title:name,mine:preface.input.value,ask:invite.input.checked},files);
+        save({op:'create',sid,id:bid,picks,title:name,...notes.values(),mine:preface.input.value,ask:invite.input.checked},files);
       }
       page.append(hint('正在核对原话…'));load();
     }
     function edit(b){
       enter('编辑泡泡',()=>detail(b));
       const label=field('题名',80,b.title),mine=field('我的前情',2000,b.mine,6);
-      const changed=()=>{dirty=label.input.value!==b.title||mine.input.value!==b.mine;};
+      const notes=annotations(b,changed);
+      function changed(){dirty=label.input.value!==b.title||mine.input.value!==b.mine||notes.dirty();}
       label.input.oninput=mine.input.oninput=changed;
-      page.append(label.wrap,mine.wrap,hint('题名和我的前情只留在这里。'),
+      page.append(label.wrap,notes.wrap,mine.wrap,hint('题名、分类、我的理由和前情只留在这里。'),
         row(button('保存修改',()=>{
           if(!label.input.value.trim())return label.input.focus();
-          save({op:'edit',id:b.id,rev:b.rev,title:label.input.value,mine:mine.input.value});
+          save({op:'edit',id:b.id,rev:b.rev,title:label.input.value,mine:mine.input.value,...notes.values()});
         },'keep-primary')));
     }
     function images(b,signal){
@@ -478,15 +534,19 @@
       if(!allowed(owner,b.sid))return close();
       const source=owner.client.state.sessions.find(x=>x.id===owner.client.conversationOf(b.sid));
       const head=group('bb-title',hint(stamp(b)),el('h3','',b.title));
-      if(source)head.append(hint(source.title));
+      head.append(hint([b.category||'未分类',source?.title].filter(Boolean).join(' · ')));
       page.append(head);
+      for(const [name,text] of [['晏川的珍藏理由',b.ai_reason],['我的珍藏理由',b.my_reason]]){
+        if(text)page.append(group('bb-reason',hint(name),el('p','bb-text',text)));
+      }
       const intro=group('bb-intro');
-      for(const [name,text] of [['我的前情',b.mine],['晏川的前情',b.theirs]]){
+      const preface=b.ai_preface??b.theirs;
+      for(const [name,text] of [['我的前情',b.mine],['晏川的前情',preface]]){
         if(text)intro.append(group('',hint(name),el('p','bb-text',text)));
       }
       if(intro.childElementCount)page.append(intro);
-      const tools=row(button(b.mine?'编辑题名和前情':'写下我的前情',()=>{if(abandon())edit(b);}));
-      if(b.ask||available(owner,b.sid)&&!b.theirs){
+      const tools=row(button('编辑分类、理由和前情',()=>{if(abandon())edit(b);}));
+      if(b.ask||available(owner,b.sid)&&!preface){
         tools.append(button(b.ask?'取消邀请':'请晏川补写前情',()=>{
           if(b.ask||window.confirm('原对话下次聊天时，把这段原话的摘录交给晏川写前情？照片和你的前情只留在这里。'))
             act(b,'ask',{value:!b.ask});

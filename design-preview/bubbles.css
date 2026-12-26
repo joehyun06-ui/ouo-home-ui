@@ -106,3 +106,12 @@
 }
 #memory-open-deep::after{content:"›";font-size:20px;color:var(--muted)}
 #keepsake-dialog[data-shield="true"]>*{visibility:hidden}
+#keepsake-dialog .bb-nav{flex-wrap:wrap}
+#keepsake-dialog .bb-labels{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-start}
+#keepsake-dialog .bb-labels button{min-height:36px;max-width:100%;padding:5px 11px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+#keepsake-dialog .bb-groups{margin:12px 0 18px}
+#keepsake-dialog .bb-groups button{background:var(--keep-wash)}
+#keepsake-dialog .bb-labels button[aria-pressed=true]{background:var(--gt-action);color:var(--gt-on-action)}
+#keepsake-dialog .bb-reason{background:var(--keep-wash);padding:14px 19px 16px;border-radius:16px;margin-bottom:12px}
+#keepsake-dialog .bb-reason .bb-text{font:400 17px/1.86 var(--keep-serif)}
+#keepsake-dialog .bb-reason .keep-caption{margin:0 0 4px}
