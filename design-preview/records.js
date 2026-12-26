@@ -293,6 +293,19 @@
     const anchor=box.querySelector('.bubble');
     if(anchor)anchor.after(tile);else box.prepend(tile);
   }
+  // A completed trace, an imported reply, or a reply copied into a branch
+  // cannot own a song. Require the original Web turn before asking for cards.
+  function eligible(m,link){
+    const meta=m.meta;
+    if(!Number.isSafeInteger(m.id)||m.id<=0||meta?.api_session!==link.sid||m.streaming||m.incomplete||
+       meta.web_deleted||meta.version_copy||meta.branch_origin||meta.fork_origin||meta.autonomous||
+       meta.private||meta.sensitive||meta.whisper||meta.ephemeral)return false;
+    if(m.from==='human')return m.kind==='user'&&m.text?.startsWith('♫ 送你《');
+    const parent=Number(meta.reply_to);
+    return m.from==='ai'&&m.kind==='reply'&&meta.finish_reason==='completed'&&meta.channel==='web'&&
+      meta.provider===link.provider&&meta.source===link.provider+'_generation'&&
+      Number.isSafeInteger(parent)&&parent>0&&parent<m.id&&String(parent)===String(meta.reply_to);
+  }
   // Codex commits auxiliary data after delivery. A short second read only for
   // the newest reply covers that race without ever resubmitting a dedication.
   function sync(messages,nodes){
@@ -300,9 +313,7 @@
     if(book&&!same(book,link))close();
     if(feed&&!same(feed,link))clearFeed();
     if(!link||document.hidden||by('app-shell').dataset.page!=='chat')return;
-    const visible=messages.filter(m=>Number.isSafeInteger(m.id)&&m.id>0&&m.meta?.api_session===link.sid&&
-      !m.streaming&&!m.incomplete&&!m.meta.web_deleted&&!m.meta.version_copy&&!m.meta.branch_origin&&
-      (m.from==='human'?m.text?.startsWith('♫ 送你《'):m.kind==='reply'&&m.meta.finish_reason==='completed'));
+    const visible=messages.filter(m=>eligible(m,link));
     const key=visible.map(m=>m.id).join(',');
     if(!key){if(feed)clearFeed();return;}
     if(feed?.key===key&&visible.every(m=>feed.texts.get(m.id)===m.text)){
