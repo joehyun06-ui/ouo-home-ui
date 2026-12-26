@@ -28,6 +28,11 @@ for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow 
       const f=window.testRoom={writes:[],invalid:[],data:{ok:true,contract_version:1,
         relationship_id:'b'.repeat(32),revision:0,enabled:false,entries:[],more:false,view:'all'}};
       window.GuiTingProviderHost={authenticated:()=>true, request:async(path,options)=>{
+        if(path==='/app/private-room/day'){
+          const {op}=JSON.parse(options.body);
+          return new Response(JSON.stringify({ok:true,rev:op==='list'?0:1,enabled:op==='start',entries:op==='start'?
+            [{at:1800000000,event:'读了网页',detail:'一只纸鸢',wake:true}]:[]}));
+        }
         if(path!=='/app/private-room?choices=1'||options.cache!=='no-store'||options.redirect!=='error')f.invalid.push(path);
         if(options.body) {
           const args=JSON.parse(options.body);
@@ -67,6 +72,12 @@ for (const engine of [chromium,webkit]) test('私室 · one-use reading, narrow 
     assert.doesNotMatch(await room.innerText(), /1,200|最多额外调用一次/);
     await click('开启私室');
     await see('还没有留下日记');
+    await click('晏川的一天');await see('从开启那一刻算起');
+    const record=room.getByRole('switch',{name:'记录晏川的一天'});
+    await record.click();await see('一只纸鸢');await see('读了网页 · 自唤醒');
+    assert.equal(await room.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    p.once('dialog',d=>d.accept());await click('清空一天记录');await see('从开启那一刻算起');
+    await room.locator('#pr-back').click();await see('还没有留下日记');
     await click('管理');
     await room.getByText(/私室不额外调用模型.*不会读回日记正文/).waitFor();
     await room.locator('#pr-back').click();

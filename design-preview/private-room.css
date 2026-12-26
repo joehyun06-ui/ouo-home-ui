@@ -225,3 +225,11 @@
 #private-room:not([data-cover]) .pr-heading .pr-greeting { color: var(--pr-muted); text-shadow: none; }
 #private-room[data-view=reader]:not([data-cover]) .pr-cover { height: auto; }
 #private-room[data-view=reader]:not([data-cover]) .pr-cover::before { aspect-ratio: 21 / 8; }
+#private-room .pr-day-link{display:flex;justify-content:space-between;align-items:center;width:100%;padding:14px 0;margin:2px 0 14px;border-block:1px solid var(--pr-rule);border-radius:0;font-size:17px}
+#private-room .pr-day-link::after{content:'›';font-size:20px}
+#private-room .pr-day-note{font-size:13px;line-height:1.8;color:var(--pr-muted)}
+#private-room .pr-day-date{font-size:17px;margin:28px 0 4px}
+#private-room .pr-day-list{padding:0;margin:0 0 18px;list-style:none}
+#private-room .pr-day-list li{display:grid;grid-template-columns:48px 1fr;gap:12px;border-bottom:1px solid var(--pr-rule);padding:15px 0;overflow-wrap:anywhere}
+#private-room .pr-day-list time{font-size:13px;line-height:2.1;font-variant-numeric:tabular-nums;color:var(--pr-muted)}
+#private-room .pr-day-list small{font-size:14px;line-height:1.8;color:var(--pr-muted)}

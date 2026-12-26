@@ -164,7 +164,7 @@
     screen('settings', list);
     choicePreferences();
     notice('私室与共享日记分开保存', '晏川自己决定写什么、给哪一篇、给哪一段。正文加密保存在归汀服务端，不进入聊天、记忆、搜索、摘要、导出或换窗。');
-    notice('暂停私室', '保留日记，撤回待处理的敲门和未读许可。暂停期间不会写新日记或处理敲门。',
+    notice('暂停私室', '保留日记，撤回待处理的敲门和未读许可。暂停期间不会写新日记或处理敲门，也会关闭一天记录。',
       button('暂停并合上', () => send('pause')));
     notice('日记怎么写', generationNote + '下次在同一窗口符合条件的对话中，晏川只会收到写入结果，不会读回日记正文。');
     notice('哪些消息会跳过', privacyNote);
@@ -173,7 +173,7 @@
   function erase() {
     body.append(button('清空私室…', () => {
       screen('settings', list);
-      notice('清空所有私人日记？', '将删除当前关系里的全部私人日记、布置、请求和许可记录，并关闭私室。无法撤销。共享日记和信箱原件不受影响。',
+      notice('清空所有私人日记？', '将删除当前关系里的全部私人日记、一天记录、布置、请求和许可记录，并关闭私室。无法撤销。共享日记和信箱原件不受影响。',
         button('取消', list), button('确认清空并关闭', () => send('clear'), 'pr-danger'));
     }, 'pr-danger'));
   }
@@ -225,6 +225,53 @@
     row.append(meta, btn);
     return row;
   }
+  async function days(op='list',rev){
+    if(active)return;
+    if(!signedIn()||!snapshot?.enabled)return leave();
+    const request=active=new AbortController();
+    const timeout=setTimeout(()=>request.abort(),20000);
+    const goBack=()=>send();
+    screen('loading');dialog.dataset.busy='true';status.textContent='请稍候…';
+    try{
+      const res=await host.request('/app/private-room/day',{cache:'no-store',redirect:'error',signal:request.signal,
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,rev,scope:snapshot.relationship_id})});
+      if(!res.ok)throw Error();
+      const data=await res.json();
+      if(active!==request)return;
+      if(!signedIn()||!dialog.open)return leave();
+      if(!data.ok||typeof data.enabled!=='boolean'||!Number.isSafeInteger(data.rev)||
+        !Array.isArray(data.entries)||data.entries.length>300)throw Error();
+      screen('day',goBack);
+      const nav=node('nav'),sw=button(data.enabled?'记录中':'已关闭',()=>days(data.enabled?'stop':'start',data.rev),'pr-choice-switch');
+      sw.setAttribute('role','switch');sw.setAttribute('aria-checked',String(data.enabled));sw.setAttribute('aria-label','记录晏川的一天');
+      nav.append(node('h3','晏川的一天'),sw);body.append(nav);
+      body.append(node('p','开启后只记成功的浏览、收藏、留言和留条。最多保留最近 300 条，关闭后旧记录仍可看。','pr-day-note'));
+      if(!data.entries.length)notice(data.enabled?'今天还没有记录':'从开启那一刻算起','这里不补写过去，也不摘录对话和日记。');
+      let day='',list;
+      for(const entry of data.entries){
+        if(!Number.isSafeInteger(entry.at)||typeof entry.event!=='string'||typeof entry.detail!=='string')throw Error();
+        const at=new Date(entry.at*1000),date=at.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'});
+        if(date!==day){
+          day=date;list=node('ol',null,'pr-day-list');body.append(node('h3',day,'pr-day-date'),list);
+        }
+        const when=at.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+        const item=node('li'),line=node('div');
+        line.append(node('p',entry.event+(entry.wake?' · 自唤醒':'')));
+        if(entry.detail)line.append(node('small',entry.detail));
+        item.append(node('time',when),line);list.append(item);
+      }
+      if(data.entries.length)body.append(button('清空一天记录',()=>{
+        if(window.confirm('清空全部活动记录并关闭记录？原来的泡泡、信箱和私室日记都会保留。'))days('clear',data.rev);
+      }));
+    }catch{
+      if(active!==request)return;
+      if(!signedIn()||!dialog.open)return leave();
+      screen('error',goBack);notice('暂时读不到记录','请返回私室刷新后再试。');
+    }finally{
+      clearTimeout(timeout);
+      if(active===request){active=null;dialog.dataset.busy='false';}
+    }
+  }
   function list() {
     screen('list');
     decorate();
@@ -247,7 +294,11 @@
       tabs.append(tab);
     }
     body.append(nav);
-    if (view==='all') displayCard();
+    if (view==='all'){
+      const dayLink=button('晏川的一天',()=>days(),'pr-day-link');
+      dayLink.setAttribute('aria-label','晏川的一天');body.append(dayLink);
+      displayCard();
+    }
     body.append(tabs);
     if (!snapshot.entries.length && !snapshot.more) {
       if (view === 'pending') notice('没有等待回应的敲门', '在「全部」里选一篇日记，就可以敲门。');

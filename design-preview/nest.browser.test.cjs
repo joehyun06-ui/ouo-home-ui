@@ -392,7 +392,7 @@ for(const engine of [chromium,webkit]) test('A quiet envelope is opened only on 
 for(const engine of [chromium,webkit])test('Select exactly one wake target from the signed-in chat in '+engine.name(),{timeout:45000},async()=>{
   const server=createPreview({fixture:false}),serve=server.listeners('request')[0],errors=[],writes=[];
   const sessions=[{id:'native',provider:'codex',title:'夜读'},{id:'ordinary',provider:'api',title:'日常'}];
-  let target={mode:'api',sid:'',rev:0},enabled=false,problem='',browser;
+  let target={mode:'api',sid:'',rev:0},enabled=false,problem='',browser,surf=false,surf_rev=0;
   server.removeAllListeners('request');server.on('request',async(req,res)=>{
     const u=new URL(req.url,'http://localhost');
     if(!u.pathname.startsWith('/relay/'))return serve(req,res);
@@ -409,9 +409,9 @@ for(const engine of [chromium,webkit])test('Select exactly one wake target from 
         const bytes=[];for await(const chunk of req)bytes.push(chunk);
         const data=JSON.parse(Buffer.concat(bytes));writes.push(data);
         if(problem)return json({ok:false,error:problem},409);
-        target={...data,rev:data.rev+1};
+        if('surf' in data){surf=data.surf;surf_rev++;}else target={...data,rev:data.rev+1};
       }
-      return json({ok:true,contract_version:1,target,enabled});
+      return json({ok:true,contract_version:1,target,enabled,surf,surf_rev,surf_ready:true});
     }
     if(p==='/app/brain')return json({target:'loop'});
     if(p==='/provider/status')return json({connected:false});
@@ -459,6 +459,13 @@ for(const engine of [chromium,webkit])test('Select exactly one wake target from 
     assert.deepEqual(writes.at(-1),{mode:'paused',sid:'',rev:1});
     await choice('原有 API 会话').tap();await loc('.nest-wake-current h3').getByText('原有 API 会话').waitFor();
     assert.deepEqual(writes.at(-1),{mode:'api',sid:'',rev:2});
+    const surfSwitch=dlg.getByRole('switch',{name:'主动冲浪'});
+    assert.equal(await surfSwitch.getAttribute('aria-checked'),'false');
+    await surfSwitch.tap();await status.getByText(/冲浪偏好已保存/).waitFor();
+    assert.deepEqual(writes.at(-1),{surf:true,surf_rev:0});
+    assert.equal(await surfSwitch.getAttribute('aria-checked'),'true');
+    assert.equal(await choice('原有 API 会话').isDisabled(),true);
+    await surfSwitch.tap();await status.getByText(/已关闭主动冲浪/).waitFor();
     await page.evaluate(()=>window.dispatchEvent(new Event('guiting:privacy-change')));
     await dlg.waitFor({state:'hidden'});
     assert.equal(await loc('.nest-wake-option').count(),0);

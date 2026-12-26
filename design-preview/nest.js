@@ -730,7 +730,7 @@
         if(payload?.mode==='codex'&&!lookup(session.id))return status('请重新打开可用的 Codex 会话。');
         if(payload)busy(true);else status('正在读取…');
         try{
-          const {target,enabled}=await request(own,'/wake',payload);
+          const {target,enabled,surf,surf_rev,surf_ready}=await request(own,'/wake',payload);
           if(!valid())return;
           if(!target||!['codex','paused','api'].includes(target.mode)||typeof enabled!=='boolean')throw Error('load');
           busy(false);status('');
@@ -753,7 +753,14 @@
           choice('api','','原有 API 会话','沿用原来的会话，消耗 API 额度。');
           choice('paused','','暂停自唤醒','停止后续唤醒，保留正常聊天和信箱。');
           body.replaceChildren(currentChoice,actions,el('p','wake-help','主动消息沿用原有通知渠道。想让晏川安静地留纸条，可以在「信箱」开启「允许晏川主动留东西」。'));
-          if(payload)status(enabled?'选择已保存。':'选择已保存，服务器总开关仍未开启。');
+          if(typeof surf==='boolean'&&Number.isSafeInteger(surf_rev)){
+            const description='随当前唤醒目标生效。晏川偶尔会到檐廊浏览公开网页，有趣时可以带回来聊。使用所选模型的额度。';
+            const control=toggleRow('主动冲浪',surf,()=>load({surf:!surf,surf_rev}),
+              description+(surf_ready?'':' 檐廊暂不可用，恢复后再浏览。'),'wake-surf-help');
+            body.insertBefore(control,body.lastChild);
+          }
+          if(payload&&'surf' in payload)status(surf?'冲浪偏好已保存，随自唤醒生效。':'已关闭主动冲浪。');
+          else if(payload)status(enabled?'选择已保存。':'选择已保存，服务器总开关仍未开启。');
         }catch(e){
           if(!valid())return;
           busy(false);
