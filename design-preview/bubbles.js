@@ -129,13 +129,13 @@
       if(!allowed(owner,b.sid)||!abandon())return;
       save({op,id:b.id,rev:b.rev,...extra},files,done);
     }
-    async function open(id){
-      const signal=enter('泡泡',gallery);
+    async function open(id,backTo=gallery){
+      const signal=enter('泡泡',backTo);
       page.append(hint('正在打开…'));
       try{
         const r=await request({op:'open',id});
-        if(current(signal))detail(r.item);
-      }catch(e){if(current(signal))page.replaceChildren(hint(explain(e)),button('重试',()=>open(id)));}
+        if(current(signal))detail(r.item,backTo);
+      }catch(e){if(current(signal))page.replaceChildren(hint(explain(e)),button('重试',()=>open(id,backTo)));}
     }
 
     // Only a bubble deliberately opened counts as touched. Listing and long presses never renew it.
@@ -236,12 +236,111 @@
         if(current(signal)){toggle.textContent='不可用';note.textContent='请在普通对话中设置主动珍藏。';}
       });
     }
+    // Search runs only on submit. The list carries titles and opaque references,
+    // never the body of a heart, a bubble or a sealed entry.
+    async function scentPage(sid,term=''){
+      const signal=enter('气味词典',gallery);
+      const here=()=>current(signal)&&available(owner,sid);
+      const session=owner.client.state.sessions.find(x=>x.id===owner.client.conversationOf(sid));
+      const loading=hint('正在翻开词典…');
+      page.append(loading);
+      let prefs,next;
+      const list=group('bb-scents');
+      const more=button('查看更多',async()=>{
+        more.disabled=true;
+        try{
+          const result=await request({op:'scent_list',sid,cursor:next,query:term},[],signal);
+          if(here()){say('');append(result);}
+        }catch(e){if(here())say(explain(e));}
+        finally{more.disabled=false;}
+      });
+      const switches=[];
+      function setting(key,label,copy){
+        const toggle=button('',()=>{
+          save({op:'scent_set',sid,key,value:!prefs[key],rev:prefs.rev},[],data=>{
+            if(here())sync(data.mode);
+          });
+        },'bb-toggle');
+        toggle.setAttribute('role','switch');toggle.setAttribute('aria-label',label);
+        switches.push({key,toggle});
+        page.append(group('bb-mode bb-scent-setting',group('bb-nav',el('strong','',label),toggle),hint(copy)));
+      }
+      function sync(value){
+        prefs=value;
+        for(const {key,toggle} of switches){
+          toggle.textContent=value[key]?'已开启':'已关闭';
+          toggle.setAttribute('aria-checked',String(value[key]));
+        }
+      }
+      function entry(item){
+        const card=el('details','bb-scent');
+        const summary=el('summary');
+        const name=el('strong','',item.scent);
+        summary.append(el('small','',date(item.created)+(item.saved?' · 已珍藏':'')),name);
+        const body=group('bb-scent-body');
+        card.append(summary,body);
+        let fetching=false,loaded=false;
+        card.ontoggle=async()=>{
+          if(!here()||!card.open||fetching||loaded)return;
+          fetching=true;body.replaceChildren(hint('正在读取…'));
+          try{
+            const {card:data}=await request({op:'scent_read',sid,tid:item.tid},[],signal);
+            if(!here()||!card.isConnected)return;
+            if(!data||data.locked||data.tid!==item.tid||data.scent!==item.scent||
+               typeof data.content!=='string'||!Array.isArray(data.links))throw Error('missing');
+            const text=el('p','bb-text');
+            body.replaceChildren(text);
+            window.GuitingInnerTrace.writeText(body,text,data.content,data,data.scent);
+            if(data.links.length){
+              const words=item.words.filter(w=>w!==item.scent);
+              if(words.length)body.append(hint('相关词 · '+words.join('、')));
+              const links=row();
+              data.links.forEach((id,i)=>links.append(button(data.links.length===1?'打开泡泡':'泡泡 '+(i+1),
+                ()=>open(id,()=>scentPage(sid,term)))));
+              body.append(links);
+            }
+            loaded=true;
+          }catch(e){
+            if(here())body.replaceChildren(hint(e.message==='missing'?'这篇心迹已经移除。':explain(e)));
+          }finally{fetching=false;}
+        };
+        return card;
+      }
+      function append(data){
+        next=data.cursor;
+        for(const item of data.cards)list.append(entry(item));
+        more.hidden=!next;
+        if(!next&&!list.childElementCount)list.append(hint(term?'没有找到这个气味名。':'有了第一篇带气味名的心迹，就会收在这里。'));
+      }
+      try{
+        const data=await request({op:'scent_list',sid,cursor:0,query:term},[],signal);
+        if(!here())return;
+        loading.remove();
+        page.append(hint('只在这段对话中生效 · '+(session?.title||'当前对话')));
+        setting('writing','气味心迹','让晏川偶尔给心迹取个气味名，写下想要、选了或忍住的事。上锁的心迹只显示一把锁。');
+        setting('recall','气味召回','聊到熟悉的气味时，晏川可以想起关联泡泡中珍藏的原话。24 小时内最多三次，同一个气味一次。');
+        sync(data.mode);
+        const form=el('form','bb-scent-search'),input=el('input');
+        input.type='search';input.autocomplete='off';input.maxLength=40;input.value=term;
+        input.placeholder='按气味名查找';input.setAttribute('aria-label','查找气味名');
+        const submit=button('查找');submit.type='submit';
+        form.onsubmit=e=>{e.preventDefault();if(here())scentPage(sid,input.value.trim());};
+        form.append(input,submit);
+        page.append(form);
+        if(term)page.append(button('查看全部气味',()=>scentPage(sid)));
+        page.append(list,more);append(data);
+      }catch(e){
+        if(current(signal))page.replaceChildren(hint(explain(e)),button('重试',()=>scentPage(sid,term)));
+      }
+    }
+
     async function gallery(){
       const source=chosen??owner.client.state.active;
       const sid=owner.client.state.versionSelections?.[source]||source;
       const signal=drawer?enter('秘密抽屉',()=>{drawer=false;query=filter='';gallery();}):enter('深度收藏');
       const can=available(owner,sid);
       const add=()=>compose({sessionId:sid});
+      const dictionary=()=>button('气味词典',()=>scentPage(sid));
       const showDrawer=()=>{drawer=true;query=filter='';category=null;gallery();};
       if(!drawer)page.append(tabs(true,home,()=>{}));
       const loading=hint('正在读取…');page.append(loading);
@@ -271,14 +370,19 @@
         }else if(items.length||oldest.length||cursor){
           const nav=group('bb-nav',button(catalog?'看泡泡':'查找泡泡',()=>{catalog=!catalog;gallery();}));
           nav.append(button('秘密抽屉',showDrawer));
-          if(can)nav.append(button('＋ 存一段',add));
+          if(can){
+            nav.classList.add('bb-browse');
+            nav.append(dictionary(),button('＋ 存一段',add));
+          }
           page.append(nav);
           if(catalog||!items.length&&!oldest.length)index();else floatView();
         }else{
           const cover=group('keep-cover',el('h3','','留住一段对话'),hint('从一两句原话开始，写下那时的事。以后翻开，还能在下面接着聊。'));
           if(can)cover.append(row(button('存第一颗泡泡',add,'keep-primary')));
           else cover.append(hint('在普通聊天的消息菜单里，点「收藏消息」就能开始。'));
-          page.append(cover,row(button('秘密抽屉',showDrawer)));
+          const views=row(button('秘密抽屉',showDrawer));
+          if(can)views.append(dictionary());
+          page.append(cover,views);
         }
         if(cursor){
           const more=button('查看更多',async()=>{
@@ -529,8 +633,8 @@
       page.append(title('留言'+(b.comments.length?' · '+b.comments.length:'')),tree,target,input.wrap,
         group('bb-nav',share.wrap,submit),privacy);
     }
-    function detail(b){
-      const signal=enter('泡泡',gallery);
+    function detail(b,backTo=gallery){
+      const signal=enter('泡泡',backTo);
       if(!allowed(owner,b.sid))return close();
       const source=owner.client.state.sessions.find(x=>x.id===owner.client.conversationOf(b.sid));
       const head=group('bb-title',hint(stamp(b)),el('h3','',b.title));

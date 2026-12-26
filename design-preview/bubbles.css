@@ -115,3 +115,28 @@
 #keepsake-dialog .bb-reason{background:var(--keep-wash);padding:14px 19px 16px;border-radius:16px;margin-bottom:12px}
 #keepsake-dialog .bb-reason .bb-text{font:400 17px/1.86 var(--keep-serif)}
 #keepsake-dialog .bb-reason .keep-caption{margin:0 0 4px}
+#keepsake-dialog .bb-browse{display:grid;grid-template-columns:repeat(4,max-content);column-gap:2px}
+#keepsake-dialog .bb-browse>button:not(.keep-primary){padding-inline:0;font-size:clamp(13px,3.7vw,14px)}
+@media(max-width:320px){
+  #keepsake-dialog .bb-browse{grid-template-columns:repeat(2,1fr);row-gap:0}
+}
+#keepsake-dialog .bb-scent-setting{padding-block-start:12px;margin-top:8px}
+#keepsake-dialog .bb-scent-setting .bb-nav{display:grid;grid-template-columns:minmax(0,1fr) max-content}
+#keepsake-dialog .bb-scent-setting .bb-nav strong{font-size:16px;white-space:nowrap}
+#keepsake-dialog .bb-scent-search{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:4px;margin:20px 0 12px}
+#keepsake-dialog .bb-scent-search input{margin:0;padding-block:9px}
+#keepsake-dialog .bb-scent+.bb-scent{border-top:1px solid var(--line)}
+#keepsake-dialog .bb-scent summary{
+  display:grid;grid-template-columns:minmax(0,1fr) 15px;align-items:center;gap:3px 10px;
+  list-style:none;cursor:pointer;padding:16px 2px;
+}
+#keepsake-dialog .bb-scent summary::-webkit-details-marker{display:none}
+#keepsake-dialog .bb-scent summary::after{
+  content:'';grid-area:1/2/3;width:7px;height:7px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);
+}
+#keepsake-dialog .bb-scent[open] summary::after{transform:rotate(225deg)}
+#keepsake-dialog .bb-scent small{font-size:12px;color:var(--muted)}
+#keepsake-dialog .bb-scent strong{font:500 18px/1.6 var(--keep-serif);letter-spacing:.04em}
+#keepsake-dialog .bb-scent-body{padding:0 2px 16px;font-size:14px}
+#keepsake-dialog .bb-scent .keep-actions{justify-content:start;margin:0}
+#keepsake-dialog .bb-scent button{padding-inline-start:0}

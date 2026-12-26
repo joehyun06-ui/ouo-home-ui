@@ -33,6 +33,22 @@
     return chars.length>32?chars.slice(0,32).join('')+'…':chars.join('');
   }
 
+  // Shared with the scent index. Only explicitly opened entries reach here.
+  function writeText(parent,original,content,data,caption){
+    const compact=s=>s.replace(/\s+/gu,'').replace(/[。.!！?？]+$/u,'');
+    const seen=new Set([compact(caption)]);
+    const facets=element('dl','trace-facets');
+    for(const [key,label] of [['want','想要'],['chose','选了'],['held','忍住']]){
+      const value=data.facets?.[key];
+      if(typeof value!=='string'||value.length>200||!value.trim()||seen.has(compact(value)))continue;
+      seen.add(compact(value));
+      facets.append(element('dt','',label),element('dd','',value));
+    }
+    original.textContent=seen.has(compact(content))?'':content;
+    parent.querySelector('.trace-facets')?.remove();
+    if(facets.childElementCount)original.after(facets);
+  }
+
   function render(article, message, sid, transport, current, startReading) {
     const meta=message.meta||{}, id=meta.thought_id;
     const old=article.querySelector('.inner-trace');
@@ -79,7 +95,23 @@
 
     let loaded=false, busy=false;
     const valid=()=>current() && card.isConnected && article.contains(card);
+    function lock(){
+      const mark=element('div','inner-trace trace-locked');
+      Object.assign(mark.dataset,card.dataset);
+      mark.setAttribute('role','img');
+      mark.setAttribute('aria-label','心迹已上锁');
+      const text=element('span','trace-heading','❥心迹');
+      text.append(element('span','trace-lock'));
+      mark.append(text);
+      loaded=true;
+      card.replaceWith(mark);
+    }
     function setPreview(data){
+      if(data.locked===true)return lock();
+      if(typeof data.scent==='string'&&data.scent.trim()&&data.scent.length<=40){
+        card.classList.add('trace-scent');
+        previewText=data.scent.trim();syncTitle();return;
+      }
       const value=typeof data.summary==='string' && Array.from(data.summary).length<=41
         ? data.summary.trim() : excerpt(data.content);
       if(value&&!previewText){
@@ -125,6 +157,10 @@
         if(!res.ok)throw Error();
         const data=await res.json();
         if(!valid())return;
+        if(data.locked===true){
+          if(data.thought_id===id && data.message_id===message.id)return lock();
+          throw Error();
+        }
         const content=translate?data.translation:data.content;
         if(data.thought_id!==id || typeof content!=='string'|| !content.trim() ||
           (translate?data.target_language!=='zh-CN'||content.length>6000:
@@ -138,8 +174,7 @@
         } else {
           setPreview(data);
           // A very short reaction can be its own summary. Render it once.
-          const compact=s=>s.replace(/\s+/gu,'').replace(/[。.!！?？]+$/u,'');
-          original.textContent=compact(content)===compact(previewText)?'':content;
+          writeText(pane,original,content,data,previewText);
           if(data.source_language==='zh-CN'){
             pane.lang='zh-CN';
             controls.remove();
@@ -174,5 +209,5 @@
       if(!translated.hidden)requestAnimationFrame(reveal);
     };
   }
-  window.GuitingInnerTrace={render};
+  window.GuitingInnerTrace={render,writeText};
 })();

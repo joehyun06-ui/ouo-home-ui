@@ -5,7 +5,7 @@ const {createPreview} = require('../scripts/provider-settings-preview.cjs');
 const {chooseMessageAction} = require('./chat-controls.browser.cjs');
 const book = {id:'a'.repeat(32),n:1,title:'远岸',versions:[{n:1,title:'第一章'}],text:'海水慢慢漫过石阶。'};
 
-async function fixture(engine, run) {
+async function fixture(engine, run, history) {
   const relay = require('./keepsake-relay.fixture.cjs')('keepsake-fixture');
   const server = createPreview({fixture:false});
   const serve = server.listeners('request')[0], streams = new Set(), writes = [], errors = [];
@@ -24,6 +24,7 @@ async function fixture(engine, run) {
       case '/app/sessions':
         return json({sessions:[{id:'s1',title:'初雪',provider:'api'}],active_session:'s1',legacy_available:false});
       case '/app/history':
+        if(history)return json({messages:history.filter(m=>m.id>Number(url.searchParams.get('since')))});
         return json({messages:Number(url.searchParams.get('since')) ? [] :
           [{id:1,from:'ai',kind:'reply',text:'昨夜有雪。那棵树还在。',ts:'2026-12-04T10:00:00Z',meta:{api_session:'s1'}}]});
       case '/app/sessions/s1/memory/evidence':
@@ -52,6 +53,8 @@ async function fixture(engine, run) {
     const p = await ctx.newPage();
     p.on('pageerror',e => errors.push(e.message));
     p.setDefaultTimeout(8500);
+    // Initial shell loads many local assets. Keep the shorter interaction deadline.
+    p.setDefaultNavigationTimeout(30000);
     const enter = async () => {
       await p.goto(origin+'/design-preview/');
       await p.waitForFunction(() => window.bound);
@@ -395,4 +398,89 @@ for(const engine of [chromium,webkit]){
       await btn('珍藏 1 句').waitFor();
       assert.equal(await panel.locator('.bb-choice[aria-pressed=true] span').textContent(),'🌙月亮');
     }));
+}
+
+for(const engine of [chromium,webkit]){
+  test('scent index, optional lines and sealed heart in '+engine.name(),
+    {timeout:75000},async()=>{
+      const tid='d'.repeat(32),sealed='e'.repeat(32),id='c'.repeat(32),now=Date.now();
+      const scent='冬天的橘子皮',content='我想把果香留在书页里。';
+      const facets={want:'再坐一会儿',held:'没翻到下一页'};
+      const item={id,sid:'s1',title:'午后的书房',rev:1,touched:now,created:now,author:'user',
+        lines:[{id:1,role:'ai',text:'今天读到这里。'}],photos:[],comments:[]};
+      let mode={writing:false,recall:false,rev:0},reads=0,previews=0;
+      const messages=[tid,sealed].map((thought_id,i)=>({
+        id:i+1,from:'ai',kind:'reply',ts:new Date(now+i).toISOString(),text:i?'明天见。':item.lines[0].text,
+        meta:{provider:'api',api_session:'s1',finish_reason:'completed',source:'api_generation',thought_id}
+      }));
+      await fixture(engine,async({p,panel,click,show,back,fit})=>{
+        await p.route('**/api/thoughts/**',route=>{
+          const url=new URL(route.request().url()),preview=url.searchParams.has('preview');
+          const locked=url.pathname.endsWith(sealed);
+          if(locked){
+            assert.ok(preview);previews++;
+            return route.fulfill({json:{message_id:2,thought_id:sealed,locked:true}});
+          }
+          const data={message_id:1,thought_id:tid,scent,summary:scent,source_language:'zh-CN'};
+          return route.fulfill({json:preview?data:{...data,content,facets}});
+        });
+        await p.route('**/app/bubbles',route=>{
+          const q=route.request().postDataJSON();
+          const send=payload=>route.fulfill({json:{ok:true,...payload}});
+          if(q.op==='mode')return send({enabled:false,rev:0});
+          if(q.op==='list')return send({now,cursor:'',items:[{...item,lines:1,photos:0,comments:0,excerpt:item.title}]});
+          if(q.op==='open'){assert.equal(q.id,id);return send({item});}
+          assert.equal(q.sid,'s1');
+          if(q.op==='scent_list'){
+            const cards=scent.includes(q.query)?[{tid,scent,words:[scent,'橘子'],created:now,saved:true}]:[];
+            return send({mode,cards,cursor:0});
+          }
+          if(q.op==='scent_set'){
+            assert.equal(q.rev,mode.rev);
+            mode={...mode,[q.key]:q.value,rev:q.rev+1};
+            return send({mode});
+          }
+          assert.equal(q.op,'scent_read');assert.equal(q.tid,tid);reads++;
+          return send({card:{tid,scent,content,facets,links:[id]}});
+        });
+        await p.setViewportSize({width:320,height:780});
+        await p.evaluate(()=>document.documentElement.dataset.relicTheme='clean');
+        await show('memory');await p.locator('#memory-open-deep').click();
+        await click('泡泡');await click('气味词典');
+        const setting=name=>panel.getByRole('switch',{name,exact:true});
+        await setting('气味心迹').waitFor();
+        assert.equal(await setting('气味心迹').getAttribute('aria-checked'),'false');
+        await setting('气味心迹').click();
+        await panel.locator('[aria-label="气味心迹"][aria-checked=true]').waitFor();
+        assert.equal(await setting('气味召回').getAttribute('aria-checked'),'false');
+        await setting('气味召回').click();
+        await panel.locator('[aria-label="气味召回"][aria-checked=true]').waitFor();
+        assert.equal(mode.writing&&mode.recall,true);
+        await panel.getByLabel('查找气味名').fill('茉莉');await click('查找');
+        await panel.getByText('没有找到这个气味名。').waitFor();await click('查看全部气味');
+        assert.equal(reads,0);
+        await panel.getByText(scent,{exact:true}).click();
+        await panel.getByText(content).waitFor();
+        assert.equal(reads,1);
+        assert.deepEqual(await panel.locator('dt').allTextContents(),['想要','忍住']);
+        await fit('narrow scent dictionary');
+        assert.equal(await panel.locator('.bb-scent-setting strong').first().evaluate(n=>
+          n.clientWidth>=n.scrollWidth&&n.offsetHeight<40),true);
+        await click('打开泡泡');await panel.getByText(item.title,{exact:true}).waitFor();await back();
+        await panel.getByText(scent,{exact:true}).waitFor();await back();
+        await panel.locator('.bb-orb').waitFor();await fit('gallery tools');
+        await click('列表');await back();await p.locator('#memory-evidence-close').click();
+        await show('chat');
+        const trace=p.locator('#messages .trace-scent');
+        await trace.getByText(scent).waitFor();
+        const lock=p.locator('#messages .trace-locked');
+        await lock.waitFor();assert.equal(previews,1);
+        assert.equal(await lock.locator('button,summary,.trace-sheet').count(),0);
+        await trace.locator('summary').click();
+        await trace.getByText(content).waitFor();
+        assert.deepEqual(await trace.locator('dd').allTextContents(),[facets.want,facets.held]);
+        assert.equal(await trace.getByText(scent).isVisible(),true);
+        assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/橘子皮|没翻到下一页/);
+      },messages);
+    });
 }

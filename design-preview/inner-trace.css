@@ -71,7 +71,7 @@ html[data-material="glass"] #messages .inner-trace { --trace-edge: 1px }
 /* The synopsis stays visible during loading and for short, self-summarising
    traces. Replace it in place only when there is a distinct full text. */
 .inner-trace .trace-preview { display: block }
-.inner-trace[open]:has(.trace-original:not(:empty)) .trace-preview { display: none }
+.inner-trace[open]:not(.trace-scent):has(.trace-original:not(:empty)) .trace-preview { display: none }
 .inner-trace :is(.trace-preview, .trace-original, .trace-value):not(:empty) {
   border-inline-start: 2px solid color-mix(in srgb, currentColor 36%, transparent);
   padding-inline: calc(var(--trace-indent) - 2px) .3em;
@@ -94,3 +94,36 @@ html[data-wallpaper="custom"] .inner-trace {
 .inner-trace .trace-action { color: var(--ink); background: transparent; border: 0; min-height: 40px; min-width: 44px; padding: 0; font-size: inherit; cursor: pointer }
 .inner-trace .trace-action:disabled { color: var(--muted) }
 .inner-trace :is(summary, button):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 8px }
+.inner-trace.trace-scent[open] .trace-preview { font-style: normal; color: var(--muted) }
+.inner-trace.trace-locked .trace-heading::after { content: none }
+.inner-trace .trace-lock {
+  position: relative;
+  inline-size: .8em;
+  block-size: .62em;
+  margin: .32em 0 0 .55em;
+  border: 1.25px solid currentColor;
+  border-radius: 2px;
+}
+.inner-trace .trace-lock::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  inline-size: .42em;
+  block-size: .42em;
+  border: 1.25px solid currentColor;
+  border-block-end: none;
+  border-radius: .3em .3em 0 0;
+}
+.trace-facets {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .36em 1em;
+  margin: .65em 0 0;
+  padding-inline-start: var(--trace-indent, 0);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.trace-facets dt { color: var(--muted); font-size: .94em; letter-spacing: .1em }
+.trace-facets dd { margin: 0; white-space: pre-wrap; -webkit-user-select: text; user-select: text }
