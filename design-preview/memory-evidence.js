@@ -36,6 +36,7 @@
       refreshButton=doc.getElementById('memory-evidence-refresh'),
       closeButton=doc.getElementById('memory-evidence-close');
     const heading=doc.getElementById('memory-evidence-title'),
+      deep=doc.getElementById('memory-open-deep'),
       picker=doc.getElementById('memory-space-picker'),
       select=doc.getElementById('memory-space-session');
     let choices=null,target=null,serial=0,busy=false,returnFocus=null;
@@ -141,6 +142,7 @@
       closeButton.setAttribute('aria-label',choices?'关闭记忆':'关闭记忆证据');
       dialog.toggleAttribute('data-memory-space',!!choices);
       if(picker)picker.hidden=!choices;
+      if(deep)deep.hidden=!choices;
       title.hidden=!!choices;
       title.textContent=choices?'':next.title||'当前会话';
       if(choices){
@@ -163,6 +165,10 @@
       if(next)choose(next);
       return true;
     }
+    deep?.addEventListener('click',()=>{
+      if(dialog.open&&choices&&(!target||target.isCurrent())&&!window.GuitingPrivacy.locked)
+        window.GuitingKeepsakes.open('deep',null,null,target?.id||'');
+    });
     select?.addEventListener('change',()=>{
       const next=select.value===''?null:choices?.[Number(select.value)];
       if(!dialog.open||!next?.isCurrent()){dismiss();return;}

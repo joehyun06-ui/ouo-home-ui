@@ -14,7 +14,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
   allowed.add('handoff.js');allowed.add('handoff.css');
   for (const asset of ['core-settings.js','core-settings.css','skill-zip.js','listening.js','listening.css','shared-pages.js','shared-pages.css'])
     allowed.add(asset);
-  allowed.add('keepsake-data.js');allowed.add('keepsakes.js');allowed.add('keepsakes.css');
+  allowed.add('keepsake-data.js');allowed.add('keepsakes.js');allowed.add('keepsakes.css');allowed.add('bubbles.js');allowed.add('bubbles.css');
   allowed.add('worldbook.js');allowed.add('worldbook.css');allowed.add('nest.js');allowed.add('nest.css');allowed.add('interaction-mode.js');allowed.add('interaction-mode.css');allowed.add('mirror.js');allowed.add('mirror.css');
   allowed.add('watch.js');allowed.add('watch.css');
   allowed.add('journal.js');allowed.add('journal.css');

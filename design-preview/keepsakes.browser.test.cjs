@@ -325,3 +325,67 @@ for (const engine of [chromium,webkit]) {
       } finally { await tablet.close(); }
     }));
 }
+
+for(const engine of [chromium,webkit]){
+  test('private bubbles stay outside the saved list, chapel and browser snapshot in '+engine.name(),
+    {timeout:90000},()=>fixture(engine,async({p,panel,btn,click,show,read,fit,back})=>{
+      const now=Date.now(),requests=[];
+      const lines=[{id:1,role:'user',text:'蓝色的小纸船',hash:'a'.repeat(64)},
+        {id:2,role:'ai',text:'沿着溪水出发了',hash:'b'.repeat(64)}];
+      let item;
+      await p.route('**/app/bubbles',async route=>{
+        const request=route.request(),q=request.postDataJSON();
+        assert.equal(request.method(),'POST');
+        assert.equal(request.headers().authorization,'Bearer keepsake-fixture');
+        assert.equal(new URL(request.url()).search,'');
+        requests.push(q);
+        const send=payload=>route.fulfill({json:{ok:true,...payload},headers:{'Cache-Control':'private, no-store'}});
+        if(q.op==='mode')return send({enabled:false,rev:0});
+        if(q.op==='list')return send({now,cursor:'',items:item?[{...item,lines:2,photos:0,comments:1,excerpt:lines[0].text}]:[]});
+        if(q.op==='choose')return send({lines});
+        if(q.op==='create'){
+          assert.deepEqual(q.picks.map(x=>x.id),[1,2]);
+          assert.equal(q.ask,false);
+          item={id:q.id,sid:q.sid,title:q.title,rev:1,touched:now,created:now,author:'user',ask:false,
+            lines,photos:[],comments:[],mine:q.mine,theirs:''};
+          return send({item});
+        }
+        if(q.op==='comment'){
+          assert.equal(q.share,false);
+          item.comments.push({id:'c'.repeat(32),text:q.text,parent:'',author:'user',at:now,pending:false,shared:false});
+          item.rev++;return send({item});
+        }
+        if(q.op==='open')return send({item});
+        return route.abort();
+      });
+      await show('memory');await p.locator('#memory-open-deep').click();
+      await click('泡泡');await click('存第一颗泡泡');
+      for(const i of [0,1])await panel.locator('.bb-choice').nth(i).click();
+      await panel.getByLabel('题名').fill('那条小溪');
+      await click('珍藏 2 句');await fit('two lines');
+      await panel.getByLabel('留一句话').fill('留在这里的留言');
+      await click('留言');await panel.getByText('留在这里的留言').waitFor();
+      await back();await panel.locator('.bb-orb').click();
+      await panel.getByText('留在这里的留言').waitFor();
+      await back();await click('列表');
+      await btn('亲手写下').waitFor();
+      assert.deepEqual(await read(),[]);
+      await back();await p.locator('#memory-evidence-close').click();
+      const count=requests.length;
+      await show('chapel');await btn('写下第一句约定').waitFor();
+      assert.equal(await panel.locator('.bb-tabs').count(),0);
+      assert.equal(requests.length,count);
+      assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/留在这里的留言/);
+      await back();
+      await show('chat');
+      // A textarea normalizes CRLF to LF. Only the selected emoji and word
+      // should survive when the original source is sliced on the server.
+      lines[0].text='河边\r\n🌙月亮';
+      await p.evaluate(text=>window.GuitingHome.buttonFor({id:1,kind:'user',from:'human',text,meta:{}}).click(),lines[0].text);
+      await p.locator('#favorite-snippet summary').click();
+      await p.locator('#favorite-text').evaluate(t=>t.setSelectionRange(3,7));
+      await p.locator('#favorite-bubble').click();
+      await btn('珍藏 1 句').waitFor();
+      assert.equal(await panel.locator('.bb-choice[aria-pressed=true] span').textContent(),'🌙月亮');
+    }));
+}

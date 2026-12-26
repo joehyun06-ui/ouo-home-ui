@@ -1,0 +1,108 @@
+/* Same paper, type and actions as Deep Favorites. The glass has no external textures. */
+#favorite-dialog #favorite-bubble:not([hidden]){
+  display:block;min-height:44px;background:none;border:0;color:var(--gt-link);font-size:15px;padding:6px 0;
+}
+#keepsake-dialog .bb-tabs{
+  display:flex;align-self:center;padding:3px;background:var(--keep-wash);border-radius:40px;margin:0 auto 12px;
+}
+#keepsake-dialog .bb-tabs button{padding:6px 24px;min-height:36px;color:var(--muted);letter-spacing:.08em}
+#keepsake-dialog .bb-tabs button[aria-pressed=true]{background:var(--keep-paper);color:var(--ink);box-shadow:0 1px 4px #261b100b}
+#keepsake-dialog .bb-nav{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#keepsake-dialog .bb-nav>button:not(.keep-primary){padding-inline:3px;color:var(--ink)}
+#keepsake-dialog .bb-nav>button{flex:none}
+#keepsake-dialog .bb-nav .keep-caption{margin:0}
+#keepsake-dialog .bb-mode{padding:18px 0 0;margin-top:18px;border-block-start:1px solid var(--line)}
+#keepsake-dialog .bb-mode strong{font:500 17px/1.8 var(--keep-serif)}
+#keepsake-dialog .bb-mode .bb-nav .bb-toggle{padding:6px 15px;background:var(--keep-wash);font-size:13px;min-height:38px}
+#keepsake-dialog .bb-mode .bb-nav .bb-toggle[aria-checked=true]{background:var(--gt-action);color:var(--gt-on-action)}
+#keepsake-dialog .bb-pool{position:relative;aspect-ratio: .77;width:100%;isolation:isolate;margin:14px 0}
+#keepsake-dialog .bb-orb{
+  position:absolute;display:block;left:var(--x);top:var(--y);width:var(--d);aspect-ratio:1;
+  border-radius:50%;background:none;transform:translate(-50%,-50%);transition:transform .35s;
+  padding:0;color:var(--ink);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+}
+#keepsake-dialog .bb-glass{
+  --shade:color-mix(in srgb,var(--ink) 11%,transparent);
+  --light:color-mix(in srgb,var(--keep-paper) 55%,#fff9);
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:14%;border-radius:50%;overflow:hidden;gap:5px;
+  background:
+    radial-gradient(ellipse 9% 4% at 72% 87%,#fff9,transparent 96%),
+    radial-gradient(circle at 34% 25%,#fff5,transparent 45%),
+    radial-gradient(circle at 50% 48%,transparent 46%,var(--shade) 78%,var(--light) 88%),
+    color-mix(in srgb,var(--keep-paper) 88%,transparent);
+  box-shadow:inset 1px 2px 3px #fffc,inset -1px -2px 3px var(--shade),
+    inset -5px -9px 18px #82755c0e,0 9px 16px -8px #574b3a30,0 0 0 .6px #847b6821;
+  animation:bb-bob 7s ease-in-out var(--delay) infinite alternate;
+}
+#keepsake-dialog .bb-glass::before{
+  content:"";position:absolute;top:10%;left:13%;height:16%;width:40%;transform:rotate(-30deg);
+  border-radius:50%;border-block-start:3px solid #ffffffe0;filter:blur(.6px);
+}
+#keepsake-dialog .bb-glass::after{
+  content:"";position:absolute;inset:0;border-radius:50%;opacity:calc(var(--mist)*.78);
+  background:radial-gradient(ellipse at 32% 64%,var(--keep-paper),transparent),var(--shade);
+  transition:opacity .3s;
+}
+#keepsake-dialog .bb-glass strong{
+  font:500 clamp(12px,3.65vw,17px)/1.5 var(--keep-serif);
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;
+  filter:blur(calc(var(--mist)*1.4px));transition:filter .3s;text-wrap:balance;
+}
+#keepsake-dialog .bb-glass small{font-size:10px;color:var(--muted);white-space:nowrap}
+#keepsake-dialog .bb-orb:is(.bb-close,:focus-visible){z-index:2;transform:translate(-50%,-50%) scale(1.25)}
+#keepsake-dialog .bb-orb:is(.bb-close,:focus-visible) .bb-glass{animation-play-state:paused}
+#keepsake-dialog .bb-orb:is(.bb-close,:focus-visible) .bb-glass::after{opacity:0}
+#keepsake-dialog .bb-orb:is(.bb-close,:focus-visible) strong{filter:none}
+@keyframes bb-bob{from{transform:translate(-2px,-4px)}to{transform:translate(2px,4px)}}
+@media(prefers-reduced-motion:reduce){
+  #keepsake-dialog .bb-glass{animation:none}
+  #keepsake-dialog .bb-orb,#keepsake-dialog .bb-glass strong,#keepsake-dialog .bb-glass::after{transition:none}
+}
+#keepsake-dialog .bb-field{display:block;color:var(--muted);font-size:13px;margin:14px 0 6px}
+#keepsake-dialog .bb-check{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;font-size:14px}
+#keepsake-dialog .bb-check input{appearance:auto;accent-color:var(--ink);margin:0;width:18px;height:18px;flex:none}
+#keepsake-dialog .bb-choices{
+  position:relative;max-height:min(40dvh,370px);overflow:auto;overscroll-behavior:contain;
+  border-block:1px solid var(--line);padding:8px 0;
+}
+#keepsake-dialog .bb-choice{
+  position:relative;display:block;padding:10px 36px 10px 14px;color:var(--ink);width:100%;
+  text-align:start;border-radius:14px;font-weight:400;line-height:1.8;white-space:pre-wrap;
+}
+#keepsake-dialog .bb-choice small{display:block;color:var(--muted);margin-bottom:3px}
+#keepsake-dialog .bb-choice::after{
+  content:"";position:absolute;right:12px;top:14px;width:17px;height:17px;
+  border:1px solid var(--line);border-radius:50%;font-size:12px;text-align:center;line-height:17px;
+}
+#keepsake-dialog .bb-choice[aria-pressed=true]{background:var(--keep-wash)}
+#keepsake-dialog .bb-choice[aria-pressed=true]::after{content:"✓";background:var(--gt-action);color:var(--gt-on-action)}
+#keepsake-dialog .bb-submit{position:sticky;bottom:0;padding-top:12px;align-self:center}
+#keepsake-dialog .bb-title{text-align:center;margin:4px 0 18px}
+#keepsake-dialog .bb-intro{padding:0 14px 4px;border-inline-start:2px solid var(--line)}
+#keepsake-dialog .bb-intro>div+div{margin-top:18px}
+#keepsake-dialog .bb-text{white-space:pre-wrap;user-select:text;font:400 16px/1.9 var(--gt-font-sans)}
+#keepsake-dialog .bb-transcript{border-block:1px solid var(--line);padding:10px 0 24px}
+#keepsake-dialog .bb-transcript .bb-text{font-family:var(--keep-serif);font-size:17px}
+#keepsake-dialog .bb-transcript>div+div{margin-top:20px}
+#keepsake-dialog .bb-previews{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+#keepsake-dialog .bb-previews img,#keepsake-dialog .bb-thumb{
+  display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;padding:0;overflow:hidden;
+}
+#keepsake-dialog .bb-picker .bb-files,#keepsake-dialog .bb-check[hidden]{display:none}
+#keepsake-dialog .bb-picker{text-align:center}
+#keepsake-dialog .bb-tools{display:flex;gap:14px}
+#keepsake-dialog .bb-tools button{padding-inline:0;font-size:13px}
+#keepsake-dialog .bb-comment{border-top:1px solid var(--line);padding-top:3px}
+#keepsake-dialog .bb-viewer{
+  position:fixed;inset:0;display:grid;place-items:center;grid-template-rows:1fr auto;z-index:10;
+  background:var(--keep-paper);padding:20px 0 max(20px,env(safe-area-inset-bottom));
+}
+#keepsake-dialog .bb-viewer img{width:100%;max-height:78dvh;object-fit:contain}
+#memory-evidence-dialog #memory-open-deep:not([hidden]){
+  display:flex;align-items:center;justify-content:space-between;min-height:44px;
+  width:100%;margin:0 0 12px;padding:8px 2px;background:transparent;color:var(--ink);
+  border:0;border-radius:0;border-bottom:1px solid var(--line);font:500 16px/1.7 var(--gt-font-sans);
+}
+#memory-open-deep::after{content:"›";font-size:20px;color:var(--muted)}
+#keepsake-dialog[data-shield="true"]>*{visibility:hidden}

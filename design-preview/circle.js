@@ -455,5 +455,5 @@
     void load();
     return {back,busy:()=>writing||reactions.size>0||!!(editor&&(editor.input.value.trim()||editor.files.length))};
   }
-  window.GuitingCircle=Object.freeze({mount,icon});
+  window.GuitingCircle=Object.freeze({mount,icon,reduce});
 })();

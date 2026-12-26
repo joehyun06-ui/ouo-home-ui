@@ -60,6 +60,7 @@
   <script src="login-store.js" defer></script>
   <script src="home-data.js" defer></script>
   <script src="keepsake-data.js" defer></script>
+  <script src="bubbles.js" defer></script>
   <script src="keepsakes.js" defer></script>
   <script src="portable-data.js" defer></script>
   <script src="portable.js" defer></script>
@@ -111,6 +112,7 @@
   <link rel="stylesheet" href="elevenlabs.css">
   <link rel="stylesheet" href="private-room.css">
   <link rel="stylesheet" href="keepsakes.css">
+  <link rel="stylesheet" href="bubbles.css">
   <script src="worldbook.js" defer></script>
   <script src="skill-zip.js" defer></script>
   <script src="core-settings.js" defer></script>
@@ -918,6 +920,7 @@
       <h2 id="memory-evidence-title" tabindex="-1" autofocus>会话记忆证据</h2>
       <button type="button" id="memory-evidence-close" class="icon-button" aria-label="关闭记忆证据">×</button>
     </div>
+    <button type="button" id="memory-open-deep" aria-haspopup="dialog" hidden>深度收藏</button>
     <label id="memory-space-picker" hidden>查看对话<select id="memory-space-session"></select></label>
     <p id="memory-evidence-session"></p>
     <p id="memory-evidence-feedback" role="status"></p>
@@ -1208,7 +1211,7 @@
     </details>
   </dialog>
   <dialog id="message-action-dialog" class="mcp-panel" aria-labelledby="message-action-title"><h2 id="message-action-title">编辑消息</h2><form id="message-action-form"><p id="message-action-description" class="field-note"></p><label class="field-label" for="message-action-text">消息内容</label><textarea id="message-action-text" rows="7" maxlength="12000"></textarea><p id="message-action-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="message-action-cancel">取消</button><button type="submit" id="message-action-confirm">保存并发送</button></div></form></dialog>
-  <dialog id="favorite-dialog" class="mcp-panel" aria-labelledby="favorite-title"><h2 id="favorite-title">收藏消息</h2><p class="field-note">保存这次看到的文字版本，也可以只收藏其中一段。图片与其他附件请回到原文查看。</p><details id="favorite-snippet"><summary>选择文字片段</summary><label class="sr-only" for="favorite-text">选中想收藏的文字</label><textarea id="favorite-text" rows="8" readonly></textarea><div class="dialog-actions"><button type="button" id="favorite-selection" disabled class="primary-action">收藏选中片段</button></div></details><p id="favorite-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="favorite-remove" class="danger-button" hidden>删除收藏</button><button type="button" id="favorite-cancel">取消</button><button type="button" id="favorite-whole" class="primary-action">收藏整条</button></div></dialog>
+  <dialog id="favorite-dialog" class="mcp-panel" aria-labelledby="favorite-title"><h2 id="favorite-title">收藏消息</h2><p class="field-note">保存这次看到的文字版本，也可以只收藏其中一段。图片与其他附件请回到原文查看。</p><details id="favorite-snippet"><summary>选择文字片段</summary><label class="sr-only" for="favorite-text">选中想收藏的文字</label><textarea id="favorite-text" rows="8" readonly></textarea><div class="dialog-actions"><button type="button" id="favorite-selection" disabled class="primary-action">收藏选中片段</button></div></details><button type="button" id="favorite-bubble" hidden>存成泡泡</button><p id="favorite-feedback" class="dialog-feedback" role="alert"></p><div class="dialog-actions"><button type="button" id="favorite-remove" class="danger-button" hidden>删除收藏</button><button type="button" id="favorite-cancel">取消</button><button type="button" id="favorite-whole" class="primary-action">收藏整条</button></div></dialog>
   <dialog id="share-dialog" class="mcp-panel" aria-labelledby="share-title">
     <div class="sheet-header"><h2 id="share-title">分享消息</h2><button type="button" class="icon-button" data-close-dialog aria-label="关闭分享"><svg><use href="#i-close"/></svg></button></div>
     <div id="share-choices" class="settings-toolbar" role="group" aria-label="选择内容" hidden></div>

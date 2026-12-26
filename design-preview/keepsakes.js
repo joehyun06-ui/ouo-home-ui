@@ -13,7 +13,7 @@
   };
   const serverNotice = '保存在归汀服务端，换设备登录也能查看。';
   let owner = null, repo = null, visit = 0, screen = 0, rows = [], partial = false;
-  let legacy = [], offline = false;
+  let legacy = [], offline = false, bubbles = null, bubbleSid;
   let space, selected, query, reading, goBack, dirty, busy, pending;
   function node(tag, cls, label) {
     const el = document.createElement(tag);
@@ -49,6 +49,7 @@
     repo = next && (next.keepsakeRepository || data.serverRepository(next, item => current() && visible(item),current));
   }
   function clear() {
+    bubbles?.close(); bubbles = null;
     visit++; screen++;
     rows = []; legacy = []; offline = false; selected = null; query = ''; reading = null; goBack = null;
     dirty = busy = partial = false; pending = null;
@@ -61,10 +62,12 @@
     clear();
   }
   function leave() {
+    if (bubbles) return bubbles.back();
     if (busy || (dirty && !window.confirm('放弃尚未保存的修改？'))) return;
     if (goBack) goBack(); else close();
   }
   function show(view, previous, title = names[space]) {
+    bubbles?.close(); bubbles = null;
     screen++;
     dirty = false; reading = null;
     goBack = previous;
@@ -77,9 +80,9 @@
     status.replaceChildren(); page.replaceChildren(); page.scrollTop = 0;
     heading.focus({preventScroll:true});
   }
-  async function open(target, candidate) {
+  async function open(target, candidate, seed, sid) {
     if (!Object.hasOwn(names,target) || dialog.open || window.GuitingPrivacy.locked) return;
-    clear(); space = target;
+    clear(); space = target; bubbleSid = sid;
     const ticket = visit;
     show('opening',null);
     dialog.showModal();
@@ -93,13 +96,14 @@
       const result = await repo.list();
       if (ticket !== visit || !dialog.open) return;
       rows = result.items; partial = result.partial; legacy = result.legacy || []; offline = !!result.offline;
-      if (!offline && candidate && visible(candidate)) offer(candidate, null);
+      if (!offline && seed && space === 'deep') bubblePage(seed);
+      else if (!offline && candidate && visible(candidate)) offer(candidate, null);
       else homePage();
     } catch {
       if (ticket !== visit || !dialog.open) return;
       show('unavailable',null);
       page.append(muted('暂时无法读取服务端记录，请检查连接后再试。'),
-        button('重新读取',() => { close(); open(target,candidate); }));
+        button('重新读取',() => { close(); open(target,candidate,seed,sid); }));
     }
   }
   function frontispiece(title, caption) {
@@ -113,8 +117,16 @@
     cover.append(node('h3','',title),muted(caption));
     return cover;
   }
+  function bubblePage(seed) {
+    show('bubbles',homePage);
+    const current = owner;
+    bubbles = window.GuitingBubbles.mount({owner,page,heading,status,home:homePage,close,seed,sid:bubbleSid,
+      active:() => dialog.open && owner === current && !window.GuitingPrivacy.locked});
+  }
   function homePage() {
     show('home', null);
+    if (space === 'deep' && !offline && window.GuitingBubbles)
+      page.append(window.GuitingBubbles.tabs(false,homePage,() => bubblePage()));
     const items = here();
     if (partial) page.append(muted('部分记录暂时无法读取，已保留原数据。'));
     if (offline) page.append(muted('离线阅读 · 仅显示上次同步的内容，联网后可修改。'),
@@ -302,6 +314,9 @@
       return;
     }
     const actions = group();
+    if (space === 'deep' && ref?.version === 1 && !ref.hasAttachments &&
+        window.GuitingBubbles?.available(owner,ref.source.sessionId))
+      actions.append(button('存成泡泡',() => bubblePage(ref.source)));
     if (can.note) actions.append(button(can.title ? '编辑' : '编辑附注',() => editor(item,item,() => detail(item,previous)),'keep-primary'));
     if (item.space === 'deep') {
       actions.append(button(match('chapel',item) ? '在礼拜堂查看' : '加入礼拜堂',() => {
@@ -415,22 +430,24 @@
   for (const event of ['guiting:page-change','guiting:privacy-change','pagehide']) window.addEventListener(event,close);
   window.addEventListener('guiting:auth-change',e => { if (!e.detail?.connected) close(); });
   document.addEventListener('visibilitychange',() => {
+    if (bubbles && document.hidden) dialog.dataset.shield = 'true';
+    else delete dialog.dataset.shield;
     if (document.hidden && reading?.level === 'sealed') homePage();
   });
   window.addEventListener('storage',e => {
-    if (dialog.open && owner && e.key === owner.storage.keepsakeSignal && !busy) {
+    if (dialog.open && owner && e.key === owner.storage.keepsakeSignal && !busy && !bubbles) {
       if (dirty) status.textContent = '其他页面的记录有变化，保存时将再核对。';
       else { close(); window.GuitingPreview.toast('记录已更新，请重新打开。'); }
     }
   });
-  window.GuitingKeepsakes = Object.freeze({bind,open,async logoutNotice() {
+  window.GuitingKeepsakes = Object.freeze({bind,open,collect:seed=>open('deep',null,seed),async logoutNotice() {
     if (!owner) return '';
     try {
       const count = (await owner.storage.loadKeepsakes()).length;
       return count ? '还有 ' + count + ' 条本机旧记录，退出将清除这些原件。可先取消退出，在深度收藏或礼拜堂中查看并迁移。\n\n' : '';
     } catch { return '暂时无法检查旧记录，未迁移的本机原件会随退出清除。\n\n'; }
   },async prepareUpdate() {
-    if (dirty) throw Error('update_storage');
+    if (dirty || bubbles?.busy()) throw Error('update_storage');
     if (busy) await pending;
   }});
 })();

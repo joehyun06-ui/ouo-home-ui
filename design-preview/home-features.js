@@ -113,6 +113,8 @@
       ?`这条消息有 ${count} 张图片。本机只记住原消息的位置，删除原消息后无法从收藏查看图片。`
       :'保存这次看到的文字版本，也可以只收藏其中一段。图片与其他附件请回到原文查看。';
     $('#favorite-snippet').hidden=!!count;
+    $('#favorite-bubble').hidden=!!count||!!message.meta?.attachments?.length||
+      !window.GuitingBubbles?.available(own,sessionId);
     $('#favorite-text').value=message.text;$('#favorite-text').setSelectionRange(0,0);$('#favorite-feedback').textContent='';
     $('#favorite-snippet').open=false;$('#favorite-selection').disabled=true;
     $('#favorite-dialog').dataset.busy='false';updateEditorControls();$('#favorite-dialog').showModal();$('#favorite-cancel').focus();
@@ -122,6 +124,7 @@
     const saved=sourceItems(editor.sessionId,editor.message.id),busy=$('#favorite-dialog').dataset.busy==='true';
     const full=saved.some(item=>!item.source.range);
     $('#favorite-whole').textContent=full?'已收藏整条':'收藏整条';$('#favorite-whole').disabled=busy||full;
+    $('#favorite-bubble').disabled=busy;
     $('#favorite-remove').hidden=!saved.length;$('#favorite-remove').disabled=busy;
     $('#favorite-remove').textContent=saved.length>1?`删除收藏（${saved.length}）`:'删除收藏';
     $('#favorite-remove').title='删除这条消息已保存的整条与片段收藏';$('#favorite-cancel').disabled=busy;selectionChanged();
@@ -129,19 +132,20 @@
   function selectionChanged(){const input=$('#favorite-text');$('#favorite-selection').disabled=!editor||$('#favorite-dialog').dataset.busy==='true'||input.selectionEnd<=input.selectionStart||!input.value.slice(input.selectionStart,input.selectionEnd).trim();}
   for(const name of ['select','keyup','pointerup','touchend'])$('#favorite-text').addEventListener(name,selectionChanged);
   document.addEventListener('selectionchange',()=>{if($('#favorite-dialog').open)selectionChanged();});
+  function selectedRange(current){
+    const input=$('#favorite-text');
+    const parts=window.GuitingRewrite.selectionParts(current.message.text,input.selectionStart,input.selectionEnd);
+    if(!parts?.selected.trim()){
+      $('#favorite-feedback').textContent='请重新选择要收藏的文字。';
+      return null;
+    }
+    // Both destinations use the unmodified source, including CRLFs.
+    return {start:parts.before.length,end:parts.before.length+parts.selected.length};
+  }
   async function saveEditor(part){
     const current=editor;if(!current||$('#favorite-dialog').dataset.busy==='true')return;
-    let range=null;
-    if(part){
-      const input=$('#favorite-text');
-      const parts=window.GuitingRewrite.selectionParts(current.message.text,input.selectionStart,input.selectionEnd);
-      if(!parts?.selected.trim()){
-        $('#favorite-feedback').textContent='请重新选择要收藏的文字。';
-        return;
-      }
-      // Persist offsets into the unmodified source, including any CRLFs.
-      range={start:parts.before.length,end:parts.before.length+parts.selected.length};
-    }
+    const range=part?selectedRange(current):null;
+    if(part&&!range)return;
     const dialog=$('#favorite-dialog');dialog.dataset.busy='true';updateEditorControls();
     try{
       const item=await data.favorite({...current,range});
@@ -162,6 +166,16 @@
   }
   $('#favorite-remove').onclick=()=>void track(removeEditor());
   $('#favorite-whole').onclick=()=>void track(saveEditor(false));$('#favorite-selection').onclick=()=>void track(saveEditor(true));
+  $('#favorite-bubble').onclick=()=>{
+    const cur=editor,field=$('#favorite-text');
+    if(!cur||cur.own!==context||$('#favorite-dialog').dataset.busy==='true'||!window.GuitingBubbles.available(context,cur.sessionId))return;
+    const part=$('#favorite-snippet').open&&field.selectionEnd>field.selectionStart;
+    const range=part?selectedRange(cur):null;
+    if(part&&!range)return;
+    const seed={sessionId:cur.sessionId,messageId:cur.message.id,original:cur.message.text,range};
+    $('#favorite-dialog').close();
+    window.GuitingKeepsakes.collect(seed);
+  };
   $('#favorite-cancel').onclick=()=>$('#favorite-dialog').close();
   $('#favorite-dialog').addEventListener('cancel',event=>{if(event.currentTarget.dataset.busy==='true')event.preventDefault();});
   $('#favorite-dialog').addEventListener('close',()=>{const messageId=editor?.message.id;editor=null;$('#favorite-text').value='';const target=focusReturn?.isConnected?focusReturn:document.querySelector(`[data-message-id="${messageId}"] .message-more`);target?.focus({preventScroll:true});});
@@ -223,6 +237,10 @@
         try{await track(write(own,()=>own.storage.removeFavorite(item.id)));}catch{throw new Error('未能移除收藏，请稍后重试。');}
       }}));
       actions.append(open);
+      if(!images&&!edition&&available&&!item.hasAttachments&&window.GuitingBubbles?.available(own,item.source.sessionId))
+        actions.append(action('存成泡泡',()=>{
+          if(context===own&&visibleToOwner(item)&&!window.GuitingPrivacy.locked)window.GuitingKeepsakes.collect(item.source);
+        }));
       if(!images&&!edition)actions.append(action('复制',()=>window.GuitingDialogs.copy(item.text)));
       actions.append(remove);card.append(actions);
       const deep=action('深度收藏',()=>{
