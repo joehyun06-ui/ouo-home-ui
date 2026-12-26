@@ -711,3 +711,122 @@ for(const engine of [chromium,webkit])test('Independent inbox, timeline, favorit
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.closeAllConnections();server.close();}
 });
+
+for(const engine of [chromium,webkit])test('Chat rhythm on mobile, private signals and single-receipt bursts in '+engine.name(),{timeout:120000},async()=>{
+  const server=createPreview({fixture:false}),serve=server.listeners('request')[0],errors=[],signals=[],sent=[];
+  const pace={rev:0,split:false,burst:false,hesitation:false};
+  const sid='chat-rhythm',opts={rev:0,muted:false,allow:false,pending:false,follow:false,rhythm:pace};
+  let browser;
+  const at='2026-01-02T01:02:03Z';
+  const messages=[{id:1,kind:'reply',from:'ai',ts:at,text:'这里|||原样',meta:{api_session:sid}}];
+  server.removeAllListeners('request');server.on('request',async(req,res)=>{
+    const url=new URL(req.url,'http://local');
+    if(!url.pathname.startsWith('/relay/'))return serve(req,res);
+    const path=url.pathname.slice(6),json=(v,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(v));
+    if(req.headers.authorization!=='Bearer fixture'&&url.searchParams.get('token')!=='fixture')return json({},401);
+    if(path==='/app/provider/capabilities')return json({contract_version:1,web_sessions:{provider_immutable:true,providers:{api:{},codex:{}}}});
+    if(path==='/app/sessions')return json({sessions:[{id:sid,title:'日常',provider:engine===webkit?'codex':'api'}],active_session:sid,legacy_available:false});
+    if(path==='/app/conversation-versions')return json({ok:true,versions:[],selections:[]});
+    if(path==='/app/stream'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.write(': ready\n\n');return;}
+    if(path==='/app/history')return json({messages:messages.filter(m=>m.id>Number(url.searchParams.get('since'))),chat_rhythm:pace});
+    if(path==='/app/nest')return json({ok:true,contract_version:1,items:[],next:''});
+    if(path==='/app/brain')return json({target:'loop'});
+    if(path==='/provider/status')return json({connected:false});
+    if(path==='/provider/models')return json({models:[]});
+    const bytes=[];for await(const b of req)bytes.push(b);
+    if(Buffer.concat(bytes).toString().includes('DRAFT'))errors.push('draft leaked');
+    if(path==='/app/nest/chat-choices'){
+      if(req.method==='POST'){
+        const v=JSON.parse(Buffer.concat(bytes));
+        if(v.op==='input'){signals.push(v);return json({ok:true});}
+        if(v.rev!==pace.rev||!Object.hasOwn(pace,v.op))return json({},409);
+        pace[v.op]=v.value;pace.rev++;
+      }
+      return json({ok:true,contract_version:1,...opts});
+    }
+    if(path==='/app/send'){
+      const data=JSON.parse(Buffer.concat(bytes));sent.push(data);
+      const id=messages.length+1;
+      messages.push({id,from:'human',kind:'user',ts:at,text:data.text,
+        meta:{api_session:sid,client_request_id:data.client_request_id,chat_batch:data.chat_batch}});
+      messages.push({id:id+1,from:'ai',kind:'reply',ts:at,text:'慢慢说\n\n🌕',
+        meta:{api_session:sid,chat_parts:[3,1],finish_reason:'completed'}});
+      return json({ok:true,id});
+    }
+    return json({},404);
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,60));}assert.fail('missing '+fn);};
+  try{
+    browser=await engine.launch({headless:true});
+    const ctx=await browser.newContext({viewport:{width:360,height:780},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await ctx.addInitScript(apiBase=>window.GUITING_CONFIG={apiBase},origin+'/relay');
+    const page=await ctx.newPage(),loc=s=>page.locator(s),input=loc('#message-input');
+    page.setDefaultTimeout(16000);page.setDefaultNavigationTimeout(35000);page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(origin+'/design-preview/?page=chat');
+    await page.evaluate(base=>GuitingLogin.remember(base,'fixture'),origin+'/relay');await page.reload();
+    const connected=()=>loc('#live-toolbar[data-status=online]').waitFor({state:'attached'});
+    await connected();await loc('#messages [data-message-id="1"]').waitFor();
+    await input.fill('DRAFT');await input.fill('');assert.equal(signals.length,0);
+    await loc('#chat-more').tap();await loc('#session-choices').tap();
+    for(const name of ['分段气泡','等你说完','欲言又止']){
+      const sw=loc('#nest-dialog').getByRole('switch',{name,exact:true});
+      await sw.waitFor();assert.equal(await sw.getAttribute('aria-checked'),'false');
+      await sw.tap();await loc('#nest-dialog').getByRole('switch',{name,exact:true,checked:true}).waitFor();
+      assert.equal(await sw.evaluate(n=>n.scrollWidth<=n.clientWidth+1&&n.querySelector('span').clientWidth>120),true);
+    }
+    await loc('#nest-close').tap();
+    await input.fill('DRAFT');await wait(()=>signals.some(e=>e.kind==='typing'));
+    await input.fill('');await input.fill('DRAFT');await page.waitForTimeout(3250);
+    assert.equal(signals.some(e=>e.kind==='clear'),false);
+    await input.fill('');await wait(()=>signals.some(e=>e.kind==='clear'));
+    assert.equal(signals.find(e=>e.kind==='clear').size,'一小句');
+    // Trigger exactly the 90-second inactivity callback, without advancing network timeouts.
+    await page.evaluate(()=>{
+      const schedule=window.setTimeout;
+      window.setTimeout=(fn,ms,...args)=>{
+        if(ms===90000)window.pendingIdle=fn;
+        return schedule(fn,ms,...args);
+      };
+    });
+    await input.fill('DRAFT');
+    await page.evaluate(()=>window.pendingIdle());
+    await wait(()=>signals.some(e=>e.kind==='idle'));
+    for(const s of ['小路','落叶']){
+      await input.fill(s);await loc('#send-button').tap();
+    }
+    await loc('#rhythm-preview .bubble').nth(1).waitFor();
+    assert.equal(await loc('#rhythm-preview .bubble').evaluateAll(([a,b])=>
+      b.getBoundingClientRect().top>a.getBoundingClientRect().bottom),true);
+    await input.fill('DRAFT');await page.waitForTimeout(2700);
+    assert.equal(sent.length,0);
+    await input.fill('');await wait(()=>sent.length===1);
+    assert.equal(sent[0].text,'小路|||落叶');assert.equal(sent[0].chat_batch,true);
+    await loc('#messages [data-message-id="3"] .bubble').nth(1).waitFor();
+    await page.reload();await connected();
+    await loc('#messages [data-message-id="3"] .bubble').nth(1).waitFor();
+    assert.equal(await loc('#messages [data-message-id="1"] .bubble').count(),1);
+    assert.equal(await loc('#messages [data-message-id="2"] .bubble').count(),2);
+    assert.equal(await loc('#messages .message.human').count(),1);
+    assert.equal(await loc('#rhythm-preview').count(),0);
+    for(const id of [2,3]){
+      const boxes=loc('#messages [data-message-id="'+id+'"] .bubble');
+      assert.equal(await boxes.evaluateAll(nodes=>{
+        const [first,next]=nodes.map(n=>n.getBoundingClientRect());
+        return next.top>first.bottom&&next.right<=innerWidth&&next.left>=0;
+      }),true);
+    }
+    await input.fill('再见');await loc('#send-button').tap();
+    await input.fill('DRAFT');
+    await page.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('pagehide'));
+    });
+    await wait(()=>sent.length===2&&signals.some(e=>e.kind==='leave'));
+    assert.equal(sent[1].text,'再见');assert.equal(await input.inputValue(),'DRAFT');
+    for(const e of signals)assert.deepEqual(Object.keys(e).sort(),['anchor','kind','op','rev','sid','size','stamp']);
+    assert.deepEqual(errors,[]);
+  }finally{await browser?.close();server.closeAllConnections();server.close();}
+});

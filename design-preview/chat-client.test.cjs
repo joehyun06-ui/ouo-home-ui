@@ -977,3 +977,78 @@ test('shared pages only enumerate committed ordinary messages and skip sensitive
   }finally{await f.client.close();}
   assert.equal([...f.client.sharedHistory()].length,0);
 });
+
+const rhythm={rev:1,burst:true,split:false,hesitation:false};
+test('chat bursts flush only submitted lines on pause, keep later typing and reconcile one receipt',async()=>{
+  let incoming,resolve;
+  const queued=new Promise(done=>{resolve=done;});
+  const f=fixture((path,opts)=>{
+    if(path.startsWith('/app/history'))return {messages:[],chat_rhythm:rhythm};
+    if(path==='/app/send'){incoming=JSON.parse(opts.body);assert.equal(opts.keepalive,true);return queued;}
+  });
+  const c=f.client;
+  f.storage.journal=v=>{f.storage.receipt=structuredClone(v);};
+  try{
+    await c.start();f.streams.at(-1).onopen();
+    c.draft('第一条');assert.equal(c.collectBurst(),true);
+    assert.equal(c.view().draft,'');assert.equal(c.view().canSend,true);
+    c.draft('第二条');assert.equal(c.collectBurst(),true);
+    c.draft('第二条');assert.equal(incoming,undefined);
+    c.pause();c.pause();
+    assert.equal(incoming.text,'第一条|||第二条');
+    assert.equal(incoming.chat_batch,true);
+    assert.equal(f.storage.receipt.rooms[0][1].outbox.request_id,incoming.client_request_id);
+    assert.equal(f.calls.filter(q=>q.path==='/app/send').length,1);
+    resolve({id:19});await new Promise(r=>setTimeout(r,15));
+    assert.equal(c.view().draft,'第二条');
+    assert.equal(c.view().messages[0].meta.chat_batch,true);
+    assert.equal(c.view().messages.length,1);
+    assert.equal(c.view().outbox,null);
+  }finally{resolve({id:19});await c.close();}
+});
+test('chat bursts respect per-window opt-ins and never replay a restored buffer',async()=>{
+  const f=fixture();let restored;
+  const c=f.client;
+  try{
+    await c.start();f.streams.at(-1).onopen();c.draft('普通话语');
+    assert.equal(c.collectBurst(),false);
+    c.rememberRhythm('a',rhythm);
+    for(const literal of ['x|||y','[sticker:12345678]','/command','```js\na\n```']){
+      c.draft(literal);assert.equal(c.collectBurst(),false);
+    }
+    c.draft('已提交');assert.equal(c.collectBurst(),true);
+    c.draft('未发送');await c.flush();const cache=structuredClone(f.storage.value);
+    await c.select('b');
+    assert.equal(f.calls.filter(q=>q.path==='/app/send').length,1);
+    c.draft('另一窗');assert.equal(c.collectBurst(),false);
+    restored=fixture(undefined,cache);await restored.client.start();
+    assert.equal(restored.client.view().outbox.phase,'failed');
+    assert.equal(restored.client.view().draft,'未发送');
+    assert.equal(restored.calls.filter(q=>q.path==='/app/send').length,0);
+    restored.client.dismissUncertain({restore:true});
+    assert.equal(restored.client.view().draft,'已提交');
+  }finally{await c.close();await restored?.client.close();}
+});
+test('a burst waits for a draft but its first submission has a fixed twenty second deadline',async t=>{
+  let time=100000;
+  const f=fixture(path=>path==='/app/send'?{id:11}:undefined,undefined,{now:()=>time});
+  const c=f.client;
+  try{
+    await c.start();f.streams.at(-1).onopen();c.rememberRhythm('a',rhythm);
+    const realTimer=global.setTimeout;
+    let tick;
+    t.mock.method(global,'setTimeout',(fn,ms,...args)=>{
+      if(ms===2500)tick=fn;
+      return realTimer(fn,ms,...args);
+    });
+    c.draft('已发送');assert.equal(c.collectBurst(),true);c.draft('还没有发送');
+    for(let i=1;i<=8;i++){
+      assert.equal(c.view().collecting,true);
+      time+=2500;const cb=tick;tick=null;cb();
+    }
+    await new Promise(r=>setImmediate(r));
+    const writes=f.calls.filter(q=>q.path==='/app/send');
+    assert.equal(writes.length,1);assert.equal(JSON.parse(writes[0].options.body).text,'已发送');
+    assert.equal(c.view().draft,'还没有发送');
+  }finally{await c.close();}
+});

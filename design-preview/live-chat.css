@@ -149,3 +149,12 @@ html[data-home-mode=cozy] #messages .message-model-cost{display:none}
 .message-steer-actions #live-steer{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 9px;border-radius:var(--gt-radius-md);background:transparent;color:var(--muted);font-size:12px}
 .message-steer-actions #live-steer:active:enabled{color:var(--ink)}
 @media(hover:hover) and (pointer:fine){.message-steer-actions #live-steer:hover:enabled{color:var(--ink)}}
+
+/* A single message can contain several independently sized bubbles. */
+#messages .rhythm-stack{display:flex;flex-direction:column;align-items:flex-start;order:-1;gap:7px;min-width:0;max-width:100%}
+#messages .human .rhythm-stack{align-items:flex-end}
+#rhythm-preview{margin-inline-end:var(--avatar-size,36px);pointer-events:none}
+@media (prefers-reduced-motion:no-preference){
+  .rhythm-arrive{animation:rhythm-in .25s ease-out backwards}
+  @keyframes rhythm-in{from{opacity:0;transform:translateY(4px)}}
+}

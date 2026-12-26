@@ -64,6 +64,7 @@
     const generationReads=new Map();
     const syncing=new Map(), rooms=new Map(), requests=new Set(), deletedIds=new Set(), deleting=new Set(), renaming=new Set();
     let sessionRevision=0,selectionRevision=0,navigationRevision=0,continuityRevision=0,continuityRead=0,continuitySpecs=[],verifiedContinuities=[];
+    const burstTimers=new Map();
     const pendingSelections=new Map(),selectionWrites=new Map();
     const state={active:'',sessions:[],versions:[],versionSelections:{},removedAnswerChoices:[],legacyAvailable:true,legacyDeleteAllowed:false,capabilities:null,continuityError:'',status:'connecting',error:'',storageError:false,cacheRestored:false};
     const notify=()=>{if(!closed)onChange(state);};
@@ -79,7 +80,7 @@
       // A refresh can cancel an IndexedDB transaction. Journal small draft text
       // synchronously; keep binary files and history out of localStorage.
       try {if(storage?.journal){storage.journal({version:1,pendingAttachmentForks,chatContinuities:continuitySpecs,active:state.active,deletedIds:[...deletedIds],rooms:[...rooms].filter(([id])=>!deletedIds.has(id)).map(([id,r])=>[id,{draft:r.draft,fileTag:fileTag(r.file),fileMissing:r.fileMissing,retainedAttachments:r.retainedAttachments,messageDeletion:r.messageDeletion,
-        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,outbox:r.outbox ? {text:r.outbox.text,phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
+        continuation:r.continuation,continuationDraft:r.continuationDraft,readingMode:r.readingMode,readingChosen:r.readingChosen,keepChat:r.keepChat,autoPrepare:r.autoPrepare,prepAttempt:r.prepAttempt,autoRollover:r.autoRollover,autoArrival:r.autoArrival,outbox:r.outbox ? {text:r.outbox.text,...(r.outbox.burst?{burst:true}:{}),phase:r.outbox.phase,ts:r.outbox.ts,error:r.outbox.error,request_id:r.outbox.request_id,since:r.outbox.since,attachments:r.outbox.attachments,fileTag:fileTag(r.outbox.file),fileMissing:r.outbox.fileMissing} : null}])});journalRevision=revision;}}
       catch {state.storageError=true;notify();}
       clearTimeout(saveTimer);
       if(!immediate){saveTimer=setTimeout(()=>persist(true),200);return saveQueue;}
@@ -106,8 +107,8 @@
         return data;
       } finally {clearTimeout(timer);requests.delete(controller);}
     }
-    async function request(path,body,method='POST') {
-      return jsonRequest(path,body===undefined ? {} : {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    async function request(path,body,method='POST',keepalive=false) {
+      return jsonRequest(path,body===undefined ? {} : {method,...(keepalive?{keepalive:true}:{}),headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     }
     function setStatus(status,error=''){state.status=status;state.error=error;notify();}
     function applyDeletion(id,change){
@@ -184,8 +185,9 @@
             }
             if(change)r.messageDeletion=change;
             // Runtime-only controls, deliberately excluded from saved rooms.
+            rememberRhythm(id,data.chat_rhythm);
             const mode=data.chat_choices;
-            if(mode&&Number.isSafeInteger(mode.rev)&&mode.rev>0&&typeof mode.muted==='boolean'&&typeof mode.allow==='boolean'){
+            if(mode&&Number.isSafeInteger(mode.rev)&&mode.rev>0&&mode.rev>=(r.chatChoices?.rev||0)&&typeof mode.muted==='boolean'&&typeof mode.allow==='boolean'){
               r.chatChoices={sid:id,rev:mode.rev,allow:mode.allow,muted:mode.muted};
             }
             const rows=data.messages;
@@ -785,6 +787,7 @@
             // an explicit retry only after a fresh, stoppable status arrives.
             if(r.generation?.status==='stopping')r.generation={...r.generation,status:'stop_uncertain',can_stop:false};
             if(r.outbox?.phase==='posting')r.outbox.phase='unknown';
+            if(r.outbox?.phase==='buffered')r.outbox.phase='failed';
             for(const m of value.messages || []){
               const kept=merge(id,m);
               if(m?.kind==='thinking'){
@@ -817,7 +820,7 @@
             r.fileMissing=!!value.fileMissing || (!!value.fileTag && fileTag(r.file)!==value.fileTag);
             if(!value.fileTag || r.fileMissing)r.file=null;
             const pending=value.outbox, binary=r.outbox?.file;
-            r.outbox=pending ? {...pending,phase:pending.phase==='posting'?'unknown':pending.phase,
+            r.outbox=pending ? {...pending,phase:pending.phase==='posting'?'unknown':pending.phase==='buffered'?'failed':pending.phase,
               file:pending.fileTag && fileTag(binary)===pending.fileTag ? binary : null,
               fileMissing:!!pending.fileMissing || (!!pending.fileTag && fileTag(binary)!==pending.fileTag)} : null;
             r.retainedAttachments=Array.isArray(value.retainedAttachments)?value.retainedAttachments:pendingAttachments(r.outbox);
@@ -852,6 +855,7 @@
       if(closed)return;
       if(!exact)id=selectedVersion(id);
       if(id!==LEGACY && !state.sessions.some(s=>s.id===id))throw new Error('session_missing');
+      if(id!==state.active)void flushBurst(state.active);
       // Explicit session_id on send means switching view needs no global-active mutation.
       navigationRevision++;state.active=id;persist();notify();await sync(id);
     }
@@ -1276,11 +1280,12 @@
       const stopped=session.provider==='api'&&hasGenerationControls(id)&&g?.terminal&&g.status==='interrupted'&&
         g.assistant_message_id===null&&tip?.kind==='user'&&tip.from==='human'&&tip.id===g.canonical_message_id&&
         state.capabilities.web_sessions.providers.api.message_versions===true;
-      const onlineReady=!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && !r.outbox && !r.reconciling && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r));
+      const collecting=r.outbox?.phase==='buffered';
+      const onlineReady=!closed && !creating && !deleting.has(conversationOf(id)) && !deletedIds.has(id) && state.status==='online' && r.loaded && !r.error && (!r.outbox||collecting) && !r.reconciling && providerOf(session)!=='invalid' && !(session.provider==='codex' && session.delete_allowed===true)&&(!hasGenerationControls(id)||r.generationChecked&&!r.generationError&&!generationActive(r));
       const waiting=!!g&&!g.terminal&&r.stopWhenReady===g.id;
       const interruptible=hasGenerationControls(id)&&generationActive(r)&&!waiting&&r.stopping!==g.id&&
         state.status==='online'&&!r.generationError;
-      return {...r,messages:messages.concat([...r.streams.values()]),canDeleteMessage:canDeleteMessage(id),
+      return {...r,collecting,messages:messages.concat([...r.streams.values()]),canDeleteMessage:canDeleteMessage(id),
         generation:waiting?{...g,status:'stopping',can_stop:false}:g,waitingToStop:waiting,
         stoppedPrompt:stopped&&idleForMessageAction(id)?tip.id:null,
         regenerate:retry&&tip?.id===retry.prompt_id?retry:null,
@@ -1291,9 +1296,9 @@
           state.status==='online'&&!r.generationError&&!r.stopping&&!waiting&&r.generation?.status==='running'&&
           (session.provider==='api'?r.generation.can_steer===true&&Number.isSafeInteger(r.generation.steer_revision):r.generation.can_stop===true),
         session:{...session,id:conversationOf(id),title:state.sessions.find(s=>s.id===conversationOf(id))?.title || session.title},
-        versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSubmitPending:onlineReady,
+        versionBusy:creating,deleting:deleting.has(conversationOf(id)),sending:r.outbox?.phase==='posting',canSubmitPending:onlineReady&&!collecting,
         canSend:onlineReady&&!r.fileMissing&&!r.queueBusy,
-        canQueue:!!storage?.changePending&&!closed&&!creating&&!r.queueBusy&&!r.reconciling&&r.outbox?.phase!=='posting'&&
+        canQueue:!collecting&&!!storage?.changePending&&!closed&&!creating&&!r.queueBusy&&!r.reconciling&&r.outbox?.phase!=='posting'&&
           !(r.outbox?.phase==='unknown'&&r.outbox.text===r.draft.trim())&&
           ['offline','reconnecting'].includes(state.status)&&!deleting.has(conversationOf(id))&&!deletedIds.has(id)&&
           providerOf(session)!=='invalid'&&!(session.provider==='codex'&&session.delete_allowed===true)&&
@@ -1307,7 +1312,7 @@
       persist();
     }
     function matchesSendDraft(r,item){
-      return r.draft.trim()===item.text && r.file===item.file && (r.file || r.fileMissing || sameAttachments(r.retainedAttachments,item.attachments||[]));
+      return !item.burst&&r.draft.trim()===item.text && r.file===item.file && (r.file || r.fileMissing || sameAttachments(r.retainedAttachments,item.attachments||[]));
     }
     function clearSentDraft(r){r.draft='';r.file=null;r.fileMissing=false;r.retainedAttachments=[];}
     // Keep local intents separate from posted messages, including on startup.
@@ -1417,13 +1422,79 @@
       if(typeof uploaded.url!=='string')throw Error('upload_failed');
       return uploaded;
     }
+    function rememberRhythm(id,opts,mode){
+      const r=room(id);
+      if(mode&&Number.isSafeInteger(mode.rev)&&mode.rev>=(r.chatChoices?.rev||0)){
+        r.chatChoices={sid:id,rev:mode.rev,muted:mode.muted,allow:mode.allow};
+      }
+      if(!opts||!Number.isSafeInteger(opts.rev)||opts.rev<(r.rhythm?.rev||0)||
+        !['split','burst','hesitation'].every(k=>typeof opts[k]==='boolean'))return;
+      r.rhythm={...opts};
+      if(!opts.burst&&r.outbox?.phase==='buffered')void flushBurst(id);
+    }
+    // Keep submitted lines in the regular receipt journal, separate from
+    // the editable draft. A reload never replays a possible delivery.
+    function collectBurst(){
+      const id=state.active,r=room(id),v=view(id),line=r.draft.trim();
+      const prior=v.collecting?r.outbox:null;
+      const text=prior?prior.text+'|||'+line:line;
+      if(!v.canSend||!r.rhythm?.burst||r.chatChoices?.muted||isSensitive(id)||isSensitive(conversationOf(id))||
+         !line||r.file||r.retainedAttachments.length||text.length>12000||
+         /\|\|\||^\||\|$|```|~~~|\[sticker:|!\[|^[/／]/.test(line)||(prior?.count||0)>=64){
+        if(prior){void flushBurst(id);return 'wait';}
+        return false;
+      }
+      const item=r.outbox=prior||{burst:true,phase:'buffered',request_id:crypto.randomUUID(),file:null,attachments:[],
+        since:r.cursor,ts:new Date(now()).toISOString(),deadline:now()+20000,count:0};
+      item.text=text;item.count++;r.draft='';
+      persist();notify();
+      clearTimeout(burstTimers.get(id));
+      function tick(){
+        if(closed||rooms.get(id)?.outbox!==item||item.phase!=='buffered')return;
+        if(r.draft.trim()&&now()<item.deadline){schedule();return;}
+        void flushBurst(id);
+      }
+      function schedule(){burstTimers.set(id,setTimeout(tick,Math.max(0,Math.min(2500,item.deadline-now()))));}
+      schedule();
+      return true;
+    }
+    async function flushBurst(id){
+      const r=rooms.get(id),item=r?.outbox;
+      if(closed||item?.phase!=='buffered')return;
+      clearTimeout(burstTimers.get(id));burstTimers.delete(id);
+      item.phase='posting';
+      let posted=false;
+      try{
+        if(paused||deletedIds.has(id)||deleting.has(conversationOf(id))||isSensitive(id)||
+           isSensitive(conversationOf(id))||state.status!=='online'||r.chatChoices?.muted||
+           generationActive(r)||r.streams.size)throw Error('send_unavailable');
+        const saving=persist(true),required=revision;
+        if(journalRevision<required){
+          await saving;
+          if(savedRevision<required)throw Error('send_storage');
+        }
+        if(closed||rooms.get(id)!==r||r.outbox!==item)return;
+        posted=true;
+        const delivery=sendPost(id,item);
+        notify();
+        const result=await delivery;
+        if(closed||rooms.get(id)!==r||r.outbox!==item)return;
+        acceptSend(id,r,item,result);r.outbox=null;
+      }catch(error){
+        if(closed||rooms.get(id)!==r||r.outbox!==item)return;
+        item.phase=posted?'unknown':'failed';item.error=error.message;
+      }
+      persist(true);notify();
+      if(posted&&!paused)void sync(id).catch(()=>{});
+    }
     function sendPost(id,item,handoff,call){
       // Limit this turn to ordinary windows without sending any locked window IDs.
       const ordinary=isSensitive(id)?[]:state.sessions.some(s=>isSensitive(s.id))?
         state.sessions.filter(s=>!isSensitive(s.id)).map(s=>s.id):null;
       return request('/app/send',{text:item.text,session_id:id,client_request_id:item.request_id,
+        ...(item.burst&&item.count>1?{chat_batch:true}:{}),
         ...(call?{call:{key:call.key,cue:call.cue,cut:call.cut}}:{}),...(handoff?{handoff}:{}),...(ordinary?{pending_windows:ordinary}:{}),
-        timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(item.attachments.length?{attachments:item.attachments}:{})});
+        timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...(item.attachments.length?{attachments:item.attachments}:{})},'POST',!!item.burst);
     }
     function acceptSend(id,r,item,result,edit,recording){
       const {text,attachments}=item;
@@ -1446,7 +1517,7 @@
         if(!r.generation||r.generation.canonical_message_id<canonical)r.generation={id:generationId,canonical_message_id:canonical,status:result.queued?'queued':'starting',terminal:false,can_stop:result.queued===true};
       }
       // ACK confirms only the human message. It is never rendered as an AI reply.
-      if(!r.messages.has(canonical)&&canonical>(r.messageDeletion?.through_id??0))merge(id,{id:canonical,from:'human',kind:'user',text,ts:item.ts,meta:{api_session:id,attachments,client_request_id:item.request_id,channel:'web',source:'relay'}});
+      if(!r.messages.has(canonical)&&canonical>(r.messageDeletion?.through_id??0))merge(id,{id:canonical,from:'human',kind:'user',text,ts:item.ts,meta:{api_session:id,attachments,client_request_id:item.request_id,...(item.burst&&item.count>1?{chat_batch:true}:{}),channel:'web',source:'relay'}});
     }
     function confirmReceipt(id,r,candidate){
       merge(id,candidate);
@@ -1476,6 +1547,7 @@
     }
     async function send({retainedAttachments,edit,handoff,question,call,watch}={}) {
       const id=state.active,r=room(id), text=(handoff||call||watch)?String(question||'').trim():r.draft.trim(), file=watch?watch.frame:r.file;
+      if(r.outbox?.phase==='buffered'){void flushBurst(id);throw Error('send_unavailable');}
       if(watch&&(call||handoff||edit||retainedAttachments||r.file||r.fileMissing||r.retainedAttachments.length||
          isSensitive(id)||!watch.valid()||!validSendId(watch.nonce)||!text||text.length>1600||
          file&&(file.type!=='image/jpeg'||file.size>524288)))throw Error('watch_unavailable');
@@ -1583,14 +1655,15 @@
       if(state.storageError)throw new Error('update_storage');
       if(closed || busyForUpdate())throw new Error('update_busy');
     }
-    function pause(){paused=true;markInterrupted();stopStream();setStatus('offline');persist(true);}
+    function pause(){for(const id of burstTimers.keys())void flushBurst(id);paused=true;markInterrupted();stopStream();setStatus('offline');persist(true);}
     async function close({clear=false}={}) {
       if(closed)return;
+      for(const timer of burstTimers.values())clearTimeout(timer);burstTimers.clear();
       closed=true;epoch++;stopStream();clearTimeout(saveTimer);
       for(const controller of requests)controller.abort();
       await persist(true);if(clear)await storage?.clear();
     }
-    return {state,start,sync,privacyFamily,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,enqueue,pendingAction,reloadPending,queueSignal:storage?.queueSignal,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,sharedHistory,
+    return {state,start,sync,rememberRhythm,collectBurst,flushBurst,privacyFamily,select,rolloverStatus,approveAutoRollover,runAutoRollover,keepChat,setKeepChat,hasContinuity:id=>!!savedGroup(id),continuityInfo,refreshContinuities,displaySessions,displayTarget,displayTitle,selectDisplay,detachContinuity,selectRelated,selectVersion,conversationOf,readingMode,setReadingMode,preparationStatus,setAutoPrepare,prepareContinuationDraft,visibleSessions,selectedVersion,messageVersions,stoppedVersions,pendingVersion,conversationBranches,createSession,createContinuation,captureContinuationContext,reconcileContinuation,pendingContinuation,continuationDraft,saveContinuationDraft,renameSession,forkSession,pendingEdit,canRewrite,rewriteReply,messageDeletePlan,deleteMessage,deleteSession,switchProvider,refreshSessions,refreshCapabilities,canCreate,activeProvider,view,draft,enqueue,pendingAction,reloadPending,queueSignal:storage?.queueSignal,send,reconcileSend,dismissUncertain,openReference,searchMessages,prepareSearch,sharedHistory,
       receive,resume,pause,close,request,prepareUpdate,refreshGeneration,stopGeneration,steerGeneration,flush:()=>savedRevision===revision ? saveQueue : persist(true)};
   }
   return {create,LEGACY,providerOf,isRecording,transcriptOf};

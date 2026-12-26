@@ -133,6 +133,68 @@
   // Textarea ownership follows the rendered session, including the frame between
   // selecting another row and rendering it. Never write the old text to a new ID.
   function rememberDraft(){if(client&&shownSession)client.draft(input.value,file,shownSession);}
+  // Draft content stays in the composer. This timer holds only an enum,
+  // a local peak, and the identity of the last already delivered turn.
+  let episode=null,signalStamp=0;
+  function signalScope(){
+    if(!client||!relay||!token||!active||privacy.busy||currentBlocked()||
+       shownSession!==client.state.active||client.state.status!=='online'||hiddenSession(shownSession)||
+       hiddenSession(client.conversationOf(shownSession))||!['api','codex'].includes(client.activeProvider()))return;
+    const v=client.view(),opts=v.rhythm;
+    if(!opts?.hesitation||v.chatChoices?.muted||v.generationActive||v.streams.size||v.file||v.retainedAttachments.length)return;
+    const last=v.messages.findLast(m=>!m.streaming&&['reply','voice','user'].includes(m.kind));
+    if(!Number.isSafeInteger(last?.id)||last.meta?.version_copy)return;
+    return {owner:client,sid:shownSession,rev:opts.rev,anchor:last.id};
+  }
+  function sameEpisode(a,b){
+    return a&&b&&a.owner===b.owner&&a.sid===b.sid&&a.rev===b.rev&&a.anchor===b.anchor;
+  }
+  function postSignal(e,kind){
+    if(!sameEpisode(e,signalScope()))return;
+    const size=['typing','cancel'].includes(kind)?'':e.peak<=10?'一小句':e.peak<=32?'一句话':'挺长一段';
+    signalStamp=Math.max(Date.now(),signalStamp+1);
+    const body=JSON.stringify({sid:e.sid,op:'input',rev:e.rev,stamp:signalStamp,anchor:e.anchor,kind,size});
+    // sendBeacon cannot set the relay's required Authorization header.
+    void relay.request('/app/nest/chat-choices',{method:'POST',cache:'no-store',keepalive:true,
+      headers:{'Content-Type':'application/json'},body}).catch(()=>{});
+  }
+  function forgetEpisode(cancel=false){
+    const e=episode;if(!e)return;
+    clearTimeout(e.timer);episode=null;
+    if(cancel)postSignal(e,'cancel');
+  }
+  function trackInput(event){
+    if(!event.isTrusted||document.hidden||!liveChatVisible())return;
+    const scope=signalScope();
+    if(!scope){forgetEpisode();return;}
+    if(!sameEpisode(episode,scope)){
+      forgetEpisode();episode={...scope,peak:0,last:0};
+    }
+    const e=episode;
+    clearTimeout(e.timer);
+    if(!e.last||Date.now()-e.last>=25000){
+      postSignal(e,'typing');e.last=Date.now();
+    }
+    if(event.isComposing||event.type==='compositionstart')return;
+    const length=Array.from(input.value.trim()).length;
+    e.peak=Math.max(e.peak,length);
+    if(!length&&e.peak<4){forgetEpisode(true);return;}
+    e.timer=setTimeout(()=>{
+      if(episode!==e||document.hidden||!liveChatVisible())return;
+      if(!!input.value.trim()===!!length)postSignal(e,length?'idle':'clear');
+      forgetEpisode();
+    },length?90000:3000);
+  }
+  function leaveComposer(){
+    if(episode&&input.value.trim()&&episode.peak)postSignal(episode,'leave');
+    else if(episode)postSignal(episode,'cancel');
+    forgetEpisode();
+  }
+  for(const name of ['input','compositionstart','compositionend'])input.addEventListener(name,trackInput);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)leaveComposer();});
+  window.addEventListener('pagehide',leaveComposer);
+  for(const name of ['guiting:auth-change','guiting:page-change','guiting:privacy-change'])
+    window.addEventListener(name,()=>forgetEpisode(true));
   // Keep only a boolean and the visible row key. Never retain draft text or typing duration.
   let typedHere=false, withdrawnTimer=0, observedRow=null;
   const traceEnabled=()=>!privacy.busy&&!currentBlocked()&&client?.state.capabilities?.trace_activity===true&&
@@ -147,7 +209,7 @@
   function resetTraceInput(){clearTimeout(withdrawnTimer);typedHere=false;}
   input.addEventListener('input',event=>{
     clearTimeout(withdrawnTimer);
-    if(!traceEnabled()||event.isComposing){typedHere=false;return;}
+    if(!traceEnabled()||client.view().rhythm?.hesitation||event.isComposing){typedHere=false;return;}
     const hasText=!!input.value.trim();
     if(typedHere&&!hasText&&event.inputType?.startsWith('delete')){
       const owner=client, sid=client.state.active, row=client.view().messages.at(-1);
@@ -161,7 +223,7 @@
   });
   for(const event of ['guiting:auth-change','guiting:page-change','pagehide'])window.addEventListener(event,resetTraceInput);
   function checkSeen(){
-    if(!traceEnabled())return;
+    if(!traceEnabled()||episode||input.value.trim()||client.view().collecting)return;
     const row=client.view().messages.at(-1);
     if(!row||row.from!=='ai'||row.meta?.autonomous!==true||row.meta.source!=='autonomous_wake'||
        row.meta.reply_to||row.streaming||row.kind!=='reply')return;
@@ -382,6 +444,66 @@
     },10000);
   }
   function time(ts){const date=new Date(ts);return Number.isFinite(date.getTime()) ? date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}) : '';}
+  function groupText(m,source){
+    if(!source||m.streaming||m.incomplete||m.meta?.attachments?.length||m.meta?.voice_reply)return;
+    if(m.from==='human'&&m.meta?.chat_batch===true&&source.includes('|||')){
+      const lines=source.split('|||');
+      if(lines.length<=64&&lines.every(Boolean))return lines;
+    }
+    const lengths=m.meta?.chat_parts;
+    if(m.from!=='ai'||!Array.isArray(lengths)||lengths.length<2||lengths.length>64)return;
+    const chars=Array.from(source),parts=[];
+    let offset=0;
+    for(const length of lengths){
+      if(!Number.isSafeInteger(length)||length<=0||offset+length>chars.length)return;
+      parts.push(chars.slice(offset,offset+length).join(''));offset+=length+2;
+    }
+    if(parts.join('\n\n')===source)return parts;
+  }
+  function showParts(article,bubble,m,group){
+    const key=group?JSON.stringify(group):'';
+    if((article.groupKey||'')===key)return;
+    article.groupKey=key;
+    for(const node of article.querySelectorAll('.rhythm-part'))node.remove();
+    if(!group){
+      if(bubble.parentElement.classList.contains('rhythm-stack'))bubble.parentElement.replaceWith(bubble);
+      return;
+    }
+    if(!bubble.parentElement.classList.contains('rhythm-stack')){
+      const stack=document.createElement('div');stack.className='rhythm-stack';
+      bubble.before(stack);stack.append(bubble);
+    }
+    const fresh=m.from==='ai'&&liveChatVisible()&&!document.hidden&&
+      Math.abs(Date.now()-Date.parse(m.ts))<15000&&!article.revealed;
+    article.revealed=true;
+    let previous=bubble;
+    for(const [i,part] of group.slice(1).entries()){
+      const node=document.createElement('div'),content=document.createElement('div');
+      node.className='bubble rhythm-part';content.className='message-content live-message-text';
+      node.append(content);previous.after(node);previous=node;
+      if(m.from==='ai'&&window.GuitingMarkdown)window.GuitingMarkdown.render(content,part,{reply:true,streaming:false,ink:false});
+      else content.textContent=part;
+      stickers?.decorate(content,{...m,text:part});
+      if(fresh){node.classList.add('rhythm-arrive');node.style.animationDelay=Math.min((i+1)*380,2600)+'ms';}
+    }
+  }
+  // Preview only submitted text. The receipt, source id, and reply still
+  // belong to a single turn, even if SSE races the HTTP acknowledgement.
+  function showBurst(view,atEnd){
+    const item=view.outbox,old=$('#rhythm-preview');
+    if(!atEnd||!item?.burst||!['buffered','posting'].includes(item.phase)||
+       view.messages.some(m=>m.meta?.client_request_id===item.request_id)){old?.remove();return;}
+    if(old&&old.previewText===item.text)return;
+    old?.remove();
+    const preview=document.createElement('div');preview.id='rhythm-preview';
+    preview.className='message human';preview.previewText=item.text;
+    const body=document.createElement('div');body.className='rhythm-stack';
+    for(const line of item.text.split('|||')){
+      const node=document.createElement('div');node.className='bubble';node.textContent=line;body.append(node);
+    }
+    const label=document.createElement('small');label.textContent='待发送';label.className='live-message-state';
+    body.append(label);preview.append(body);$('#messages').append(preview);
+  }
   function makeMessage(m,view) {
     let article=nodes.get(String(m.id));
     if(!article) {
@@ -401,7 +523,7 @@
       q.from==='human'&&q.meta?.web_context_v1?.voice_request>0&&
       m.meta?.generation_id===view.session.provider+'-gen-'+q.id);
     const turnStatus=m.streaming&&m.meta?.stream_id===view.generation?.id?view.generation?.status:null;
-    const signature=JSON.stringify([note,voicing,turnStatus,m.meta?.voice_reply,m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.model_route,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.thought_id,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
+    const signature=JSON.stringify([m.meta?.chat_batch,m.meta?.chat_parts,note,voicing,turnStatus,m.meta?.voice_reply,m.text,m.kind,m.ts,m.streaming,m.incomplete,m.meta?.finish_reason,m.meta?.attachments,m.meta?.api,m.meta?.model_route,m.meta?.generation,m.meta?.usage,m.meta?.usage_complete,m.meta?.version_copy,Object.hasOwn(m.meta||{},'version_usage'),m.meta?.version_usage,m.meta?.version_usage_complete,m.meta?.public_process,m.meta?.thought_id,m.meta?.provider,m.meta?.reply_to,m.meta?.generation_id,m.meta?.source,m.meta?.branch_origin,processUI.revision,client.messageVersions(m),view.versionBusy,view.outbox,view.generationActive,view.canDeleteMessage,retryId,stoppedVersions,client.state.status,window.GuitingHome.revision]);
     if(article.signature===signature)return article;
     article.signature=signature;const bubble=article.querySelector('.bubble');
     const parts=[],attachments=m.meta?.attachments || [],attachmentSignature=JSON.stringify(attachments);
@@ -417,9 +539,10 @@
     parts.push(...article.attachmentNodes);
     let text=bubble.querySelector('.message-content');
     if(!text){text=document.createElement(m.from==='human'?'span':'div');text.className='message-content live-message-text';}
-    const visibleText=stickers?.display(m)??m.text;
+    const sourceText=stickers?.display(m)??m.text,group=groupText(m,sourceText);
+    const visibleText=group?.[0]??sourceText;
     if(m.from==='ai' && window.GuitingMarkdown){
-      const ink=m.kind==='reply'&&!!m.meta?.stream_id&&!m.incomplete&&!note&&!voicing&&!attachments.length&&
+      const ink=!group&&m.kind==='reply'&&!!m.meta?.stream_id&&!m.incomplete&&!note&&!voicing&&!attachments.length&&
         !m.text?.includes('[sticker:')&&liveChatVisible()&&client.state.status==='online'&&
         !['stopping','stop_uncertain'].includes(turnStatus)&&!['failed','interrupted'].includes(m.meta?.finish_reason);
       if(ink&&m.streaming&&!text.parentNode)bubble.append(text);
@@ -448,7 +571,8 @@
     // and horizontal code/table scroll positions survive each delta.
     for(const node of [...bubble.childNodes])if(!parts.includes(node))node.remove();
     parts.forEach((node,i)=>{if(bubble.childNodes[i]!==node)bubble.insertBefore(node,bubble.childNodes[i] || null);});
-    stickers?.decorate(text,m);
+    stickers?.decorate(text,group?{...m,text:visibleText}:m);
+    showParts(article,bubble,m,group);
     if(m.kind==='thinking')return article;
     const info=window.GuitingUsage.messageUsageInfo(m);
     let usage=article.querySelector('.message-usage');
@@ -795,6 +919,7 @@
       previous=message;
     }
     sequence.forEach((node,index)=>{const expected=$('#messages').childNodes[index];if(node!==expected)$('#messages').insertBefore(node,expected||null);});
+    showBurst(view,end>=view.messages.length);
     window.GuitingVoiceReply?.update();
     stickers?.sync();
     ui.checkMessageOptions();
@@ -1456,11 +1581,12 @@
       $('#live-login').hidden=true;$('#live-settings').hidden=false;
       if(!loginSaved)rememberLogin();
     }
-    if(changedSession){window.GuitingMarkdown?.settleInk();resetTraceInput();shownSession=client.state.active;displayCount=100;displayEnd=null;nodes.clear();$('#messages').replaceChildren();}
+    if(changedSession){window.GuitingMarkdown?.settleInk();forgetEpisode();resetTraceInput();shownSession=client.state.active;displayCount=100;displayEnd=null;nodes.clear();$('#messages').replaceChildren();}
     const labels={connecting:'正在连接…',online:'已连接',reconnecting:'连接中断，正在恢复…',offline:'离线 · 已保留草稿'};
     let status=labels[client.state.status] || '正在连接…';
     if(view.loading)status='正在同步聊天记录…';
     else if(view.error)status='记录未同步完整，请重新同步';
+    else if(view.collecting)status='等你说完…';
     else if(view.sending)status='正在发送…';
     else if(view.session.provider==='invalid')status='历史记录 · 新建对话即可继续';
     else if(view.session.provider==='codex' && view.session.delete_allowed===true)status='此会话已归档，请新建对话';
@@ -1486,8 +1612,8 @@
     if(draftChanged)input.value=view.draft;
     renderAttachment(view.file,view.fileMissing,view.retainedAttachments);routePanel.paint(view);resize(draftChanged);renderMessages(view,changedSession,resetHistory);scheduleSeen();renderNavigation();window.GuitingHome.renderSaved();
     $('#add-image').disabled=view.queueBusy||view.sending || !view.canAttachImage;$('#add-image').title=view.canAttachImage?'添加图片':'此连接尚未启用图片';
-    const uncertain=view.outbox && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
-    if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'未确认送达。请先核对收件记录，归汀不会自动重发。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
+    const uncertain=view.outbox && !view.collecting && view.outbox.phase!=='posting';$('#send-recovery').hidden=!uncertain;
+    if(uncertain)$('#send-recovery-text').textContent=view.reconciling?'正在核对服务端收件记录；不会重新发送。':view.outbox.phase==='unknown'?'未确认送达。请先核对收件记录，归汀不会自动重发。':view.outbox.burst?'连发未提交，已保留在本机。恢复草稿后可重新发送。':view.outbox.error==='send_storage'?'本机保存尚未确认，消息没有提交。请先复制原文，再恢复草稿。':'图片未能上传，原文与图片已保留，可恢复草稿后再试。';
     for(const id of ['recovery-check','recovery-restore','recovery-dismiss'])$('#'+id).disabled=!!view.reconciling||view.queueBusy;
     $('#chat-tools-refresh').hidden=false;
     $('#chat-tools-note').textContent=client.state.storageError?'本机保存失败，请勿关闭页面':'草稿保存在本机';
@@ -1550,7 +1676,15 @@
     }catch(error){feedback(errorText(error),true);if(!automatic&&!$('#connection-dialog').open)$('#connection-dialog').showModal();}
     finally {connecting=false;$('#live-connect').disabled=false;resize();scheduleOfflineRetry();}
   }
-  async function send(){if(privacy.busy||currentBlocked()||!client || shownSession!==client.state.active||client.view().generationActive||client.view().queueBusy||window.GuitingNest?.preventWords?.(client,input.value,file))return;rememberDraft();displayEnd=null;try{await client.send();}catch(error){ui.toast(errorText(error));}}
+  async function send(){
+    if(privacy.busy||currentBlocked()||!client||shownSession!==client.state.active||client.view().generationActive||
+       client.view().queueBusy||window.GuitingNest?.preventWords?.(client,input.value,file))return;
+    rememberDraft();displayEnd=null;forgetEpisode(true);resetTraceInput();
+    const collected=client.collectBurst();
+    if(collected===true){input.value='';resize();scheduleRender();return;}
+    if(collected==='wait'){ui.toast('正在送出前面的消息，这条还在输入框里。');return;}
+    try{await client.send();}catch(error){ui.toast(errorText(error));}
+  }
   function attach(next){if(!next || !client)return;if(!client.view().canAttachImage){ui.toast('此连接尚未启用图片，请刷新连接后重试');return;}if(!['image/jpeg','image/png','image/webp','image/gif'].includes(next.type)||next.size>8*1024*1024){ui.toast('请选择 8 MB 以内的 JPG、PNG、WebP 或 GIF 图片');return;}renderAttachment(next);rememberDraft();resize();}
   async function newChat(){if(!client)return;rememberDraft();const provider=client.activeProvider()==='codex'?'codex':'api';try{await client.createSession(provider);ui.showPage('chat');input.focus();}catch(error){ui.toast(errorText(error));}}
   function clearSavedRange(){
@@ -1561,7 +1695,7 @@
   // offsets directly to Markdown output or pick the first of two identical quotes.
   function revealSavedRange(target,source,range){
     const {start,end}=range,quote=source.slice(start,end);
-    const content=target.querySelector('.message-content');
+    const content=target.querySelector('.rhythm-stack')||target.querySelector('.message-content');
     if(!quote||!content)return;
     if(window.CSS?.highlights&&window.Highlight){
       const walk=document.createTreeWalker(content,NodeFilter.SHOW_TEXT),leaves=[];

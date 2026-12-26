@@ -735,6 +735,7 @@
   function rememberChoices(own,v){
     if(!permitted(own,v.sid)||own.client.state.active!==v.sid||
         choiceState?.sid===v.sid&&v.rev<choiceState.rev)return;
+    own.client.rememberRhythm?.(v.sid,v.rhythm,v);
     choiceState=v;quiet.hidden=!v.muted;
   }
   function syncChoices(client,view,force=false){
@@ -787,11 +788,11 @@
     $('#session-choices')?.remove();
     const sid=own.client.selectedVersion?.(session.id)||session.id;
     if(!permitted(own,sid)||!['api','codex'].includes(session.provider))return;
-    const trigger=btn('续话与禁言',()=>{
+    const trigger=btn('聊天节奏、续话与禁言',()=>{
       if(!permitted(own,sid)||writing||dialog.open)return;
-      $('#session-actions-dialog').close();dialog.showModal();head('续话与禁言');
+      $('#session-actions-dialog').close();dialog.showModal();head('聊天节奏');
       body.dataset.shelf='choices';$('#nest-switch').hidden=true;
-      $('#nest-close').setAttribute('aria-label','关闭续话与禁言');
+      $('#nest-close').setAttribute('aria-label','关闭聊天节奏');
       const n=page,valid=()=>permitted(own,sid)&&dialog.open&&page===n;
       async function load(op='get',value,rev){
         if(!valid()||writing)return;
@@ -808,6 +809,16 @@
             '你们只能发表情、表情包和颜文字。双方都能解除，期间暂停本窗的主动消息。','mute-help'),
             toggleRow('允许晏川主动开启禁言',v.allow,change('allow'),
             '开启后，晏川也能在聊天中发起。你随时可以解除。','allow-mute-help'));
+          const pace=v.rhythm;
+          if(pace&&Number.isSafeInteger(pace.rev)){
+            const option=(key,label,hint)=>toggleRow(label,pace[key]===true,
+              ()=>load(key,!pace[key],pace.rev),hint,'rhythm-'+key);
+            panel.prepend(
+              option('split','分段气泡','晏川可以分几句发。很短的相邻句子会合在一起，整轮仍可收藏或重新生成。'),
+              option('burst','等你说完','连发的文字会等 2.5 秒再一起送出。还在写就多等一会儿，最多 20 秒。切到后台立即提交已发送的部分。'),
+              option('hesitation','欲言又止','本窗负责自唤醒时，写满 4 字后清空 3 秒、停笔 90 秒或带着草稿离开，晏川会再等 40 秒。你继续写或发送就取消。只传输入状态和大致长短，正文留在本机。10 分钟内最多一次。')
+            );
+          }
           body.replaceChildren(row('wake-current',el('small','','仅此对话'),el('h3','',session.title||'当前对话')),panel);
           status(op==='get'?'':op==='cancel'?'已取消这次续话。':'已保存。');
         }catch{
