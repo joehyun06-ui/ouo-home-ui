@@ -33,6 +33,12 @@
       return '';
     }
   });
+  const records=window.GuitingRecords?.install(()=>{
+    if(!client||!relay||!active||!token||privacy.busy||currentBlocked()||
+        privacy.sensitive(client.state.active)||privacy.sensitive(client.conversationOf())||
+        !['api','codex'].includes(client.activeProvider()))return null;
+    return {client,relay,sid:client.state.active,provider:client.activeProvider()};
+  },()=>{if(client&&token)scheduleRender();});
   const calls=window.GuitingWebCall?.install({
     connection:()=>client && relay && active && token && !privacy.busy && !currentBlocked() &&
       !privacy.sensitive(client.state.active) && !privacy.sensitive(client.conversationOf()) &&
@@ -919,6 +925,7 @@
       previous=message;
     }
     sequence.forEach((node,index)=>{const expected=$('#messages').childNodes[index];if(node!==expected)$('#messages').insertBefore(node,expected||null);});
+    records?.sync(messages,nodes);
     showBurst(view,end>=view.messages.length);
     window.GuitingVoiceReply?.update();
     stickers?.sync();

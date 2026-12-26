@@ -651,7 +651,10 @@
     watch.append(window.GuitingWatch.icon(),el('span','','一起看'),el('small','','B 站 · 私人弹幕'),ui.icon('next'));
     const journal=button('',()=>open('journal'),'sp-journal-link');
     journal.append(window.GuitingJournal.icon(),el('span','','手帐日历'),el('small','','日程 · 便签 · 拼贴'),ui.icon('next'));
-    body.replaceChildren(identity,shortcuts,circle,watch,journal);
+    const records=button('',()=>launch(()=>window.GuitingRecords?.open()),'sp-watch-link');
+    records.id='us-records';
+    records.append(document.querySelector('#record-tool svg').cloneNode(true),el('span','','唱片柜'),el('small','','互赠的歌 · 专属歌单'),ui.icon('next'));
+    body.replaceChildren(identity,shortcuts,circle,watch,records,journal);
     body.scrollTop=0;
     function section(tab,label,empty){
       const home=tab==='home',key=home?'note':tab,list=el('div',home?'sp-paper':'sp-timeline');

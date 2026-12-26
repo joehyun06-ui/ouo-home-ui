@@ -22,7 +22,7 @@ for(const engine of [chromium,webkit])test(`appearance uploads, persistence, rec
   allowed.add('circle.js');allowed.add('circle.css');
   allowed.add('moment.js');allowed.add('moment.css');
   allowed.add('elevenlabs.js');allowed.add('voice-reply.js');allowed.add('voice-space.js');allowed.add('elevenlabs.css');
-  allowed.add('voice-translate.js');allowed.add('web-call.js');allowed.add('call-scene.js');allowed.add('web-call.css');allowed.add('call-audio.js');
+  allowed.add('voice-translate.js');allowed.add('web-call.js');allowed.add('call-scene.js');allowed.add('records.js');allowed.add('records.css');allowed.add('web-call.css');allowed.add('call-audio.js');
   allowed.add('private-room.js');allowed.add('private-room.css');
   allowed.add('portable.css');allowed.add('portable-data.js');allowed.add('portable.js');
   allowed.add('privacy.js');allowed.add('privacy-core.js');allowed.add('privacy.css');allowed.add('notification-policy.js');

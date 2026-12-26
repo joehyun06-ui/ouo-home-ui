@@ -94,6 +94,8 @@
   <script src="call-audio.js" defer></script>
   <script src="call-scene.js" defer></script>
   <script src="web-call.js" defer></script>
+  <link rel="stylesheet" href="records.css">
+  <script src="records.js" defer></script>
   <script src="live-chat.js" defer></script>
   <script src="mcp-chat.js" defer></script>
   <link rel="stylesheet" href="mcp-chat.css">
@@ -1071,6 +1073,15 @@
     <div id="shared-content"></div>
     <div id="shared-status" role="status"></div>
   </dialog>
+  <dialog id="record-book" aria-labelledby="rec-title">
+    <header>
+      <button type="button" aria-label="返回" id="rec-back"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+      <h2 id="rec-title" tabindex="-1">唱片柜</h2>
+      <button type="button" aria-label="关闭唱片柜" id="rec-close">×</button>
+    </header>
+    <div id="rec-content"></div>
+    <p role="status" id="rec-status"></p>
+  </dialog>
   <dialog id="listen-dialog" aria-labelledby="listen-title">
     <header>
       <button type="button" id="ls-back" aria-label="返回一起听" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button>
@@ -1189,6 +1200,7 @@
       <button type="button" id="model-button" data-open-connection aria-label="预览模型与连接入口" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-cloud"/></svg>模型与连接<small id="model-label">API</small></button>
       <button type="button" id="mcp-chat-button" disabled aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-plug"/></svg><span id="mcp-chat-label">插件</span></button>
       <button type="button" id="sticker-tool" aria-haspopup="dialog" aria-controls="sticker-shelf" hidden><svg aria-hidden="true"><use href="#i-heart"/></svg><span>表情包</span></button>
+      <button type="button" id="record-tool" aria-haspopup="dialog" aria-controls="record-book"><svg aria-hidden="true" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M6 12a6 6 0 0 1 6-6m6 6a6 6 0 0 1-6 6"/></g></svg><span>送歌</span></button>
       <button type="button" id="listen-tool" aria-haspopup="dialog" aria-controls="listen-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16v-4a8 8 0 0 1 16 0v4M4 14h4v6H6a2 2 0 0 1-2-2zM20 14h-4v6h2a2 2 0 0 0 2-2z"/></svg><span>一起听</span></button>
       <button type="button" id="core-skills" aria-haspopup="dialog" aria-controls="core-dialog"><svg aria-hidden="true"><use href="#i-star"/></svg><span>选用技能</span></button>
       <button type="button" data-open-worlds aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-au"/></svg><span>AU 世界书</span></button>
